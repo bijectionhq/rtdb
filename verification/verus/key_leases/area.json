@@ -1,0 +1,255 @@
+{
+  "summary": "What an erase waits for after a key is destroyed: every lease that a process can still hold on it. A merge of the recorded leases loses none that runs, also where there are too many of them, and a segment key whose end nobody confirmed holds everything. Premises: judge calls a deadline past only at a keeper-witnessed time after it, and the row changes by compare and swap.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs",
+    "rust/crates/erasure/src/passes/erasure/frames.rs",
+    "rust/crates/erasure/src/passes/collection/history_floor.rs"
+  ],
+  "required_functions": {
+    "proof::key_leases::LeaseScope::covering": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::LeaseScope::holds_erase": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::LeaseScope::rank": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::place": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::keep": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::latest": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::merged": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::erase_waits": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::key_leases::every_erase_waits": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+    "proof::laws::a_merge_frees_no_erase": "verification/verus/key_leases/laws.rs",
+    "proof::laws::an_unconfirmed_key_holds_everything": "verification/verus/key_leases/laws.rs",
+    "proof::laws::a_lease_without_a_place_holds_every_erase": "verification/verus/key_leases/laws.rs",
+    "proof::laws::after_the_latest_deadline_nothing_is_held": "verification/verus/key_leases/laws.rs",
+    "proof::laws::no_scope_is_every_scope": "verification/verus/key_leases/laws.rs"
+  },
+  "controls": {
+    "a_use_without_a_scope_holds_nothing": {
+      "defect": "A destroyed key whose caller names no scope is recorded with none.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if scopes.is_empty() { &[Self::Unbounded] } else { scopes }",
+          "replace": "scopes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "covering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_without_a_projection_is_clean": {
+      "defect": "An upload that names no version holds no erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "Self::OrphanProjected { projected } => projected == 0 || projected < reflected_at,",
+          "replace": "Self::OrphanProjected { projected } => projected != 0 && projected < reflected_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "holds_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_at_the_bound_is_clean": {
+      "defect": "The key of a root that lies exactly at the kept bound holds no erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "Self::RetirementAt { at } => at <= bound,",
+          "replace": "Self::RetirementAt { at } => at < bound,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "holds_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_scopes_share_a_rank": {
+      "defect": "A retired root is ranked like a retired upload, and one takes the place of the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "Self::RetirementAt { at } => (1, at),",
+          "replace": "Self::RetirementAt { at } => (0, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_is_put_after_its_place": {
+      "defect": "A new scope is put behind a later one, and the next search misses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if asked.0 < held.0 || (asked.0 == held.0 && asked.1 < held.1) { return (i, false); }",
+          "replace": "if asked.0 < held.0 { return (i, false); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "place",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_longer_lease_is_dropped": {
+      "defect": "A lease that lasts longer than the recorded one is not recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if later { rows[i] = lease; }",
+          "replace": "let _ = later;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_deadline_is_the_latest": {
+      "defect": "The first deadline of the row counts as the latest.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if micros(last) < micros(next) { last = next; }",
+          "replace": "if micros(next) < micros(last) { last = next; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "latest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_grows_without_an_end": {
+      "defect": "A row with too many scopes stays as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    if rows.len() <= MAX_RETIRED_KEY_LEASES { return rows; }",
+          "replace": "    if rows.len() <= usize::MAX { return rows; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merged_row_is_stored_empty": {
+      "defect": "A merge answers a row without a lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    if rows.len() <= MAX_RETIRED_KEY_LEASES { return rows; }",
+          "replace": "    if rows.len() <= MAX_RETIRED_KEY_LEASES { return Vec::new(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_key_holds_no_erase": {
+      "defect": "An erase is done while a segment key waits for its confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    if pending { return true; }\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !reaches(",
+          "replace": "    let _ = pending;\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !reaches("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "erase_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_key_lets_every_erase_go": {
+      "defect": "Whoever asks for every erase does not wait for a segment key without its confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    if pending { return true; }\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded)",
+          "replace": "    let _ = pending;\n    let mut i: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            i <= rows@.len(), projects(past, ended@),\n            forall|k: int| 0 <= k < i ==> !((#[trigger] rows@[k]).scope is Unbounded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "every_erase_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_row_has_a_latest_deadline_of_none_only": {
+      "defect": "A row with leases answers that it has no deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    Some(last)\n",
+          "replace": "    let _ = last;\n    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_is_found_where_it_does_not_stand": {
+      "defect": "A scope that no row has is told as found.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "    (i, false)\n",
+          "replace": "    (i, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

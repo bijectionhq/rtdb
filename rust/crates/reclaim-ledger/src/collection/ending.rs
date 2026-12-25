@@ -6,7 +6,7 @@ use rtdb_log_release::{HistoryGivenUp, ending};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use super::{CollectionRecords, DisposalEnd, Tombstone, malformed_disposal};
+use super::{CollectionRecords, DisposalEnd, Tombstone, disposal_step, malformed_disposal};
 
 /// The ending of `database` that its disposal recorded. Only [`CollectionRecords::stored_ending`] makes one, from the
 /// final retirement or the tombstone it read back, so no caller ends a database on its own belief.
@@ -32,12 +32,7 @@ impl StoredEnding {
 /// The local history that a tombstone gives up. An unborn database has none, and a declared loss is released through
 /// [`CollectionRecords::released_loss`], which also needs its checked `End`.
 pub(super) fn given_up(tombstone: &Tombstone) -> Option<HistoryGivenUp> {
-    match tombstone.ending() {
-        DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => {
-            Some(ending::recorded(tombstone.database, Lsn(end)))
-        }
-        DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => None,
-    }
+    tombstone.ending().log_end().map(|end| ending::recorded(tombstone.database, Lsn(end)))
 }
 
 impl CollectionRecords<'_> {
@@ -46,12 +41,9 @@ impl CollectionRecords<'_> {
     pub async fn stored_ending(&self, database: Uuid) -> Result<Option<StoredEnding>> {
         let retired = self.final_retirement(database).await?.map(|record| record.ending);
         let tombstones = self.tombstones(database).await?;
-        let mut endings = retired.into_iter().chain(tombstones.iter().map(Tombstone::ending));
-        let Some(ending) = endings.next() else { return Ok(None) };
-        if endings.any(|other| other != ending) {
-            return Err(malformed_disposal());
-        }
-        Ok(Some(StoredEnding { database, ending }))
+        let endings: Vec<DisposalEnd> = retired.into_iter().chain(tombstones.iter().map(Tombstone::ending)).collect();
+        let ending = disposal_step::agreed(&endings).map_err(|_| malformed_disposal())?;
+        Ok(ending.map(|ending| StoredEnding { database, ending }))
     }
 
     /// The stored release of a declared loss. Its successor then rests on its own published root or has ended, so no read

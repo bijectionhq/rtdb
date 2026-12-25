@@ -1022,6 +1022,7 @@ The table says what is registered. A run record says what passed.
 | [`directory_sections`](../verus/directory_sections/area.json) | 7 | 6 | `rust/crates/format/src/page_directory/sections.rs` |
 | [`directory_told`](../verus/directory_told/area.json) | 6 | 5 | `rust/crates/adapter-server/src/cell/heads/route/told_step.rs` |
 | [`discard_run`](../verus/discard_run/area.json) | 7 | 12 | `rust/crates/cell/src/lifecycle/acts/discard_run.rs` |
+| [`disposal_step`](../verus/disposal_step/area.json) | 13 | 15 | `rust/crates/reclaim-ledger/src/collection/disposal_step.rs` |
 | [`division`](../verus/division/area.json) | 5 | 5 | `rust/crates/value/src/division.rs` |
 | [`dod_directory`](../verus/dod_directory/area.json) | 13 | 9 | `rust/crates/format/src/dod/directory.rs` |
 | [`domain_epoch`](../verus/domain_epoch/area.json) | 41 | 43 | `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/domain_epoch.rs`, `rust/crates/value/src/epochs/expected.rs` |
@@ -1231,6 +1232,7 @@ The table says what is registered. A run record says what passed.
 | [`kept_votes`](../verus/kept_votes/area.json) | 4 | 4 | `rust/crates/log/src/held_votes/quorum_step.rs` |
 | [`key_answer`](../verus/key_answer/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/key_answer.rs` |
 | [`key_kind`](../verus/key_kind/area.json) | 3 | 5 | `rust/crates/query-operators/src/key_kind.rs` |
+| [`key_leases`](../verus/key_leases/area.json) | 14 | 13 | `rust/crates/reclaim-ledger/src/collection/key_leases.rs` |
 | [`key_order`](../verus/key_order/area.json) | 3 | 3 | `rust/crates/value/src/key_order.rs` |
 | [`key_purpose`](../verus/key_purpose/area.json) | 3 | 3 | `rust/crates/query-operators/src/keys/purpose.rs` |
 | [`key_reading`](../verus/key_reading/area.json) | 35 | 33 | `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/fields.rs`, `rust/crates/value/src/index_key/place.rs`, `rust/crates/value/src/index_key/value.rs` |

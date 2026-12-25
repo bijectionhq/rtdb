@@ -1239,7 +1239,7 @@ class LogShellTests(ShellCase):
              "retirements, |id| id.as_u128(), rtdb_log::WitnessedDeadline::as_micros,",
              "retirements, |id| id.as_u128(), |_| i64::MIN,"),
             ("only an attempt that never bore its database is disposed of without the proof that its keys are gone",
-             "if tombstone.ending() == DisposalEnd::Unborn && retirements.is_empty()", "if retirements.is_empty()"),
+             "tombstone.ending(), retirements.is_empty(), whole.map(Completion::from),", "tombstone.ending(), true, whole.map(Completion::from),"),
             ("only settled segment identities reach the writer forget callback",
              "Ok(DropDisposition::Dropped) => dropped.push(id),", "Ok(_) => dropped.push(id),"),
             (resume, "return Ok(DropDisposition::Pending) };", "return Ok(DropDisposition::Dropped) };"),
@@ -1308,7 +1308,7 @@ class LogShellTests(ShellCase):
         drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis).await"
         for law, original, replacement in (
             ("a stored ending is read back from its records, which must agree",
-             "if endings.any(|other| other != ending) {", "if false {"),
+             "disposal_step::agreed(&endings)", "disposal_step::agreed(&endings[..1])"),
             ("a released loss needs the stored record of a declared loss",
              "| DisposalEnd::Unborn => Err(malformed_disposal()),",
              "| DisposalEnd::Unborn => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),"),

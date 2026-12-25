@@ -1,0 +1,286 @@
+{
+  "summary": "What the disposal of a database writes down as its end. A receipt names only the end whose keys are proved gone, and lasts as long as every lease that was read with it. A receipt that stands changes neither its end nor shortens its deadline. Premises: the proof of the retired keys and the leases are read before the receipt is written, and the receipt is replaced by its tag.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/reclaim-ledger/src/collection/ending.rs"
+  ],
+  "required_functions": {
+    "proof::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::DisposalEnd::is": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::Completion::over": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::laws::a_dropped_log_has_no_receipt_without_its_proof": "verification/verus/disposal_step/laws.rs",
+    "proof::laws::a_recorded_segment_needs_its_proof": "verification/verus/disposal_step/laws.rs",
+    "proof::laws::a_receipt_is_never_shortened": "verification/verus/disposal_step/laws.rs",
+    "proof::laws::no_lease_outlasts_the_receipt": "verification/verus/disposal_step/laws.rs",
+    "proof::laws::an_unconfirmed_key_keeps_the_receipt_away": "verification/verus/disposal_step/laws.rs",
+    "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs"
+  },
+  "controls": {
+    "a_loss_names_a_dropped_log": {
+      "defect": "A fork that never sealed its birth gives up no log.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "            Self::Dropped { end } | Self::UnsealedFork { end } => Some(end),\n            Self::Unborn | Self::DeclaredLoss => None,",
+          "replace": "            Self::Dropped { end } => Some(end),\n            Self::UnsealedFork { .. } | Self::Unborn | Self::DeclaredLoss => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "log_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_drops_at_different_ends_are_one": {
+      "defect": "Two drops of one database at different ends count as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "(Self::Dropped { end: a }, Self::Dropped { end: b }) => a == b,",
+          "replace": "(Self::Dropped { .. }, Self::Dropped { .. }) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_that_disagree_are_not_refused": {
+      "defect": "Two records that name different ends are taken for the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if !endings[i].is(one) { return Err(Disagree); }",
+          "replace": "if !endings[i].is(one) { return Ok(Some(one)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "agreed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proof_of_another_end_counts": {
+      "defect": "The keys of a log are called gone by the proof of another end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if self.end == end { Some(self.until) } else { None }",
+          "replace": "if self.end >= end { Some(self.until) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_key_does_not_wait": {
+      "defect": "A receipt is joined while a segment key waits for its confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "        if pending { return None; }\n",
+          "replace": "        let _ = pending;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_outlasts_the_receipt": {
+      "defect": "A receipt ends before a lease that was read with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(last) if last > self.until => last,",
+          "replace": "Some(last) if last < self.until => last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_of_another_end_is_raised": {
+      "defect": "A receipt that names another end is overwritten.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "        if held.end != self.end { return Receipt::Conflict; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_is_shortened": {
+      "defect": "A later write with an earlier deadline replaces the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if self.until <= held.until { Receipt::Stands } else { Receipt::Raise(self) }",
+          "replace": "if self.until == held.until { Receipt::Stands } else { Receipt::Raise(self) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_is_completed_like_a_drop": {
+      "defect": "A declared loss gets a receipt from here, at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "        DisposalEnd::Unborn => 0,\n        DisposalEnd::DeclaredLoss => return None,",
+          "replace": "        DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unborn_database_with_a_segment_needs_no_proof": {
+      "defect": "An unborn database gets its receipt though a segment of it is on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "        if unjournalled { return Completion { end: 0, until: i64::MIN }.joined(pending, leases); }",
+          "replace": "        let _ = unjournalled;\n        return Completion { end: 0, until: i64::MIN }.joined(pending, leases);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_takes_the_proof_of_another_end": {
+      "defect": "A dropped log gets its receipt from the proof of another end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "    if gone.at(end).is_none() { return None; }\n",
+          "replace": "    let _ = end;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_takes_every_receipt": {
+      "defect": "A write that found another end counts as done.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "        Receipt::Conflict => None,",
+          "replace": "        Receipt::Conflict => Some(asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "a_receipt_is_never_shortened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seal_forgets_what_was_prepared": {
+      "defect": "The seal names a deadline without its lease.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "    a_receipt_is_never_shortened(sealed, Some(prepared))\n",
+          "replace": "    let _ = sealed;\n    Some(prepared)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "no_lease_outlasts_the_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_log_is_taken_for_an_unborn_one": {
+      "defect": "A dropped log is completed like one that never began.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "completion(DisposalEnd::Dropped { end }, unjournalled, proof",
+          "replace": "completion(DisposalEnd::Unborn, unjournalled, proof"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "a_dropped_log_has_no_receipt_without_its_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_on_record_is_passed_over": {
+      "defect": "An unborn database is completed as if no segment were on record.",
+      "mutate": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "find": "completion(DisposalEnd::Unborn, false, None",
+          "replace": "completion(DisposalEnd::Unborn, true, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/disposal_step/laws.rs",
+          "function": "a_recorded_segment_needs_its_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

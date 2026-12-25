@@ -776,19 +776,6 @@ pub struct Tombstone {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DisposalEnd {
-    /// An admitted, checked drop at this final log position.
-    Dropped { end: u64 },
-    /// A checked fork ended at its inherited cut before sealing birth.
-    UnsealedFork { end: u64 },
-    /// A checked unborn fence precludes any local log.
-    Unborn,
-    /// Object collection after a checked loss does not certify its volatile tail.
-    DeclaredLoss,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DisposalAdmission {
     parent: Option<Uuid>,
@@ -800,6 +787,20 @@ struct DisposalAdmission {
 pub struct DisposalSettled {
     pub end: u64,
     pub lease_deadline: rtdb_log::WitnessedDeadline,
+}
+
+impl From<Completion> for DisposalSettled {
+    fn from(made: Completion) -> Self {
+        Self { end: made.end, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(made.until) }
+    }
+}
+
+impl From<DisposalSettled> for Completion {
+    fn from(record: DisposalSettled) -> Self { Self { end: record.end, until: record.lease_deadline.as_micros() } }
+}
+
+impl From<LogKeysRetired> for Completion {
+    fn from(proof: LogKeysRetired) -> Self { Self { end: proof.end, until: proof.lease_deadline.as_micros() } }
 }
 
 impl DisposalSettled {
@@ -838,12 +839,21 @@ pub struct CollectionRecords<'a> {
 }
 
 mod demand_run;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod disposal_step;
+pub use disposal_step::DisposalEnd;
+use disposal_step::{Completion, Receipt};
 mod ending;
 pub use ending::StoredEnding;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod key_leases;
+pub use key_leases::LeaseScope;
+#[cfg(test)]
+use key_leases::MAX_RETIRED_KEY_LEASES;
 mod late_key;
 mod late_writes;
 mod lease_edit_run;
@@ -942,7 +952,7 @@ fn ended_log_deadline(
     whole: Option<LogKeysRetired>,
 ) -> Option<rtdb_log::WitnessedDeadline> {
     if let Some(whole) = whole {
-        return (whole.end == end).then_some(whole.lease_deadline);
+        return Completion::from(whole).at(end).map(rtdb_log::WitnessedDeadline::from_micros);
     }
     frontier::terminal(
         terminal.as_u128(), end, retirements, |id| id.as_u128(), rtdb_log::WitnessedDeadline::as_micros,
@@ -2509,30 +2519,20 @@ impl<'a> CollectionRecords<'a> {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
-            match &observed {
-                None => {
-                    let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_disposal())?;
-                    if matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)) {
-                        return Ok(());
-                    }
-                }
-                Some((bytes, tag)) => {
-                    let current: DisposalSettled = serde_json::from_slice(bytes).map_err(|_| malformed_disposal())?;
-                    if current.end != record.end {
-                        return Err(malformed_disposal());
-                    }
-                    if current.lease_deadline >= record.lease_deadline {
-                        return Ok(());
-                    }
-                    let next = DisposalSettled {
-                        end: current.end,
-                        lease_deadline: current.lease_deadline.max(record.lease_deadline),
-                    };
-                    let encoded = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
-                    if matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)) {
-                        return Ok(());
-                    }
-                }
+            let current = observed.as_ref().map(|(bytes, _)| serde_json::from_slice::<DisposalSettled>(bytes)).transpose()
+                .map_err(|_| malformed_disposal())?;
+            let next = match Completion::from(record).over(current.map(Completion::from)) {
+                Receipt::Create => record,
+                Receipt::Raise(next) => next.into(),
+                Receipt::Stands => return Ok(()),
+                Receipt::Conflict => return Err(malformed_disposal()),
+            };
+            let bytes = serde_json::to_vec(&next).map(Bytes::from).map_err(|_| malformed_disposal())?;
+            let written = match &observed {
+                None => matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),
+                Some((_, tag)) => matches!(self.store.replace(&key, tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if written { return Ok(()); }
             }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
@@ -2543,28 +2543,14 @@ impl<'a> CollectionRecords<'a> {
     /// Retries are idempotent and monotonically advance `lease_deadline` if `RetiredKeyLeases` grew between passes.
     pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone) -> Result<bool> {
         let database = tombstone.database;
-        let end = match tombstone.ending() {
-            DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
-            DisposalEnd::Unborn => 0,
-            DisposalEnd::DeclaredLoss => return Ok(false),
-        };
         let whole = self.log_keys_retired(database).await?;
         let retirements = self.segment_retirements(database).await?;
         let key_leases = self.retired_key_leases(database).await?;
-        if !key_leases.pending_segments.is_empty() {
-            return Ok(false);
-        }
-        // An attempt that never bore its database has no log. Every other ending waits until its keys are proven gone.
-        let mut lease_deadline = if tombstone.ending() == DisposalEnd::Unborn && retirements.is_empty() {
-            rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
-        } else {
-            let Some(deadline) = whole.filter(|proof| proof.end == end).map(|proof| proof.lease_deadline) else { return Ok(false) };
-            deadline
-        };
-        if let Some(max_key_lease) = key_leases.max_deadline() {
-            lease_deadline = lease_deadline.max(max_key_lease);
-        }
-        self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await?;
+        let Some(made) = disposal_step::completion(
+            tombstone.ending(), retirements.is_empty(), whole.map(Completion::from), !key_leases.pending_segments.is_empty(),
+            key_leases.last_micros(),
+        ) else { return Ok(false) };
+        self.write_disposal_ready(database, made.into()).await?;
         Ok(true)
     }
 
@@ -2573,15 +2559,11 @@ impl<'a> CollectionRecords<'a> {
     pub async fn prepare_declared_loss_completion(
         &self, database: Uuid, end: u64, log_deadline: rtdb_log::WitnessedDeadline,
     ) -> Result<()> {
-        let mut lease_deadline = log_deadline;
         let leases = self.retired_key_leases(database).await?;
-        if !leases.pending_segments.is_empty() {
-            return Err(rtdb_log::log_error(Refusal::Busy));
-        }
-        if let Some(max_key_lease) = leases.max_deadline() {
-            lease_deadline = lease_deadline.max(max_key_lease);
-        }
-        self.write_disposal_ready(database, DisposalSettled { end, lease_deadline }).await
+        let made = Completion { end, until: log_deadline.as_micros() }
+            .joined(!leases.pending_segments.is_empty(), leases.last_micros())
+            .ok_or_else(|| rtdb_log::log_error(Refusal::Busy))?;
+        self.write_disposal_ready(database, made.into()).await
     }
 
     /// Raise permanent Ready before consuming the exact row that supplied the maximum.
@@ -2594,11 +2576,9 @@ impl<'a> CollectionRecords<'a> {
             backoff.wait().await;
             let (row, tag) = self.tagged_lease_row(&key).await?;
             let LeaseRow::Open(leases) = row else { return Ok(true) };
-            if !leases.pending_segments.is_empty() {
-                return Ok(false);
-            }
-            let lease_deadline = leases.max_deadline().unwrap_or(record.lease_deadline).max(record.lease_deadline);
-            self.write_disposal_ready(database, DisposalSettled { end: record.end, lease_deadline }).await?;
+            let joined = Completion::from(record).joined(!leases.pending_segments.is_empty(), leases.last_micros());
+            let Some(made) = joined else { return Ok(false) };
+            self.write_disposal_ready(database, made.into()).await?;
             if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {
                 return Ok(true);
             }
@@ -2722,7 +2702,6 @@ impl<'a> CollectionRecords<'a> {
     }
 }
 
-const MAX_RETIRED_KEY_LEASES: usize = 64;
 /// Contended navigation or custody records defer to the next pass.
 const MAX_KEY_SWEEP_CAS_ATTEMPTS: usize = 8;
 
@@ -2758,42 +2737,11 @@ pub struct KeySweepCursor {
     pub saw_work: bool,
 }
 
-/// Which erases a punctured or retired upload, image, or payload keyring can still affect until its `L_KEY` lease lapses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum LeaseScope {
-    /// A retired upload whose claim carried `projected` (clean for erases at or below `projected`,
-    /// holds erases reflected strictly above `projected`; `0` holds every erase).
-    OrphanProjected { projected: u64 },
-    /// A retired catalog/root record at `at` (holds erases whose oldest kept root bound is at or above `at`).
-    RetirementAt { at: u64 },
-    /// An erase-job, unprojected upload, final-retirement, or staged-payload keyring whose lease holds every erase.
-    Unbounded,
-}
+/// One key lease of a database, with the keeper's witnessed deadline.
+pub type RetiredKeyLease = key_leases::Lease<rtdb_log::WitnessedDeadline>;
 
-impl LeaseScope {
-    /// A destructive use without a projection must hold every erase.
-    pub fn covering(scopes: &[Self]) -> &[Self] {
-        if scopes.is_empty() { &[Self::Unbounded] } else { scopes }
-    }
-}
-
-/// One witnessed `L_KEY` lease deadline recorded when an upload, image, or staged-payload keyring is punctured or retired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RetiredKeyLease {
-    pub scope: LeaseScope,
-    pub lease_deadline: rtdb_log::WitnessedDeadline,
-}
-
-impl RetiredKeyLease {
-    pub fn holds_erase(self, reflected_at: u64, bound: u64) -> bool {
-        match self.scope {
-            LeaseScope::Unbounded => true,
-            LeaseScope::OrphanProjected { projected } => projected == 0 || projected < reflected_at,
-            LeaseScope::RetirementAt { at } => at <= bound,
-        }
-    }
+fn is_past(now: rtdb_log::Witnessed) -> impl Fn(rtdb_log::WitnessedDeadline) -> bool {
+    move |until| until.judge(now) == rtdb_log::DeadlineVerdict::Past
 }
 
 /// Bounded monotone set of retired key-lease deadlines for one database (`collection/retired-key-leases/<db>`).
@@ -2842,47 +2790,23 @@ impl RetiredKeyLeases {
     }
 
     pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {
-        let mut by_scope: BTreeMap<LeaseScope, rtdb_log::WitnessedDeadline> = BTreeMap::new();
-        for entry in self.entries.iter().copied() {
-            if now.is_some_and(|now| entry.lease_deadline.judge(now) == rtdb_log::DeadlineVerdict::Past) {
-                continue;
-            }
-            by_scope.entry(entry.scope)
-                .and_modify(|held| *held = (*held).max(entry.lease_deadline))
-                .or_insert(entry.lease_deadline);
-        }
-        for entry in incoming.iter().copied() {
-            by_scope.entry(entry.scope)
-                .and_modify(|held| *held = (*held).max(entry.lease_deadline))
-                .or_insert(entry.lease_deadline);
-        }
-        if by_scope.len() > MAX_RETIRED_KEY_LEASES {
-            if let Some(max_deadline) = by_scope.values().copied().max() {
-                by_scope.clear();
-                by_scope.insert(LeaseScope::Unbounded, max_deadline);
-            }
-        }
-        self.entries = by_scope.into_iter()
-            .map(|(scope, lease_deadline)| RetiredKeyLease { scope, lease_deadline })
-            .collect();
+        self.entries = key_leases::merged(
+            &self.entries, incoming, |until| now.is_some_and(|now| is_past(now)(until)), rtdb_log::WitnessedDeadline::as_micros,
+        );
     }
 
     pub fn max_deadline(&self) -> Option<rtdb_log::WitnessedDeadline> {
-        self.entries.iter().map(|entry| entry.lease_deadline).max()
+        key_leases::latest(&self.entries, rtdb_log::WitnessedDeadline::as_micros)
     }
 
+    fn last_micros(&self) -> Option<i64> { self.max_deadline().map(rtdb_log::WitnessedDeadline::as_micros) }
+
     pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: rtdb_log::Witnessed) -> bool {
-        !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
-            entry.holds_erase(reflected_at, bound)
-                && entry.lease_deadline.judge(now) != rtdb_log::DeadlineVerdict::Past
-        })
+        key_leases::erase_waits(!self.pending_segments.is_empty(), &self.entries, reflected_at, bound, is_past(now))
     }
 
     pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
-        !self.pending_segments.is_empty() || self.entries.iter().any(|entry| {
-            entry.scope == LeaseScope::Unbounded
-                && entry.lease_deadline.judge(now) != rtdb_log::DeadlineVerdict::Past
-        })
+        key_leases::every_erase_waits(!self.pending_segments.is_empty(), &self.entries, is_past(now))
     }
 }
 

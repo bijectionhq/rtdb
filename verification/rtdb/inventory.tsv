@@ -13620,3 +13620,23 @@ verification/verus/cover_step/laws.rs	-	verus	keep	r-w1-core	who runs the erase 
 verification/verus/cover_step/laws.rs	cover_step	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
 verification/verus/cover_step/proof.rs	-	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
 verification/verus/cover_step/proof.rs	cover_step	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
+rust/crates/reclaim-ledger/src/collection/key_leases.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+rust/crates/reclaim-ledger/src/collection.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+rust/crates/erasure/src/passes/erasure/images.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+rust/crates/erasure/src/passes/erasure/frames.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+rust/crates/erasure/src/passes/collection/history_floor.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/area.json	-	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/area.json	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/laws.rs	-	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/laws.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/proof.rs	-	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+verification/verus/key_leases/proof.rs	key_leases	verus	keep	r-w1-core	KEY-LEASES-1..5: no erase is done while a process can still hold a key that reads what it erased	design	active
+rust/crates/reclaim-ledger/src/collection/disposal_step.rs	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+rust/crates/reclaim-ledger/src/collection.rs	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+rust/crates/reclaim-ledger/src/collection/ending.rs	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/area.json	-	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/area.json	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/laws.rs	-	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/laws.rs	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/proof.rs	-	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active
+verification/verus/disposal_step/proof.rs	disposal_step	verus	keep	r-w1-core	DISPOSAL-RECEIPT-1..6: a receipt names only the end whose keys are proved gone, and lasts as long as each lease	design	active

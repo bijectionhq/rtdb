@@ -1,0 +1,186 @@
+//! What the disposal of a database may write down as its end: at which position the log ended, that its keys are gone, and
+//! until when a lease on one of them can run. Verus area `disposal_step`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "snake_case"))]
+pub enum DisposalEnd {
+    /// An admitted, checked drop at this final log position.
+    Dropped { end: u64 },
+    /// A checked fork ended at its inherited cut before sealing birth.
+    UnsealedFork { end: u64 },
+    /// A checked unborn fence precludes any local log.
+    Unborn,
+    /// Object collection after a checked loss does not certify its volatile tail.
+    DeclaredLoss,
+}
+
+/// The keys of a log that ended at `end` are gone, and every lease on one ends by `until`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Completion {
+    pub(super) end: u64,
+    /// In microseconds.
+    pub(super) until: i64,
+}
+
+/// What a write of the receipt does with the one that stands.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Receipt {
+    Create,
+    Raise(Completion),
+    /// The receipt that stands says it already.
+    Stands,
+    /// It names another end of the same log.
+    Conflict,
+}
+
+/// Two records of one database name different ends.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Disagree;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `held` is no earlier than `leases`, where there are any.
+pub(super) open spec fn outlasts(held: Completion, leases: Option<i64>) -> bool {
+    leases matches Some(last) ==> last <= held.until
+}
+
+/// The position that a receipt names for `ending`. An unborn database ended before its first one.
+pub(super) open spec fn end_of(ending: DisposalEnd) -> u64 {
+    match ending {
+        DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
+        DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => 0,
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DisposalEnd {
+    /// The last position of a local log that was dropped. An unborn database has no log, and a loss does not say where its log ended.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out matches Some(at) ==> self == (DisposalEnd::Dropped { end: at }) || self == (DisposalEnd::UnsealedFork { end: at }),
+            out is None <==> self is Unborn || self is DeclaredLoss,
+    ))]
+    pub(super) fn log_end(self) -> Option<u64> {
+        match self {
+            Self::Dropped { end } | Self::UnsealedFork { end } => Some(end),
+            Self::Unborn | Self::DeclaredLoss => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> self == other))]
+    fn is(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Dropped { end: a }, Self::Dropped { end: b }) => a == b,
+            (Self::UnsealedFork { end: a }, Self::UnsealedFork { end: b }) => a == b,
+            (Self::Unborn, Self::Unborn) | (Self::DeclaredLoss, Self::DeclaredLoss) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The one ending that all records of a database name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Ok(None) ==> endings@.len() == 0,
+        out matches Ok(Some(one)) ==> endings@.len() > 0 && forall|i: int| 0 <= i < endings@.len() ==> #[trigger] endings@[i] == one,
+        out is Err ==> exists|i: int| 0 < i < endings@.len() && #[trigger] endings@[i] != endings@[0],
+))]
+pub(super) fn agreed(endings: &[DisposalEnd]) -> Result<Option<DisposalEnd>, Disagree> {
+    if endings.is_empty() { return Ok(None); }
+    let one = endings[0];
+    let mut i: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= i <= endings@.len(), one == endings@[0],
+            forall|k: int| 0 <= k < i ==> #[trigger] endings@[k] == one,
+        decreases endings@.len() - i,
+    ))]
+    while i < endings.len() {
+        if !endings[i].is(one) { return Err(Disagree); }
+        i += 1;
+    }
+    Ok(Some(one))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Completion {
+    /// The deadline, where the proof is one of the log that ended at `end`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out matches Some(until) ==> self == (Completion { end, until }), out is None <==> self.end != end,
+    ))]
+    pub(super) fn at(self, end: u64) -> Option<i64> {
+        if self.end == end { Some(self.until) } else { None }
+    }
+
+    /// The same end, once the key leases of the database are over too. None while a segment key waits for its confirmation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> pending,
+            out matches Some(next) ==> next.end == self.end && self.until <= next.until && outlasts(next, leases)
+                && (next.until == self.until || leases == Some(next.until)),
+    ))]
+    pub(super) fn joined(self, pending: bool, leases: Option<i64>) -> Option<Self> {
+        if pending { return None; }
+        let until = match leases {
+            Some(last) if last > self.until => last,
+            _ => self.until,
+        };
+        Some(Self { end: self.end, until })
+    }
+
+    /// What becomes of the receipt `current` when this one is to be written. Its end never changes and its deadline never falls.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Create <==> current is None,
+            out is Conflict <==> (current matches Some(held) && held.end != self.end),
+            out is Stands ==> (current matches Some(held) && self.until <= held.until),
+            out matches Receipt::Raise(next) ==> next == self && (current matches Some(held) && held.until < next.until),
+    ))]
+    pub(super) fn over(self, current: Option<Self>) -> Receipt {
+        let Some(held) = current else { return Receipt::Create };
+        if held.end != self.end { return Receipt::Conflict; }
+        if self.until <= held.until { Receipt::Stands } else { Receipt::Raise(self) }
+    }
+}
+
+/// The receipt that the disposal of a database may write, or none yet. `proof` says that no key of its log is left, and
+/// `unjournalled` that no segment of it was ever recorded. An attempt that never bore its database has no log; every other
+/// ending waits for the proof of exactly its own end. A declared loss is completed from its checked end and never here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(made) ==> {
+            &&& !pending
+            &&& !(ending is DeclaredLoss)
+            &&& made.end == end_of(ending)
+            &&& (ending is Unborn && unjournalled) || (proof matches Some(gone) && gone.end == made.end && gone.until <= made.until)
+            &&& outlasts(made, leases)
+        },
+        !pending && ending is Unborn && unjournalled ==> out is Some,
+))]
+pub(super) fn completion(
+    ending: DisposalEnd, unjournalled: bool, proof: Option<Completion>, pending: bool, leases: Option<i64>,
+) -> Option<Completion> {
+    if let DisposalEnd::Unborn = ending {
+        if unjournalled { return Completion { end: 0, until: i64::MIN }.joined(pending, leases); }
+    }
+    let end = match ending {
+        DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
+        DisposalEnd::Unborn => 0,
+        DisposalEnd::DeclaredLoss => return None,
+    };
+    let Some(gone) = proof else { return None };
+    if gone.at(end).is_none() { return None; }
+    gone.joined(pending, leases)
+}
