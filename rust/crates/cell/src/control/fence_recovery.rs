@@ -155,7 +155,8 @@ impl ControlPlane {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET);
         let answer = async {
             let outcome = self.rebuild_fence_registers(&identity, budget).await?;
-            let page = self.fence_census().page(identity.rebuild, None, limit).await?;
+            // The lineage is published from here on, whatever stops the page.
+            let page = self.fence_census().page(identity.rebuild, None, limit).await.map_err(MayStand::behind)?;
             Ok::<_, Anomaly>((outcome, page))
         }.await;
         self.release_fence_operator(&permit, answer).await
@@ -247,7 +248,8 @@ impl ControlPlane {
             match settled {
                 UnbornSettlement::Born { writer_epoch } => {
                     let (frozen, fence) = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
-                    return census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await;
+                    // The member is suspended from here on.
+                    return Ok(census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await.map_err(MayStand::behind)?);
                 }
                 UnbornSettlement::Ended(_) if ordered => {
                     return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
@@ -256,7 +258,8 @@ impl ControlPlane {
                 UnbornSettlement::Retired => MemberOutcome::RetiredUnborn,
             }
         };
-        census.settle_disposal(rebuild, database, outcome.receipt(caller_label, now)).await
+        // The member is gone, by this call or before it.
+        Ok(census.settle_disposal(rebuild, database, outcome.receipt(caller_label, now)).await.map_err(MayStand::behind)?)
     }
 
     /// Suspends a born member at the writer epoch its head has now, and answers the frozen epoch and the fence. A wake that moves

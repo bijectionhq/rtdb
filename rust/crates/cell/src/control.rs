@@ -28,7 +28,7 @@ use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_trust::capability::PoolCeiling;
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
+use rtdb_value::{error::{Anomaly, Kind, MayStand, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -794,7 +794,8 @@ impl ControlPlane {
     /// "What a revocation stops" in `dev/architecture/trust.md`.
     pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
         let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
-        self.carry_terminal_revocations().await?;
+        // The revocation stands from here on, whatever stops the carry.
+        self.carry_terminal_revocations().await.map_err(MayStand::behind)?;
         Ok(row.revocation_id())
     }
 
