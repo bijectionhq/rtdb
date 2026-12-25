@@ -405,3 +405,20 @@ fn a_result_that_is_the_whole_earth_is_refused_by_name() {
     let holed = realize(json!({"kind":"difference","left":value(halves),"right":value(square(10., 10.))}), 1.0, "nearest");
     assert_eq!(holed["value"]["value"]["type"], json!("Polygon"), "{holed}");
 }
+
+/// A part of a difference that is narrower than the rounding is left out, and the deviation says so. A caller who allows none
+/// gets a refusal.
+#[test]
+fn a_part_that_rounds_to_nothing_counts_in_the_deviation() {
+    // The cut at 12.999999999999998 leaves of the thin triangle a tip whose two corners there round to one position.
+    let left = json!({"type":"MultiPolygon","coordinates":[
+        square_of(0., 0., 1.)["coordinates"],
+        [[[10.,0.9999999999999998],[13.,1.],[10.,1.],[10.,0.9999999999999998]]]]});
+    let right = json!({"type":"Polygon","coordinates":[[[9.,0.],[12.999999999999998,0.],[12.999999999999998,2.],[9.,2.],[9.,0.]]]});
+    let term = json!({"kind":"difference","left":value(left),"right":value(right)});
+    let answer = realize_in(planar(), term.clone(), 1.0, "nearest");
+    assert_eq!(answer["value"]["value"]["type"], json!("Polygon"), "{answer}");
+    assert!(answer["value"]["deviation_m"].as_f64().is_some_and(|d| d > 0.0 && d < 1e-12), "{answer}");
+    let strict = realize_in(planar(), term, 0.0, "nearest");
+    assert!(strict.get("refusal").is_some(), "{strict}");
+}

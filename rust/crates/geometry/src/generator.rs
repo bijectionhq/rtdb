@@ -515,7 +515,9 @@ fn sep(space: &GeometrySpace, left: &Term, right: &Term, work: &mut GeometryWork
 
 /// A realized term: its admitted value (in the large tier until the reply
 /// admits it at the request's), the Hausdorff bound it meets, the sides it
-/// holds (both when exact; `nearest` always) and what it created.
+/// holds (both when exact; `nearest` always) and what it created. An overlay
+/// leaves out a part that rounds to nothing, and its bound is then at least
+/// that part's width.
 struct Realized {
     geometry: crate::Geometry,
     deviation_m: f64,
@@ -599,6 +601,7 @@ fn boundary(space: &GeometrySpace, geometry: &crate::Geometry, work: &mut Geomet
                 }
                 if key(piece.start) == key(piece.end) {
                     created.collapsed |= piece.rounding_error_m > 0.0;
+                    rounding = rounding.max(2.0 * piece.rounding_error_m);
                     return Ok(false);
                 }
                 rounding = rounding.max(piece.rounding_error_m);

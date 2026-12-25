@@ -195,8 +195,11 @@ fn end(frame: &CoordinateFrame, cut: &(Point, Option<Pos>), work: &mut GeometryW
     }
 }
 
-/// The overlay of two admitted values in `space`: its value, the largest
-/// rounding of a coordinate it keeps, in metres, and what it created.
+/// The overlay of two admitted values in `space`: its value, a bound in
+/// metres on what rounding changed, and what it created. The bound is the
+/// largest rounding of a coordinate that it keeps, or the greatest width of a
+/// part that rounds to nothing, where that is more. It doesn't say how far
+/// such a part lay from those that are kept.
 pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operation: Overlay, work: &mut GeometryWork) -> Result<(Value, f64, Created), GeometryRefusal> {
     work.scoped(|work| {
         let mut created = Created::default();
@@ -204,6 +207,7 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
         let all = Parts { areas: true, lines: true, points: true };
         let shapes = [Shape::new(frame, &[a], all, work)?, Shape::new(frame, &[b], all, work)?];
         let mut areas: Vec<Piece> = Vec::new();
+        let mut deviation = 0.0_f64;
         // Whether an operand's edge lies within the result's area.
         let mut covered = false;
         let mut lines: Vec<Piece> = Vec::new();
@@ -263,6 +267,7 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
                     if key(frame, start) == key(frame, finish) {
                         // Distinct exact cuts that round to one vertex.
                         created.collapsed = true;
+                        deviation = deviation.max(start_error_m + end_error_m);
                         continue;
                     }
                     work.allocate(std::mem::size_of::<Piece>())?;
@@ -277,7 +282,6 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
                 }
             }
         }
-        let mut deviation = 0.0_f64;
         let rings = rings(frame, areas, &mut deviation, &mut created.collapsed, work)?;
         let polygons = polygons(space, rings, &mut created.collapsed, work)?;
         if frame.is_geographic() && covered && polygons.is_empty() {
@@ -396,11 +400,19 @@ fn heading(frame: &CoordinateFrame, from: Pos, to: Pos) -> f64 {
 /// vertex with several ways on, a ring takes the sharpest left turn, so
 /// regions meeting at a point stay separate rings. A vertex between two
 /// pieces of one operand edge is dropped (with its rounding); `deviation`
-/// rises to the largest rounding of a vertex kept, and `collapsed` is set when
-/// a piece or ring rounds to nothing.
+/// rises to the largest rounding of a vertex kept and to the width of a piece
+/// or ring that rounds to nothing, for which `collapsed` is set.
 pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64, collapsed: &mut bool, work: &mut GeometryWork) -> Result<Vec<Vec<Pos>>, GeometryRefusal> {
     let count = pieces.len();
-    let pieces: Vec<Piece> = pieces.into_iter().filter(|p| key(frame, p.start) != key(frame, p.end)).collect();
+    let pieces: Vec<Piece> = pieces.into_iter()
+        .filter(|p| {
+            let kept = key(frame, p.start) != key(frame, p.end);
+            if !kept {
+                *deviation = deviation.max(p.start_error_m + p.end_error_m);
+            }
+            kept
+        })
+        .collect();
     *collapsed |= pieces.len() < count;
     work.charge(pieces.len().saturating_mul(4))?;
     work.allocate(pieces.len().saturating_mul(64))?;
@@ -457,9 +469,11 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
         }
         let mut ring = vec![pieces[start].start];
         *deviation = deviation.max(pieces[start].start_error_m);
+        let mut farthest = 0.0_f64;
         let mut i = start;
         loop {
             seen[i] = true;
+            farthest = farthest.max(pieces[i].start_error_m).max(pieces[i].end_error_m);
             let j = next[i];
             if j == start || pieces[j].origin != pieces[i].origin {
                 ring.push(pieces[i].end);
@@ -477,7 +491,9 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
         if ring.len() >= 4 {
             out.push(ring);
         } else {
+            // Its two sides round to one, each by at most this.
             *collapsed = true;
+            *deviation = deviation.max(2.0 * farthest);
         }
     }
     Ok(out)
