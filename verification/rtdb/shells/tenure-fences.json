@@ -339,7 +339,7 @@
         "rust/crates/typed/src/fence.rs"
       ],
       "require": {
-        "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(actor: FenceActor, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(actor\\.0\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",
+        "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(actor: FenceActor, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(actor\\.digest\\(\\)\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",
         "a lineage name is bounded canonical bytes": "\\(!name\\.is_empty\\(\\) && name\\.len\\(\\) <= Self::MAX_BYTES\\s*&& name\\.bytes\\(\\)\\.all\\(\\|byte\\| byte\\.is_ascii_alphanumeric\\(\\) \\|\\| matches!\\(byte, b'\\.' \\| b'_' \\| b'-'\\)\\)\\)"
       }
     },

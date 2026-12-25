@@ -13668,3 +13668,21 @@ verification/verus/seam_cuts/laws.rs	-	verus	keep	r-w4-query	A ring that is read
 verification/verus/seam_cuts/laws.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 verification/verus/seam_cuts/proof.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 verification/verus/seam_cuts/proof.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/value/src/lex.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/byte_order_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/text_order.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/timestamp.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/coord/line.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/coord/cut.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/id/table.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/unit_digest/stored.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/comparison.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/value/src/lookup.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/index/src/section/key.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/index/src/section/key_order.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+verification/verus/section_order/area.json	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+verification/verus/section_order/laws.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+verification/verus/section_order/proof.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/fold-persisted/src/history/text_epochs.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	inferred	active
+rust/crates/fold-persisted/src/sections/text_erase.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	inferred	active

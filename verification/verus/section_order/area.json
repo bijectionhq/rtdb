@@ -1,0 +1,73 @@
+{
+  "summary": "The order of the names of index sections: by table, then by the identity of the projection, then by generation. It is proved lawful, and two names tie exactly where all three agree. So the ordered maps of the text statistics and of what an erase carries find what is held of a projection, and nothing of another one.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/text_epochs.rs",
+    "rust/crates/fold-persisted/src/sections/text_erase.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
+    "proof::key_order::two_sections": "rust/crates/index/src/section/key_order.rs",
+    "proof::key_order::sections_are_ordered": "rust/crates/index/src/section/key_order.rs",
+    "proof::key_order::SectionKey::eq": "rust/crates/index/src/section/key_order.rs",
+    "proof::key_order::SectionKey::partial_cmp": "rust/crates/index/src/section/key_order.rs",
+    "proof::key_order::SectionKey::cmp": "rust/crates/index/src/section/key_order.rs",
+    "proof::laws::one_section_is_found_and_no_other": "verification/verus/section_order/laws.rs",
+    "proof::laws::addresses_of_places_are_ordered": "verification/verus/section_order/laws.rs"
+  },
+  "controls": {
+    "two_generations_are_one": {
+      "defect": "Two generations of one projection compare as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "Ordering::Equal => self.generation.cmp(&other.generation),",
+          "replace": "Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_projections_are_one": {
+      "defect": "A section is its table and its generation alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "match self.identity.cmp(&other.identity) {",
+          "replace": "match Ordering::Equal {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_section_is_another_one": {
+      "defect": "A section equals every other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "fn eq(&self, other: &Self) -> bool { self.same(other) }",
+          "replace": "fn eq(&self, other: &Self) -> bool { let _ = other; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

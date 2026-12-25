@@ -1,6 +1,6 @@
 //! The name of an index section.
 //!
-//! `verification/verus/answer_footprint` mounts this file.
+//! `verification/verus/answer_footprint` mounts this file. The order of the names is in `key_order`.
 
 #![allow(unexpected_cfgs)]
 
@@ -12,7 +12,8 @@ use vstd::prelude::*;
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
 /// ([`crate::projection::Projection::identity`]) and the generation of the table the entries were
 /// derived under, so a table dropped and defined anew starts with no entry.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the names alone.")]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Hash, serde::Serialize, serde::Deserialize))]
 pub struct SectionKey {
     pub table: TableRef,
     pub identity: [u8; 32],

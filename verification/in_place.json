@@ -4230,6 +4230,11 @@
         "rtdb_typed::erase::hold_cover::covered": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::open_units::open_in_ledger": "rust/crates/typed/src/erase/open_units.rs",
         "rtdb_typed::erase::open_units::open_units": "rust/crates/typed/src/erase/open_units.rs",
+        "rtdb_typed::fence::actor::FenceActor::cmp": "rust/crates/typed/src/fence/actor.rs",
+        "rtdb_typed::fence::actor::FenceActor::digest": "rust/crates/typed/src/fence/actor.rs",
+        "rtdb_typed::fence::actor::FenceActor::eq": "rust/crates/typed/src/fence/actor.rs",
+        "rtdb_typed::fence::actor::FenceActor::new": "rust/crates/typed/src/fence/actor.rs",
+        "rtdb_typed::fence::actor::FenceActor::partial_cmp": "rust/crates/typed/src/fence/actor.rs",
         "rtdb_typed::fence::issued::issued_form": "rust/crates/typed/src/fence/issued.rs",
         "rtdb_typed::fence::issued::issued_of": "rust/crates/typed/src/fence/issued.rs",
         "rtdb_typed::fence::issued::one_issued": "rust/crates/typed/src/fence/issued.rs",
@@ -4684,6 +4689,16 @@
         "rtdb_typed::ordered_merge::step_parts::parts": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::share": "rust/crates/typed/src/ordered_merge/step_parts.rs",
         "rtdb_typed::ordered_merge::step_parts::unless_empty": "rust/crates/typed/src/ordered_merge/step_parts.rs",
+        "rtdb_typed::owner_counter::address::Address::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Address::eq": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Address::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Key::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Key::eq": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Key::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Tenure::cmp": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Tenure::eq": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Tenure::opened_all": "rust/crates/typed/src/owner_counter/address.rs",
+        "rtdb_typed::owner_counter::address::Tenure::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
         "rtdb_typed::planning::checked::asks": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
@@ -5871,6 +5886,36 @@
           "file": "rust/crates/typed/src/submit/columnar/live_items.rs",
           "find": "_ => return false,",
           "replace": "_ => return true,"
+        },
+        "counters_of_two_windows_are_one": {
+          "function": "rtdb_typed::owner_counter::address::Key::cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "match self.window_end_micros.cmp(&other.window_end_micros) {",
+          "replace": "match Ordering::Equal {"
+        },
+        "counters_of_two_actors_are_one": {
+          "function": "rtdb_typed::owner_counter::address::Address::eq",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "self.tenure == other.tenure && one_actor && self.key == other.key",
+          "replace": "self.tenure == other.tenure && self.key == other.key"
+        },
+        "the_epoch_of_a_tenure_does_not_count": {
+          "function": "rtdb_typed::owner_counter::address::Tenure::cmp",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "Ordering::Equal => self.epoch.cmp(&other.epoch),",
+          "replace": "Ordering::Equal => Ordering::Equal,"
+        },
+        "a_counter_of_an_older_tenure_is_overlooked": {
+          "function": "rtdb_typed::owner_counter::address::Tenure::opened_all",
+          "file": "rust/crates/typed/src/owner_counter/address.rs",
+          "find": "        from && through\n",
+          "replace": "        through\n"
+        },
+        "every_actor_is_one": {
+          "function": "rtdb_typed::fence::actor::FenceActor::cmp",
+          "file": "rust/crates/typed/src/fence/actor.rs",
+          "find": "        self.0.cmp(&other.0)\n",
+          "replace": "        Ordering::Equal\n"
         }
       }
     },

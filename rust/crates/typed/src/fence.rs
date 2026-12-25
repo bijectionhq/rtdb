@@ -11,6 +11,8 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod actor;
 mod authority;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod issued;
@@ -27,6 +29,9 @@ mod reseal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spans;
 use reseal::{Seal, resealed, touches};
+pub use actor::FenceActor;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+pub use actor::actors_are_ordered;
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
 pub use lineage::{FenceLineage, FenceSpan, FenceUpper};
 
@@ -53,18 +58,6 @@ impl FenceIncarnation {
     }
 }
 
-/// The authenticated, stable actor that owns fence lineages and owner counters: the digest `rtdb_auth::Principal::fence_actor` derives
-/// from the proved actor (a key-only chain's `CapabilityKey { cell, first-delegated key }`, or a proved account's
-/// issuer-qualified identity). It never comes from a data-plane request; only the cell operator names one explicitly.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct FenceActor(Digest);
-
-impl FenceActor {
-    pub const fn new(digest: Digest) -> Self { Self(digest) }
-
-    pub const fn digest(self) -> Digest { self.0 }
-}
-
 /// One fence lineage: the canonical digest of an authenticated actor and the lineage name it chose.
 /// Every Cell register, enrollment, drain, stamp mark and folded authority is keyed by this value.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -77,7 +70,7 @@ impl FenceNamespace {
 
         let mut hash = Sha256::new();
         hash.update(b"rtdb/fence-lineage/v1\0");
-        hash.update(actor.0);
+        hash.update(actor.digest());
         hash.update([name.0.len() as u8]);
         hash.update(name.0.as_bytes());
         Self(hash.finalize().into())

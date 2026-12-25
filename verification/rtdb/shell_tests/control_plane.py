@@ -5464,7 +5464,7 @@ class ControlPlaneShellTests(ShellCase):
              "let namespace = request.fence_namespace().ok_or_else(unbound_lineage)?;",
              "let namespace = FenceNamespace(*principal);"),
             ("a lineage namespace binds both the actor and the lineage name",
-             "        hash.update(actor.0);\n", ""),
+             "        hash.update(actor.digest());\n", ""),
             ("a lineage namespace binds both the actor and the lineage name",
              "        hash.update(name.0.as_bytes());\n", ""),
             ("a lineage name is bounded canonical bytes",

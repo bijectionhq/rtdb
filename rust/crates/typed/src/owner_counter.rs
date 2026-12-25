@@ -1,17 +1,13 @@
 //! Commit-local metering for a deciding Store owner.
 
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_value::coord::Version;
 use serde::Serialize;
 
-use crate::{fence::FenceActor, model::MAX_KEY_BYTES};
+use crate::model::MAX_KEY_BYTES;
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct Key {
-    pub window_end_micros: i64,
-    /// An opaque value that the client chooses, such as a random identifier. No erase reaches it, so it must not hold a row
-    /// key, a name or anything else about a person, and no unkeyed hash of one. Nothing checks this.
-    pub scope: Vec<u8>,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod address;
+pub use address::{Address, Key, Tenure};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Add {
@@ -33,22 +29,6 @@ pub const MAX_ACTOR_COUNTERS: usize = 1024;
 /// The longest time that a retry may wait: one hour. A counter whose retry waits can be settled in the same tenure only at its
 /// time, so a delay without a bound would keep it owed for ever.
 pub const MAX_RETRY_DELAY_MICROS: u64 = 3_600_000_000;
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct Tenure {
-    pub database: DatabaseId,
-    pub owner: u32,
-    pub epoch: u64,
-}
-
-/// A counter belongs to the authenticated, stable actor whose adds it holds. An add names no actor, so no caller reaches the
-/// counter of another one.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct Address {
-    pub tenure: Tenure,
-    pub actor: FenceActor,
-    pub key: Key,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Outcome {

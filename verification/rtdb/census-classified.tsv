@@ -2670,6 +2670,8 @@ rust/crates/fold-persisted/src/history/owner_counters.rs	require_owner_counter_r
 rust/crates/fold-persisted/src/history/owner_counters.rs	with_owner_counter_edit	shell	admits the families and folds the edit on a copy
 rust/crates/fold-persisted/src/history/owner_counters.rs	require_through	shell	refuses the version of which `ends_by` says that a line passes it
 rust/crates/fold-persisted/src/history/owner_counters.rs	rewind	shell	rewinds each line and drops the ones that are empty then
+rust/crates/fold-persisted/src/history/owner_counters.rs	index_image	shell	hands what the counter was and is to `renote`, and counts its actor by `take` and `give`
+rust/crates/fold-persisted/src/history/owner_counters.rs	owner_counter_due	shell	asks `opened_all` for the lowest and the highest counter, and reads the first time
 rust/crates/fold-persisted/src/history/placement_values.rs	overlaps	shell	asks `overlaps` of both ranges where both hold a cell
 rust/crates/fold-persisted/src/history/principal_revocations.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/principal_revocations.rs	extend	shell	takes each row on a copy and refuses what `take` does not hold

@@ -30,6 +30,7 @@ mod blocks;
 mod clock;
 pub mod front;
 mod key;
+pub mod key_order;
 pub mod part;
 
 pub use clock::clock_at_valid_boundary;
