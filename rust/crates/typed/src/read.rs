@@ -89,6 +89,8 @@ mod reader_reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 pub mod series;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod walk_ranges;
 mod work;
 
 pub use ended_page::{PageLoss, PageTold, page_told};
@@ -115,6 +117,7 @@ pub use primary::{
 pub use page_cuts::{CursorCut, CursorCuts};
 pub use row_page::RowPage;
 pub(crate) use primary::check_cursor as check_primary_cursor;
+pub(crate) use walk_ranges::owed_ranges;
 pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {

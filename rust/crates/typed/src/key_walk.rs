@@ -182,7 +182,7 @@ pub(crate) fn settled(reverse: bool, frontier: &[u8], key: &[u8]) -> bool {
 
 /// The part of a range the page after the key `cursor` owes.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires cursor@.len() > 0,
+    requires cursor@.len() > 0 || !reverse || again,
     ensures forall|key: Seq<u8>| #[trigger] holds(bytes(out), key)
         == (holds(bytes(range), key) && owed(reverse, cursor@, again, key)),
 ))]

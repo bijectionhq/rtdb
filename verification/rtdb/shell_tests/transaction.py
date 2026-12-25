@@ -5187,7 +5187,7 @@ class TransactionShellTests(ShellCase):
             ("primary Rows seek a bounded window after the storage key",
              "match after_window(more_keys, restricted) {", "match after_window(more_keys, false) {"),
             ("primary Rows seek a bounded window after the storage key",
-             "takes = ranges_after(takes, &frontier);", "let _ = &frontier;"),
+             "takes = owed_ranges(&takes, &frontier, false);", "let _ = &frontier;"),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              "if !restricted { return Err(error); }", "return Err(error);"),
             ("primary Rows seek a bounded window after the storage key",

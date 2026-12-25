@@ -33,7 +33,9 @@ use super::{
     page_bytes::PageBytes,
     page_room::{WalkCount, history_cost},
     page_takes, primary_cmp,
+    walk_ranges::{owed_ranges, page_cut, walks_in_order},
 };
+pub use super::walk_ranges::RowRange;
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
 pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
@@ -289,7 +291,7 @@ impl PrimaryPrefix {
     pub fn next_window<'a>(&self, plan: &PrimaryColumnarPlan<'a>) -> Option<PrimaryColumnarPlan<'a>> {
         let PrefixEnd::Window { frontier, shown, last } = &self.end else { return None };
         Some(PrimaryColumnarPlan {
-            ranges: ranges_after(plan.ranges.clone(), frontier),
+            ranges: owed_ranges(&plan.ranges, frontier, false),
             room: plan.room.saturating_sub(*shown),
             last_shown: last.clone(),
             ..*plan
@@ -401,28 +403,22 @@ impl<'a> PrimaryColumnarPlan<'a> {
         let more = walk.unresolved()?;
         let mask = self.predicate.row_filter()
             .map(|filter| masked(&Page { batch, def: &self.defined.def }, filter, true)).transpose()?;
-        let (last, successor) = match &mask {
-            Some(bits) => {
-                let mut hits = bits.set_indices();
-                let last = hits.by_ref().take(self.room).last();
-                (last, hits.next())
-            }
-            None => (batch.num_rows().min(self.room).checked_sub(1),
-                (batch.num_rows() > self.room).then_some(self.room)),
-        };
-        let output_end = successor.unwrap_or(batch.num_rows());
-        let examined_end = output_end + usize::from(successor.is_some());
-        let last = match last {
+        // One hit past the room is enough to know that the page has a successor.
+        let hits = mask.as_ref().map(|bits| bits.set_indices().take(self.room.saturating_add(1)).collect::<Vec<_>>());
+        let cut = page_cut(hits.as_deref(), batch.num_rows(), self.room);
+        let output_end = cut.successor.unwrap_or(batch.num_rows());
+        let examined_end = output_end + usize::from(cut.successor.is_some());
+        let last = match cut.last {
             Some(last) => Some(self.resume_keyset(batch, last)?),
             None => self.last_shown.clone(),
         };
-        let end = if successor.is_some() {
+        let end = if cut.successor.is_some() {
             PrefixEnd::Page(PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A matching successor requires a page position"))?))
         } else {
             match after_window(more, self.restricted) {
                 AfterWindow::GoesOn => PrefixEnd::Window {
                     frontier: walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?.to_vec(),
-                    shown: mask.as_ref().map_or(output_end, BooleanBuffer::count_set_bits),
+                    shown: cut.shown,
                     last,
                 },
                 AfterWindow::Exhausted | AfterWindow::EndsEarly => {
@@ -446,14 +442,6 @@ impl<'a> PrimaryColumnarPlan<'a> {
     }
 }
 
-/// One disjoint storage range, in the order in which the source must seek it.
-#[derive(Clone)]
-pub struct RowRange {
-    pub place: Option<Vec<u8>>,
-    pub keys: KeyRange,
-    pub reverse: bool,
-}
-
 /// One passive traversal of the planner's disjoint ranges. Only a drained
 /// source advances the range. Unvisited ranges remain unresolved even if empty.
 pub struct PrimaryWalk<'a> {
@@ -469,12 +457,7 @@ pub struct PrimaryWalk<'a> {
 
 impl<'a> PrimaryWalk<'a> {
     pub(crate) fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
-        for (first, second) in ranges.iter().zip(ranges.iter().skip(1)) {
-            let (lo, hi) = if first.reverse { (second, first) } else { (first, second) };
-            if lo.reverse != hi.reverse || !key_walk::disjoint(&lo.keys.1, &hi.keys.0) {
-                return Err(unbounded("Primary ranges overlap or are out of order"));
-            }
-        }
+        if !walks_in_order(ranges) { return Err(unbounded("Primary ranges overlap or are out of order")); }
         Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None, ended: false, too_large: None })
     }
 
@@ -666,23 +649,10 @@ fn ranges(
             place: Some(place.clone()), keys: place_range(predicate, place), reverse,
         }).collect()
     };
-    if let Some((key, valid_start)) = after {
-        for range in &mut ranges {
-            range.keys = key_walk::after(reverse, std::mem::take(&mut range.keys), key, valid_start.is_some());
-        }
-    }
+    if let Some((key, valid_start)) = after { ranges = owed_ranges(&ranges, key, valid_start.is_some()); }
     ranges.retain(|range| key_walk::open(&range.keys.0, &range.keys.1));
     ranges.sort_unstable_by(|left, right| left.keys.0.cmp(&right.keys.0));
     if reverse { ranges.reverse(); }
-    ranges
-}
-
-/// What a page still has to read of `ranges` after a window that ended at `frontier`.
-fn ranges_after(mut ranges: Vec<RowRange>, frontier: &[u8]) -> Vec<RowRange> {
-    for range in &mut ranges {
-        range.keys = key_walk::after(range.reverse, std::mem::take(&mut range.keys), frontier, false);
-    }
-    ranges.retain(|range| key_walk::open(&range.keys.0, &range.keys.1));
     ranges
 }
 
@@ -872,7 +842,7 @@ pub(super) async fn answer<S: SectionSource>(
                 let frontier = frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
                 // The rows that the page did not take are gone, so a page holds one window at a time.
                 budget.release(window_charge.saturating_sub(kept));
-                takes = ranges_after(takes, &frontier);
+                takes = owed_ranges(&takes, &frontier, false);
             }
             AfterWindow::Exhausted | AfterWindow::EndsEarly => break (more_keys, frontier),
         }

@@ -1629,6 +1629,7 @@ The table says what is registered. A run record says what passed.
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 9 | `rust/crates/cell/src/residency/visit_step.rs` |
 | [`wake_run`](../verus/wake_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/acts/wake_run.rs` |
 | [`wake_step`](../verus/wake_step/area.json) | 8 | 4 | `rust/crates/cell/src/lifecycle/wake_step.rs` |
+| [`walk_ranges`](../verus/walk_ranges/area.json) | 7 | 8 | `rust/crates/typed/src/read/walk_ranges.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/byte_order_keys.rs`, `rust/crates/value/src/lex_native.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/typed/src/key_walk.rs` |
 | [`warm_prefix`](../verus/warm_prefix/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
 | [`watch_commands`](../verus/watch_commands/area.json) | 5 | 3 | `rust/crates/adapter-server/src/verbs/watch_step.rs` |
 | [`watch_opening`](../verus/watch_opening/area.json) | 7 | 7 | `rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs` |

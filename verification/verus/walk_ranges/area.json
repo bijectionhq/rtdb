@@ -1,0 +1,157 @@
+{
+  "summary": "The key ranges that a page over rows walks. After a cursor the page still owes each key that it did not show, and no other. A walk takes ranges only where no key lies in two of them. A page shows the first matching rows of a window and ends before the first one that it has no room for.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/typed/src/count_contributors.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::walk_ranges::copied": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::owed_ranges": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::walks_in_order": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::page_cut": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::a_later_range_follows": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::ranges_that_follow_share_no_key": "rust/crates/typed/src/read/walk_ranges.rs",
+    "proof::walk_ranges::no_key_leads_the_empty_one": "rust/crates/typed/src/read/walk_ranges.rs"
+  },
+  "controls": {
+    "the_later_slices_of_the_last_row_are_lost": {
+      "defect": "A page that ended between two valid slices of a row goes on after the row, and its later slices are never shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "copied(&range.keys.1)), cursor, again);",
+          "replace": "copied(&range.keys.1)), cursor, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "owed_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_range_is_forgotten": {
+      "defect": "What a cursor leaves of the first range is not walked, so its rows are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "                out.push(left);",
+          "replace": "                if next > 0 { out.push(left); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "owed_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reverse_walk_starts_again_at_the_empty_key": {
+      "defect": "A walk that descended to the empty key goes on with the whole range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "if cursor.len() > 0 || !range.reverse || again {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "owed_ranges",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "two_ranges_overlap": {
+      "defect": "A walk takes a range that starts inside the one before it, and shows the rows of both twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "disjoint(&earlier.keys.1, &range.keys.0)",
+          "replace": "disjoint(&earlier.keys.1, &range.keys.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "walks_in_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closed_range_hides_an_overlap": {
+      "defect": "A range without a key passes between two ranges that overlap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "let step = fits && open(&range.keys.0, &range.keys.1);",
+          "replace": "let step = fits;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "walks_in_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_cursor_names_the_first_row": {
+      "defect": "The cursor of a page names its first row, so the next page shows the others again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "Some(hits[shown - 1])",
+          "replace": "Some(hits[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_page_goes_on_past_its_successor": {
+      "defect": "The page ends before the last matching row and not before the first one that it has no room for. The rows between are in no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "Some(hits) => Some(hits[room]),",
+          "replace": "Some(hits) => Some(hits[matching - 1]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_loses_its_only_byte": {
+      "defect": "A bound of one byte is copied as the empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "find": "copy.extend_from_slice(bytes);",
+          "replace": "if bytes.len() > 1 { copy.extend_from_slice(bytes); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
