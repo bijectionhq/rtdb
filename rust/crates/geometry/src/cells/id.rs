@@ -45,6 +45,14 @@ pub open spec fn cell(raw: u64) -> bool {
 /// The cell `raw` holds the id `other`.
 pub open spec fn over(raw: u64, other: u64) -> bool { raw - (low(raw) - 1) <= other <= raw + (low(raw) - 1) }
 
+/// Two cells of one level, `a` before `b`, with no id in common.
+pub open spec fn before(a: u64, b: u64) -> bool { low(a) == low(b) && a + low(a) <= b - low(b) }
+
+/// The cell `child` is one level finer than `raw` and lies in it.
+pub open spec fn quarter_of(raw: u64, child: u64) -> bool {
+    low(raw) == 4 * low(child) && raw - low(raw) <= child - low(child) && child + low(child) <= raw + low(raw)
+}
+
 pub proof fn lowest(raw: u64)
     requires cell(raw),
     ensures
@@ -187,6 +195,7 @@ impl CellId {
     /// The six face cells, in id order. Each leaf is under one of them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|k: int| 0 <= k < 6 ==> cell((#[trigger] out@[k]).id()),
+        forall|k: int, m: int| 0 <= k < m < 6 ==> before((#[trigger] out@[k]).id(), (#[trigger] out@[m]).id()),
         forall|leaf: u64| leaf & 1 == 1 && leaf < 0x0300_0000_0000_0000
             ==> exists|k: int| 0 <= k < 6 && over((#[trigger] out@[k]).id(), leaf),
     ))]
@@ -210,6 +219,12 @@ impl CellId {
             assert(faces@[3].id() == 7 * bit && faces@[4].id() == 9 * bit && faces@[5].id() == 11 * bit);
             assert(cell(faces@[0].id()) && cell(faces@[1].id()) && cell(faces@[2].id()));
             assert(cell(faces@[3].id()) && cell(faces@[4].id()) && cell(faces@[5].id()));
+            assert forall|k: int| 0 <= k < 6 implies (#[trigger] faces@[k]).id() == (2 * k + 1) * bit && low(faces@[k].id()) == bit by {
+                if k == 0 {} else if k == 1 {} else if k == 2 {} else if k == 3 {} else if k == 4 {} else {}
+            }
+            assert forall|k: int, m: int| 0 <= k < m < 6 implies before((#[trigger] faces@[k]).id(), (#[trigger] faces@[m]).id()) by {
+                assert((2 * k + 1) * bit + bit <= (2 * m + 1) * bit - bit) by (nonlinear_arith) requires k + 1 <= m, bit > 0;
+            }
             assert forall|leaf: u64| leaf & 1 == 1 && leaf < 0x0300_0000_0000_0000
                 implies exists|k: int| 0 <= k < 6 && over((#[trigger] faces@[k]).id(), leaf) by {
                 // The ids between two faces are even.
@@ -293,6 +308,8 @@ impl CellId {
             out is None ==> low(self.id()) == 1,
             out matches Some(four) ==> {
                 &&& forall|k: int| 0 <= k < 4 ==> cell((#[trigger] four@[k]).id()) && over(self.id(), four@[k].id())
+                        && quarter_of(self.id(), four@[k].id())
+                &&& forall|k: int, m: int| 0 <= k < m < 4 ==> before((#[trigger] four@[k]).id(), (#[trigger] four@[m]).id())
                 &&& forall|leaf: u64| #[trigger] over(self.id(), leaf) && leaf & 1 == 1
                     ==> over(four@[0].id(), leaf) || over(four@[1].id(), leaf) || over(four@[2].id(), leaf) || over(four@[3].id(), leaf)
             },

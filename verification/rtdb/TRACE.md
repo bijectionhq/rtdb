@@ -893,7 +893,7 @@ The table says what is registered. A run record says what passed.
 | [`bound_fit`](../verus/bound_fit/area.json) | 4 | 7 | `rust/crates/fold-core/src/erasure/bound_step.rs` |
 | [`bound_reach`](../verus/bound_reach/area.json) | 4 | 5 | `rust/crates/plan/src/bound_reach.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
-| [`box_sides`](../verus/box_sides/area.json) | 5 | 5 | `rust/crates/geometry/src/predicates/box_sides.rs` |
+| [`box_sides`](../verus/box_sides/area.json) | 5 | 6 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/box_sides.rs`, `rust/crates/geometry/src/predicates/places.rs` |
 | [`box_tree`](../verus/box_tree/area.json) | 104 | 71 | `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`branch_pieces`](../verus/branch_pieces/area.json) | 2 | 4 | `rust/crates/eval/src/pieces.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |
@@ -920,7 +920,7 @@ The table says what is registered. A run record says what passed.
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |
 | [`ceiling_stride`](../verus/ceiling_stride/area.json) | 3 | 3 | `rust/crates/log/src/version_ceiling/stride.rs` |
 | [`cell_call_access`](../verus/cell_call_access/area.json) | 21 | 17 | `rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-server/src/cell/service/call_step.rs` |
-| [`cell_curve`](../verus/cell_curve/area.json) | 17 | 11 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
+| [`cell_curve`](../verus/cell_curve/area.json) | 18 | 13 | `rust/crates/geometry/src/cells/curve.rs`, `rust/crates/geometry/src/cells/id.rs` |
 | [`cell_ranges`](../verus/cell_ranges/area.json) | 7 | 11 | `rust/crates/columnar/src/cell_ranges.rs` |
 | [`cell_rounds`](../verus/cell_rounds/area.json) | 3 | 5 | `rust/crates/cell-membership/src/membership/rounds.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`cell_rules`](../verus/cell_rules/area.json) | 9 | 9 | `rust/crates/format/src/batch/cell_rules.rs` |
@@ -1615,7 +1615,7 @@ The table says what is registered. A run record says what passed.
 | [`source_region`](../verus/source_region/area.json) | 4 | 2 | `rust/crates/erasure/src/settlement/source_region.rs` |
 | [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 8 | `rust/crates/geometry/src/spatial_index/sought.rs` |
 | [`spatial_declaration`](../verus/spatial_declaration/area.json) | 4 | 2 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
-| [`spatial_key`](../verus/spatial_key/area.json) | 34 | 17 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
+| [`spatial_key`](../verus/spatial_key/area.json) | 36 | 18 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spill_frames`](../verus/spill_frames/area.json) | 4 | 3 | `rust/crates/query-operators/src/spill_frames.rs` |
 | [`sql_ident`](../verus/sql_ident/area.json) | 13 | 18 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs` |
 | [`sql_key_order`](../verus/sql_key_order/area.json) | 7 | 6 | `rust/crates/value/src/float_bits.rs` |

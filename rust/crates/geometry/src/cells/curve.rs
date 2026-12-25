@@ -89,6 +89,28 @@ pub proof fn a_step_is_read_back(orientation: u64, quadrant: u64)
     assert(orientation ^ ((0xc1u64 >> add(mul(8, 0), mul(2, quadrant))) & 3) < 4) by (bit_vector) requires orientation < 4;
 }
 
+/// The order of S2's curve, which every stored cell follows: the quadrants in turn under each orientation, and how each step
+/// turns it. A table that is exchanged with its inverse as one still leads there and back, and moves every cell.
+proof fn the_order_is_that_of_s2()
+    ensures
+        quadrant_of(0, 0) == 0 && quadrant_of(0, 1) == 1 && quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 2,
+        quadrant_of(1, 0) == 0 && quadrant_of(1, 1) == 2 && quadrant_of(1, 2) == 3 && quadrant_of(1, 3) == 1,
+        quadrant_of(2, 0) == 3 && quadrant_of(2, 1) == 2 && quadrant_of(2, 2) == 0 && quadrant_of(2, 3) == 1,
+        quadrant_of(3, 0) == 3 && quadrant_of(3, 1) == 1 && quadrant_of(3, 2) == 0 && quadrant_of(3, 3) == 2,
+        turned(0, 0) == 1 && turned(0, 1) == 0 && turned(0, 2) == 0 && turned(0, 3) == 3,
+{
+    assert(entry_of(QUADRANTS, 0, 0) == 0 && entry_of(QUADRANTS, 0, 1) == 1 && entry_of(QUADRANTS, 0, 2) == 3
+        && entry_of(QUADRANTS, 0, 3) == 2) by (compute_only);
+    assert(entry_of(QUADRANTS, 1, 0) == 0 && entry_of(QUADRANTS, 1, 1) == 2 && entry_of(QUADRANTS, 1, 2) == 3
+        && entry_of(QUADRANTS, 1, 3) == 1) by (compute_only);
+    assert(entry_of(QUADRANTS, 2, 0) == 3 && entry_of(QUADRANTS, 2, 1) == 2 && entry_of(QUADRANTS, 2, 2) == 0
+        && entry_of(QUADRANTS, 2, 3) == 1) by (compute_only);
+    assert(entry_of(QUADRANTS, 3, 0) == 3 && entry_of(QUADRANTS, 3, 1) == 1 && entry_of(QUADRANTS, 3, 2) == 0
+        && entry_of(QUADRANTS, 3, 3) == 2) by (compute_only);
+    assert(0u64 ^ entry_of(TURNS, 0, 0) == 1 && 0u64 ^ entry_of(TURNS, 0, 1) == 0 && 0u64 ^ entry_of(TURNS, 0, 2) == 0
+        && 0u64 ^ entry_of(TURNS, 0, 3) == 3) by (compute_only);
+}
+
 /// The steps that lead to a square lead back to it.
 pub proof fn there_and_back(face: nat, level: nat, i: nat, j: nat)
     requires i < side(level), j < side(level),

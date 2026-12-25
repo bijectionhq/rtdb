@@ -69,6 +69,19 @@ fn ids_round_trip_and_nest() {
     assert!(CellId::faces()[5].range().1 < 1 << ID_BITS);
 }
 
+/// Stored keys hold these numbers. Another order of the curve passes every round trip, and finds no stored row.
+#[test]
+fn the_leaves_keep_their_ids() {
+    let last = (1 << MAX_LEVEL) - 1;
+    for (face, i, j, raw) in [
+        (0, 0, 0, 0x1), (0, 1, 0, 0x7), (0, 0, 1, 0x3), (0, 1, 1, 0x5), (1, 1, 0, 0x0080_0000_0000_0003),
+        (2, last, 0, 0x017f_ffff_ffff_ffff), (3, 0, last, 0x01ff_ffff_ffff_ffff), (5, last, last, 0x02d5_5555_5555_5555),
+        (4, 1 << 26, 12_345_678, 0x0274_cab5_2d53_34ad),
+    ] {
+        assert_eq!(CellId::from_face_ij(face, i, j).raw(), raw, "{face} {i} {j}");
+    }
+}
+
 #[test]
 fn hilbert_neighbours_share_an_edge() {
     for face in CellId::faces() {

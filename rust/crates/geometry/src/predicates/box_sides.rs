@@ -29,6 +29,12 @@ pub open spec fn small_beside(cross: f64, part: f64, length: f64) -> bool {
         && low.ieee_le(cross) && cross.ieee_le(bound)
 }
 
+/// `cross` is past `part` of `length` on one side of zero.
+pub open spec fn great_beside(cross: f64, part: f64, length: f64) -> bool {
+    exists|bound: f64, low: f64| #[trigger] product(part, length, bound) && #[trigger] less(0.0f64, bound, low)
+        && !(low.ieee_le(cross) && cross.ieee_le(bound))
+}
+
 /// The two sides are moved on, or back, by the same turns.
 pub open spec fn moved(west: f64, east: f64, by: f64, sides: (f64, f64)) -> bool {
     more(west, by, sides.0) && more(east, by, sides.1) || less(west, by, sides.0) && less(east, by, sides.1)
@@ -72,6 +78,8 @@ pub open spec fn cut(sides: Seq<(f64, f64)>, from: f64, to: f64, parts: Seq<(f64
     ensures
         0.0f64.ieee_le(along) || !number(along) || !number(cross) ==> !out,
         out ==> exists|length: f64| #[trigger] less(0.0f64, along, length) && small_beside(cross, HALF_TURN_TANGENT, length),
+        !out && !0.0f64.ieee_le(along) && number(along) && number(cross)
+            ==> exists|length: f64| #[trigger] less(0.0f64, along, length) && great_beside(cross, HALF_TURN_TANGENT, length),
 ))]
 pub(super) fn are_opposite(cross: f64, along: f64) -> bool {
     if at_most(0.0, along) || !is_number(along) || !is_number(cross) { return false; }
@@ -80,7 +88,13 @@ pub(super) fn are_opposite(cross: f64, along: f64) -> bool {
     let low = lowered(0.0, bound);
     let out = at_most(low, cross) && at_most(cross, bound);
     #[cfg(verus_keep_ghost)]
-    proof! { if out { assert(small_beside(cross, HALF_TURN_TANGENT, length)); } }
+    proof! {
+        if out {
+            assert(small_beside(cross, HALF_TURN_TANGENT, length));
+        } else {
+            assert(great_beside(cross, HALF_TURN_TANGENT, length));
+        }
+    }
     out
 }
 

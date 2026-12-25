@@ -45,7 +45,7 @@ pub use id::{CellId, ID_BITS, MAX_LEVEL};
 #[cfg(verus_keep_ghost)]
 pub use {
     cover::{all_cells, covered, is_leaf},
-    id::{agrees, cell, held_through, low, lowest, nested, next_level, one_of_a_level, over},
+    id::{agrees, before, cell, held_through, low, lowest, nested, next_level, one_of_a_level, over, quarter_of},
 };
 
 /// Padding of every cell test in face coordinates s and t: 2^-40, against a

@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use super::CellId;
 
 #[cfg(verus_keep_ghost)]
-use super::{cell, over};
+use super::{before, cell, low, over, quarter_of};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -60,6 +60,32 @@ proof fn more_cover(before: Seq<CellId>, after: Seq<CellId>, leaf: u64)
     assert(after[i] == before[i]);
 }
 
+/// The cell `a` is split before `b`: it is one level coarser, or of the same level and lower.
+pub open spec fn ahead(a: u64, b: u64) -> bool { before(a, b) || low(a) == 4 * low(b) && b + low(b) <= a - low(a) }
+
+/// The queue has each cell before every one that is split after it.
+pub open spec fn in_turn(cells: Seq<CellId>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < cells.len() ==> ahead((#[trigger] cells[i]).id(), (#[trigger] cells[j]).id())
+}
+
+proof fn joined_last(cells: Seq<CellId>, last: CellId)
+    requires in_turn(cells), forall|i: int| 0 <= i < cells.len() ==> ahead((#[trigger] cells[i]).id(), last.id()),
+    ensures in_turn(cells.push(last)),
+{
+    let all = cells.push(last);
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies ahead((#[trigger] all[i]).id(), (#[trigger] all[j]).id()) by {
+        assert(all[i] == cells[i]);
+        if j < cells.len() { assert(all[j] == cells[j]); }
+    }
+}
+
+/// The children of the first cell come after every cell that waits behind it.
+proof fn children_are_last(first: u64, waiting: u64, child: u64)
+    requires ahead(first, waiting), quarter_of(first, child),
+    ensures ahead(waiting, child),
+{
+}
+
 /// What a queue covers is under its first cell or under the rest.
 proof fn first_or_rest(all: Seq<CellId>, rest: Seq<CellId>, leaf: u64)
     requires covered(all, leaf), !covered(rest, leaf), all.len() > 0, rest == all[1..],
@@ -89,7 +115,8 @@ pub trait Relates<E>: Wanting {
 }
 
 /// Refines the six faces against `target` into at most `max_cells` cells: coarse cells first, and those of one level by id.
-/// A queue has that order: the faces join it by id, and the children of a cell behind every cell of its own level.
+/// A queue has that order (`in_turn`): the faces join it by id, and the children of a cell behind every cell of its own level.
+/// Stored covers rest on it, because it says which cells are split before the room is used up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 6 <= max_cells,
     ensures
@@ -105,7 +132,9 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= 6, 6 <= max_cells, kept@.len() + waiting@.len() <= at, all_cells(kept@), all_cells(waiting@),
-            forall|k: int| 0 <= k < 6 ==> cell((#[trigger] faces@[k]).id()),
+            forall|k: int| 0 <= k < 6 ==> cell((#[trigger] faces@[k]).id()), in_turn(waiting@),
+            forall|k: int, m: int| 0 <= k < m < 6 ==> before((#[trigger] faces@[k]).id(), (#[trigger] faces@[m]).id()),
+            forall|i: int, k: int| 0 <= i < waiting@.len() && at <= k < 6 ==> before((#[trigger] waiting@[i]).id(), (#[trigger] faces@[k]).id()),
             forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
             forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at && #[trigger] over(faces@[k].id(), leaf)
                 ==> covered(kept@, leaf) || covered(waiting@, leaf),
@@ -133,6 +162,10 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
                     assert(waiting@[waited.len() as int] == face);
                 }
             }
+            if waiting@.len() > waited.len() {
+                assert(faces@[at as int] == face);
+                joined_last(waited, face);
+            }
         }
         at += 1;
     }
@@ -146,7 +179,7 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            kept@.len() + waiting@.len() <= max_cells, all_cells(kept@), all_cells(waiting@),
+            kept@.len() + waiting@.len() <= max_cells, all_cells(kept@), all_cells(waiting@), in_turn(waiting@),
             forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
             forall|leaf: u64| is_leaf(leaf) && #[trigger] old(target).wants(leaf) ==> covered(kept@, leaf) || covered(waiting@, leaf),
         ensures waiting@.len() == 0,
@@ -161,6 +194,12 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
         proof! {
             assert(cell(waited[0].id()));
             assert forall|i: int| 0 <= i < rest.len() implies cell((#[trigger] rest[i]).id()) by { assert(rest[i] == waited[i + 1]); }
+            assert forall|i: int, j: int| 0 <= i < j < rest.len() implies ahead((#[trigger] rest[i]).id(), (#[trigger] rest[j]).id()) by {
+                assert(rest[i] == waited[i + 1] && rest[j] == waited[j + 1]);
+            }
+            assert forall|i: int| 0 <= i < rest.len() implies ahead(id.id(), (#[trigger] rest[i]).id()) by {
+                assert(rest[i] == waited[i + 1] && id == waited[0]);
+            }
         }
         match target.chosen(waiting.len()) { Ok(()) => {}, Err(error) => return Err(error) }
         // A split fits only while its kept children stay within the room left. Once they cannot, the parent stays and the
@@ -197,15 +236,27 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
                     kept.push(inside[next]);
                     next += 1;
                 }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|i: int, k: int| 0 <= i < rest.len() && 0 <= k < boundary@.len()
+                        implies ahead((#[trigger] rest[i]).id(), (#[trigger] boundary@[k]).id()) by {
+                        children_are_last(id.id(), rest[i].id(), boundary@[k].id());
+                    }
+                }
                 let mut next: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
                         next <= boundary@.len(), all_cells(boundary@), all_cells(waiting@), waiting@.len() == rest.len() + next,
+                        in_turn(waiting@), in_turn(boundary@),
+                        forall|i: int, k: int| 0 <= i < waiting@.len() && next <= k < boundary@.len()
+                            ==> ahead((#[trigger] waiting@[i]).id(), (#[trigger] boundary@[k]).id()),
                         forall|i: int| 0 <= i < rest.len() ==> #[trigger] waiting@[i] == rest[i],
                         forall|i: int| 0 <= i < next ==> waiting@[rest.len() + i] == #[trigger] boundary@[i],
                     decreases boundary@.len() - next,
                 ))]
                 while next < boundary.len() {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { joined_last(waiting@, boundary@[next as int]); }
                     waiting.push_back(boundary[next]);
                     next += 1;
                 }
@@ -251,6 +302,7 @@ pub(super) fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Resu
         forall|leaf: u64| #[trigger] final(target).wants(leaf) == old(target).wants(leaf),
         out matches Ok(Some(parts)) ==> {
             &&& all_cells(parts.0@) && all_cells(parts.1@) && parts.0@.len() + parts.1@.len() <= room
+            &&& in_turn(parts.1@) && forall|i: int| 0 <= i < parts.1@.len() ==> quarter_of(id.id(), (#[trigger] parts.1@[i]).id())
             &&& forall|leaf: u64| is_leaf(leaf) && old(target).wants(leaf) && #[trigger] over(id.id(), leaf)
                 ==> covered(parts.0@, leaf) || covered(parts.1@, leaf)
         },
@@ -264,7 +316,11 @@ fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Op
         invariant
             at <= 4, all_cells(inside@), all_cells(boundary@), inside@.len() + boundary@.len() <= room,
             inside@.len() + boundary@.len() <= at,
-            forall|k: int| 0 <= k < 4 ==> cell((#[trigger] children@[k]).id()),
+            forall|k: int| 0 <= k < 4 ==> cell((#[trigger] children@[k]).id()) && quarter_of(id.id(), children@[k].id()),
+            forall|k: int, m: int| 0 <= k < m < 4 ==> before((#[trigger] children@[k]).id(), (#[trigger] children@[m]).id()),
+            in_turn(boundary@), forall|i: int| 0 <= i < boundary@.len() ==> quarter_of(id.id(), (#[trigger] boundary@[i]).id()),
+            forall|i: int, k: int| 0 <= i < boundary@.len() && at <= k < 4
+                ==> before((#[trigger] boundary@[i]).id(), (#[trigger] children@[k]).id()),
             forall|leaf: u64| #[trigger] target.wants(leaf) == old(target).wants(leaf),
             forall|leaf: u64, k: int| is_leaf(leaf) && old(target).wants(leaf) && 0 <= k < at && #[trigger] over(children@[k].id(), leaf)
                 ==> covered(inside@, leaf) || covered(boundary@, leaf),
@@ -292,6 +348,10 @@ fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Op
                 } else {
                     assert(boundary@[across.len() as int] == child);
                 }
+            }
+            if boundary@.len() > across.len() {
+                assert(children@[at as int] == child);
+                joined_last(across, child);
             }
         }
         at += 1;
