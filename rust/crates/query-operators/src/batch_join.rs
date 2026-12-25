@@ -906,17 +906,20 @@ impl Spec {
         };
         let mut all = 0..table.rows;
         let candidates = std::iter::from_fn(|| match &mut hashed { Some(rows) => rows.next(), None => all.next() });
+        // A row of a semi or an anti join asks whether the condition is true for some pair, so a true pair lets the failure of
+        // another one go, in whatever order they meet (Lean `Failures.anyOf_perm`).
+        let member = matches!(self.kind, JoinKind::Semi | JoinKind::Anti);
+        let mut some_pair: Result<Option<bool>> = Ok(Some(false));
         let mut matched = false;
         for (candidate, ordinal) in candidates.enumerate() {
             context.check_cancelled_at(candidate + checked_before_probe)?;
             let (batch, offset) = table.position(ordinal);
             let build = table.page(batch);
-            let accepted = if let Some(residual) = residual {
+            let mut accepts = || -> Result<bool> { Ok(if let Some(residual) = residual {
                 self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality)?
             } else if self.theta.requires_residual_keys() {
                 let keys = self.residual_keys(build, offset, probe, row, key.as_ref(), equality, |_| false)?;
-                if keys == Some(false) { continue; }
-                self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys == Some(true)
+                keys != Some(false) && self.theta.matches((build, offset), (probe, row), self.shape, context.memory())? && keys == Some(true)
             } else {
                 let probe_key = match &mut key {
                     Some(key) => &*key,
@@ -924,12 +927,17 @@ impl Spec {
                 };
                 let build_key = self.key(build, offset, 0)?;
                 self.equal_keys(&build_key, probe_key, Some(equality))? && self.theta.matches((build, offset), (probe, row), self.shape, context.memory())?
-            };
-            if accepted {
+            }) };
+            let accepted = accepts();
+            if member {
+                some_pair = rtdb_value::truth::joined(false, some_pair, || rtdb_lang::of_a_row(accepted.map(Some)))?;
+                if matches!(some_pair, Ok(Some(true))) { return Ok(true); }
+            } else if accepted? {
                 matched = true;
                 if accept(ordinal, (batch, offset))?.is_break() { break; }
             }
         }
+        some_pair?;
         Ok(matched)
     }
 

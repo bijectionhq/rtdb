@@ -14,6 +14,8 @@ the condition of a join and an output column can fail for a row: a division, a c
   true (`every`), so their order decides nothing (`every_comm`, `every_assoc`), and a condition that is run whole fails
   for the rows that the split one fails for (`split_fails_alike`). An AND whose value is asked for fails also beside an
   unknown operand (`both`). A selection above another one asks only the rows that this one passes (`andThen`).
+* BETWEEN, IN, ANY and ALL are the AND and the OR of their comparisons (`allOf`, `anyOf`), so a comparison that decides lets
+  the failure of another one go, in any order (`anyOf_fails`, `anyOf_perm`).
 * `Faithful new old` is the law of a rewrite: each answer of `new` is an allowed answer of `old`, and `new` fails only if
   `old` could.
 * `Step` lists the rules with what production asks of a predicate that can fail (`can_fail::infallible`,
@@ -48,6 +50,120 @@ theorem both_comm (a b : Option Truth) : both a b = both b a := by
 
 theorem both_assoc (a b c : Option Truth) : both (both a b) c = both a (both b c) := by
   rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rcases c with _ | (_ | (_ | _)) <;> rfl
+
+/-- An OR whose value is asked for: true wins over a failure, whichever of the two it is (Rust `truth::connected`). -/
+def either : Option Truth → Option Truth → Option Truth
+  | some (some true), _ => some (some true)
+  | _, some (some true) => some (some true)
+  | some s, some t => some (disj s t)
+  | _, _ => none
+
+theorem either_comm (a b : Option Truth) : either a b = either b a := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem either_assoc (a b c : Option Truth) : either (either a b) c = either a (either b c) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rcases c with _ | (_ | (_ | _)) <;> rfl
+
+/-- NOT of an operand that can fail. -/
+def opposite (t : Option Truth) : Option Truth := t.map neg
+
+theorem opposite_both (a b : Option Truth) : opposite (both a b) = either (opposite a) (opposite b) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem opposite_either (a b : Option Truth) : opposite (either a b) = both (opposite a) (opposite b) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem either_true (a b : Option Truth) : either a b = some (some true) ↔ a = some (some true) ∨ b = some (some true) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> decide
+
+theorem either_fails (a b : Option Truth) :
+    either a b = none ↔ (a = none ∨ b = none) ∧ a ≠ some (some true) ∧ b ≠ some (some true) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> decide
+
+/-! ## BETWEEN, IN, ANY and ALL
+
+They mean what they mean when they are written out, also where a comparison fails. `x BETWEEN low AND high` is
+`both (x ≥ low) (x ≤ high)`. `x IN (…)` and `x = ANY (…)` are the OR of the comparisons with the entries of the list or the
+rows of the subquery, and ALL is the AND of them. -/
+
+/-- The OR of comparisons that can fail. -/
+def anyOf : List (Option Truth) → Option Truth
+  | [] => some (some false)
+  | c :: rest => either c (anyOf rest)
+
+/-- The AND of comparisons that can fail. -/
+def allOf : List (Option Truth) → Option Truth
+  | [] => some (some true)
+  | c :: rest => both c (allOf rest)
+
+/-- A comparison that is true decides, whatever stands beside it. -/
+theorem anyOf_true (cs : List (Option Truth)) : anyOf cs = some (some true) ↔ some (some true) ∈ cs := by
+  induction cs with
+  | nil => simp [anyOf]
+  | cons c rest ih =>
+    rw [anyOf, either_true, ih, List.mem_cons]
+    exact or_congr_left ⟨Eq.symm, Eq.symm⟩
+
+/-- An IN fails only where a comparison fails and none is true. -/
+theorem anyOf_fails (cs : List (Option Truth)) : anyOf cs = none ↔ none ∈ cs ∧ some (some true) ∉ cs := by
+  induction cs with
+  | nil => simp [anyOf]
+  | cons c rest ih =>
+    rw [anyOf, either_fails]
+    constructor
+    · rintro ⟨fails, notTrue, restNotTrue⟩
+      refine ⟨?_, ?_⟩
+      · rcases fails with e | e
+        · exact List.mem_cons.2 (Or.inl e.symm)
+        · exact List.mem_cons.2 (Or.inr (ih.1 e).1)
+      · intro m
+        rcases List.mem_cons.1 m with e | m
+        · exact notTrue e.symm
+        · exact restNotTrue ((anyOf_true rest).2 m)
+    · rintro ⟨fails, noneTrue⟩
+      refine ⟨?_, fun e => noneTrue (List.mem_cons.2 (Or.inl e.symm)),
+        fun e => noneTrue (List.mem_cons.2 (Or.inr ((anyOf_true rest).1 e)))⟩
+      rcases List.mem_cons.1 fails with e | m
+      · exact Or.inl e.symm
+      · exact Or.inr (ih.2 ⟨m, fun t => noneTrue (List.mem_cons.2 (Or.inr t))⟩)
+
+/-- The order of a list, or of the rows of a subquery, decides nothing. -/
+theorem anyOf_perm {cs ds : List (Option Truth)} (h : cs.Perm ds) : anyOf cs = anyOf ds := by
+  induction h with
+  | nil => rfl
+  | cons c _ ih => rw [anyOf, anyOf, ih]
+  | swap c d rest =>
+    rw [anyOf, anyOf, anyOf, anyOf, ← either_assoc, either_comm d c, either_assoc]
+  | trans _ _ ih ih' => exact ih.trans ih'
+
+/-- `x <> ALL (…)` is `NOT (x = ANY (…))`: NOT IN fails and is unknown where IN is. -/
+theorem allOf_opposite (cs : List (Option Truth)) : allOf (cs.map opposite) = opposite (anyOf cs) := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih => rw [List.map_cons, allOf, anyOf, ih, opposite_either]
+
+/-- The comparisons read one after the other behind `read`, up to one that is true (Rust `truth::joined` in a loop). -/
+def readUntil : Option Truth → List (Option Truth) → Option Truth
+  | some (some true), _ => some (some true)
+  | read, [] => read
+  | read, c :: rest => readUntil (either read c) rest
+
+/-- To stop there gives the OR of them all. -/
+theorem readUntil_anyOf (read : Option Truth) (cs : List (Option Truth)) : readUntil read cs = either read (anyOf cs) := by
+  induction cs generalizing read with
+  | nil => rcases read with _ | (_ | (_ | _)) <;> rfl
+  | cons c rest ih =>
+    rcases read with _ | (_ | (_ | _)) <;>
+      first | rfl | (rw [readUntil, ih, anyOf, either_assoc]; all_goals simp)
+
+/-- `x BETWEEN 1/0 AND 5` is false where `x` is greater than 5. -/
+theorem a_failing_bound_is_let_go : both none (some (some false)) = some (some false) := rfl
+
+/-- Planted error: a bound that fails at once. It is another answer than the written-out form has. -/
+theorem a_bound_that_fails_at_once_is_another_answer :
+    ((none : Option Truth).bind fun lower => (some (some false) : Option Truth).map (conj lower)) ≠
+      both none (some (some false)) := by
+  decide
 
 /-- `b` is tested only where `a` admits the row (Rust `can_fail::tested_in_order`). -/
 def andThen (a b : Option Truth) : Option Truth := a.bind fun s =>

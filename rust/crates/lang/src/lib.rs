@@ -61,7 +61,7 @@ pub use functions::temporal::{
     TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
 };
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
-pub use row_codes::is_of_a_row;
+pub use row_codes::{is_of_a_row, of_a_row};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
     CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,

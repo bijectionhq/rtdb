@@ -384,19 +384,19 @@ pub fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Opti
     (probe < probe_width && build >= probe_width).then(|| (probe, build - probe_width))
 }
 
-/// Adds the comparisons of `probe` with the rows of `page` to `mark`, the truth of `IN` over the rows read before (Lean
-/// `Relational.fold_within`). With `short_circuit` it stops at a row that settles the answer.
+/// Adds the comparisons of `probe` with the rows of `page` to `mark`, what `IN` or `ANY` gave over the rows read before (Lean
+/// `Relational.fold_within`, `Failures.readUntil_anyOf`). A row that compares true settles it, and lets a comparison that fails go.
 pub async fn compare_page(
     probe: &BatchRow<'_>,
     page: &ColumnBatch,
     invocation: &rtdb_eval::Program,
-    mark: &mut Option<bool>,
-    short_circuit: bool,
+    mark: &mut Result<Option<bool>>,
     keys: Option<(usize, usize)>,
     execution: &ExpressionExecution,
 ) -> Result<()> {
     for row in 0..page.len {
         execution.context.check_cancelled_at(row)?;
+        if settled(mark) { break; }
         let input = MarkRow {
             probe: BatchRow { batch: probe.batch, row: probe.row, admit_dates: probe.admit_dates },
             candidate: BatchRow { batch: page, row, admit_dates: true },
@@ -405,19 +405,24 @@ pub async fn compare_page(
             direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, KeyPurpose::Pair.nulls())
         });
         let equal = if let Some(equal) = direct {
-            equal
+            Ok(equal)
         } else {
             let scope = execution.scope()?;
-            match execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await? {
-                Value::Bool(equal) => Some(equal),
-                Value::Null => None,
-                _ => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
+            match rtdb_lang::of_a_row(execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await)? {
+                Ok(Value::Bool(equal)) => Ok(Some(equal)),
+                Ok(Value::Null) => Ok(None),
+                Ok(_) => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
+                Err(error) => Err(error),
             }
         };
-        *mark = truth::or(*mark, equal);
-        if short_circuit && truth::absorbs(false, *mark) { break; }
+        *mark = truth::joined(false, std::mem::replace(mark, Ok(None)), || Ok(equal))?;
     }
     Ok(())
+}
+
+/// Whether the rows read before decide the mark, so that no other one is compared.
+fn settled(mark: &Result<Option<bool>>) -> bool {
+    matches!(mark, Ok(truth) if truth::absorbs(false, *truth))
 }
 
 pub async fn correlated_batch_mark(
@@ -428,16 +433,16 @@ pub async fn correlated_batch_mark(
     schema: &Schema,
     execution: &ExpressionExecution,
 ) -> Result<Option<bool>> {
-    let mut mark = Some(false);
+    let mut mark = Ok(Some(false));
     let probe = BatchRow { batch, row, admit_dates: true };
     let keys = mark_keys(schema, comparison, batch.columns.len());
     while let Some(page) = poll_nested_batch(dependent.as_mut()).await? {
         page.validate_readable(execution.context.as_ref())?;
         let metadata = execution.scope()?;
         let invocation = execution.prepare_expression(comparison, schema, &metadata)?;
-        compare_page(&probe, &page, &invocation, &mut mark, false, keys, execution).await?;
+        compare_page(&probe, &page, &invocation, &mut mark, keys, execution).await?;
     }
-    Ok(mark)
+    mark
 }
 
 pub struct SharedBatchMark {
@@ -541,11 +546,11 @@ impl SharedBatchMark {
         for row in 0..batch.len {
             context.check_cancelled_at(row)?;
             let probe = BatchRow { batch: &batch, row, admit_dates: true };
-            let mut mark = Some(false);
+            let mut mark = Ok(Some(false));
             match candidates {
                 CandidatePages::Memory(pages) => for page in pages {
-                    compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                    if truth::absorbs(false, mark) { break; }
+                    compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
+                    if settled(&mark) { break; }
                 },
                 CandidatePages::Spill { width, multiple_pages, .. } => {
                     let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
@@ -555,13 +560,13 @@ impl SharedBatchMark {
                         first_page = read_mark_candidate(reader, *width, replay_frames).await?;
                     }
                     if let Some(page) = &first_page {
-                        compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                        if !truth::absorbs(false, mark) {
+                        compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
+                        if !settled(&mark) {
                             if *multiple_pages {
                                 drop(first_page.take());
                                 while let Some(page) = read_mark_candidate(reader, *width, replay_frames).await? {
-                                    compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
-                                    if truth::absorbs(false, mark) { break; }
+                                    compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
+                                    if settled(&mark) { break; }
                                 }
                             } else if self.execution.context.cancellation().is_cancelled()
                                 || self.execution.context.owner_cancellation().is_cancelled()
@@ -572,7 +577,7 @@ impl SharedBatchMark {
                     }
                 }
             }
-            marks.append_option(mark);
+            marks.append_option(mark?);
         }
         drop(first_page);
         let ty = LogicalType::Scalar(ScalarType::Bool).maybe();

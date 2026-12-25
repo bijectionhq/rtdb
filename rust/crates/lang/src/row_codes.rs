@@ -4,13 +4,21 @@
 //! one: a value that a function or a cast refuses, or a form of it that is not supported. Every other code is the engine's or
 //! the statement's and stops the query, a new one too until it is listed here.
 
-use rtdb_value::error::{Anomaly, Code};
+use rtdb_value::error::{Anomaly, Code, Result};
 
 use crate::row_failure::can_be_of_a_row;
 
 /// Whether `failure` says that an expression has no value for a row, and nothing of the query.
 pub fn is_of_a_row(failure: &Anomaly) -> bool {
     can_be_of_a_row(&failure.kind) && OF_A_ROW.iter().any(|code| code.name == failure.code.name)
+}
+
+/// What an expression gave for a row: its value, or the failure of the row. A failure that stops the query is the outer error.
+pub fn of_a_row<T>(read: Result<T>) -> Result<Result<T>> {
+    match read {
+        Err(failure) if !is_of_a_row(&failure) => Err(failure),
+        read => Ok(read),
+    }
 }
 
 const OF_A_ROW: &[Code] = &[

@@ -185,6 +185,26 @@ pub open spec fn connective(conjunctive: bool, left: Option<Option<bool>>, right
     }
 }
 
+/// What an operand gave for its row, of which a failure is no truth value.
+pub open spec fn truth_read<E>(read: Result<Option<bool>, E>) -> Option<Option<bool>> {
+    match read {
+        Ok(truth) => Some(truth),
+        Err(_) => None,
+    }
+}
+
+/// `a AND b AND …` (`conjunctive`) or `a OR b OR …` as it is written, over operands that can fail. `x IN (…)` is the OR of its
+/// equalities, and `x BETWEEN low AND high` the AND of its two comparisons (Lean `Query.Failures.anyOf`, `allOf`).
+pub open spec fn chained(conjunctive: bool, operands: Seq<Option<Option<bool>>>) -> Option<Option<bool>>
+    decreases operands.len(),
+{
+    if operands.len() == 0 {
+        Some(Some(conjunctive))
+    } else {
+        connective(conjunctive, chained(conjunctive, operands.drop_last()), operands.last())
+    }
+}
+
 /// Whether a predicate keeps its row: only where it is true, never where it is unknown.
 // lean-link: three_valued = RTDB.Query.Relational.admits
 pub open spec fn admitted(truth: Option<bool>) -> bool {
@@ -225,6 +245,41 @@ pub open spec fn lane(value: u64, known: u64, row: u64) -> Option<bool> {
 
 pub open spec fn canonical(value: u64, known: u64) -> bool {
     value & !known == 0
+}
+
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Once the operands read so far decide a chain, the ones behind them change nothing, also those that fail.
+pub proof fn a_decided_chain_stays(conjunctive: bool, operands: Seq<Option<Option<bool>>>, read: int)
+    requires
+        0 <= read <= operands.len(),
+        chained(conjunctive, operands.take(read)) matches Some(held) && absorbing(conjunctive, held),
+    ensures chained(conjunctive, operands) == chained(conjunctive, operands.take(read)),
+    decreases operands.len(),
+{
+    if read == operands.len() {
+        assert(operands.take(read) =~= operands);
+    } else {
+        assert(operands.drop_last().take(read) =~= operands.take(read));
+        a_decided_chain_stays(conjunctive, operands.drop_last(), read);
+    }
+}
+
+/// A chain of one operand is that operand, and one of two is their connective.
+pub proof fn a_short_chain(conjunctive: bool, first: Option<Option<bool>>, second: Option<Option<bool>>)
+    ensures
+        chained(conjunctive, seq![first]) == first,
+        chained(conjunctive, seq![first, second]) == connective(conjunctive, first, second),
+{
+    let none = Seq::<Option<Option<bool>>>::empty();
+    assert(seq![first].drop_last() =~= none);
+    assert(seq![first, second].drop_last() =~= seq![first]);
+    assert(chained(conjunctive, none) == Some(Some(conjunctive)));
+    assert(chained(conjunctive, seq![first]) == connective(conjunctive, chained(conjunctive, none), first));
+    assert(chained(conjunctive, seq![first, second]) == connective(conjunctive, chained(conjunctive, seq![first]), second));
 }
 
 }
@@ -272,7 +327,7 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
 }
 
 /// Whether the left operand alone decides `AND` (`conjunctive`) or `OR`, whatever the right one is (Lean
-/// `Relational.absorbs`, `absorbs_iff`; link `link_absorbs`). Short-circuit evaluation (`AND`, `OR`, `BETWEEN`, `IN`)
+/// `Relational.absorbs`, `absorbs_iff`; link `link_absorbs`). Short-circuit evaluation (`joined`)
 /// reads the right operand exactly when this is false.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == absorbing(conjunctive, left),
@@ -283,8 +338,8 @@ pub fn absorbs(conjunctive: bool, left: Option<bool>) -> bool {
 }
 
 /// `AND` (`conjunctive`) or `OR` of one row whose operands can fail (`None`). The order of the operands decides nothing, and an
-/// operand that absorbs decides whatever the other one does, so it need not be read. The row path and a page's row that
-/// fails both answer through it. A page in which nothing fails answers through `and_words` and `or_words`, which are the same
+/// operand that absorbs decides whatever the other one does, so it need not be read. The row path (`joined`) and a page's
+/// row that fails both answer through it. A page in which nothing fails answers through `and_words` and `or_words`, which are the same
 /// connective of each row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -303,6 +358,48 @@ pub fn connected(conjunctive: bool, left: Option<Option<bool>>, right: Option<Op
             None => None,
         },
     }
+}
+
+/// The operands of a chain read so far (`read`) and the next one, which `next` reads only where they do not decide.
+///
+/// A failure of the row stays beside the truth value: it is let go where another operand decides, and else the first one is
+/// the answer. AND, OR, `BETWEEN`, `IN` and the comparisons of a value with the rows of a subquery all go through here.
+/// The outer error of `next` stops the query, whatever was read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires next.requires(()),
+    ensures
+        ({
+            let decided = (read matches Ok(held) && absorbing(conjunctive, held));
+            match out {
+                Ok(joined) => if decided {
+                    joined == read
+                } else {
+                    exists|other: Result<Option<bool>, E>| #[trigger] next.ensures((), Ok(other))
+                        && truth_read(joined) == connective(conjunctive, truth_read(read), truth_read(other))
+                        && (joined matches Err(error) ==> error == (match read { Err(first) => first, Ok(_) => other->Err_0 }))
+                },
+                Err(stopped) => !decided && next.ensures((), Err(stopped)),
+            }
+        }),
+))]
+pub fn joined<E>(
+    conjunctive: bool, read: Result<Option<bool>, E>, next: impl FnOnce() -> Result<Result<Option<bool>, E>, E>,
+) -> Result<Result<Option<bool>, E>, E> {
+    let left = match &read { Ok(truth) => Some(*truth), Err(_) => None };
+    if let Some(truth) = left {
+        if absorbs(conjunctive, truth) { return Ok(read); }
+    }
+    let other = match next() {
+        Ok(other) => other,
+        Err(stopped) => return Err(stopped),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(next.ensures((), Ok(other))); }
+    let right = match &other { Ok(truth) => Some(*truth), Err(_) => None };
+    Ok(match connected(conjunctive, left, right) {
+        Some(truth) => Ok(truth),
+        None => if read.is_err() { read } else { other },
+    })
 }
 
 /// A definite test of one truth: `IS TRUE`, `IS FALSE`, `IS UNKNOWN`, `IS NOT UNKNOWN`. `IS TRUE` is the test a

@@ -634,7 +634,7 @@ impl ProgramRun<'_> {
         }
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
-        let (left, right) = if predicate && selects_payload(right) && !selects_payload(left) {
+        let (left, right) = if predicate && asks_right_first(left, right) {
             let right = self.eval_vector(right, batch, mask, ctx)?;
             let left = self.eval_demanded(left, batch, mask, &right.present(len), ctx)?;
             (left, right)

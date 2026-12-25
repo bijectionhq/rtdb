@@ -342,11 +342,6 @@ fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
     .unwrap();
     let input = Expr::column(ColumnId(0), ty);
     let seven = Expr::Literal(Value::I64(7));
-    let division = Expr::binary(
-        BinaryOp::Divide,
-        Expr::Literal(Value::I64(1)),
-        Expr::Literal(Value::I64(0)),
-    );
     let params = BoundParameters::empty();
     let rows = vec![Value::I64(7), Value::Null, Value::I64(9)];
     let batch = batch_with_i64(rows.clone(), &budget);
@@ -367,7 +362,7 @@ fn selection_masks_keep_nulls_and_skip_already_decided_rows() {
             Expr::Between {
                 operand: Box::new(input.clone()),
                 low: Box::new(Expr::Literal(Value::I64(10))),
-                high: Box::new(division),
+                high: Box::new(Expr::Literal(Value::I64(20))),
                 symmetric: false,
                 order: rtdb_value::order::PredicateOrder::Shared,
             },
@@ -1127,4 +1122,75 @@ fn deferred_concatenation_dispatches_on_runtime_binary_types() {
     let (column, _charge) = run.eval_column(&batch, &ctx).unwrap();
     assert_eq!(column.value(0).unwrap(), Value::Binary(vec![1, 3]));
     assert_eq!(column.value(1).unwrap(), Value::Binary(vec![2, 3]));
+}
+
+/// BETWEEN and IN give, row by row and as a page, what their written-out forms give, also where a comparison fails.
+#[test]
+fn a_short_form_answers_as_its_long_form() {
+    use rtdb_plan::UnaryOp;
+
+    let effects_owner = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+    let effects = effects_owner.effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let path = vec!["public".to_owned()];
+    let ctx = test_ctx(&effects, &budget, &scope, &path);
+    let ty = LogicalType::Scalar(ScalarType::I64).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "x") }]).unwrap();
+    let params = BoundParameters::empty();
+    let rows = vec![Value::I64(7), Value::I64(3), Value::Null, Value::I64(0)];
+    let x = Expr::column(ColumnId(0), ty);
+    let int = |value| Expr::Literal(Value::I64(value));
+    let binary = Expr::binary;
+    let fails = binary(BinaryOp::Divide, int(1), int(0));
+    // It fails for the last row only.
+    let sometimes = binary(BinaryOp::Divide, int(21), x.clone());
+    let bounds = [int(1), int(5), Expr::Literal(Value::Null), fails, sometimes];
+    let mut cases = Vec::new();
+    for low in &bounds {
+        for high in &bounds {
+            let range = |low: &Expr, high: &Expr| binary(BinaryOp::And,
+                binary(BinaryOp::GtEq, x.clone(), low.clone()), binary(BinaryOp::LtEq, x.clone(), high.clone()));
+            for symmetric in [false, true] {
+                let long = if symmetric { binary(BinaryOp::Or, range(low, high), range(high, low)) } else { range(low, high) };
+                let short = Expr::Between {
+                    operand: Box::new(x.clone()), low: Box::new(low.clone()), high: Box::new(high.clone()),
+                    symmetric, order: rtdb_value::order::PredicateOrder::Shared,
+                };
+                cases.push((Expr::unary(UnaryOp::Not, short.clone()), Expr::unary(UnaryOp::Not, long.clone())));
+                cases.push((short, long));
+            }
+            let listed = binary(BinaryOp::Or, binary(BinaryOp::Eq, x.clone(), low.clone()), binary(BinaryOp::Eq, x.clone(), high.clone()));
+            for negated in [false, true] {
+                let short = Expr::In { expr: Box::new(x.clone()), values: vec![low.clone(), high.clone()], negated };
+                cases.push((short, if negated { Expr::unary(UnaryOp::Not, listed.clone()) } else { listed.clone() }));
+            }
+        }
+    }
+    let row = |expr: &Expr, value: &Value| {
+        let program = Program::bind_builtin(expr, &schema).unwrap();
+        ProgramRun::with_builtins(&program, &params).eval_row(ExpressionRow::Values(std::slice::from_ref(value)), &ctx)
+            .map_err(|error| error.code.name)
+    };
+    let page = |expr: &Expr, values: Vec<Value>| {
+        let program = Program::bind_builtin(expr, &schema).unwrap();
+        ProgramRun::with_builtins(&program, &params).eval_values(&batch_with_i64(values, &budget), &ctx)
+            .map_err(|error| error.code.name)
+    };
+    for (short, long) in &cases {
+        for value in &rows {
+            let expected = row(long, value);
+            assert_eq!(row(short, value), expected, "{short:?} for {value:?}");
+            assert_eq!(page(short, vec![value.clone()]), expected.map(|truth| vec![truth]), "{short:?} for a page of {value:?}");
+        }
+        assert_eq!(page(short, rows.clone()), page(long, rows.clone()), "{short:?} for the page");
+        assert_eq!(page(short, rows[..2].to_vec()), page(long, rows[..2].to_vec()), "{short:?} for two rows");
+    }
+    let above = Expr::Between {
+        operand: Box::new(x), low: Box::new(bounds[3].clone()), high: Box::new(int(5)),
+        symmetric: false, order: rtdb_value::order::PredicateOrder::Shared,
+    };
+    assert_eq!(row(&above, &Value::I64(7)), Ok(Value::Bool(false)));
+    assert_eq!(row(&above, &Value::I64(3)), Err("rtdb.lang/division-by-zero"));
+    assert_eq!(row(&above, &Value::Null), Err("rtdb.lang/division-by-zero"));
 }

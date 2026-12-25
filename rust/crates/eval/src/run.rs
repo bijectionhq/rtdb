@@ -14,7 +14,7 @@ use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::ArrowCell;
 #[cfg(test)]
 use rtdb_columnar::ChargedColumn;
-use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId, is_of_a_row};
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId, is_of_a_row, of_a_row};
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
@@ -372,8 +372,7 @@ impl<'a> ProgramRun<'a> {
         (matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
             && ((is_null_literal(left) && self.scalar_operand_type(right).is_some())
                 || (is_null_literal(right) && self.scalar_operand_type(left).is_some())))
-            || (op.relation().is_some() || op == BinaryOp::Concat)
-                && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
+            || (op.relation().is_some() || op == BinaryOp::Concat) && unknown_as_written(left, right)
             || crate::program::binary_op_to_scalar(op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
                 && (is_null_literal(left) || is_null_literal(right))
     }
@@ -483,7 +482,7 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Binary { op: BinaryOp::Concat, kernel, left, right, .. } => {
-                if is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)) {
+                if unknown_as_written(left, right) {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
                 let left = self.eval_node_masked(left, batch, mask, ctx)?;
@@ -505,7 +504,7 @@ impl<'a> ProgramRun<'a> {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
                 let predicate = op.relation().is_some();
-                let (lvals, rvals) = if predicate && selects_payload(right) && !selects_payload(left) {
+                let (lvals, rvals) = if predicate && asks_right_first(left, right) {
                     let right = self.eval_node_masked(right, batch, mask, ctx)?;
                     let left = self.eval_selected(left, batch, mask, &right, |value| !is_null(value), ctx)?;
                     (left, right)
@@ -973,59 +972,34 @@ impl<'a> ProgramRun<'a> {
                     Value::Null | Value::Undefined => Ok(None),
                     _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
                 };
-                // The truth of an operand, or the error with which it fails for this row. An error that stops the query leaves here.
-                let mut operand = |node: &ProgramNode| -> Result<Result<Option<bool>>> {
-                    match value(node).and_then(|value| boolean(&value)) {
-                        Err(error) if !is_of_a_row(&error) => Err(error),
-                        truth => Ok(truth),
-                    }
-                };
+                let mut operand = |node: &ProgramNode| of_a_row(value(node).and_then(|value| boolean(&value)));
                 let lhs = operand(left)?;
-                match lhs {
-                    Ok(truth) if truth::absorbs(and, truth) => truth_value(truth),
-                    lhs => {
-                        if lhs.is_err() {
-                            ctx.check_cancelled()?;
-                        }
-                        let rhs = operand(right)?;
-                        match truth::connected(and, lhs.as_ref().ok().copied(), rhs.as_ref().ok().copied()) {
-                            Some(truth) => truth_value(truth),
-                            None => truth_value(lhs.and(rhs)?),
-                        }
-                    }
-                }
+                truth_value(truth::joined(and, lhs, || operand(right))??)
             }
             SelectionNode::Between { operand, low, high, symmetric, order, .. } => {
-                let operand = value(operand)?;
-                let mut compare = |lower, upper| -> Result<Value> {
-                    let lower = ordered(*order, &operand, &value(lower)?, Relation::GtEq, ctx)?;
-                    if truth::absorbs(true, truth_of(&lower)) {
-                        return Ok(lower);
-                    }
-                    let upper = ordered(*order, &operand, &value(upper)?, Relation::LtEq, ctx)?;
-                    Ok(sql_and(lower, upper))
+                let mut subject = Subject::new(operand);
+                let mut range = |low: &ProgramNode, high: &ProgramNode| -> Result<Result<Option<bool>>> {
+                    let lower = subject.compared(low, &mut value, |a, b| ordered(*order, a, b, Relation::GtEq, ctx))?;
+                    truth::joined(true, lower, || {
+                        subject.compared(high, &mut value, |a, b| ordered(*order, a, b, Relation::LtEq, ctx))
+                    })
                 };
-                if is_null(&operand) {
-                    Value::Null
-                } else {
-                    let forward = compare(low, high)?;
-                    if *symmetric && !truth::absorbs(false, truth_of(&forward)) {
-                        sql_or(forward, compare(high, low)?)
-                    } else {
-                        forward
-                    }
+                let mut within = range(low, high)?;
+                if *symmetric {
+                    within = truth::joined(false, within, || range(high, low))?;
                 }
+                truth_value(within?)
             }
             SelectionNode::In { input, values, negated, .. } => {
-                let lhs = value(input)?;
-                let mut result = Some(false);
+                let mut subject = Subject::new(input);
+                let mut listed: Result<Option<bool>> = Ok(Some(false));
                 for candidate in values {
-                    result = truth::or(result, membership_comparison(&lhs, &value(candidate)?, ctx)?);
-                    if truth::absorbs(false, result) {
-                        break;
-                    }
+                    listed = truth::joined(false, listed, || {
+                        subject.compared(candidate, &mut value, |a, b| membership_comparison(a, b, ctx))
+                    })?;
                 }
-                truth_value(if *negated { truth::not(result) } else { result })
+                let listed = listed?;
+                truth_value(if *negated { truth::not(listed) } else { listed })
             }
         };
         Ok(vec![result])
@@ -1085,6 +1059,61 @@ fn selects_payload(node: &ProgramNode) -> bool {
         ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
         | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) => selects_payload(inner),
         _ => false,
+    }
+}
+
+/// Whether a comparison is unknown without a look at its operands, because one of them is written as NULL.
+fn unknown_as_written(left: &ProgramNode, right: &ProgramNode) -> bool {
+    is_null_literal(left) || (is_null_literal(right) && !selects_payload(left))
+}
+
+/// Whether a comparison reads its right operand first, and the left one only beside a value.
+fn asks_right_first(left: &ProgramNode, right: &ProgramNode) -> bool {
+    selects_payload(right) && !selects_payload(left)
+}
+
+/// The operand of a BETWEEN or an IN. Each comparison of the written-out form reads it, and it is evaluated once for a row.
+struct Subject<'a> { node: &'a ProgramNode, read: Option<Result<Value>> }
+
+impl<'a> Subject<'a> {
+    fn new(node: &'a ProgramNode) -> Self { Self { node, read: None } }
+
+    /// What `subject <op> other` gives for the row, as if it were written out: it fails where a side that it reads fails.
+    /// The outer error stops the query.
+    fn compared(
+        &mut self,
+        other: &ProgramNode,
+        value: &mut dyn FnMut(&ProgramNode) -> Result<Value>,
+        compare: impl FnOnce(&Value, &Value) -> Result<Option<bool>>,
+    ) -> Result<Result<Option<bool>>> {
+        if unknown_as_written(self.node, other) {
+            return Ok(Ok(None));
+        }
+        let first = if asks_right_first(self.node, other) {
+            match of_a_row(value(other))? {
+                Ok(other) if is_null(&other) => return Ok(Ok(None)),
+                Ok(other) => Some(other),
+                Err(error) => return Ok(Err(error)),
+            }
+        } else {
+            None
+        };
+        if self.read.is_none() {
+            self.read = Some(of_a_row(value(self.node))?);
+        }
+        let subject = match &self.read {
+            Some(Ok(subject)) => subject,
+            Some(Err(error)) => return Ok(Err(error.clone())),
+            None => return Err(row_missing()),
+        };
+        let other = match first {
+            Some(other) => other,
+            None => match of_a_row(value(other))? {
+                Ok(other) => other,
+                Err(error) => return Ok(Err(error)),
+            },
+        };
+        of_a_row(compare(subject, &other))
     }
 }
 
@@ -1279,13 +1308,13 @@ fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
 }
 
 /// An ordered comparison of two values: unknown when either is absent, else decided by their place in `order`.
-fn ordered(order: PredicateOrder, a: &Value, b: &Value, relation: Relation, ctx: &EvalContext<'_>) -> Result<Value> {
+fn ordered(order: PredicateOrder, a: &Value, b: &Value, relation: Relation, ctx: &EvalContext<'_>) -> Result<Option<bool>> {
     let order = if is_null(a) || is_null(b) {
         None
     } else {
         Some(order.compare(a, b, ctx.timezone)?.into())
     };
-    Ok(truth_value(truth::compared(relation, order)))
+    Ok(truth::compared(relation, order))
 }
 
 /// A value's SQL truth. Every value other than a boolean is unknown.
@@ -1303,12 +1332,4 @@ fn presence(value: &Value) -> Option<bool> {
 
 fn truth_value(truth: Option<bool>) -> Value {
     truth.map_or(Value::Null, Value::Bool)
-}
-
-fn sql_and(a: Value, b: Value) -> Value {
-    truth_value(truth::and(truth_of(&a), truth_of(&b)))
-}
-
-fn sql_or(a: Value, b: Value) -> Value {
-    truth_value(truth::or(truth_of(&a), truth_of(&b)))
 }

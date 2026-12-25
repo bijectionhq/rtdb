@@ -295,6 +295,26 @@ async fn a_build_key_that_fails_fails_no_join_without_a_probe_row() {
 }
 
 #[tokio::test]
+async fn a_true_pair_of_a_semi_or_an_anti_join_lets_the_failure_of_another_pair_go() {
+    // Beside the left row 1, the condition fails for 1, is true for 2 and false for 0.
+    for (candidates, matched) in [(&[1, 2][..], Some(true)), (&[2, 1], Some(true)), (&[0, 1, 2], Some(true)), (&[0], Some(false)), (&[0, 1], None), (&[1, 0], None)] {
+        for (kind, kept_if) in [(JoinKind::Semi, true), (JoinKind::Anti, false)] {
+            let left = numbers(0, "l", &[1]); let right = numbers(1, "r", candidates);
+            let sum = Expr::binary(BinaryOp::Add, left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
+            let quotient = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::binary(BinaryOp::Subtract, sum, Expr::Literal(Value::I64(2))));
+            let condition = Expr::binary(BinaryOp::Gt, quotient, Expr::Literal(Value::I64(0)));
+            let context = context(&CancellationToken::new());
+            let result = collect(&join(left, right, kind, condition), &context).await;
+            match matched {
+                Some(matched) => assert_eq!(result.unwrap().len(), usize::from(matched == kept_if), "{kind:?} {candidates:?}"),
+                None => assert_eq!(result.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{kind:?} {candidates:?}"),
+            }
+            support::assert_spill_released(|| context.spill_bytes()).await; assert_eq!(context.memory.used_bytes(), 0);
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_left_join_keeps_each_row_with_a_null_key_once() {
     fn nulls(id: u32,count: usize) -> Arc<Relation> {
         Arc::new(Relation::new(Schema::new(vec![Field { id: ColumnId(id),name: format!("k{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Null }]).unwrap(),RelationNode::Values { rows: vec![vec![Expr::Literal(Value::Null)];count] }).unwrap())

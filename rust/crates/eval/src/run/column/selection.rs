@@ -249,12 +249,38 @@ impl ProgramRun<'_> {
                 let connective = if matches!(node, SelectionNode::And { .. }) { Connective::And } else { Connective::Or };
                 boolean_result(self.connective(connective, left, right, batch, mask, ctx)?, ctx)
             }
-            SelectionNode::In {
-                input,
-                values,
-                negated,
-                ..
-            } => {
+            SelectionNode::In { .. } | SelectionNode::Between { .. } => {
+                if len > 1 {
+                    match self.short_form(node, batch, mask, ctx) {
+                        Err(error) if is_of_a_row(&error) => ctx.check_cancelled()?,
+                        truths => return boolean_result(truths?, ctx),
+                    }
+                }
+                // A comparison fails for some row, where another one may decide. The row path answers each row, and evaluates
+                // each operand once for it, however deep the forms are nested.
+                let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(len);
+                for row in mask.iter() {
+                    ctx.check_cancelled()?;
+                    let mut truth = self.eval_selection(node, EvalInput::Batch(batch), &RowMask::One(row), ctx)?;
+                    truths.append_option(truth_of(&truth.pop().ok_or_else(row_missing)?));
+                }
+                boolean_result(truths.finish(), ctx)
+            }
+        }
+    }
+
+    /// An IN or a BETWEEN over a page in which no comparison fails: the connective of its comparisons, row by row, where a
+    /// comparison is read only for the rows that the ones before it do not decide.
+    fn short_form(
+        &mut self,
+        node: &SelectionNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        let len = mask.len();
+        match node {
+            SelectionNode::In { input, values, negated, .. } => {
                 let lhs = self.eval_vector(input, batch, mask, ctx)?;
                 let mut state = BooleanArray::new(BooleanBuffer::new_unset(len), None);
                 for candidate in values {
@@ -263,44 +289,23 @@ impl ProgramRun<'_> {
                     if demand.count_set_bits() == 0 {
                         break;
                     }
-                    let compared = self.compare_candidate(
-                        Candidate::Equal,
-                        &lhs,
-                        candidate,
-                        batch,
-                        mask,
-                        &demand,
-                        ctx,
-                    )?;
+                    let compared = self.compare_candidate(Candidate::Equal, &lhs, candidate, batch, mask, &demand, ctx)?;
                     state = kleene(&state, &expand_boolean(&demand, &compared)?, false);
                 }
-                if *negated {
-                    state = negation(&state);
-                }
-                boolean_result(state, ctx)
+                Ok(if *negated { negation(&state) } else { state })
             }
-            SelectionNode::Between {
-                operand,
-                low,
-                high,
-                symmetric,
-                order,
-                ..
-            } => {
+            SelectionNode::Between { operand, low, high, symmetric, order, .. } => {
                 let operand = self.eval_vector(operand, batch, mask, ctx)?;
-                let active = operand.present(len);
-                let forward =
-                    self.compare_bounds(*order, &operand, low, high, batch, mask, &active, ctx)?;
-                let result = if *symmetric {
-                    let reverse = &active & &!&tested_bits(&forward, Definite::IsTrue);
-                    let backward =
-                        self.compare_bounds(*order, &operand, high, low, batch, mask, &reverse, ctx)?;
-                    kleene(&forward, &backward, false)
-                } else {
-                    forward
-                };
-                boolean_result(result, ctx)
+                let every = BooleanBuffer::new_set(len);
+                let forward = self.compare_bounds(*order, &operand, low, high, batch, mask, &every, ctx)?;
+                if !*symmetric {
+                    return Ok(forward);
+                }
+                let reverse = !&tested_bits(&forward, Definite::IsTrue);
+                let backward = self.compare_bounds(*order, &operand, high, low, batch, mask, &reverse, ctx)?;
+                Ok(kleene(&forward, &backward, false))
             }
+            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Only IN and BETWEEN have a written-out form")),
         }
     }
 

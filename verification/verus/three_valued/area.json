@@ -20,6 +20,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::joined": "rust/crates/value/src/truth.rs",
     "proof::production::connected": "rust/crates/value/src/truth.rs",
     "proof::production::and": "rust/crates/value/src/truth.rs",
     "proof::production::or": "rust/crates/value/src/truth.rs",
@@ -38,6 +39,40 @@
     "proof::production::tested": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "a_decided_chain_reads_on": {
+      "defect": "The operand behind one that decides is read, so an error of it stops a query that needs no more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        if absorbs(conjunctive, truth) { return Ok(read); }\n    }\n",
+          "replace": "        if false { return Ok(read); }\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failing_bound_fails_at_once": {
+      "defect": "A bound of a BETWEEN or an entry of an IN that fails ends the row, although a later comparison decides it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        if absorbs(conjunctive, truth) { return Ok(read); }\n    }\n",
+          "replace": "        if absorbs(conjunctive, truth) { return Ok(read); }\n    }\n    if read.is_err() { return Ok(read); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failing_left_operand_decides": {
       "defect": "An operand that decides alone does not count where the left one fails, so the order of the two decides.",
       "mutate": [

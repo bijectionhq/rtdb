@@ -682,15 +682,13 @@ mod facts_tests {
         let probe = BatchRow { batch: &probe, row: 0, admit_dates: true };
         let metadata = expressions.scope().unwrap();
         let invocation = expressions.prepare_expression(&comparison, &schema, &metadata).unwrap();
-        for short_circuit in [true, false] {
-            let mut mark = Some(false);
-            compare_page(&probe, &unequal, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
-            assert_eq!(mark, Some(false));
-            compare_page(&probe, &unknown, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
-            assert_eq!(mark, None);
-            compare_page(&probe, &matched, &invocation, &mut mark, short_circuit, keys, &expressions).await.unwrap();
-            assert_eq!(mark, Some(true));
-        }
+        let mut mark = Ok(Some(false));
+        compare_page(&probe, &unequal, &invocation, &mut mark, keys, &expressions).await.unwrap();
+        assert_eq!(mark.clone().unwrap(), Some(false));
+        compare_page(&probe, &unknown, &invocation, &mut mark, keys, &expressions).await.unwrap();
+        assert_eq!(mark.clone().unwrap(), None);
+        compare_page(&probe, &matched, &invocation, &mut mark, keys, &expressions).await.unwrap();
+        assert_eq!(mark.unwrap(), Some(true));
 
         let small = batch(&left, Arc::new(StringArray::from(vec!["match"])));
         let probe = BatchRow { batch: &small, row: 0, admit_dates: true };
@@ -701,12 +699,10 @@ mod facts_tests {
             Arc::new(vec![(0, 0)]),
         );
         let missing = ColumnBatch::settled(vec![Column::Selected(short_selected)], 2, source.reserve(4096).unwrap()).unwrap();
-        let mut mark = Some(false);
-        compare_page(&probe, &missing, &invocation, &mut mark, true, keys, &expressions).await.unwrap();
-        assert_eq!(mark, Some(true));
-        let mut mark = Some(false);
-        let error = compare_page(&probe, &missing, &invocation, &mut mark, false, keys, &expressions).await.unwrap_err();
-        assert_eq!(error.code.name, "rtdb.query/column-row");
+        // The second row has no cell. The first one is equal, so it is not read.
+        let mut mark = Ok(Some(false));
+        compare_page(&probe, &missing, &invocation, &mut mark, keys, &expressions).await.unwrap();
+        assert_eq!(mark.unwrap(), Some(true));
     }
 
     #[test]
