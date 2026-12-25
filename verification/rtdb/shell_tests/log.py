@@ -968,7 +968,7 @@ class LogShellTests(ShellCase):
     def test_a_birth_record_opens_only_the_cut_it_was_born_at(self):
         for law, original, mutants in (
             ("a birth record opens only the cut it states, for the database it names",
-             "std::cmp::Ordering::Less => Ok(CutOpening::Inherited { birth, through: inherited }),", ("std::cmp::Ordering::Less => Ok(CutOpening::Birth(birth)),",)),
+             "BirthWord::Holds => Ok(CutOpening::Inherited { birth, through: inherited }),", ("BirthWord::Holds => Ok(CutOpening::Birth(birth)),",)),
             ("a birth opened for a read is the first frame of its log and names this database",
              "let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;", ("let birth = frame.forked_birth(facts)?;",)),
             ("a read of the birth cut names exactly the signed cut and its time",

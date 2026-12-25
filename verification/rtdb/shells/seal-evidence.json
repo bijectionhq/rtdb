@@ -392,7 +392,7 @@
       ],
       "require": {
         "hosted original evidence checks its nominated database and version": "pub\\(super\\) async fn original_home_frame\\([\\s\\S]*?let frame = self\\.cut_evidence\\(at, lookup\\)\\.await\\?;\\s*if let Some\\(frame\\) = &frame \\{\\s*let facts = self\\.database\\.db_log\\.facts\\(\\);\\s*let opening = frame\\.require_home_cut\\(cut, at, facts\\)\\?;\\s*if let Some\\(time\\) = time\\s*&& facts\\.clock\\(&opening\\)\\? != rtdb_history::frame_facts::FrameClock::Batch\\(time\\)\\s*\\{\\s*return Err\\(invalid_evidence\\(\\)\\);",
-        "a recent frame opens only under a seal whose commit covers its batch": "seal\\.commit < seal\\.last \\|\\| end\\.is_some_and\\(\\|end\\| seal\\.last > end\\)",
+        "a recent frame opens only under a seal whose commit covers its batch": "!own_birth::answers\\(seal\\.commit\\.0,\\s+seal\\.last\\.0,\\s+end\\.map\\(\\|end\\|\\s+end\\.0\\)\\)\\s+\\{",
         "original cut evidence reads the original keeper seal or its pack": "segment\\.genesis\\.db\\.same_database\\(\\&seat\\.log\\.db\\)\\)[\\s\\S]*?Ask::Archive\\s+=>\\s+archived_frame\\(self\\.store,\\s+self\\.domain,\\s+self\\.log\\.database,\\s+at,\\s+self\\.log\\.replication\\(\\)\\)\\.await\\?,[\\s\\S]*?\\.filter\\(\\|\\(segment,\\s+_\\)\\|\\s+segment\\.genesis\\.db\\.same_database\\(\\&log\\.db\\)\\)[\\s\\S]*?log\\.acknowledged_frame\\(segment,\\s+at,\\s+\\*segment_end\\)\\.await\\?\\.into_option_or_loss\\(\\)\\?,[\\s\\S]*?segment_frame\\(log,\\s+segment,\\s+at,\\s+\\*segment_end\\)\\.await\\?,",
         "a frame from the archive is held against the genesis of the segment that holds its position": "let\\s+fits\\s+=\\s+self\\.holding\\.as_ref\\(\\)\\.is_none_or\\(\\|\\(_,\\s+segment,\\s+_\\)\\|\\s+frame\\.witness\\.genesis\\s+==\\s+segment\\.genesis\\);\\s+Told::Frame\\s+\\{\\s+frame,\\s+fits\\s+\\}",
         "a read of evidence that failed is told to the search as a failure": "let\\s+told\\s+=\\s+port\\.answer\\(ask\\)\\.await\\.unwrap_or_else\\(evidence_run::Told::Failed\\);[\\s\\S]*?Ok\\(evidence_run::Found::Pending\\)\\s+=>\\s+Ok\\(None\\),\\s+Err\\(evidence_run::Refusal::Failed\\(error\\)\\)\\s+=>\\s+Err\\(error\\),",
@@ -700,7 +700,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "a birth record opens only the cut it states, for the database it names": "match cut\\.version\\(\\)\\.cmp\\(&inherited\\) \\{\\s+std::cmp::Ordering::Equal => Ok\\(CutOpening::Birth\\(birth\\)\\),\\s+std::cmp::Ordering::Less => Ok\\(CutOpening::Inherited \\{ birth, through: inherited \\}\\),\\s+std::cmp::Ordering::Greater => Err\\("
+        "a birth record opens only the cut it states, for the database it names": "match\\s+own_birth::says\\(inherited\\.0,\\s+cut\\.version\\(\\)\\.0\\)\\s+\\{\\s+BirthWord::States\\s+=>\\s+Ok\\(CutOpening::Birth\\(birth\\)\\),\\s+BirthWord::Holds\\s+=>\\s+Ok\\(CutOpening::Inherited\\s+\\{\\s+birth,\\s+through:\\s+inherited\\s+\\}\\),\\s+BirthWord::Silent\\s+=>\\s+Err\\("
       }
     },
     {

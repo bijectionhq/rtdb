@@ -995,7 +995,7 @@ class ProtocolsShellTests(ShellCase):
              "log.seal_holding_from(observed, at).await.map_err(log_error)?.into_option_or_loss()?",
              "log.seal_holding_from(observed, at).await.map_err(log_error)?.into_option_or_loss().ok().flatten()"),
             ("a recent frame opens only under a seal whose commit covers its batch",
-             "seal.commit < seal.last || ", ""),
+             "own_birth::answers(seal.commit.0, seal.last.0,", "own_birth::answers(seal.last.0, seal.last.0,"),
             ("original cut evidence reads the original keeper seal or its pack",
              ".filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))", ""),
             ("original cut evidence reads the original keeper seal or its pack",

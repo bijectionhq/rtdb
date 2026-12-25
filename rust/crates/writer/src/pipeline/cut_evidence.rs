@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, log_exhausted, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
@@ -23,6 +23,7 @@ mod evidence_run;
 mod home_archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod link_step;
+mod own_birth;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pack_walk;
 mod packs;
@@ -36,6 +37,7 @@ pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
 use link_step::{Link, Shown, shown_by};
+use own_birth::{Before, BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
 pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
 #[cfg(verus_keep_ghost)]
@@ -78,9 +80,14 @@ pub enum PositionHolder {
     Ancestor(Option<DatabaseId>),
 }
 
+/// The position of the birth record of a database that took over the history through `edge`.
+fn birth_position(edge: Option<rtdb_catalog::publish::ForkEdge>) -> Result<Lsn> {
+    own_birth::first(edge.map(|edge| edge.through.0)).map(Lsn).ok_or_else(log_exhausted)
+}
+
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
 fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
-    let first = next(Lsn(state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+    let first = birth_position(state.transactions.head().meta.birth_edge())?;
     Ok((version < state.stream.version(first)?).then_some(first))
 }
 
@@ -89,10 +96,10 @@ fn opens_inherited_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_history::f
     let born = birth.forked(facts)?.filter(|fork| fork.child() == cut.database).ok_or_else(invalid_evidence)?;
     let inherited = born.point().map_or(Version(0), |point| point.cut.basis.version());
     let birth = Box::new(birth);
-    match cut.version().cmp(&inherited) {
-        std::cmp::Ordering::Equal => Ok(CutOpening::Birth(birth)),
-        std::cmp::Ordering::Less => Ok(CutOpening::Inherited { birth, through: inherited }),
-        std::cmp::Ordering::Greater => Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+    match own_birth::says(inherited.0, cut.version().0) {
+        BirthWord::States => Ok(CutOpening::Birth(birth)),
+        BirthWord::Holds => Ok(CutOpening::Inherited { birth, through: inherited }),
+        BirthWord::Silent => Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
             .with_context("position", cut.position().into())),
     }
 }
@@ -155,7 +162,7 @@ impl WriteView<'_> {
                     birth
                 }
                 None if meta.succeeds_loss().is_some() => {
-                    let first = next(Lsn(meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+                    let first = birth_position(meta.birth_edge())?;
                     Some(self.own_birth(first, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
                         Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The seal of the birth record is pending")
                             .with_context("position", position.into()))?)
@@ -178,7 +185,7 @@ impl WriteView<'_> {
     pub async fn births_from(&self, issuer: DatabaseId) -> Result<Option<Vec<SealedBirth>>> {
         let facts = self.database.db_log.facts();
         let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
-        let first = next(Lsn(meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+        let first = birth_position(meta.birth_edge())?;
         let mut births = Vec::new();
         let mut found = self.own_birth(first, HomeFrameLookup::Acknowledged).await?;
         // The source of a regional replacement can be missing in the list, so the way has one birth more than ancestors.
@@ -258,10 +265,8 @@ impl WriteView<'_> {
 
         let state = self.database.require_prefix()?;
         let Some(at) = state.stream.lsn(version) else { return Ok(None) };
-        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
-        if at > state.head || at < state.log_floor || at.0 <= inherited_through {
-            return Ok(None);
-        }
+        let edge = state.transactions.head().meta.birth_edge().map(|edge| edge.through.0);
+        if !own_birth::readable(at.0, state.head.0, state.log_floor.0, edge) { return Ok(None); }
         let log = &self.database.db_log;
         // A fenced writer can still answer from its committed replay prefix.
         // Entries below the opened root's replay boundary still need a log read.
@@ -409,7 +414,7 @@ impl WriteView<'_> {
         };
         let stand = seat.stand();
         let Some((segment, end)) = stand.segment_holding(at) else { return Ok(None) };
-        if !segment.genesis.db.same_database(&seat.log.db) || seal.commit < seal.last || end.is_some_and(|end| seal.last > end) {
+        if !segment.genesis.db.same_database(&seat.log.db) || !own_birth::answers(seal.commit.0, seal.last.0, end.map(|end| end.0)) {
             return Ok(None);
         }
         recent.frame(&segment.genesis, seal, at, self.database.db_log.replication())
@@ -432,23 +437,17 @@ impl WriteView<'_> {
     /// first append leaves an empty segment behind, so the birth can be on a segment that succeeds another.
     fn birth_segment(&self, segment: &SegmentRef) -> Result<bool> {
         let meta = &self.database.require_prefix()?.transactions.head().meta;
-        Ok(if let Some(edge) = meta.birth_edge() {
-            rtdb_value::counter::follows(segment.genesis.base.0, edge.through.0)
-        } else {
-            segment.genesis.base == Lsn(1)
-        })
+        Ok(own_birth::starts_at_birth(segment.genesis.base.0, meta.birth_edge().map(|edge| edge.through.0)))
     }
 
-    /// Whether `segment` can hold the birth. Without a fold to name the birth's position, a segment that succeeds an
-    /// empty one can hold it.
-    fn can_hold_birth(&self, segment: &SegmentRef) -> bool {
+    /// What `segment` follows. Without a fold to name the birth's position, a segment that succeeds an empty one can hold it.
+    fn before(&self, segment: &SegmentRef) -> Before {
         use logkeeper_contract::{Predecessor, RootBasis};
         match &segment.genesis.predecessor {
-            Predecessor::Empty | Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => true,
-            Predecessor::Segment { base, end, .. } => {
-                self.birth_segment(segment).unwrap_or(end < base)
-            }
-            _ => false,
+            Predecessor::Empty => Before::Nothing,
+            Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => Before::Origin,
+            Predecessor::Segment { base, end, .. } => Before::Segment { at_birth: self.birth_segment(segment).ok(), empty: end < base },
+            _ => Before::Other,
         }
     }
 
@@ -466,9 +465,11 @@ impl WriteView<'_> {
     /// Whether `segment` holds the birth the head must name before these records go. A scoped head names every birth. An
     /// unscoped log archives only a forked one.
     async fn owes_birth_copy(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<bool> {
-        if !self.can_hold_birth(segment) { return Ok(false); }
-        let rooted = matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Root { .. });
-        Ok(rooted || log.scoped_heads.is_some() || self.born_of_another().await?)
+        match own_birth::copy(self.before(segment), log.scoped_heads.is_some()) {
+            BirthCopy::No => Ok(false),
+            BirthCopy::Owed => Ok(true),
+            BirthCopy::IfBornOfAnother => self.born_of_another().await,
+        }
     }
 
     /// Copies the birth out of its segment. The writer that appended it can stop before the head names it, and a later
@@ -762,7 +763,7 @@ impl EvidencePort<'_> {
         let wanted = evidence_run::Wanted {
             at: at.0, head: state.head.0, floor: state.log_floor.0,
             // A log position, as `at` is: the predecessor root's `through`.
-            inherited: state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0),
+            inherited: own_birth::taken_through(state.transactions.head().meta.birth_edge().map(|edge| edge.through.0)),
             seated: self.log.seat().is_some(), memory: self.recent.is_some(),
         };
         let Ok((end, _)) = drive(lent(evidence_run::begin(wanted), self), |((ask, _), mut port)| async move {

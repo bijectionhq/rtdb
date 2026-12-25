@@ -12028,3 +12028,11 @@ verification/verus/root_identity/laws.rs	-	verus	keep	r-w2-fold	An image of a st
 verification/verus/root_identity/laws.rs	root_identity	verus	keep	r-w2-fold	An image of a stored root is taken only for the database, the position and the catalog that its name, its register entry or its checkpoint states	design	active
 verification/verus/root_identity/proof.rs	-	verus	keep	r-w2-fold	An image of a stored root is taken only for the database, the position and the catalog that its name, its register entry or its checkpoint states	design	active
 verification/verus/root_identity/proof.rs	root_identity	verus	keep	r-w2-fold	An image of a stored root is taken only for the database, the position and the catalog that its name, its register entry or its checkpoint states	design	active
+verification/verus/own_birth/area.json	-	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+verification/verus/own_birth/area.json	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+verification/verus/own_birth/laws.rs	-	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+verification/verus/own_birth/laws.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+verification/verus/own_birth/proof.rs	-	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+verification/verus/own_birth/proof.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
+rust/crates/writer/src/pipeline/cut_evidence.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active

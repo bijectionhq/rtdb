@@ -1,0 +1,264 @@
+{
+  "summary": "Where a database's own history begins, and what its birth record says of an older cut. The birth stands one past the history that was taken over, no entry below it is read as the database's own, and the record opens no cut later than the one it states. Its copy is owed for every segment that can hold it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "required_functions": {
+    "proof::own_birth::taken_through": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::first": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::starts_at_birth": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::readable": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::copy": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::own_birth::answers": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::laws::nothing_below_the_birth_is_this_databases": "verification/verus/own_birth/laws.rs",
+    "proof::laws::a_birth_opens_no_later_cut": "verification/verus/own_birth/laws.rs"
+  },
+  "controls": {
+    "an_edge_is_the_birth": {
+      "defect": "The last position that was taken over is told as the birth's.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "taken_through(edge).checked_add(1) }",
+          "replace": "Some(taken_through(edge)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_begins_at_one": {
+      "defect": "The history that a fork took over is told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "    match edge { Some(edge) => edge, None => 0 }",
+          "replace": "    match edge { Some(_) => 0, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "taken_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_past_the_birth_starts_at_it": {
+      "defect": "A segment that starts above the birth is told as the birth's.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "Some(first) => base == first,",
+          "replace": "Some(first) => base >= first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "starts_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_entry_is_own": {
+      "defect": "The last entry that was taken over is read from this log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "at > taken_through(edge)",
+          "replace": "at >= taken_through(edge)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trimmed_entry_is_read": {
+      "defect": "An entry below the log's floor is told as readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "at <= head && at >= floor &&",
+          "replace": "at <= head &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_that_is_not_applied_is_read": {
+      "defect": "An entry above the applied head is told as readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "at <= head && at >= floor &&",
+          "replace": "at >= floor &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_cut_is_the_stated_one": {
+      "defect": "The birth is said to state every cut below its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "    if cut == stated {",
+          "replace": "    if cut <= stated {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_cut_is_held": {
+      "defect": "A cut that the birth says nothing of is told as inherited.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "        BirthWord::Silent\n",
+          "replace": "        BirthWord::Holds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_after_an_empty_segment_is_dropped": {
+      "defect": "A creator stopped before its first append, and the birth in the next segment gets no copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "Before::Segment { at_birth: None, empty } => (empty, false),",
+          "replace": "Before::Segment { at_birth: None, .. } => (false, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unscoped_birth_is_always_owed": {
+      "defect": "A log whose head names no birth owes a copy although nobody was born from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "    } else if origin || scoped {",
+          "replace": "    } else if origin || !scoped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_short_of_its_batch_answers": {
+      "defect": "The writer saw less committed than its seal covers, and the seal answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "    commit >= last && match",
+          "replace": "    (commit >= last || last > 0) && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_past_the_segment_answers": {
+      "defect": "The segment ended below the seal's last record, and the seal answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "find": "Some(end) => last <= end, None => true }",
+          "replace": "Some(_) => true, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_entry_is_above_the_birth": {
+      "defect": "The law asks nothing of where the entry lies.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_birth/laws.rs",
+          "find": "    requires at < base,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_birth/laws.rs",
+          "function": "nothing_below_the_birth_is_this_databases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cut_and_the_birth_are_swapped": {
+      "defect": "The law asks what the cut says of the birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_birth/laws.rs",
+          "find": "    says(stated, cut)",
+          "replace": "    says(cut, stated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_birth/laws.rs",
+          "function": "a_birth_opens_no_later_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

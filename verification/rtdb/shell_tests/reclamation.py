@@ -759,14 +759,14 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a fork child's birth segment starts one past its birth edge",
-            "rtdb_value::counter::follows(segment.genesis.base.0, edge.through.0)",
-            ("segment.genesis.base.0 == edge.through.0",),
+            "own_birth::starts_at_birth(segment.genesis.base.0, meta.birth_edge().map(|edge| edge.through.0))",
+            ("own_birth::starts_at_birth(segment.genesis.base.0, None)",),
         )
 
     def test_a_birth_after_an_empty_segment_is_found_and_a_pack_signed_again_resolves_to_the_kept_one(self):
         for law, original, replacement in (
             ("a birth is found by its position, so one that follows an empty segment is kept",
-             "segment.genesis.base == Lsn(1)", "matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)"),
+             "at_birth: self.birth_segment(segment).ok(),", "at_birth: Some(false),"),
             ("a birth is found by its position, so one that follows an empty segment is kept", "end < base", "false"),
             ("a pack of a batch signed again resolves to the verified pack kept first",
              "if !seal_pack::same_batches(&kept, offered, range.first, range.last)? {", "if false {"),
