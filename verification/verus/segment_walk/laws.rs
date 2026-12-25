@@ -23,8 +23,13 @@ pub struct Described {
 /// below that base.
 pub open spec fn descends(base: u64, below: Described) -> bool { below.end + 1 == base }
 
+/// The base of the segment right above the `i`th one that was described.
+pub open spec fn above(start: Stand, chain: Seq<Described>, i: int) -> u64 {
+    if i == 0 { start.base } else { chain[i - 1].base }
+}
+
 pub open spec fn chained(start: Stand, chain: Seq<Described>) -> bool {
-    forall|i: int| 0 <= i < chain.len() ==> #[trigger] descends(if i == 0 { start.base } else { chain[i - 1].base }, chain[i])
+    forall|i: int| 0 <= i < chain.len() ==> #[trigger] descends(above(start, chain, i), chain[i])
 }
 
 pub open spec fn holds(stand: Stand, at: u64) -> bool {
@@ -44,7 +49,7 @@ pub fn a_walk_stops_where_the_position_lies(at: u64, start: Stand, chain: &[Desc
         invariant
             i <= chain@.len(),
             chained(start, chain@),
-            stand.base == if i == 0 { start.base } else { chain@[i - 1].base },
+            stand.base == above(start, chain@, i as int),
             stand.end matches Some(end) ==> at <= end,
         decreases chain@.len() - i,
     {
@@ -53,7 +58,7 @@ pub fn a_walk_stops_where_the_position_lies(at: u64, start: Stand, chain: &[Desc
             Turn::BeforeChain => return None,
             Turn::Below => {
                 let below = chain[i];
-                assert(descends(stand.base, chain@[i as int]));
+                assert(descends(above(start, chain@, i as int), chain@[i as int]));
                 stand = Stand { base: below.base, end: Some(below.end) };
                 i += 1;
             }
