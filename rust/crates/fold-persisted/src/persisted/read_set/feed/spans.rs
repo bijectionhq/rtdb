@@ -1,0 +1,305 @@
+//! The ranges of ids and of keys that a feed reads: what two ranges share, one range for two that meet, and what lies in one.
+//!
+//! A row that falls between two ranges is a change that no reader of the feed hears of.
+
+#![allow(unexpected_cfgs)]
+
+use std::cmp::Ordering;
+
+#[cfg(verus_keep_ghost)]
+use rtdb_value::{index_key::ends_above, lex};
+use rtdb_value::{algebra::cut, id::Iid, index_key::KeySpan, lex_native};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// `id` lies in the inclusive `span`.
+pub(super) open spec fn within(span: (Iid, Iid), id: Seq<u8>) -> bool {
+    !lex::before(id, span.0.0@) && !lex::before(span.1.0@, id)
+}
+
+/// `key` lies in `[lo, hi)`. An empty `hi` is no end.
+pub(super) open spec fn has(lo: Seq<u8>, hi: Seq<u8>, key: Seq<u8>) -> bool { !lex::before(key, lo) && ends_above(hi, key) }
+
+/// Ranges that hold their starts, in ascending order, with a gap between two of them.
+pub(super) open spec fn separated(spans: Seq<(&[u8], &[u8])>) -> bool {
+    &&& forall|i: int| 0 <= i < spans.len() ==> ends_above((#[trigger] spans[i]).1@, spans[i].0@)
+    &&& forall|i: int, j: int| 0 <= i < j < spans.len()
+        ==> (#[trigger] spans[i]).1@.len() > 0 && lex::before(spans[i].1@, (#[trigger] spans[j]).0@)
+}
+
+pub(super) open spec fn ascending<T>(rows: Seq<(Vec<u8>, T)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < rows.len() ==> lex::before((#[trigger] rows[i]).0@, (#[trigger] rows[j]).0@)
+}
+
+/// The order of two keys around a third one between them.
+proof fn around(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
+    ensures
+        !lex::before(b, a) && !lex::before(c, b) ==> !lex::before(c, a),
+        lex::before(a, b) && !lex::before(c, b) ==> lex::before(a, c),
+        !lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c),
+{
+    if !lex::before(b, a) && !lex::before(c, b) { lex::chained(a, b, c); }
+    if lex::before(a, b) && !lex::before(c, b) { lex::leads(a, b, c); }
+    if !lex::before(b, a) && lex::before(b, c) { lex::trails(a, b, c); }
+}
+
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
+fn below(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }
+
+/// The ids that lie in both spans.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|id: Seq<u8>| #[trigger] within(left, id) && within(right, id) ==> (out matches Some(both) && within(both, id)),
+    out matches Some(both) ==> !lex::before(both.1.0@, both.0.0@)
+        && (forall|id: Seq<u8>| #[trigger] within(both, id) ==> within(left, id) && within(right, id)),
+))]
+pub(super) fn common(left: (Iid, Iid), right: (Iid, Iid)) -> Option<(Iid, Iid)> {
+    let lower = if below(left.0.0.as_slice(), right.0.0.as_slice()) { right.0 } else { left.0 };
+    let upper = if below(right.1.0.as_slice(), left.1.0.as_slice()) { right.1 } else { left.1 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lex::order(left.0.0@, right.0.0@);
+        lex::order(left.1.0@, right.1.0@);
+        assert forall|id: Seq<u8>| (within(left, id) && within(right, id)) == #[trigger] within((lower, upper), id) by {
+            around(left.0.0@, right.0.0@, id);
+            around(right.0.0@, left.0.0@, id);
+            around(id, right.1.0@, left.1.0@);
+            around(id, left.1.0@, right.1.0@);
+        }
+        assert forall|id: Seq<u8>| within((lower, upper), id) implies !lex::before(upper.0@, lower.0@) by {
+            around(lower.0@, id, upper.0@);
+        }
+        assert forall|id: Seq<u8>| #[trigger] within(left, id) && within(right, id) implies !lex::before(upper.0@, lower.0@) by {
+            assert(within((lower, upper), id));
+        }
+    }
+    if below(upper.0.as_slice(), lower.0.as_slice()) { None } else { Some((lower, upper)) }
+}
+
+/// One span over `last` and `next`, where they meet. `next` does not start before `last`. Without one, `next` starts after
+/// the end of `last`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !lex::before(next.0.0@, last.0.0@) ==> match out {
+        Some(both) => both.0 == last.0
+            && (forall|id: Seq<u8>| #[trigger] within(both, id) == (within(last, id) || within(next, id))),
+        None => lex::before(last.1.0@, next.0.0@),
+    },
+))]
+pub(super) fn joined(last: (Iid, Iid), next: (Iid, Iid)) -> Option<(Iid, Iid)> {
+    if below(last.1.0.as_slice(), next.0.0.as_slice()) { return None; }
+    let both = (last.0, if below(last.1.0.as_slice(), next.1.0.as_slice()) { next.1 } else { last.1 });
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !lex::before(next.0.0@, last.0.0@) {
+            lex::order(last.1.0@, next.1.0@);
+            assert forall|id: Seq<u8>| #[trigger] within(both, id) == (within(last, id) || within(next, id)) by {
+                lex::order(next.0.0@, id);
+                around(last.0.0@, next.0.0@, id);
+                around(next.0.0@, last.1.0@, id);
+                around(id, last.1.0@, next.1.0@);
+                around(id, next.1.0@, last.1.0@);
+            }
+        }
+    }
+    Some(both)
+}
+
+/// [`joined`] for ranges `[lo, hi)` of keys. An empty `hi` is no end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !lex::before(next.0@, last.0@) ==> match out {
+        Some(both) => both.0@ == last.0@ && (forall|key: Seq<u8>|
+            #[trigger] has(both.0@, both.1@, key) == (has(last.0@, last.1@, key) || has(next.0@, next.1@, key))),
+        None => last.1@.len() > 0 && lex::before(last.1@, next.0@),
+    },
+))]
+pub(super) fn joined_keys<'a, 'b>(last: (&'a [u8], &'b [u8]), next: (&'a [u8], &'b [u8])) -> Option<(&'a [u8], &'b [u8])> {
+    if last.1.len() != 0 && below(last.1, next.0) { return None; }
+    let stays = last.1.len() == 0 || (next.1.len() != 0 && !below(last.1, next.1));
+    let both = (last.0, if stays { last.1 } else { next.1 });
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !lex::before(next.0@, last.0@) {
+            lex::order(last.1@, next.1@);
+            assert forall|key: Seq<u8>| #[trigger] has(both.0@, both.1@, key)
+                == (has(last.0@, last.1@, key) || has(next.0@, next.1@, key)) by {
+                around(last.0@, next.0@, key);
+                around(next.0@, last.1@, key);
+                around(key, last.1@, next.1@);
+                around(key, next.1@, last.1@);
+            }
+        }
+    }
+    Some(both)
+}
+
+/// Whether one of `spans` holds `key`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    separated(spans@) ==> out == (exists|i: int| 0 <= i < spans@.len() && has((#[trigger] spans@[i]).0@, spans@[i].1@, key@)),
+))]
+pub(super) fn contains(spans: &[(&[u8], &[u8])], key: &[u8]) -> bool {
+    let test = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(started => ensures started == !lex::before(key@, span.0@)))]
+        |span: &(&[u8], &[u8])| -> bool { !below(key, span.0) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost starts = |span: (&[u8], &[u8])| !lex::before(key@, span.0@); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if separated(spans@) {
+            assert forall|i: int, j: int| 0 <= i < j < spans@.len() && starts(#[trigger] spans@[j]) implies
+                starts(#[trigger] spans@[i]) by {
+                lex::transitive(spans@[i].0@, spans@[i].1@, spans@[j].0@);
+                lex::order(spans@[i].0@, spans@[j].0@);
+                around(spans@[i].0@, spans@[j].0@, key@);
+            }
+            assert(cut::descends(spans@, starts, 0, spans@.len() as int));
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(starts) }
+    let started = cut::partition_point(spans, test);
+    let held = started > 0 && KeySpan::new(spans[started - 1].0, spans[started - 1].1).reaches(key);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if separated(spans@) {
+            if held {
+                assert(starts(spans@[started - 1]));
+                assert(has(spans@[started - 1].0@, spans@[started - 1].1@, key@));
+            }
+            if exists|i: int| 0 <= i < spans@.len() && has((#[trigger] spans@[i]).0@, spans@[i].1@, key@) {
+                let i = choose|i: int| 0 <= i < spans@.len() && has((#[trigger] spans@[i]).0@, spans@[i].1@, key@);
+                assert(starts(spans@[i]));
+                if i < started - 1 {
+                    assert(starts(spans@[started - 1]));
+                    lex::order(key@, spans@[i].1@);
+                    around(spans@[i].1@, spans@[started - 1].0@, key@);
+                }
+            }
+        }
+    }
+    held
+}
+
+/// The rows whose keys lie in `[lo, hi)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ascending(rows@) ==> exists|from: int, to: int| {
+        &&& 0 <= from <= to <= rows@.len()
+        &&& out@ == #[trigger] rows@.subrange(from, to)
+        &&& forall|i: int| 0 <= i < rows@.len() ==> (from <= i < to) == has(lo@, hi@, (#[trigger] rows@[i]).0@)
+    },
+))]
+pub(super) fn selected<'a, T>(rows: &'a [(Vec<u8>, T)], lo: &[u8], hi: &[u8]) -> &'a [(Vec<u8>, T)] {
+    let early = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(row.0@, lo@)))]
+        |row: &(Vec<u8>, T)| -> bool { below(row.0.as_slice(), lo) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost ahead = |row: (Vec<u8>, T)| lex::before(row.0@, lo@);
+        let ghost under = |row: (Vec<u8>, T)| lex::before(row.0@, hi@);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if ascending(rows@) {
+            assert forall|i: int, j: int| 0 <= i < j < rows@.len() && ahead(#[trigger] rows@[j]) implies ahead(#[trigger] rows@[i]) by {
+                lex::transitive(rows@[i].0@, rows@[j].0@, lo@);
+            }
+            assert(cut::descends(rows@, ahead, 0, rows@.len() as int));
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(ahead) }
+    let first = cut::partition_point(rows, early);
+    let rest = rows.split_at(first).1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(rest@ =~= rows@.subrange(first as int, rows@.len() as int));
+        if ascending(rows@) {
+            assert forall|i: int| 0 <= i < rows@.len() implies (i < first) == lex::before((#[trigger] rows@[i]).0@, lo@) by {
+                assert(ahead(rows@[i]) == (i < first));
+            }
+            assert forall|i: int, j: int| 0 <= i < j < rest@.len() && under(#[trigger] rest@[j]) implies under(#[trigger] rest@[i]) by {
+                assert(rest@[i] == rows@[first + i] && rest@[j] == rows@[first + j]);
+                lex::transitive(rest@[i].0@, rest@[j].0@, hi@);
+            }
+            assert(cut::descends(rest@, under, 0, rest@.len() as int));
+        }
+    }
+    if hi.len() == 0 { return rest; }
+    let inside = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(row.0@, hi@)))]
+        |row: &(Vec<u8>, T)| -> bool { below(row.0.as_slice(), hi) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(under) }
+    let end = cut::partition_point(rest, inside);
+    let out = rest.split_at(end).0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if ascending(rows@) {
+            assert(out@ =~= rows@.subrange(first as int, first + end));
+            assert forall|i: int| 0 <= i < rows@.len() implies
+                (first <= i < first + end) == has(lo@, hi@, (#[trigger] rows@[i]).0@) by {
+                if first <= i {
+                    assert(rest@[i - first] == rows@[i]);
+                    assert(under(rest@[i - first]) == (i - first < end));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    fn id(last: u8) -> Iid {
+        let mut id = [0; 16];
+        id[15] = last;
+        Iid(id)
+    }
+
+    #[test]
+    fn a_span_for_two_holds_what_both_hold_or_what_either_holds() {
+        let spans = (0..5).flat_map(|lo| (lo..5).map(move |hi| (id(lo), id(hi)))).collect::<Vec<_>>();
+        let holds = |span: (Iid, Iid), at| span.0 <= id(at) && id(at) <= span.1;
+        for &left in &spans {
+            for &right in &spans {
+                let both = common(left, right);
+                let one = (left.0 <= right.0).then(|| joined(left, right));
+                for at in 0..6 {
+                    assert_eq!(both.is_some_and(|both| holds(both, at)), holds(left, at) && holds(right, at));
+                    match one {
+                        Some(Some(one)) => assert_eq!(holds(one, at), holds(left, at) || holds(right, at)),
+                        Some(None) => assert!(left.1 < right.0),
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_range_without_an_end_takes_every_later_one() {
+        assert_eq!(joined_keys((b"a", b""), (b"c", b"d")), Some((&b"a"[..], &b""[..])));
+        assert_eq!(joined_keys((b"a", b"c"), (b"c", b"")), Some((&b"a"[..], &b""[..])));
+        assert_eq!(joined_keys((b"a", b"d"), (b"b", b"c")), Some((&b"a"[..], &b"d"[..])));
+        assert_eq!(joined_keys((b"a", b"b"), (b"c", b"d")), None);
+    }
+
+    #[test]
+    fn a_range_of_rows_starts_at_its_first_key_and_ends_before_its_last() {
+        let rows = [b"a", b"b", b"c"].map(|key| (key.to_vec(), ()));
+        let keys = |lo: &[u8], hi: &[u8]| selected(&rows, lo, hi).iter().map(|row| row.0[0]).collect::<Vec<_>>();
+        assert_eq!((keys(b"b", b""), keys(b"a", b"c"), keys(b"", b"")), (b"bc".to_vec(), b"ab".to_vec(), b"abc".to_vec()));
+        assert!(keys(b"c", b"a").is_empty() && keys(b"d", b"").is_empty());
+        let spans: [(&[u8], &[u8]); 2] = [(b"a", b"b"), (b"c", b"")];
+        assert_eq!([&b""[..], b"a", b"b", b"c", b"d"].map(|key| contains(&spans, key)), [false, true, false, true, true]);
+    }
+}

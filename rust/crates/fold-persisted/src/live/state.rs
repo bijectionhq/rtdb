@@ -33,6 +33,8 @@ mod index;
 mod masked_row;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rebind_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slab_step;
 mod staged;
 mod table;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

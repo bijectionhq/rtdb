@@ -9,6 +9,9 @@ mod counted;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod distinct;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restored;
 use {counted::CountedBatches, distinct::distinct, super::file_choice::{Current, kept}};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
@@ -261,7 +264,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
-    let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + size_of::<Vec<ProjectedEvent<T>>>();
+    let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + 2 * size_of::<Vec<ProjectedEvent<T>>>();
     let scratch = if !iids.is_sorted_by(|left, right| left < right) {
         Some(reader.memory.reserve(iids.len().saturating_mul(scratch_per_key))?)
     } else {
@@ -285,21 +288,26 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     Ok((histories, work))
 }
 
+/// The history of each place in `iids`, where `histories` stand in the order of the distinct ids. A row that was asked for
+/// twice has its history copied, and `charge` holds the copy.
 #[allow(clippy::indexing_slicing, reason = "`order` is a permutation of the places in `iids`.")]
 fn restore_order<T: Clone>(
     iids: &[Iid], order: &[usize], histories: Vec<Vec<T>>, mut charge: impl FnMut(&T) -> Result<()>,
 ) -> Result<Vec<Vec<T>>> {
+    let copied = |charge: &mut _, history: &Vec<T>| copy_charged(charge, history);
+    let restored = restored::restored(iids, order, histories, |a, b| a == b, &mut charge, copied, missing_history)?;
     let mut output = vec![Vec::new(); iids.len()];
-    let groups = order.chunk_by(|&a, &b| iids[a] == iids[b]);
-    for (group, history) in groups.zip(histories) {
-        let [last, others @ ..] = group else { continue };
-        for &index in others {
-            for event in &history { charge(event)?; }
-            output[index] = history.clone();
-        }
-        output[*last] = history;
-    }
+    for (&place, history) in order.iter().rev().zip(restored) { output[place] = history; }
     Ok(output)
+}
+
+fn copy_charged<T: Clone>(charge: &mut impl FnMut(&T) -> Result<()>, history: &[T]) -> Result<Vec<T>> {
+    history.iter().try_for_each(charge)?;
+    Ok(history.to_vec())
+}
+
+fn missing_history() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_PAGE, "A read gave another number of histories than it was asked for")
 }
 
 /// A prefix of one ownership run with complete histories for the examined IIDs.

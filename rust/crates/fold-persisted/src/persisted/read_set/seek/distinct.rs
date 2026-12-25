@@ -12,6 +12,23 @@ pub(super) open spec fn equates<T, Same: Fn(&T, &T) -> bool>(same: Same) -> bool
     &&& forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b))
     &&& forall|a: &T, b: &T, held: bool| #[trigger] call_ensures(same, (a, b), held) ==> held == (*a == *b)
 }
+
+/// The number of the run of equal items that the place `at` of `order` lies in. The first run is number zero.
+pub(super) open spec fn run<T>(items: Seq<T>, order: Seq<usize>, at: int) -> nat
+    decreases at,
+{
+    if at <= 0 {
+        0
+    } else {
+        let before = run(items, order, at - 1);
+        if items[order[at] as int] == items[order[at - 1] as int] { before } else { (before + 1) as nat }
+    }
+}
+
+/// How many runs of equal items `order` has.
+pub(super) open spec fn runs<T>(items: Seq<T>, order: Seq<usize>) -> nat {
+    if order.len() == 0 { 0 } else { (run(items, order, order.len() - 1) + 1) as nat }
+}
 }
 
 /// The items that `order` names, in its order, each run of equal ones once.
@@ -23,6 +40,9 @@ pub(super) open spec fn equates<T, Same: Fn(&T, &T) -> bool>(same: Same) -> bool
         forall|i: int| 0 <= i < order@.len() ==> out@.contains(items@[(#[trigger] order@[i]) as int]),
         forall|k: int| 0 < k < out@.len() ==> out@[k - 1] != #[trigger] out@[k],
         out@.len() <= order@.len(),
+        out@.len() == runs(items@, order@),
+        forall|i: int| 0 <= i < order@.len() ==> #[trigger] run(items@, order@, i) < out@.len()
+            && out@[run(items@, order@, i) as int] == items@[order@[i] as int],
 ))]
 pub(super) fn distinct<T: Copy, Same: Fn(&T, &T) -> bool>(items: &[T], order: &[usize], same: Same) -> Vec<T> {
     let mut out: Vec<T> = Vec::new();
@@ -35,7 +55,9 @@ pub(super) fn distinct<T: Copy, Same: Fn(&T, &T) -> bool>(items: &[T], order: &[
             forall|i: int| 0 <= i < at ==> out@.contains(items@[(#[trigger] order@[i]) as int]),
             forall|k: int| 0 < k < out@.len() ==> out@[k - 1] != #[trigger] out@[k],
             out@.len() <= at,
-            at > 0 ==> out@.len() > 0,
+            out@.len() == if at == 0 { 0 } else { run(items@, order@, at - 1) + 1 },
+            forall|i: int| 0 <= i < at ==> #[trigger] run(items@, order@, i) < out@.len()
+                && out@[run(items@, order@, i) as int] == items@[order@[i] as int],
         decreases order@.len() - at,
     ))]
     while at < order.len() {
@@ -47,6 +69,12 @@ pub(super) fn distinct<T: Copy, Same: Fn(&T, &T) -> bool>(items: &[T], order: &[
         if !repeats { out.push(item); }
         #[cfg(verus_keep_ghost)]
         proof! {
+            if at > 0 { assert(before[run(items@, order@, at - 1) as int] == items@[order@[at - 1] as int]); }
+            assert(run(items@, order@, at as int) == if repeats { held - 1 } else { held as int });
+            assert forall|i: int| 0 <= i <= at implies #[trigger] run(items@, order@, i) < out@.len()
+                && out@[run(items@, order@, i) as int] == items@[order@[i] as int] by {
+                if i < at { assert(run(items@, order@, i) < before.len()); }
+            }
             if repeats {
                 assert(out@[held - 1] == item);
             } else {

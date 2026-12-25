@@ -1,24 +1,13 @@
 use super::*;
 use rtdb_value::{id::{Place, RowIids}, place::{place_key_range, split_key}};
 
-/// The commits that one page of a feed tells of, `(since, through]`. Of an older commit the page needs what stood at `since`:
-/// the images that its changes replaced, and what an erase in the window left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FeedWindow {
-    pub since: u64,
-    pub through: u64,
-}
-
-/// What a page does with one version of a row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    /// It is held: the page tells of it, or it is an erase, which hides older versions wherever it lies.
-    Told,
-    /// It is held while it stands at the start of the window.
-    Older,
-    /// It is left, and at most names the row.
-    Newer,
-}
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spans;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window;
+pub use window::FeedWindow;
+use window::Part;
 
 impl FeedWindow {
     const ALL: Self = Self { since: 0, through: u64::MAX };
@@ -26,15 +15,6 @@ impl FeedWindow {
     /// Whether a commit of the window may have written a version at `position`.
     pub(super) fn tells(self, position: Option<rtdb_value::time::EventPosition>) -> bool {
         self.part(position.and_then(|position| u64::try_from(position.transaction.0).ok()), false) == Part::Told
-    }
-
-    /// The part of a version recorded `at`. One that records no position may lie in the window, so it is held.
-    fn part(self, at: Option<u64>, erases: bool) -> Part {
-        match at {
-            Some(at) if at <= self.since => Part::Older,
-            Some(at) if at > self.through && !erases => Part::Newer,
-            _ => Part::Told,
-        }
     }
 }
 
@@ -533,11 +513,10 @@ fn owned_iids(owner: Option<rtdb_domain::cell::CellRange>) -> Result<(Iid, Iid)>
 }
 
 /// The ids within `owned` that a row with a key in `[lo, hi)` can have. An empty `hi` is no end.
-fn route(row_iids: &RowIids, (first, last): (Iid, Iid), lo: &[u8], hi: &[u8]) -> Option<(Iid, Iid)> {
-    if !hi.is_empty() && lo >= hi { return None; }
+fn route(row_iids: &RowIids, owned: (Iid, Iid), lo: &[u8], hi: &[u8]) -> Option<(Iid, Iid)> {
+    if !rtdb_value::index_key::KeySpan::new(lo, hi).is_open() { return None; }
     let route = feed_iid_bounds(row_iids, lo, Some(hi));
-    let (lower, upper) = (first.max(*route.start()), last.min(*route.end()));
-    (lower <= upper).then_some((lower, upper))
+    spans::common(owned, (*route.start(), *route.end()))
 }
 
 fn selection(iids: &[Iid]) -> EventSelection<'_> {
@@ -547,26 +526,22 @@ fn selection(iids: &[Iid]) -> EventSelection<'_> {
     }
 }
 
-pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool {
-    let end = intervals.partition_point(|&(lo, _)| lo <= key);
-    intervals.split_at(end).0.last().is_some_and(|&(lo, hi)| rtdb_value::index_key::KeySpan::new(lo, hi).reaches(key))
-}
+/// Whether one of the merged `intervals` holds `key`.
+pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool { spans::contains(intervals, key) }
 
 fn merge_intervals(intervals: &mut Vec<(&[u8], &[u8])>) {
     intervals.sort_unstable();
-    intervals.dedup_by(|next, previous| {
-        if !previous.1.is_empty() && next.0 > previous.1 { return false; }
-        if !previous.1.is_empty() && (next.1.is_empty() || next.1 > previous.1) { previous.1 = next.1; }
-        true
+    intervals.dedup_by(|next, previous| match spans::joined_keys(*previous, *next) {
+        Some(both) => { *previous = both; true }
+        None => false,
     });
 }
 
 fn merge_routes(routes: &mut Vec<(Iid, Iid)>) {
     routes.sort_unstable();
-    routes.dedup_by(|next, previous| {
-        if next.0 > previous.1 { return false; }
-        previous.1 = previous.1.max(next.1);
-        true
+    routes.dedup_by(|next, previous| match spans::joined(*previous, *next) {
+        Some(both) => { *previous = both; true }
+        None => false,
     });
 }
 
@@ -650,9 +625,7 @@ impl FeedRanges {
 
     /// Intersect with the nominated union. Only the original bounds have full coverage.
     pub fn selected(&self, lo: &[u8], hi: &[u8]) -> &[(Vec<u8>, Vec<StoredEvent>)] {
-        let start = self.rows.partition_point(|(key, _)| key.as_slice() < lo);
-        let (_, rows) = self.rows.split_at(start);
-        if hi.is_empty() { rows } else { rows.split_at(rows.partition_point(|(key, _)| key.as_slice() < hi)).0 }
+        spans::selected(&self.rows, lo, hi)
     }
 }
 

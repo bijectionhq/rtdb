@@ -13,7 +13,7 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{time::{EventHeader, EventOp}, timestamp::Timestamp};
 
-use super::{gather, offered};
+use super::{gather, offered, start};
 
 /// What a read of one row asks for.
 #[derive(Clone, Copy, Debug)]
@@ -50,8 +50,9 @@ impl Window {
     /// A version for the count of those that settle the row: one that may be newer than the basis defines no instant.
     fn judged(self, header: EventHeader) -> gather::Offer {
         let offer = offered(header);
-        if gather::stood_at(self.since, position(header)) { return offer; }
-        gather::Offer { lo: 0, hi: 0, erases: false, ..offer }
+        let stood = gather::stood_at(self.since, position(header));
+        let (lo, hi, erases) = start::defined(stood, offer.lo, offer.hi, offer.erases);
+        gather::Offer { lo, hi, erases, ..offer }
     }
 }
 

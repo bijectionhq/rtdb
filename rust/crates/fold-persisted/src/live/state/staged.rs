@@ -635,10 +635,8 @@ impl RebindSlab {
     }
 
     fn align8(&mut self) {
-        let rem = self.bytes.len() & 7;
-        if rem != 0 {
-            self.bytes.resize(self.bytes.len() + (8 - rem), 0);
-        }
+        let len = self.bytes.len();
+        self.bytes.resize(len + slab_step::padding(len), 0);
     }
 
     fn push_i64_uniform(&mut self, count: usize, value: i64) -> (usize, usize) {
@@ -679,8 +677,7 @@ impl RebindSlab {
         let mut cursor = 0i32;
         self.bytes.extend_from_slice(&cursor.to_ne_bytes());
         for value in values.clone() {
-            let step = i32::try_from(value.len()).map_err(|_| invalid("Patched binary cell exceeds i32 length"))?;
-            cursor = cursor.checked_add(step).ok_or_else(|| invalid("Patched binary column exceeds i32 offsets"))?;
+            cursor = slab_step::cell_end(cursor, value.len()).ok_or_else(|| invalid("Patched binary column exceeds i32 offsets"))?;
             self.bytes.extend_from_slice(&cursor.to_ne_bytes());
         }
         let off_len = self.bytes.len() - off_start;

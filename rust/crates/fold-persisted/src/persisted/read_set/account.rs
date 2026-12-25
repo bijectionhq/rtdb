@@ -8,6 +8,19 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The bytes that a reservation of `held` bytes asks for, where a read needs `wanted`. It at least doubles, so a read that grows
+/// by one row at a time asks a number of times that is logarithmic in its size, and it never gives a byte back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= wanted, out >= held,
+    wanted <= held ==> out == held,
+    wanted > held ==> out == usize::MAX || out >= 2 * held,
+))]
+pub(super) fn room(held: usize, wanted: usize) -> usize {
+    if wanted <= held { return held; }
+    let twice = held.saturating_mul(2);
+    if twice < wanted { wanted } else { twice }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

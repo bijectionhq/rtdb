@@ -94,6 +94,42 @@ impl Marks {
     }
 }
 
+/// What an index holds of one row of a table: the newest writes of the table, and the newest that names the row.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct OfRow {
+    pub(super) table: Marks,
+    pub(super) row: Option<Newest>,
+}
+
+/// Whether a write above `snapshot` may have reached what `own` records, where `everything` is the newest write that may have
+/// changed every read. Without a record nothing else reached it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (snapshot < everything.0 || (own matches Some(newest) && snapshot < newest.0)),
+))]
+pub(super) fn touched_after(everything: Newest, own: Option<Newest>, snapshot: u64) -> bool {
+    everything.after(snapshot) || match own {
+        Some(newest) => newest.after(snapshot),
+        None => false,
+    }
+}
+
+/// Whether a write above `snapshot` may have reached a row that stands among the receipts, in a table or in neither.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    snapshot < everything.0 ==> out,
+    receipt matches Some(newest) ==> snapshot < newest.0 ==> out,
+    held matches Some(held) ==> snapshot < held.table.whole.0 ==> out,
+    held matches Some(held) ==> (held.row matches Some(newest) ==> snapshot < newest.0 ==> out),
+    out ==> snapshot < everything.0 || (receipt matches Some(newest) && snapshot < newest.0)
+        || (held matches Some(held) && (snapshot < held.table.whole.0 || (held.row matches Some(newest) && snapshot < newest.0))),
+))]
+pub(super) fn row_touched_after(everything: Newest, receipt: Option<Newest>, held: Option<OfRow>, snapshot: u64) -> bool {
+    touched_after(everything, receipt, snapshot) || match held {
+        Some(held) => held.table.row_after(match held.row { Some(newest) => newest, None => Newest(0) }, snapshot),
+        None => false,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -118,6 +154,18 @@ mod tests {
         assert!(marks.any.after(8) && !marks.any.after(9));
         assert!(marks.row_after(Newest::default(), 3) && !marks.row_after(Newest::default(), 4));
         assert!(marks.row_after(Newest(9), 8));
+    }
+
+    #[test]
+    fn a_row_is_reached_by_a_write_of_each_kind() {
+        let quiet = OfRow { table: Marks::default(), row: None };
+        let none = Newest::default();
+        assert!(!row_touched_after(none, None, None, 4) && !row_touched_after(none, Some(Newest(4)), Some(quiet), 4));
+        assert!(row_touched_after(Newest(5), None, None, 4));
+        assert!(row_touched_after(none, Some(Newest(5)), None, 4));
+        assert!(row_touched_after(none, None, Some(OfRow { row: Some(Newest(5)), ..quiet }), 4));
+        assert!(row_touched_after(none, None, Some(OfRow { table: Marks { whole: Newest(5), ..quiet.table }, row: None }), 4));
+        assert!(!row_touched_after(none, None, Some(OfRow { table: Marks { any: Newest(5), ..quiet.table }, row: None }), 4));
     }
 
     #[test]

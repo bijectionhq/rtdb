@@ -7,7 +7,7 @@ mod touch;
 
 use super::*;
 use crate::live::IndexBatch;
-use reach::{Marks, Newest};
+use reach::{Marks, Newest, OfRow};
 pub(super) use touch::{RowKey, TableTouch};
 
 /// What one staged write at `position` changed, as a read set fetched below it sees: per table, the entities it wrote,
@@ -101,7 +101,7 @@ impl ReadFootprint {
             && let Some(touch) = tables.get_mut(table)
         {
             touch.forget_rows();
-            for (iid, key) in rows { touch.row(iid, RowKey::Ordered(key)); }
+            rtdb_value::walks::visit(touch, rows.into_iter(), |touch: &mut TableTouch, (iid, key)| touch.row(iid, RowKey::Ordered(key)));
         }
     }
 
@@ -178,7 +178,7 @@ impl FootprintIndex {
     pub fn has_everything_after(&self, snapshot: u64) -> bool { self.everything.after(snapshot) }
 
     pub fn receipt_iid_touched_after(&self, iid: Iid, snapshot: u64) -> bool {
-        self.everything.after(snapshot) || self.receipts.get(&iid).is_some_and(|newest| newest.after(snapshot))
+        reach::touched_after(self.everything, self.receipts.get(&iid).copied(), snapshot)
     }
 
     /// Records a write at the position `pos` it will take, before its footprint names one.
@@ -244,15 +244,13 @@ impl FootprintIndex {
     }
 
     fn table_touched_after(&self, table: &TableRef, snapshot: u64) -> bool {
-        self.everything.after(snapshot) || self.tables.get(table).is_some_and(|held| held.marks.any.after(snapshot))
+        reach::touched_after(self.everything, self.tables.get(table).map(|held| held.marks.any), snapshot)
     }
 
     fn row_touched_after(&self, table: &TableRef, iid: Iid, snapshot: u64) -> bool {
         // An iid is keyed by its table, so only a read of the receipts table itself finds one among the receipts.
-        self.receipt_iid_touched_after(iid, snapshot)
-            || self.tables.get(table).is_some_and(|held| {
-                held.marks.row_after(held.rows.get(&iid).copied().unwrap_or_default(), snapshot)
-            })
+        let held = self.tables.get(table).map(|held| OfRow { table: held.marks, row: held.rows.get(&iid).copied() });
+        reach::row_touched_after(self.everything, self.receipts.get(&iid).copied(), held, snapshot)
     }
 }
 
