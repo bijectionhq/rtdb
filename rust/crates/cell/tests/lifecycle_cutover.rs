@@ -2178,7 +2178,7 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     use rtdb_cell_due::due::DuePurpose;
     use rtdb_cell_due::due_runner::FireOutcome;
 
-    let (_records, heads, _acts, work, _executor, runner) = due_harness();
+    let (records, heads, _acts, work, _executor, runner) = due_harness();
     let parent = Db(Uuid::from_u128(800));
     let unborn = Db(Uuid::from_u128(801));
     let accepted_successor = Db(Uuid::from_u128(802));
@@ -2267,4 +2267,19 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     assert!(heads.retired_unborn.lock().contains(&refused) && heads.unborn_disposals.lock().contains(&refused));
     assert_eq!(runner.fire_purpose(unrecorded, &late).await.unwrap(), FireOutcome::NotYet);
     assert!(!heads.retired_unborn.lock().contains(&unrecorded));
+
+    // One whose route was never published serves nobody, so its timer stays until the route is published.
+    let (cell, pool, unpublished) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(810)));
+    heads.insert_live(unpublished, 1, 5, 1);
+    work.import_windows.lock().insert(unpublished, images);
+    let enrolled = records.reserve_import(&cell, &pool, unpublished).await.unwrap();
+    let born = rtdb_cell_records::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
+    records.create_imported(&cell, unpublished, &born, &enrolled).await.unwrap().applied().unwrap();
+    for keepers in [8_000, 9_000] {
+        *heads.fork_time_lo.lock() = keepers;
+        assert_eq!(runner.fire_purpose(unpublished, &late).await.unwrap(), FireOutcome::NotYet);
+        assert_eq!(withdrawn(unpublished), 0);
+    }
+    records.publish_import(&cell, unpublished, &enrolled).await.unwrap();
+    assert_eq!(runner.fire_purpose(unpublished, &late).await.unwrap(), FireOutcome::Done);
 }

@@ -1,0 +1,65 @@
+{
+  "summary": "What the timer of an import does about what stands of the replacement. It ends only once the database is published or has ended, and it tells an operator of one that no repeat can finish.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::import_end_step::watch": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+    "proof::laws::no_import_is_forgotten": "verification/verus/import_end/laws.rs",
+    "proof::laws::an_unpublished_import_is_told": "verification/verus/import_end/laws.rs",
+    "proof::laws::a_running_import_is_left_alone": "verification/verus/import_end/laws.rs"
+  },
+  "controls": {
+    "an_unpublished_import_is_forgotten": {
+      "defect": "The timer ends although the route of the database was never published.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Published | Stands::Ended => Watch::Over,\n",
+          "replace": "        Stands::Published | Stands::Ended | Stands::Unpublished => Watch::Over,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
+          "replace": "        Stands::Unborn | Stands::Unrecorded if !images_ended"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Unrecorded | Stands::Unpublished => Watch::Tell,",
+          "replace": "        Stands::Unrecorded => Watch::Tell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "function": "watch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_import_is_fenced": {
+      "defect": "The timer fences an id that a repeat of the import can still bear.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
+          "replace": "        Stands::Unrecorded | Stands::Unpublished if !images_ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "function": "watch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

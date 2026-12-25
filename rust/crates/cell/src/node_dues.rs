@@ -1380,7 +1380,12 @@ impl DueExecutor for NodeDueExecutor {
                         ImportEnd::Open => return Ok(FireOutcome::NotYet),
                         ImportEnd::Unrecorded => {
                             tracing::error!(target: "rtdb::incident", %db,
-                                "An imported database was born and no import record admits it; it keeps its family's lineage key until an operator drops it");
+                                "An imported database was born and no import record admits it; it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
+                            return Ok(FireOutcome::NotYet);
+                        }
+                        ImportEnd::Unpublished => {
+                            tracing::error!(target: "rtdb::incident", %db,
+                                "An import stopped before it published its database and can no longer be repeated; nobody is served, and it keeps its family's lineage key until an operator, without a grant, suspends it and drops it by its id");
                             return Ok(FireOutcome::NotYet);
                         }
                         ImportEnd::Settled | ImportEnd::Unborn => {}

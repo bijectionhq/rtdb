@@ -29,6 +29,7 @@ pub mod barrier;
 pub mod buckets;
 pub mod enrollment;
 pub mod history;
+pub(in crate::lifecycle) mod import_end_step;
 mod import_run;
 pub mod installer;
 pub mod partner;

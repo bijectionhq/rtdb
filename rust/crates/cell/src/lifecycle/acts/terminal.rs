@@ -14,6 +14,7 @@ use super::*;
 use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
+use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
@@ -104,12 +105,14 @@ pub enum UnboundEnd {
 /// What the timer of an import attempt found ([`LifecycleActs::end_unborn_import`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportEnd {
-    /// The images have not certainly ended, so a repeat of the import can still bear the database.
+    /// The images have not certainly ended, so a repeat of the import can still bear the database and publish it.
     Open,
-    /// The database is born, or it has ended.
+    /// The database is published, or it has ended.
     Settled,
     /// It is born and Control has no record of it. A record of the import can still admit it, so nothing ends it here.
     Unrecorded,
+    /// It is born and recorded, and its route was never published, so nobody is served. No repeat of the import can finish it.
+    Unpublished,
     /// This call fenced its unborn id and ordered its disposal.
     Unborn,
 }
@@ -749,29 +752,29 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let now = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
-        match self.heads.head_view(db).await {
-            Ok(Some(view)) => {
-                if matches!(view.standing, Standing::Ended(_)) || self.records.named(&self.cell, db).await?.is_some() {
-                    return Ok(ImportEnd::Settled);
-                }
-                return Ok(if images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())) {
-                    ImportEnd::Unrecorded
-                } else {
-                    ImportEnd::Open
-                });
-            }
-            Ok(None) => {}
-            Err(error) if error.is_gone() => {}
+        let stands = match self.heads.head_view(db).await {
+            Ok(Some(view)) if matches!(view.standing, Standing::Ended(_)) => Stands::Ended,
+            Ok(Some(_)) if self.records.named(&self.cell, db).await?.is_none() => Stands::Unrecorded,
+            // Read last: an import that publishes meanwhile is not told as unfinished.
+            Ok(Some(_)) if self.records.birth_reserved(&self.cell, db).await? => Stands::Unpublished,
+            Ok(Some(_)) => Stands::Published,
+            Ok(None) => Stands::Unborn,
+            Err(error) if error.is_gone() => Stands::Unborn,
             Err(error) => return Err(error),
-        }
-        if !images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())) { return Ok(ImportEnd::Open); }
-        Ok(match self.heads.retire_abandoned_unborn(db).await? {
-            super::AbandonedUnborn::Retired => {
-                self.heads.arm_unborn_disposal(db).await?;
-                ImportEnd::Unborn
-            }
-            // A create won the slot since the head was read. The next review judges what it bore.
-            super::AbandonedUnborn::Occupied => ImportEnd::Open,
+        };
+        Ok(match watch(stands, images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros()))) {
+            Watch::Wait => ImportEnd::Open,
+            Watch::Over => ImportEnd::Settled,
+            Watch::Tell if stands == Stands::Unrecorded => ImportEnd::Unrecorded,
+            Watch::Tell => ImportEnd::Unpublished,
+            Watch::Fence => match self.heads.retire_abandoned_unborn(db).await? {
+                super::AbandonedUnborn::Retired => {
+                    self.heads.arm_unborn_disposal(db).await?;
+                    ImportEnd::Unborn
+                }
+                // A create won the slot since the head was read. The next review judges what it bore.
+                super::AbandonedUnborn::Occupied => ImportEnd::Open,
+            },
         })
     }
 
