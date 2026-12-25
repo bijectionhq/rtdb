@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
-    database_scope::{SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
+    database_scope::{GoneKey, SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
     log_error,
     ended::LogEnded,
     lost_end::GivenUp,
@@ -31,8 +31,8 @@ use walk::{GivenEnd, HeadEnd, SegmentAccount};
 /// and neither does a quorum of keepers that hold nothing: a silent member can still hold the frames and return.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UnreadableEvidence {
-    /// The segment's wrapping key is tombstoned in the key home.
-    KeyRetired { segment: SegmentId },
+    /// Both regions hold the permanent tombstone of the segment's key.
+    KeyRetired { key: GoneKey },
     /// Every member of the segment's genesis answered itself that it stores nothing of the segment, or the exact store it
     /// had is recorded as destroyed. A member that answers is never excused by such a record.
     StoredNowhere { segment: SegmentId, destroyed: Vec<DestroyedStore> },
@@ -159,7 +159,10 @@ struct Named<'a> {
 /// What one read of the chain or of a batch established.
 enum Answer<T> {
     Held(T),
-    KeyRetired,
+    /// The keepers or the chain say that the segment is released. That proves nothing: an empty one is also released when
+    /// only the lease on it ended, and a read refuses once one region holds the tombstone. The key itself decides
+    /// ([`DatabaseLog::retired`]).
+    Released,
     /// Neither held nor retired. Only the keepers themselves can turn this into evidence.
     Undecided,
 }
@@ -167,20 +170,8 @@ enum Answer<T> {
 fn chain_answer(read: std::result::Result<HistoryRead<SegmentRef>, Refusal>) -> Answer<SegmentRef> {
     match read {
         Ok(HistoryRead::Held(segment)) => Answer::Held(segment),
-        Ok(HistoryRead::Released(HistoryRelease::Dropped { .. })) => Answer::KeyRetired,
+        Ok(HistoryRead::Released(HistoryRelease::Dropped { .. })) => Answer::Released,
         Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) => Answer::Undecided,
-    }
-}
-
-/// The link to the segment that `named` names. Its keepers are asked where the chain does not settle it.
-fn link_to(answer: Answer<SegmentRef>, named: &Named<'_>) -> Link {
-    let place = Place { id: named.id.0, base: named.base.0, end: named.end.0 };
-    match answer {
-        Answer::Held(segment) => Link::Segment { place, segment },
-        Answer::KeyRetired => Link::Retired { place, evidence: UnreadableEvidence::KeyRetired { segment: named.id } },
-        Answer::Undecided => Link::Closed { place, keepers: SegmentKeepers {
-            db: named.db.clone(), segment: named.id, members: named.members.to_vec(), issued_by_ms: named.issued_by_ms,
-        } },
     }
 }
 
@@ -188,7 +179,8 @@ impl DatabaseLog {
     /// Accounts for the positions of `ranges`, inclusive and ascending, that `asked` names, of the log that `ended`. Each one
     /// is opened now, proven unreadable for good, or below this log's own first segment. An outage, a pending key retirement, a
     /// refusal, a trim or a batch that does not open settles nothing: the answer then names the segment and the members it
-    /// waits for. `erased_through` is the version of the last erase the database published.
+    /// waits for. A key whose state can't be read is an error, and nothing is known until a later call reads it.
+    /// `erased_through` is the version of the last erase the database published.
     pub async fn account_uncovered(
         &self, ended: LogEnded, ranges: &[(u64, u64)], asked: Asked, erased_through: Option<u64>, destroyed: &dyn DestroyedStores,
     ) -> Result<Accounting> {
@@ -197,6 +189,27 @@ impl DatabaseLog {
             Err(Stop::Undecided(segment)) => Ok(Accounting::Undecided(segment)),
             Err(Stop::Failed(error)) => Err(error),
         }
+    }
+
+    /// The proof that `segment` can never be read again, by its key.
+    async fn retired(&self, db: &DbRef, segment: SegmentId) -> Result<Option<UnreadableEvidence>> {
+        Ok(self.gone_key(db, segment).await?.map(|key| UnreadableEvidence::KeyRetired { key }))
+    }
+
+    /// The link to the segment that `named` names. Its keepers are asked where neither the chain nor its key settles it.
+    async fn link_to(&self, answer: Answer<SegmentRef>, named: &Named<'_>) -> Result<Link> {
+        let place = Place { id: named.id.0, base: named.base.0, end: named.end.0 };
+        let retired = match answer {
+            Answer::Held(segment) => return Ok(Link::Segment { place, segment }),
+            Answer::Released => self.retired(named.db, named.id).await?,
+            Answer::Undecided => None,
+        };
+        Ok(match retired {
+            Some(evidence) => Link::Retired { place, evidence },
+            None => Link::Closed { place, keepers: SegmentKeepers {
+                db: named.db.clone(), segment: named.id, members: named.members.to_vec(), issued_by_ms: named.issued_by_ms,
+            } },
+        })
     }
 
     async fn walk_uncovered(
@@ -238,7 +251,10 @@ impl DatabaseLog {
             let batch = match self.retained_frame_batch(segment, Lsn(at), Some(end)).await {
                 Ok(HistoryRead::Held(batch)) => batch,
                 Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: retired, .. })) =>
-                    return Ok(segment_read::Told::Retired(UnreadableEvidence::KeyRetired { segment: retired })),
+                    return Ok(match self.retired(segment.db(), retired).await? {
+                        Some(evidence) => segment_read::Told::Retired(evidence),
+                        None => segment_read::Told::Closed,
+                    }),
                 Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) =>
                     return Ok(segment_read::Told::Closed),
             };
@@ -271,7 +287,7 @@ impl DatabaseLog {
         let read = |ask: extent_read::Ask<SegmentRef, SegmentKeepers>| async move {
             Ok::<_, Stop>(match ask {
                 extent_read::Ask::End => extent_read::Told::Leads(self.end_link(head, at).await?),
-                extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await),
+                extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await?),
                 extent_read::Ask::Record => {
                     // Without the head registers the record is empty and says nothing about the segments.
                     if self.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis).into()); }
@@ -302,46 +318,52 @@ impl DatabaseLog {
         }
         let checkpoint = head.checkpoint().filter(|checkpoint| checkpoint.db.same_database(&self.db))
             .ok_or_else(|| log_error(Refusal::InvalidBasis))?;
-        Ok(self.link_to_checkpoint(checkpoint, at).await)
+        self.link_to_checkpoint(checkpoint, at).await
     }
 
-    async fn link_below(&self, segment: &SegmentRef, at: Lsn) -> Link {
+    async fn link_below(&self, segment: &SegmentRef, at: Lsn) -> Result<Link> {
         match &segment.genesis.predecessor {
             Predecessor::Segment { id, base, members, end, .. } => {
                 let answer = match self.predecessor_evidence(segment).await {
                     Ok(HistoryHolding::Segment { segment, .. }) => Answer::Held(segment),
-                    // A checkpoint covers the empty predecessor only once its key is tombstoned.
+                    // The checkpoint of the successor covers an empty predecessor. Its key can still be live.
                     Ok(HistoryHolding::Released(HistoryRelease::Dropped { .. } | HistoryRelease::BeforeChain { .. })) =>
-                        Answer::KeyRetired,
+                        Answer::Released,
                     Ok(HistoryHolding::Released(HistoryRelease::Trimmed { .. }) | HistoryHolding::Lost(_)) | Err(_) =>
                         Answer::Undecided,
                 };
-                link_to(answer, &Named {
+                self.link_to(answer, &Named {
                     db: segment.db(), id: *id, members: members.as_slice(),
                     issued_by_ms: predecessor_issued_by_ms(&segment.genesis), base: *base, end: *end,
-                })
+                }).await
             }
             Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) =>
                 self.link_to_checkpoint(checkpoint, at).await,
-            _ => Link::BeforeOwn { through: segment.genesis.predecessor_end().0 },
+            _ => Ok(Link::BeforeOwn { through: segment.genesis.predecessor_end().0 }),
         }
     }
 
-    async fn link_to_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> Link {
+    async fn link_to_checkpoint(&self, checkpoint: &Checkpoint, at: Lsn) -> Result<Link> {
         let header = checkpoint.genesis();
-        link_to(chain_answer(self.checkpoint_genesis(checkpoint, at).await), &Named {
+        self.link_to(chain_answer(self.checkpoint_genesis(checkpoint, at).await), &Named {
             db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
             base: header.base, end: checkpoint.through,
+        }).await
+    }
+
+    async fn retired_or_closed(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
+        Ok(match self.retired(&kept.db, kept.segment).await? {
+            Some(evidence) => Opened::Retired(evidence),
+            None => Opened::Closed(kept),
         })
     }
 
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
     async fn open_recorded(&self, kept: SegmentKeepers) -> std::result::Result<Opened, Stop> {
-        let retired = Opened::Retired(UnreadableEvidence::KeyRetired { segment: kept.segment });
         let segment = match self.segments.genesis(&kept.db, kept.segment, &kept.members).await {
             Ok(segment) if segment.id == kept.segment => segment,
             Ok(_) => return Err(log_error(Refusal::Corrupted).into()),
-            Err(Refusal::Punctured) => return Ok(retired),
+            Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => return Ok(Opened::Closed(kept)),
         };
         Ok(match self.segments.latest_seal(&segment).await {
@@ -349,7 +371,7 @@ impl DatabaseLog {
                 let end = seal.map_or_else(|| segment.genesis.predecessor_end(), |seal| seal.last);
                 Opened::Opens { base: segment.genesis.base.0, end: end.0, segment }
             }
-            Err(Refusal::Punctured) => retired,
+            Err(Refusal::Punctured) => return self.retired_or_closed(kept).await,
             Err(_) => Opened::Closed(kept),
         })
     }
@@ -553,7 +575,7 @@ mod tests {
         }
         assert!(matches!(
             chain_answer(Ok(HistoryRead::Released(HistoryRelease::Dropped { segment, through: Lsn(9) }))),
-            Answer::KeyRetired,
+            Answer::Released,
         ));
     }
 }

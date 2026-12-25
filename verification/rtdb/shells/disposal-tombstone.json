@@ -191,7 +191,8 @@
         "a silent member is judged by the operator's statement about its own store": "nowhere::Ask::Statement \\{ member \\} => \\{\\s*let statement = destroyed\\.statement\\(&member\\)\\.await\\?;\\s*nowhere::Told::Stated \\{ member, statement \\}",
         "a segment that does not open is told as closed, and never as gone": "Err\\(_\\) => return Ok\\(Opened::Closed\\(kept\\)\\),[\\s\\S]*?Err\\(_\\) => Opened::Closed\\(kept\\),",
         "a closed segment is gone only by the proof of its keepers": "extent_read::Ask::Gone \\{ kept: extent_read::Kept \\{ keepers, \\.\\. \\}, from \\} => \\{[\\s\\S]*?extent_read::Told::Gone\\(self\\.stored_nowhere\\(&named, from, destroyed\\)\\.await\\?\\)",
-        "a quorum, a trim, a lapse or an outage never proves that a range is lost": "Ok\\(HistoryRead::Released\\(HistoryRelease::Dropped \\{ \\.\\. \\}\\)\\) => Answer::KeyRetired,\\s*Ok\\(HistoryRead::Released\\(_\\) \\| HistoryRead::Uncommitted \\| HistoryRead::Lost\\(_\\)\\) \\| Err\\(_\\) => Answer::Undecided,"
+        "a quorum, a trim, a lapse or an outage never proves that a range is lost": "Ok\\(HistoryRead::Released\\(HistoryRelease::Dropped \\{ \\.\\. \\}\\)\\) => Answer::Released,\\s*Ok\\(HistoryRead::Released\\(_\\) \\| HistoryRead::Uncommitted \\| HistoryRead::Lost\\(_\\)\\) \\| Err\\(_\\) => Answer::Undecided,",
+        "a segment that is told as released is given up only with its own gone key": "Answer::Released => self\\.retired\\(named\\.db, named\\.id\\)\\.await\\?,"
       }
     },
     {

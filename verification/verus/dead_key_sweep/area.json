@@ -25,7 +25,9 @@
     "proof::key_step::described": "rust/crates/log/src/database_scope/key_step.rs",
     "proof::key_step::undecided": "rust/crates/log/src/database_scope/key_step.rs",
     "proof::laws::a_parked_segment_is_there_only_if_it_was_given": "verification/verus/dead_key_sweep/laws.rs",
-    "proof::laws::a_drop_ends_only_with_both_tombstones": "verification/verus/dead_key_sweep/laws.rs"
+    "proof::laws::a_drop_ends_only_with_both_tombstones": "verification/verus/dead_key_sweep/laws.rs",
+    "proof::key_step::gone": "rust/crates/log/src/database_scope/key_step.rs",
+    "proof::key_step::GoneKey::segment": "rust/crates/log/src/database_scope/key_step.rs"
   },
   "controls": {
     "one_tombstone_counts_as_gone": {
@@ -313,6 +315,74 @@
         {
           "file": "verification/verus/dead_key_sweep/laws.rs",
           "function": "a_drop_ends_only_with_both_tombstones",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tombstone_in_one_region_is_done": {
+      "defect": "A tombstone that only one region holds counts as the end of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "(Key::Tombstoned, Port::NotAsked | Port::Retired) => Done::Yes,",
+          "replace": "(Key::Tombstoned, Port::NotAsked | Port::Retired) | (Key::Unsettled, _) => Done::Yes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "done",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_segment_has_no_key": {
+      "defect": "A segment that a checkpoint covers is given up while its key is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "        Done::NotYet => Gone::NotYet,",
+          "replace": "        Done::NotYet => Gone::Yes(GoneKey { segment }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_that_nobody_read_is_there": {
+      "defect": "A key whose state could not be read is told as still there.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "        Done::Unread => Gone::Unread,",
+          "replace": "        Done::Unread => Gone::NotYet,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gone_key_names_no_segment": {
+      "defect": "A gone key names another segment than its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "find": "    pub fn segment(self) -> u128 {\n        self.segment",
+          "replace": "    pub fn segment(self) -> u128 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/key_step.rs",
+          "function": "segment",
           "category": "postcondition not satisfied"
         }
       ]

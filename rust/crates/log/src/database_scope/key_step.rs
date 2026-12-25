@@ -208,6 +208,54 @@ pub(super) fn done(key: Key, port: Port) -> Done {
     }
 }
 
+/// A segment whose data key is gone for good. Only [`gone`] makes one, so nothing but the key itself can give a segment up.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct GoneKey {
+    segment: u128,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl GoneKey {
+    pub closed spec fn names(self) -> u128 {
+        self.segment
+    }
+}
+
+} // verus!
+
+impl GoneKey {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.names()))]
+    pub fn segment(self) -> u128 {
+        self.segment
+    }
+}
+
+pub(super) enum Gone {
+    Yes(GoneKey),
+    /// The key can still be there, whatever a keeper or a checkpoint said of the segment.
+    NotYet,
+    /// The state can't be read, which is never a no.
+    Unread,
+}
+
+/// Whether the key of `segment` is gone for good, by what both regions say of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Yes <==> key is Tombstoned,
+        out matches Gone::Yes(gone) ==> gone.names() == segment,
+        out is Unread <==> key is Unread,
+))]
+pub(super) fn gone(key: Key, segment: u128) -> Gone {
+    match done(key, Port::NotAsked) {
+        Done::Yes => Gone::Yes(GoneKey { segment }),
+        Done::NotYet => Gone::NotYet,
+        Done::Unread => Gone::Unread,
+    }
+}
+
 /// What the keepers gave when they were asked to describe a segment.
 #[derive(Clone, Copy)]
 pub(super) enum Description {

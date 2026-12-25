@@ -13,6 +13,7 @@ pub(super) const UNREAD_RELATIVES: &str = "unread-relatives";
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum UnreadableProof {
+    /// Both regions hold the permanent tombstone of the segment's key.
     KeyRetired { segment: Uuid },
     /// Every keeper of the segment said that it stores nothing of it, except the silent ones in `destroyed`.
     StoredNowhere { segment: Uuid, destroyed: Vec<StatedStore> },

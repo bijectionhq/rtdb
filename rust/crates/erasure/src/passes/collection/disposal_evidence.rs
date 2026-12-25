@@ -360,7 +360,7 @@ pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<Unreadabl
     history.unreadable().iter().map(|range| UnreadableRange {
         from: range.from, through: range.through,
         proof: match &range.evidence {
-            UnreadableEvidence::KeyRetired { segment } => UnreadableProof::KeyRetired { segment: Uuid::from_u128(segment.0) },
+            UnreadableEvidence::KeyRetired { key } => UnreadableProof::KeyRetired { segment: Uuid::from_u128(key.segment()) },
             UnreadableEvidence::StoredNowhere { segment, destroyed } => UnreadableProof::StoredNowhere {
                 segment: Uuid::from_u128(segment.0),
                 destroyed: destroyed.iter().map(|gone| StatedStore {

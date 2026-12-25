@@ -32,6 +32,7 @@ mod end_step;
 mod head_acts;
 mod history_step;
 mod key_step;
+pub use key_step::GoneKey;
 pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
@@ -2604,6 +2605,17 @@ impl DatabaseLog {
 
     /// Sample the exact key after the description attempt, including silence.
     /// A missing description leaves the older prefix to the retirement journal.
+    /// The key of `segment`, if it is gone for good: both regions hold its permanent tombstone. A state that can't be read is
+    /// neither a yes nor a no, so it is an error that a later read can end.
+    pub(crate) async fn gone_key(&self, db: &DbRef, segment: SegmentId) -> Result<Option<GoneKey>> {
+        let key = self.segment_key_state(db, segment).await;
+        match key_step::gone(key.told(), segment.0) {
+            key_step::Gone::Yes(gone) => Ok(Some(gone)),
+            key_step::Gone::NotYet => Ok(None),
+            key_step::Gone::Unread => Err(crate::log_error(key.refusal().unwrap_or(Refusal::Unreachable))),
+        }
+    }
+
     pub(crate) async fn retirement_after_description(
         &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
     ) -> ReadResult<SegmentRetirementProbe> {

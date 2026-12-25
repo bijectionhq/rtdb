@@ -44,7 +44,10 @@ mod tests {
         for code in [
             blob::TASK, blob::KEY_HOME_DAMAGED, blob::PERMISSION_DENIED, blob::READ_LEASE_EXPIRED, blob::READ_QUEUE_FULL, blob::IO, blob::CLOSED,
             blob::REMOTE, blob::KEY_HOME_BUSY, blob::UNIT_KEY_MISSING, rtdb_keys::errors::KEY_FILE_TASK, rtdb_keys::errors::KEY_HOME_FAULT,
-            rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND, crate::errors::MASKING_MARK_MISSING, crate::errors::ERASE_LEDGER,
+            rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND,
+            // What a segment key says whose state can't be read.
+            rtdb_log::errors::REFUSED_UNAVAILABLE, rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_INCORRECT,
+            crate::errors::MASKING_MARK_MISSING, crate::errors::ERASE_LEDGER,
         ] {
             assert_eq!(says(code.clone()), FailedRead::NotKnown, "{code:?}");
         }
