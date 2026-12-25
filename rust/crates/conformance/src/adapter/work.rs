@@ -214,12 +214,12 @@ impl Adapter {
             retry_key.push(retry);
             wire::SubmitRequest {
                 database: name.clone(), database_id: id.clone(),
-                writer_epoch,
+                bound: Some(wire::submit_request::Bound::of(writer_epoch)),
                 retry_identity: Some(wire::RetryKey {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
                 guards,
-                within: Some(wire::HistoryWindow::open()), ..Default::default()
+                within: Some(wire::HistoryWindow::open()), incarnation: Some(wire::submit_request::Incarnation::of(None)), ..Default::default()
             }
         };
         let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;

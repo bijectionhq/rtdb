@@ -959,11 +959,11 @@ impl Adapter {
             let request = wire::SubmitRequest {
                 database: self.target.name.clone(),
                 database_id: Bytes::copy_from_slice(&self.target.id),
-                writer_epoch: Some(epoch),
+                bound: Some(wire::submit_request::Bound::of(Some(epoch))),
                 retry_identity: Some(wire::RetryKey {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
-                expected_incarnation: Some(incarnation.clone()),
+                incarnation: Some(wire::submit_request::Incarnation::of(Some(incarnation.clone()))),
                 mutations: vec![wire::Mutation {
                     bound_debits: Vec::new(),
                     op: Some(wire::mutation::Op::SettleOwnerCounter(

@@ -294,7 +294,7 @@ pub fn submit_to_wire(
         generation_lease: Bytes::new(),
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
-        writer_epoch,
+        bound: Some(proto::submit_request::Bound::of(writer_epoch)),
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
         guards,
@@ -307,7 +307,7 @@ pub fn submit_to_wire(
         reserve_dedicated_turn_before_micros: None,
         report_work: false,
         fence_claims: Vec::new(),
-        expected_incarnation: None,
+        incarnation: Some(proto::submit_request::Incarnation::of(None)),
         expect_epochs: None,
     })
 }

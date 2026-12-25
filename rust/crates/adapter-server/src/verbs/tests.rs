@@ -102,7 +102,7 @@ fn submit(tag: i64) -> proto::SubmitRequest {
         retry_identity: Some(proto::RetryKey {
             kind: Some(proto::retry_key::Kind::Perpetual(Bytes::copy_from_slice(&key))),
         }),
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     }
 }
 
@@ -4506,7 +4506,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),

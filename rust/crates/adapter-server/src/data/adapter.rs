@@ -2356,7 +2356,7 @@ mod tests {
                         placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                     })),
                 }],
-                within: Some(proto::HistoryWindow::open()), ..Default::default()
+                within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             writer.adapter_submit(bound.epoch, [0; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
@@ -3459,7 +3459,7 @@ mod tests {
                         ..Default::default()
                     })),
                 }],
-                within: Some(proto::HistoryWindow::open()), ..Default::default()
+                within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
             };
             let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, None,

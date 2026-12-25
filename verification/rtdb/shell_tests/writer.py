@@ -3811,8 +3811,10 @@ class WriterShellTests(ShellCase):
             ("verb: WriterVerb::EraseStatus { at_epoch: decoded.writer_epoch.is_some() },",
              "verb: WriterVerb::EraseStatus { at_epoch: true },"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
-            ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
-             "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
+            ("let (name, writer_epoch) = (first.database.clone(), asked.copied());",
+             "let (name, writer_epoch) = (String::new(), asked.copied());"),
+            ("let (name, writer_epoch) = (first.database.clone(), asked.copied());",
+             "let (name, writer_epoch) = (first.database.clone(), None);"),
             ("let mut pending = Some((first_decoded, first_charge, first_digest));", "let mut pending = None;"),
             ("let forwarded = async_stream::stream! {\n            yield first;",
              "let forwarded = async_stream::stream! {\n            let _ = first;"),

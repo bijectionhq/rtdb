@@ -27,7 +27,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         within: request.within,
         rows: request.rows.clone(),
         fence_claims: request.fence_claims.clone(),
-        expected_incarnation: request.expected_incarnation.clone(),
+        incarnation: request.incarnation.clone(),
         expect_global: request.expect_global.clone(),
         custody_edep: request.custody_edep,
         client_admission_tag: request.client_admission_tag.clone(),
@@ -35,7 +35,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         blinding: request.blinding.clone(),
         retry_identity: request.retry_identity.clone(),
         database: Default::default(),
-        writer_epoch: Default::default(),
+        bound: Default::default(),
         basis_generation: Default::default(),
         report_work: Default::default(),
         dedicated_turn: Default::default(),
@@ -50,7 +50,7 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
     of(PUBLISH, &proto::PublishRequest {
         target: request.target.as_ref().map(|target| proto::PublicationTarget {
             database_id: target.database_id.clone(),
-            expected_incarnation: target.expected_incarnation.clone(),
+            incarnation: target.incarnation.clone(),
             publication_identity: target.publication_identity.clone(),
             database: Default::default(),
             bound: Default::default(),
@@ -81,12 +81,12 @@ mod tests {
     fn a_submit_digest_changes_with_the_write_and_not_with_the_attempt() {
         let request = proto::SubmitRequest {
             database_id: Bytes::from_static(&[1; 16]), mutations: vec![proto::Mutation::default()],
-            custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), ..Default::default()
+            custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let digest = submit_digest(&request);
         let attempts: [fn(&mut proto::SubmitRequest); 8] = [
             |request| request.database = "renamed".into(),
-            |request| request.writer_epoch = Some(9),
+            |request| request.bound = Some(proto::submit_request::Bound::of(Some(9))),
             |request| request.basis_generation = Some(Default::default()),
             |request| request.report_work = true,
             |request| request.dedicated_turn = Some(Default::default()),
@@ -107,7 +107,7 @@ mod tests {
             |request| request.within = Some(Default::default()),
             |request| request.rows.push(Default::default()),
             |request| request.fence_claims.push(Default::default()),
-            |request| request.expected_incarnation = Some(Bytes::from_static(&[5; 16])),
+            |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
             |request| request.expect_global.push(Default::default()),
             |request| request.custody_edep = None,
             |request| request.client_admission_tag = Some(Default::default()),
@@ -127,7 +127,7 @@ mod tests {
     fn a_publish_digest_changes_with_the_write_and_not_with_the_attempt() {
         let request = proto::PublishRequest {
             target: Some(proto::PublicationTarget {
-                database: "app".into(), bound: Some(proto::publication_target::Bound::WriterEpoch(2)), database_id: Bytes::from_static(&[1; 16]), ..Default::default()
+                database: "app".into(), bound: Some(proto::publication_target::Bound::WriterEpoch(2)), database_id: Bytes::from_static(&[1; 16]), incarnation: Some(proto::publication_target::Incarnation::of(None)), ..Default::default()
             }),
             manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
@@ -146,7 +146,7 @@ mod tests {
         }
         let writes: [fn(&mut proto::PublishRequest); 9] = [
             |request| request.target.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]),
-            |request| request.target.as_mut().unwrap().expected_incarnation = Some(Bytes::from_static(&[5; 16])),
+            |request| request.target.as_mut().unwrap().incarnation = Some(proto::publication_target::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
             |request| request.target.as_mut().unwrap().publication_identity = Some(Default::default()),
             |request| request.manifest = Bytes::from_static(&[3; 32]),
             |request| request.within = Some(Default::default()),

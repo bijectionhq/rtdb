@@ -52,6 +52,32 @@ pub mod data {
             place_request, "place.identity";
         }
 
+        /// Under which condition on what is there a write goes ahead: the one of a value, or none, which the caller has to say.
+        macro_rules! conditions {
+            ($($module:ident :: $choice:ident, $named:ident, $none:ident, $value:ty, $field:literal;)*) => {$(
+                impl $module::$choice {
+                    /// The condition on `value`, or the choice of none.
+                    pub fn of(value: Option<$value>) -> Self {
+                        match value { Some(value) => Self::$named(value), None => Self::$none(Empty {}) }
+                    }
+
+                    /// The value that the call named, or none for a call that goes ahead without the condition.
+                    pub fn told(choice: Option<&Self>) -> Result<Option<&$value>, Refused> {
+                        limit_of($field, choice.map(|choice| match choice {
+                            Self::$named(value) => Reach::To(value),
+                            Self::$none(_) => Reach::Everything,
+                        }))
+                    }
+                }
+            )*};
+        }
+        conditions! {
+            submit_request::Bound, WriterEpoch, AnyEpoch, u64, "submit.bound";
+            submit_request::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "submit.incarnation";
+            publication_target::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "publication_target.incarnation";
+            admit_publication_part_request::Replaces, ExpectedPart, NewPart, prost::bytes::Bytes, "admit_publication_part.replaces";
+        }
+
         impl ReadRequest {
             /// The id in the request. It doesn't tell a read by name from one that says nothing: `Identity::told` does.
             pub fn named_database(&self) -> Option<&[u8]> {

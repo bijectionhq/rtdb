@@ -2043,7 +2043,8 @@ impl DataService {
         else {
             return Ok(Ok(Response::new(futures::stream::empty().boxed())));
         };
-        let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
+        let asked = proto::submit_request::Bound::told(first.bound.as_ref()).map_err(rtdb_adapter_api::status::field_refused)?;
+        let (name, writer_epoch) = (first.database.clone(), asked.copied());
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
         let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;
@@ -2076,7 +2077,9 @@ impl DataService {
                         let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await
                             .map_err(unappended_write_status)?.map_err(unappended_write_status)?
                         else { break };
-                        if request.database != name || request.writer_epoch != writer_epoch {
+                        let bound = proto::submit_request::Bound::told(request.bound.as_ref()).map_err(rtdb_adapter_api::status::field_refused)
+                            .map_err(unappended_write_status)?;
+                        if request.database != name || bound.copied() != writer_epoch {
                             Err(unappended_write_status(invalid_request_status("A submit session names one database and writer epoch")))?;
                         }
                         let wire_bytes = request.encoded_len();
@@ -2996,7 +2999,7 @@ mod tests {
                     requested_micros: None,
                 })),
             }],
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         }
     }
 

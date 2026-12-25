@@ -455,7 +455,7 @@ fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
         database: database.into(),
         database_id: Bytes::copy_from_slice(&super::support::database_id(database)),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from(vec![time as u8; 16]))) }),
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     }
 }
 
@@ -587,7 +587,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     let applied = proto::SubmitRequest {
-        writer_epoch: Some(epoch),
+        bound: Some(proto::submit_request::Bound::of(Some(epoch))),
         mutations: vec![proto::Mutation {
             op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
                 key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
@@ -2074,7 +2074,7 @@ mod writer_scope {
                     placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
                 })),
             }],
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionVisibility::unrestricted(), &cancellation)
@@ -2285,7 +2285,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }),
             mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows,
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         }
     }
 
@@ -2319,7 +2319,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     /// One submit session of `request` on `tenant`, bound to the writer epoch `epoch` when given.
     async fn submit_at(client: &mut Data, request: proto::SubmitRequest, epoch: Option<u64>) -> submit_reply::Outcome {
-        let request = proto::SubmitRequest { database: "tenant".into(), writer_epoch: epoch, ..request };
+        let request = proto::SubmitRequest { database: "tenant".into(), bound: Some(proto::submit_request::Bound::of(epoch)), ..request };
         let replies = client.submit(vec![request]).await.unwrap();
         let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
         reply.outcome.clone().unwrap()
@@ -2528,7 +2528,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a speculative page") };
         let basis = page.speculative.unwrap().generation;
         let on_session = |request| proto::SubmitRequest {
-            database: "tenant".into(), writer_epoch: Some(epoch), basis_generation: basis.clone(), ..request
+            database: "tenant".into(), bound: Some(proto::submit_request::Bound::of(Some(epoch))), basis_generation: basis.clone(), ..request
         };
         let (send, receive) = tokio::sync::mpsc::channel(1);
         let original = on_session(define_and_put(1, &[row(b"a", ERASED_UNIT)]));
@@ -2675,14 +2675,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
             publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }),
-            expected_incarnation: None,
+            incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let candidate = puts(7, &[row_at(b"b", b"staged")]);
         let request = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"one"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
         });
         let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
@@ -2745,14 +2745,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![81; 16].into())) }),
-            expected_incarnation: None,
+            incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
         let request = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
-            ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let tail = proto::Guard {
@@ -2801,13 +2801,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         })], vec![]);
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), expected_incarnation: None,
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let part = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: write(1).mutations, ..Default::default() }),
-            ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
         });
         let staged = client.client.admit_publication_part(part).await.unwrap().into_inner();
         let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
@@ -2893,12 +2893,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = |retry| proto::PublicationTarget {
             database: "tenant".into(), database_id: database_id.clone(), bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)),
-            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }), expected_incarnation: None,
+            publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let stage = |retry, part| proto::AdmitPublicationPartRequest {
             target: Some(target(retry)), part_name: Bytes::from_static(b"program"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
-            part: Some(part), ..Default::default()
+            part: Some(part), replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
         };
         let program = |retry, name, witness| {
             let new = Row { units: Default::default(), ..row(name, b"") };
@@ -2995,7 +2995,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(publication_count(&running.server, None).await, 2);
 
         let request = client.request(proto::AdmitPublicationPartRequest {
-            expected_part: Some(competing.part_digest),
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(Some(competing.part_digest))),
             part: Some(proto::PublicationPart::default()),
             ..other
         });
@@ -3052,13 +3052,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let target = |key| proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }),
-            expected_incarnation: None,
+            incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
             target: Some(target(publication)),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part_name: Bytes::from_static(name),
-            expected_part: None,
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)),
             lease_until_micros: None,
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::Put(proto::Put {
@@ -3216,7 +3216,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(grant.lease_micros > 0);
         assert_eq!(publication_count(&running.server, None).await, 3);
 
-        let replacement = proto::AdmitPublicationPartRequest { expected_part: Some(staged.part_digest), ..stage(5, b"e", unprotected(b"e")) };
+        let replacement = proto::AdmitPublicationPartRequest { replaces: Some(proto::admit_publication_part_request::Replaces::of(Some(staged.part_digest))), ..stage(5, b"e", unprotected(b"e")) };
         let request = client.request(replacement);
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let ticketed = proto::PublishRequest {
@@ -3313,7 +3313,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), expected_incarnation: None,
+            bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![7; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
         };
         let definitions = definition();
         let data = typed_rows::encode(&definitions, &[row(b"b", &kept_unit)], None).unwrap();
@@ -3326,7 +3326,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 })) }],
                 rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: data }], ..Default::default()
             }),
-            ..Default::default()
+            replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), within: Some(proto::HistoryWindow::open()), ..Default::default() };
@@ -3844,7 +3844,7 @@ async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() 
         database_id: running.database_id("tenant").to_vec().into(),
         bound: Some(proto::publication_target::Bound::WriterEpoch(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch)),
         publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }),
-        expected_incarnation: None,
+        incarnation: Some(proto::publication_target::Incarnation::of(None)),
     };
     let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), within: Some(proto::HistoryWindow::open()), ..Default::default() };
     let malformed = proto::PublishRequest {
@@ -3888,7 +3888,7 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
         mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
             key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
         })) }],
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     // The caller lost this reply.
@@ -3946,7 +3946,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
         mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
             key: Bytes::copy_from_slice(&[key]), value_digest: Bytes::from_static(&[8; 32]),
         })) }],
-        within: Some(proto::HistoryWindow::open()), ..Default::default()
+        within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
     };
     let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
     let mut second = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3963,7 +3963,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
     };
 
     // The first send of a key names an epoch no writer holds. A later write is ordered before the key's first append.
-    let refusal = refused(first.submit(vec![proto::SubmitRequest { writer_epoch: Some(u64::MAX), ..submit(91) }]).await);
+    let refusal = refused(first.submit(vec![proto::SubmitRequest { bound: Some(proto::submit_request::Bound::of(Some(u64::MAX))), ..submit(91) }]).await);
     assert_eq!((refusal.effect(), refusal.appended_nothing), (Effect::MayHaveApplied, true));
     let later = position(first.submit(vec![submit(92)]).await.unwrap());
     assert!(position(first.submit(vec![submit(91)]).await.unwrap()) > later);
@@ -3987,7 +3987,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
     let epoch = fixture.seat.handle().adapter_writer().await.unwrap().epoch;
     let target = |key| proto::PublicationTarget {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),
-        bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), expected_incarnation: None,
+        bound: Some(proto::publication_target::Bound::WriterEpoch(epoch)), publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![key; 16].into())) }), incarnation: Some(proto::publication_target::Incarnation::of(None)),
     };
     let request = fixture.request(proto::AdmitPublicationPartRequest {
         target: Some(target(1)),
@@ -3999,7 +3999,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
             })) }],
             ..Default::default()
         }),
-        ..Default::default()
+        replaces: Some(proto::admit_publication_part_request::Replaces::of(None)), ..Default::default()
     });
     let staged = fixture.data.admit_publication_part(request).await.unwrap().into_inner();
     let publish = proto::PublishRequest { target: Some(target(1)), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };

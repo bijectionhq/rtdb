@@ -343,7 +343,7 @@ pub fn framing(
         budget.operation(expectation)?;
     }
     super::fences::claims(&request.fence_claims)?;
-    if let Some(expected) = &request.expected_incarnation {
+    if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
         super::fences::incarnation(expected)?;
     }
     for claim in &request.fence_claims {

@@ -282,7 +282,7 @@ pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize)
         return Err(invalid_request_status("A publication part carries no fence write and names no fence lineage").into());
     }
     let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
-    let incarnation = request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?;
+    let incarnation = expected_incarnation(request)?;
     part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
         .map_err(|error| {
             let message = if error == PartError::MissingIncarnation {
@@ -399,9 +399,15 @@ fn decode_transaction(
         within,
         fences: FencePremises {
             claims: typed_wire::fences::claims(&request.fence_claims)?,
-            expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
+            expected_incarnation: expected_incarnation(request)?,
         },
     })
+}
+
+/// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
+fn expected_incarnation(request: &proto::SubmitRequest) -> Result<Option<rtdb_typed::fence::FenceIncarnation>, Status> {
+    proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
+        .map(|bytes| typed_wire::fences::incarnation(bytes)).transpose()
 }
 
 /// The requester's blinding value. Absence and a value are the two forms, so an empty value is refused.
@@ -887,12 +893,24 @@ mod tests {
 
 
     #[test]
+    fn a_submit_says_which_incarnation_it_is_for() {
+        let silent = proto::SubmitRequest { within: Some(proto::HistoryWindow::open()), ..Default::default() };
+        assert!(expected_incarnation(&silent).is_err());
+        let any = proto::SubmitRequest { incarnation: Some(proto::submit_request::Incarnation::of(None)), ..silent.clone() };
+        assert_eq!(expected_incarnation(&any).unwrap(), None);
+        let cut = proto::SubmitRequest {
+            incarnation: Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 3])))), ..silent
+        };
+        assert!(expected_incarnation(&cut).is_err());
+    }
+
+    #[test]
     fn submit_tag_validation_is_definite_and_preserves_a_present_empty_tag() {
         use rtdb_wire::admission::v1::ClientAdmissionTag;
 
         let mut request = proto::SubmitRequest {
             database_id: to_wire(DatabaseId([6; 16])), retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         for (version, len) in [(0, 0), (1, 1025)] {
             request.client_admission_tag = Some(ClientAdmissionTag { version, payload: vec![0; len] });
@@ -916,7 +934,7 @@ mod tests {
             database_id: to_wire(DatabaseId([6; 16])),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             reserve_dedicated_turn_before_micros: Some(12),
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let order = DecodedSubmit::decode(&request, request.encoded_len()).unwrap().order.unwrap();
         assert_eq!(order.reserve_dedicated_turn_before, Some(Timestamp(12)));
@@ -937,7 +955,7 @@ mod tests {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
                 requested_micros: None,
             })) }],
-            within: Some(proto::HistoryWindow::open()), ..Default::default()
+            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
         assert_eq!(decoded.database, database);
@@ -1339,7 +1357,7 @@ mod tests {
         let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
             record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
         }).collect();
-        let request = proto::SubmitRequest { expect_global: expectations, within: Some(proto::HistoryWindow::open()), ..Default::default() };
+        let request = proto::SubmitRequest { expect_global: expectations, within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default() };
         let lowered = decode_transaction(&request, None, 0).unwrap();
         assert_eq!(lowered.guards, vec![
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },

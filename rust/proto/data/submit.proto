@@ -349,9 +349,14 @@ message SubmitRequest {
   // refused InvalidRequest.
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 11;
-  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
-  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  optional uint64 writer_epoch = 12;
+  // Required.
+  oneof bound {
+    // The writer epoch the call is bound to. It must match the current writer epoch: a retired epoch is refused Gone and
+    // any other mismatch WriterEpochStale.
+    uint64 writer_epoch = 12;
+    // Whichever writer serves the database when the call arrives.
+    Empty any_epoch = 38;
+  }
   reserved 13;
   reserved "yields_to";
   // When present, a fresh decision requires the live speculative head to be in this generation.
@@ -369,7 +374,13 @@ message SubmitRequest {
   reserved "standing";
   // Common to both arms, judged at the ordered predecessor.
   repeated FenceClaim fence_claims = 20;
-  optional bytes expected_incarnation = 21;
+  // Required.
+  oneof incarnation {
+    // The database and restore marker that the caller observed. A write to another incarnation is refused.
+    bytes expected_incarnation = 21;
+    // The write may land in whichever incarnation decides it, so also after a restore that the caller does not know of.
+    Empty any_incarnation = 39;
+  }
   repeated ExpectGlobal expect_global = 22;
   reserved 23;
   reserved "external_tenure";
@@ -420,8 +431,13 @@ message PublicationTarget {
   }
   reserved 4;
   reserved "publication_key";
-  // Required on any request that supplies expect_global. A staged part binds it into its digest.
-  optional bytes expected_incarnation = 5;
+  // Required.
+  oneof incarnation {
+    // The incarnation that the caller observed. A request that supplies expect_global must name it. A staged part binds it
+    // into its digest.
+    bytes expected_incarnation = 5;
+    Empty any_incarnation = 8;
+  }
   // Typed retry identity, scoped to the authenticated principal and database.
   RetryKey publication_identity = 6;
 }
@@ -458,8 +474,13 @@ message AdmitPublicationPartRequest {
   PublicationTarget target = 1;
   PublicationCell cell = 2;
   bytes part_name = 3;
-  // The SHA-256 digest of the part to replace. Absent for an insert.
-  optional bytes expected_part = 4;
+  // Required.
+  oneof replaces {
+    // The SHA-256 digest of the part to replace.
+    bytes expected_part = 4;
+    // The part is new. One that is already there under the name is not replaced.
+    Empty new_part = 9;
+  }
   // One bounded append envelope. Admitting a part has no row effects.
   PublicationPart part = 5;
   reserved 6;

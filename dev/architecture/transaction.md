@@ -950,6 +950,7 @@ The decision binds the manifest, optional terminal part, common global expectati
 Stage records its common global expectations in the part digest and defers judgment to Publish.
 Publish's own expectations enter the same ordered guard list through its terminal contribution.
 An expectation names the observed database incarnation using PublicationTarget.expected_incarnation.
+A submit or a publication without one says `any_incarnation`, and a request that says neither is refused.
 Publication assembly requires all supplied incarnations to agree, and the deciding writer checks the agreed incarnation and folded predecessor.
 The exact retained retry checks the manifest and terminal intent before reopening any staged body.
 Abandon returns the released bytes and preserves the visible row cut.
