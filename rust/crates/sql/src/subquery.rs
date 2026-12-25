@@ -282,8 +282,7 @@ impl ExpressionBinder<'_, '_> {
             crate::expression::validate_in_list_item(value)?;
         }
         let constructors = values.iter().map(in_row).collect::<Result<Vec<_>>>()?;
-        // A volatile needle has one value for the whole list.
-        let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none) && (values.len() == 1 || !needle.is_volatile());
+        let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none);
         let point_list = !scalar
             && matches!(&needle, Expr::Column { id, .. } if input.relational_schema().ok()
                 .and_then(|schema| schema.get(*id)).is_some_and(|field| field.name == "_id"))
@@ -303,7 +302,9 @@ impl ExpressionBinder<'_, '_> {
                 }
                 Ok(value)
             }).collect::<Result<Vec<_>>>()?;
-            if point_list {
+            // A volatile needle has one value for the whole list, and an OR would draw it for each candidate.
+            if point_list || values.len() > 1 && needle.is_volatile() {
+                let values = values.into_iter().map(|value| crate::expression::comparison_operands(needle.clone(), value).1).collect();
                 return Ok(Expr::In { expr: Box::new(needle), values, negated: false });
             }
             return values

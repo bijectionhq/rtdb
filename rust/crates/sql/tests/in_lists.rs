@@ -64,6 +64,9 @@ async fn a_volatile_needle_is_drawn_once_for_the_list() {
         let volatile = relation.nodes().into_iter().flat_map(|node| node.expressions()).filter(|expression| expression.is_volatile()).count();
         assert_eq!(volatile, 1, "{sql}");
     }
+    // The condition of a join has no place for a computed column.
+    let candidates = vec![V::Uuid(Default::default()), V::Uuid(Default::default())];
+    assert_eq!(query("SELECT x FROM (VALUES (1)) a(x) JOIN (VALUES (1)) b(y) ON GEN_RANDOM_UUID() IN ($1,$2)", candidates).await.unwrap(), Vec::<Vec<V>>::new());
 }
 
 #[test]
