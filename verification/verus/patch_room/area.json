@@ -46,6 +46,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_emptied_entry_keeps_a_byte": {
+      "defect": "An entry that becomes a null puts a byte into the values.",
+      "mutate": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "find": "Fate::Empties => front.push(Entry { bytes: 0, null: true })",
+          "replace": "Fate::Empties => front.push(Entry { bytes: 1, null: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "function": "an_erase_adds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_column_is_not_counted": {
+      "defect": "The law of the page forgets what the law of a column says of the last one.",
+      "mutate": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "find": "        a_column_takes_no_more_room(columns.last(), hits[last]);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/patch_room/laws.rs",
+          "function": "a_patched_page_is_never_longer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

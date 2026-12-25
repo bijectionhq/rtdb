@@ -262,6 +262,57 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "the_cells_of_one_column_are_not_judged": {
+      "defect": "Two columns count as equal where only the first is clear under its nulls.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if !cells_are_clear(b, width, rows, shown) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_rows_have_equal_cells",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_marks_of_one_column_are_not_judged": {
+      "defect": "Two columns of bits count as equal where only the first is clear under its nulls.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if !marks_are_clear(b, rows, shown) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_rows_have_equal_marks",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_places_of_one_column_are_not_judged": {
+      "defect": "Two unions count as equal where only the first has its rows in their order in the leg.",
+      "mutate": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "find": "    if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/under_null/laws.rs",
+          "function": "equal_tags_have_equal_places",
+          "category": "precondition not satisfied"
+        }
+      ]
     }
   }
 }

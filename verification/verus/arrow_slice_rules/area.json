@@ -171,6 +171,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_clean_last_byte_is_written_as_zero": {
+      "defect": "A last byte that needs no cleaning is written as zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "find": "Some(clean) => clean, None => last }",
+          "replace": "Some(clean) => clean, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/arrow_slice_rules/laws.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

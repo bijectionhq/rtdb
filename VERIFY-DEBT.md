@@ -9197,3 +9197,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `order_form` with its eight new controls, and the build and tests of `rtdb-adapter-server`.
 - **A ring that is read without its cuts along the antimeridian loses no other position (geometry, 2026-12-25, by reading).** `arcs/seam.rs` has the test for a cut and the ring that is left under contract, in the new area `seam_cuts`: a cut's two legs pass the same latitudes, so it bounds nothing. `planar.rs` asks the same test for the antimeridian and no longer has one of its own. No answer changes.
   Owes the area `seam_cuts` with its eleven controls, `box_tree` again (`POLE` and `south_pole` moved into `boxes.rs`), and the build and tests of `rtdb-geometry`.
+- **Six more controls (format, columnar, 2026-12-25).** Owed: runs of `arrow_slice_rules` (one more), `under_null` (three more) and `patch_room` (two more, so four).
