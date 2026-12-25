@@ -1,4 +1,5 @@
-//! The longitudes between the two meridians of a box, on every turn on which an edge can be written.
+//! The meridians of a box and of an edge: which longitudes of an edge lie between the box's, on every turn on which it can be
+//! written, and whether two meridians are opposite.
 //!
 //! An edge that passes 180 goes on past it, so it is compared with the box a turn on or back too. Each side is moved from the
 //! number as it was written: a side that is moved and moved back again may round past itself, and what lies on it is lost.
@@ -6,17 +7,27 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{boxes::TURN, float::{at_most, greatest, least, lowered, raised}};
+use crate::{boxes::TURN, float::{at_most, greatest, is_number, least, lowered, raised, times}};
 
 #[cfg(verus_keep_ghost)]
 use super::places::{in_a_part, in_the_turn, spans};
 #[cfg(verus_keep_ghost)]
-use crate::float::{ieee, in_order, less, more, number};
+use crate::float::{ieee, in_order, less, more, number, product};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The tangent of the angle by which two meridians may miss being opposite and still be taken as such: rounding leaves its
+/// sign unknown there. [`are_opposite`] alone reads it.
+const HALF_TURN_TANGENT: f64 = 3.552713678800501e-15; // 2^-48
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// `cross` is at most `part` of `length`, on either side of zero.
+pub open spec fn small_beside(cross: f64, part: f64, length: f64) -> bool {
+    exists|bound: f64, low: f64| #[trigger] product(part, length, bound) && #[trigger] less(0.0f64, bound, low)
+        && low.ieee_le(cross) && cross.ieee_le(bound)
+}
 
 /// The two sides are moved on, or back, by the same turns.
 pub open spec fn moved(west: f64, east: f64, by: f64, sides: (f64, f64)) -> bool {
@@ -49,6 +60,28 @@ pub open spec fn cut(sides: Seq<(f64, f64)>, from: f64, to: f64, parts: Seq<(f64
     &&& forall|x: f64| #[trigger] in_a_part(parts, x) ==> from.ieee_le(x) && x.ieee_le(to) && in_a_part(sides, x)
 }
 
+}
+
+/// Whether two meridians are opposite as far as rounding tells, by the cross product `cross` and the scalar product `along` of
+/// a direction on each, both without their third coordinate. Their ratio is the tangent of the angle between the meridians,
+/// whatever the lengths. `arcs::direction` gives the length one, or zero at a pole. `along` is below zero for more than a quarter
+/// turn. At zero the meridians stand at a right angle, or a direction is the axis itself, and above it they are on one side:
+/// neither is opposite.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        0.0f64.ieee_le(along) || !number(along) || !number(cross) ==> !out,
+        out ==> exists|length: f64| #[trigger] less(0.0f64, along, length) && small_beside(cross, HALF_TURN_TANGENT, length),
+))]
+pub(super) fn are_opposite(cross: f64, along: f64) -> bool {
+    if at_most(0.0, along) || !is_number(along) || !is_number(cross) { return false; }
+    let length = lowered(0.0, along);
+    let bound = times(HALF_TURN_TANGENT, length);
+    let low = lowered(0.0, bound);
+    let out = at_most(low, cross) && at_most(cross, bound);
+    #[cfg(verus_keep_ghost)]
+    proof! { if out { assert(small_beside(cross, HALF_TURN_TANGENT, length)); } }
+    out
 }
 
 /// The sides of the box on each turn on which an edge can meet it, from west to east.
@@ -184,4 +217,20 @@ pub(super) fn keeps(west: f64, east: f64, from: f64, to: f64) -> bool {
         assert(!(sides@[2].0.ieee_le(from) && to.ieee_le(sides@[2].1)));
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opposite_meridians_are_told_by_their_angle_whatever_the_lengths() {
+        for scale in [1.0, 1e-3, 1e-8, 1e-16, 1e-30] {
+            let told = |cross: f64, along: f64| are_opposite(cross * scale, along * scale);
+            assert!(told(0.0, -1.0) && told(1e-16, -1.0) && told(-1e-16, -1.0), "{scale}");
+            assert!(!told(1e-14, -1.0) && !told(-1e-14, -1.0) && !told(0.98, -0.17), "{scale}");
+            assert!(!told(0.0, 1.0) && !told(1.0, 0.0), "{scale}");
+        }
+        assert!(!are_opposite(0.0, 0.0) && !are_opposite(f64::NAN, -1.0) && !are_opposite(0.0, f64::NAN));
+    }
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "The leaf of a square names that square and no other, and the cell one level up is the square around it. So a position has one cell at each level, and every cell that holds its leaf holds the square it lies in. An id from storage is read as a cell exactly when it names one.",
+  "summary": "The leaf of a square names that square and no other, every leaf is that of a square, and the cell one level up is the square around it. So a position has one cell at each level, and every cell that holds its leaf holds the square it lies in. An id from storage is read as a cell exactly when it names one.",
   "caller_sources": [
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/geometry/src/spatial_index.rs",
@@ -27,6 +27,8 @@
     "proof::laws::a_leaf_is_read_back": "verification/verus/cell_curve/laws.rs",
     "proof::laws::a_coarser_cell_is_the_square_around": "verification/verus/cell_curve/laws.rs",
     "proof::laws::steps_stay_in": "verification/verus/cell_curve/laws.rs",
+    "proof::laws::every_position_has_its_square": "verification/verus/cell_curve/laws.rs",
+    "proof::laws::a_leaf_is_that_of_its_square": "verification/verus/cell_curve/laws.rs",
     "proof::laws::an_ancestor_is_the_cell_around": "verification/verus/cell_curve/laws.rs"
   },
   "controls": {
@@ -94,6 +96,23 @@
         {
           "file": "rust/crates/geometry/src/cells/curve.rs",
           "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_level_above_is_walked_twice": {
+      "defect": "A position is taken for one of the level above, so a face would have fewer squares than leaves.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_curve/laws.rs",
+          "find": "        every_position_has_its_square(face, (level - 1) as nat, position / 4);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_curve/laws.rs",
+          "function": "every_position_has_its_square",
           "category": "postcondition not satisfied"
         }
       ]

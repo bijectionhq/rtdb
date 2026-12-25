@@ -6830,6 +6830,7 @@
         "rtdb_geometry::float::over": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::raised": "rust/crates/geometry/src/float.rs",
         "rtdb_geometry::float::times": "rust/crates/geometry/src/float.rs",
+        "rtdb_geometry::predicates::box_sides::are_opposite": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
         "rtdb_geometry::predicates::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",

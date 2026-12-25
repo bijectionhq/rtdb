@@ -13083,17 +13083,6 @@ verification/verus/frame_fill/laws.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a ha
 verification/verus/frame_fill/laws.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/proof.rs	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/proof.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
-rust/crates/geometry/src/cells/curve.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-rust/crates/geometry/src/cells/id.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-verification/verus/cell_curve/area.json	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/area.json	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/laws.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/laws.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/proof.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/proof.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
 rust/crates/cell/src/lifecycle/desk/attach_run.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
 rust/crates/cell/src/lifecycle/desk/operations.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
 rust/crates/effects/src/plan/contract.rs	attach_run	verus	keep	r-w1-core	An attach of a prepared fork is told as done only once that is recorded, after its head moved and its source was marked, and one whose fork ended keeps no reservation (attach_run) (attach_run)	design	active
@@ -13116,18 +13105,6 @@ verification/verus/mask_join/laws.rs	-	verus	keep	r-w2-fold	No mask is lost when
 verification/verus/mask_join/laws.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 verification/verus/mask_join/proof.rs	-	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
 verification/verus/mask_join/proof.rs	mask_join	verus	keep	r-w2-fold	No mask is lost when two ledgers are joined, and no deadline moves back	design	active
-rust/crates/geometry/src/predicates/box_sides.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-rust/crates/geometry/src/boxes.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-rust/crates/geometry/src/predicates/places.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-rust/crates/geometry/src/bounds_generated.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-rust/crates/geometry/src/predicates/box_relation.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	inferred	active
-verification/verus/box_sides/area.json	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-verification/verus/box_sides/area.json	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-verification/verus/box_sides/laws.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-verification/verus/box_sides/laws.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-verification/verus/box_sides/proof.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
-verification/verus/box_sides/proof.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 rust/crates/typed/src/read/first_rows.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/value/src/algebra/heap.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
 rust/crates/typed/src/read.rs	first_rows	verus	keep	r-w4-query	FIRST-ROWS-1: a page of selected rows holds the first rows of its order, and the row past it is the next one	design	active
@@ -13210,3 +13187,26 @@ verification/verus/bear_run/laws.rs	-	verus	keep	r-w1-core	An attempt bears a da
 verification/verus/bear_run/laws.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
 verification/verus/bear_run/proof.rs	-	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
 verification/verus/bear_run/proof.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
+rust/crates/geometry/src/cells/curve.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells/id.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+verification/verus/cell_curve/area.json	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/area.json	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/predicates/box_sides.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/boxes.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/predicates/places.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/bounds_generated.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+rust/crates/geometry/src/predicates/box_relation.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	inferred	active
+verification/verus/box_sides/area.json	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/area.json	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/laws.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/laws.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/proof.rs	-	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
+verification/verus/box_sides/proof.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active

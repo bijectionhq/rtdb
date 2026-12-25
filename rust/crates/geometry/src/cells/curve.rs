@@ -78,11 +78,14 @@ pub proof fn a_step_is_read_back(orientation: u64, quadrant: u64)
     ensures
         step_to(orientation, quadrant) < 4, quadrant_of(orientation, quadrant) < 4, turned(orientation, quadrant) < 4,
         quadrant_of(orientation, step_to(orientation, quadrant)) == quadrant,
+        step_to(orientation, quadrant_of(orientation, quadrant)) == quadrant,
 {
     let step = entry_of(STEPS, orientation, quadrant);
     assert(step < 4 && (0x874b_78b4u64 >> add(mul(8, orientation), mul(2, step))) & 3 == quadrant) by (bit_vector)
         requires orientation < 4, quadrant < 4, step == (0x361e_9cb4u64 >> add(mul(8, orientation), mul(2, quadrant))) & 3;
-    assert((0x874b_78b4u64 >> add(mul(8, orientation), mul(2, quadrant))) & 3 < 4) by (bit_vector);
+    let back = entry_of(QUADRANTS, orientation, quadrant);
+    assert(back < 4 && (0x361e_9cb4u64 >> add(mul(8, orientation), mul(2, back))) & 3 == quadrant) by (bit_vector)
+        requires orientation < 4, quadrant < 4, back == (0x874b_78b4u64 >> add(mul(8, orientation), mul(2, quadrant))) & 3;
     assert(orientation ^ ((0xc1u64 >> add(mul(8, 0), mul(2, quadrant))) & 3) < 4) by (bit_vector) requires orientation < 4;
 }
 

@@ -66,6 +66,57 @@ proof fn steps_stay_in(face: nat, level: nat, position: nat)
     }
 }
 
+/// The squares of a face.
+spec fn squares(level: nat) -> nat
+    decreases level,
+{
+    if level == 0 { 1 } else { 4 * squares((level - 1) as nat) }
+}
+
+/// Every position of a level is that of one square of the face.
+proof fn every_position_has_its_square(face: nat, level: nat, position: nat)
+    requires position < squares(level),
+    ensures
+        square(face, level, position).1 < side(level), square(face, level, position).2 < side(level),
+        walked(face, level, square(face, level, position).1, square(face, level, position).2)
+            == (square(face, level, position).0, position),
+    decreases level,
+{
+    if level > 0 {
+        let step = (position % 4) as u64;
+        every_position_has_its_square(face, (level - 1) as nat, position / 4);
+        steps_stay_in(face, (level - 1) as nat, position / 4);
+        let (orientation, a, b) = square(face, (level - 1) as nat, position / 4);
+        a_step_is_read_back(orientation, step);
+        let quadrant = crate::cell_curve::quadrant_of(orientation, step);
+        let (i, j) = (2 * a + (quadrant / 2) as nat, 2 * b + (quadrant % 2) as nat);
+        assert(quadrant / 2 <= 1 && i / 2 == a && j / 2 == b && i % 2 == quadrant / 2 && j % 2 == quadrant % 2);
+        assert((2 * (i % 2) + j % 2) as u64 == quadrant);
+        assert(4 * (position / 4) + step as nat == position);
+    }
+}
+
+/// Every leaf is the leaf of its square, so the leaves of a face are its squares, each once.
+fn a_leaf_is_that_of_its_square(leaf: CellId)
+    requires cell(leaf.id()), low(leaf.id()) == 1,
+{
+    let (face, level, i, j) = leaf.face_ij();
+    proof {
+        let (raw, l, wide) = (leaf.id(), level as u64, face as u64);
+        assert(l == 27) by (bit_vector) requires l <= 27, 1u64 << sub(54, mul(2, l)) == 1;
+        let position = position_of(raw, 27);
+        assert(position < 0x0040_0000_0000_0000u64 && raw == add(add(mul(wide, 0x0080_0000_0000_0000u64), mul(2, position)), 1))
+            by (bit_vector)
+            requires
+                raw & !sub(raw, 1) == 1, raw < 0x0300_0000_0000_0000u64, wide == raw >> 55,
+                position == (raw >> sub(55, mul(2, 27))) & sub(1u64 << mul(2, 27), 1);
+        assert(side(27) == 0x0800_0000 && squares(27) == 0x0040_0000_0000_0000) by (compute_only);
+        every_position_has_its_square(face as nat, 27, position as nat);
+    }
+    let again = CellId::from_face_ij(face, i, j);
+    assert(again.id() == leaf.id());
+}
+
 /// The ancestor at a level is the one cell of that level which holds the cell, so it is the one that `coarser` climbs to.
 fn an_ancestor_is_the_cell_around(id: CellId, level: u32, around: CellId)
     requires

@@ -1,5 +1,5 @@
 {
-  "summary": "Every longitude of an edge, as it is written, that the box has, its sides included, is in a part of the edge between the box's meridians, and an edge between them is told as kept. So an edge on a side of the box is in it, as each of its positions is. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and a side that is moved by a turn is past every longitude as written.",
+  "summary": "Every longitude of an edge, as it is written, that the box has, its sides included, is in a part of the edge between the box's meridians, and an edge between them is told as kept. So an edge on a side of the box is in it, as each of its positions is. Two meridians are told as opposite only where the cross product is small beside the scalar one, which is below zero. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and a side that is moved by a turn is past every longitude as written.",
   "caller_sources": [
     "rust/crates/geometry/src/predicates/box_relation.rs"
   ],
@@ -14,6 +14,7 @@
     "proof::box_sides::on_every_turn": "rust/crates/geometry/src/predicates/box_sides.rs",
     "proof::box_sides::clip": "rust/crates/geometry/src/predicates/box_sides.rs",
     "proof::box_sides::keeps": "rust/crates/geometry/src/predicates/box_sides.rs",
+    "proof::box_sides::are_opposite": "rust/crates/geometry/src/predicates/box_sides.rs",
     "proof::laws::an_edge_on_a_side_is_in_the_box": "verification/verus/box_sides/laws.rs"
   },
   "controls": {
@@ -65,6 +66,23 @@
           "file": "rust/crates/geometry/src/predicates/box_sides.rs",
           "function": "keeps",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_product_is_not_divided_by_the_lengths": {
+      "defect": "The cross product is compared with the bare constant, which is right for directions of length one alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "    let bound = times(HALF_TURN_TANGENT, length);",
+          "replace": "    let bound = HALF_TURN_TANGENT;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "are_opposite",
+          "category": "assertion failed"
         }
       ]
     },

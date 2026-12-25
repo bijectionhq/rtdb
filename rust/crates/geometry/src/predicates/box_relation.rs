@@ -26,10 +26,6 @@ use crate::{
     predicates::{BoxRegion, box_sides, prepared::PreparedGeometry},
 };
 
-/// The tangent of the angle by which two meridians may miss being opposite and
-/// still be taken as such: rounding leaves its sign unknown there.
-const MERIDIAN: f64 = 16.0 * f64::EPSILON;
-
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
 /// on its sides included. An empty geometry meets nothing.
 pub fn box_intersects(
@@ -323,10 +319,7 @@ fn edge(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRef
     }
     let (a, b) = (direction(p), direction(q));
     let turn = a[0] * b[1] - a[1] * b[0];
-    let along = a[0] * b[0] + a[1] * b[1];
-    // Both products shrink towards a pole with the distances from the axis, so
-    // only their ratio tells the angle.
-    if along < 0.0 && turn.abs() <= MERIDIAN * -along {
+    if box_sides::are_opposite(turn, a[0] * b[0] + a[1] * b[1]) {
         // Opposite meridians are joined over the nearer pole. Rounding does
         // not tell on which side of it the arc passes. Admission refuses
         // antipodal ends.
