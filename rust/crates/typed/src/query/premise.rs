@@ -13,7 +13,7 @@
 //! - The empty range, the first expiry, the strict scan and the live minimum apply no filter, or fix their places before
 //!   they read: `selects_what_it_reads`.
 //!
-//! The steps of `query.rs` that hold declared names against the definition stand beside it: columns, indexes, group values.
+//! `query/names.rs` holds what a request says of columns and group values.
 //!
 //! The Verus area is `read_premises`.
 

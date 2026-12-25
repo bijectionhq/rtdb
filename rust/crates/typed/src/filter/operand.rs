@@ -54,7 +54,7 @@ impl Column {
 }
 
 impl Kind {
-    fn of_type(ty: &ColumnType) -> Self {
+    pub(crate) fn of_type(ty: &ColumnType) -> Self {
         match ty {
             ColumnType::Bool => Self::Bool,
             ColumnType::Int64 => Self::Int64,

@@ -36,6 +36,9 @@ pub(crate) mod leaf_walk;
 pub(crate) mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod premise;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod names;
 mod ranked;
 mod section;
 mod fuse;
@@ -66,6 +69,7 @@ pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
+use names::{Given, Held, Misgrouped, Use};
 use premise::{Asked, Author, Carried, Filtered, Inside, Kind, Refusal, Times};
 use ranked::RankOrder;
 
@@ -75,7 +79,7 @@ const OTHER_SHAPE: &str = "The query does not have the shape that this read serv
 pub(crate) fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
 
 use super::{
-    filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order},
+    filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order, kind::Kind as ColumnKind},
     model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, TableName, Value},
 };
 
@@ -113,10 +117,7 @@ impl Projection {
         match self {
             Self::All => Ok(()),
             Self::Expiry => Err("Only a row page read in primary order reads expired rows".into()),
-            Self::Columns(columns) => match columns.iter().find(|column| def.column(column).is_none()) {
-                Some(column) => Err(format!("Table {} has no column {column}", def.table)),
-                None => Ok(()),
-            },
+            Self::Columns(columns) => check_names(def, columns.iter().map(|column| (Use::Shown, column.as_str()))),
         }
     }
 
@@ -355,6 +356,25 @@ pub(crate) fn check_probe(vector: impl Iterator<Item = f32>) -> Result<(), &'sta
     nonzero.then_some(()).ok_or("A probe vector must be finite and nonzero")
 }
 
+/// Holds each named column against the definition, for what the request does with it.
+fn check_names<'n>(def: &TableDef, named: impl IntoIterator<Item = (Use, &'n str)>) -> Result<(), String> {
+    let named: Vec<_> = named.into_iter().collect();
+    let asked = named.iter().map(|&(used, name)| (used, def.column(name).map(|column| Held {
+        kind: ColumnKind::of_type(&column.ty),
+        dims: if let ColumnType::Vector { dims } = &column.ty { *dims } else { 0 },
+    }))).collect();
+    let Some(&(used, name)) = names::first_unserved(&asked).and_then(|at| named.get(at)) else { return Ok(()) };
+    let table = &def.table;
+    Err(match used {
+        Use::Grouped => format!("Table {table} cannot group by {name}"),
+        _ if def.column(name).is_none() => format!("Table {table} has no column {name}"),
+        Use::Shown | Use::Extreme | Use::Summed => format!("Column {name} of {table} cannot be measured that way"),
+        Use::Bounded => format!("Column {name} of {table} holds no bytes"),
+        Use::Nearest(len) => format!("Column {name} of {table} holds no vectors of length {len}"),
+        Use::Origin => format!("Column {name} of {table} holds no points"),
+    })
+}
+
 /// Numeric distance includes zero at either signed zero boundary.
 /// The total ordering of floating keys distinguishes these representations.
 pub(crate) fn beyond_ceiling(distance: F64, within: Option<F64>) -> bool {
@@ -560,8 +580,8 @@ impl Query {
                     return Err("An empty-range read requires increasing binary hash bounds of at most 64 bytes".into());
                 }
                 match def.index(index).map(|index| &index.kind) {
-                    Some(IndexKind::Ordered { columns }) if columns.first().and_then(|column| def.column(column))
-                        .is_some_and(|column| column.ty == ColumnType::Binary) => Ok(()),
+                    Some(IndexKind::Ordered { columns }) if columns.first()
+                        .is_some_and(|column| check_names(def, [(Use::Bounded, column.as_str())]).is_ok()) => Ok(()),
                     _ => Err("An empty-range read requires an ordered index led by a binary column".into()),
                 }
             }
@@ -572,23 +592,12 @@ impl Query {
                 Ok(())
             }
             Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
-                for column in group_by {
-                    if def.column(column).is_none_or(|column| !column.ty.ordered()) {
-                        return Err(format!("Table {} cannot group by {column}", def.table));
-                    }
-                }
-                for measure in measures {
-                    let (Measure::Sum(column) | Measure::Min(column) | Measure::Max(column)) = measure else { continue };
-                    let Some(def_column) = def.column(column) else { return Err(format!("Table {} has no column {column}", def.table)) };
-                    let fits = match measure {
-                        Measure::Sum(_) => matches!(def_column.ty, ColumnType::Int64 | ColumnType::Float64),
-                        _ => def_column.ty.ordered(),
-                    };
-                    if !fits {
-                        return Err(format!("Column {column} of {} cannot be measured that way", def.table));
-                    }
-                }
-                Ok(())
+                let measured = measures.iter().filter_map(|measure| match measure {
+                    Measure::Count => None,
+                    Measure::Sum(column) => Some((Use::Summed, column.as_str())),
+                    Measure::Min(column) | Measure::Max(column) => Some((Use::Extreme, column.as_str())),
+                });
+                check_names(def, group_by.iter().map(|column| (Use::Grouped, column.as_str())).chain(measured))
             }
             Shape::Total { index: name, group, frame: _ } => {
                 let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
@@ -597,18 +606,20 @@ impl Query {
                 if self.predicate.row_filter().is_some() {
                     return Err("A total selects its group by its group values".to_owned());
                 }
-                if group.len() != group_by.len() || !group.iter().zip(group_by).all(|(value, name)| {
-                    def.column(name).is_some_and(|column| {
-                        if value.is_null() { column.nullable } else { column.ty.admits(value) }
-                    })
-                }) {
-                    return Err(format!("The group values do not fit the total projection {name}"));
+                let given = group.iter().zip(group_by).map(|(value, name)| match def.column(name) {
+                    None => (Given::Foreign, false),
+                    Some(column) => (match value {
+                        value if value.is_null() => Given::Null,
+                        value if !column.ty.admits(value) => Given::Foreign,
+                        Value::Float64(value) if value.0.is_nan() => Given::NotANumber,
+                        _ => Given::Value,
+                    }, column.nullable),
+                }).collect();
+                match names::misgrouped(&given, group.len(), group_by.len()) {
+                    None => Ok(()),
+                    Some(Misgrouped::Unfit) => Err(format!("The group values do not fit the total projection {name}")),
+                    Some(Misgrouped::NotANumber) => Err("A total selects no group by a NaN".to_owned()),
                 }
-                // A group address keeps the bits of a NaN, so the rows that hold a NaN lie in several groups.
-                if group.iter().any(|value| matches!(value, Value::Float64(value) if value.0.is_nan())) {
-                    return Err("A total selects no group by a NaN".to_owned());
-                }
-                Ok(())
             }
             Shape::Text { index: name, project: projection, .. } => {
                 project(projection)?;
@@ -625,10 +636,8 @@ impl Query {
                 if let Some(Nearness::Approximate { recall }) = near && !(recall.0 > 0.0 && recall.0 <= 1.0) {
                     return Err("A vector recall target must lie in (0, 1]".into());
                 }
-                match def.column(column).map(|column| &column.ty) {
-                    Some(ColumnType::Vector { dims }) if usize::from(*dims) == vector.len() => Ok(()),
-                    _ => Err(format!("The query vector does not fit index {name} of {}", def.table)),
-                }
+                check_names(def, [(Use::Nearest(vector.len()), column.as_str())])
+                    .map_err(|_| format!("The query vector does not fit index {name} of {}", def.table))
             }
             Shape::Spatial { index: name, project: projection, .. } => {
                 project(projection)?;

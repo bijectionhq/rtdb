@@ -418,7 +418,7 @@ impl ColumnType {
 
     /// Whether an index can order, range and compare this type.
     pub fn ordered(&self) -> bool {
-        matches!(self, Self::Bool | Self::Int64 | Self::Float64 | Self::Utf8 | Self::Binary | Self::Timestamp | Self::Id)
+        crate::query::names::keyed(crate::filter::kind::Kind::of_type(self))
     }
 
     /// Whether this type can be declared, including all nested fields.

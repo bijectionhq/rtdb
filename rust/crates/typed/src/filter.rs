@@ -24,7 +24,7 @@ pub(crate) mod instants;
 mod cells;
 mod kernels;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod kind;
+pub(crate) mod kind;
 mod leaf;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod mask;

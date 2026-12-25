@@ -1511,6 +1511,7 @@ The table says what is registered. A run record says what passed.
 | [`purge_window`](../verus/purge_window/area.json) | 5 | 3 | `rust/crates/erasure/src/receipt/window.rs` |
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 10 | 12 | `rust/crates/cell/src/lifecycle/dispute.rs`, `rust/crates/cell/src/lifecycle/quarantine_bound.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
 | [`quarantine_record`](../verus/quarantine_record/area.json) | 4 | 4 | `rust/crates/cell-records/src/records/quarantine/step.rs` |
+| [`query_names`](../verus/query_names/area.json) | 4 | 5 | `rust/crates/typed/src/query/names.rs` |
 | [`quiet_values`](../verus/quiet_values/area.json) | 4 | 4 | `rust/crates/typed/src/summary_witness/quiet.rs` |
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 2 | `rust/crates/cell-records/src/records/raise_step.rs` |
 | [`range_change`](../verus/range_change/area.json) | 8 | 4 | `rust/crates/database/src/feeds/range_change.rs` |

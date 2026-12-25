@@ -30,7 +30,7 @@ use rtdb_value::coord::Cut;
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, check_ranked_cut};
 use crate::{
     filter::Predicate,
-    model::{ColumnType, F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
+    model::{F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
 };
 
 /// The left facts one join page reads. A page that pairs none of them
@@ -199,9 +199,8 @@ impl Query {
             return Err("A correlated nearest cursor resumes only its left ranking".into());
         }
         // Only a point column: a geometry column could hold a line or polygon, which has no one origin.
-        if !matches!(left_def.column(origin).map(|column| &column.ty), Some(ColumnType::Point)) {
-            return Err(format!("Table {} has no point column {origin}", left_def.table));
-        }
+        super::check_names(left_def, [(super::Use::Origin, origin.as_str())])
+            .map_err(|_| format!("Table {} has no point column {origin}", left_def.table))?;
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
