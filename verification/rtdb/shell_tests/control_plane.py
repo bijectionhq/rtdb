@@ -1007,6 +1007,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.carry_terminal_revocations().await.map_err(MayStand::behind)?;\n        Ok(row.revocation_id())", "Ok(row.revocation_id())"),
             ("Control carries each recorded terminal revocation into the grant-root stream",
              "self.carry_terminal_revocations().await.map_err(MayStand::behind)?;", "self.carry_terminal_revocations().await?;"),
+            ("a carry of revocations that lost to another publication is repeated over the set that won",
+             "if held.value.version() == lost_to {\n                return Err(error);\n            }", "return Err(error);"),
             ("Control start carries its accepted terminal revocations",
              "plane.carry_terminal_revocations().await?;", ""),
             ("a configured session write records its configured provenance",

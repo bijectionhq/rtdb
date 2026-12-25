@@ -153,6 +153,14 @@
     },
     {
       "paths": [
+        "rust/crates/trust/src/admin.rs"
+      ],
+      "require": {
+        "a carry of revocations that lost to another publication is repeated over the set that won": "let lost_to = held\\.value\\.version\\(\\);\\s*let next = held\\.value\\.record_revocations\\(accepted\\);\\s*let Err\\(error\\) = self\\.register\\.publish\\(held\\.successor\\(next\\)\\?\\)\\.await else \\{\\s*return Ok\\(\\(\\)\\);\\s*\\};\\s*held = self\\.register\\.current\\(\\)\\.await\\?;\\s*if held\\.value\\.version\\(\\) == lost_to \\{\\s*return Err\\(error\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/control.rs"
       ],
       "require": {

@@ -123,7 +123,8 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
     }
 
     /// Carries Control's accepted terminal revocation snapshot `accepted` in the root set unless the latest set
-    /// already carries every row. A concurrent recorder of a covering snapshot settles the call.
+    /// already carries every row. A publication that lost to another one is repeated over the set that won, until the set
+    /// carries every row: nothing else carries them before the next revocation or the next start of Control.
     pub async fn record_revocations(&self, accepted: &rtdb_domain::principal_revocation::PrincipalRevocations) -> Result<()> {
         let carries = |set: &crate::capability::RootSet| -> Result<bool> {
             let mut carried = rtdb_domain::principal_revocation::PrincipalRevocations::empty(accepted.cell().to_owned());
@@ -132,14 +133,20 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
             }
             Ok(carried.covers(accepted))
         };
-        let held = self.register.current().await?;
-        if carries(&held.value)? {
-            return Ok(());
-        }
-        let next = held.value.record_revocations(accepted);
-        match self.register.publish(held.successor(next)?).await {
-            Ok(()) => Ok(()),
-            Err(error) => if carries(&self.register.current().await?.value)? { Ok(()) } else { Err(error) },
+        let mut held = self.register.current().await?;
+        loop {
+            if carries(&held.value)? {
+                return Ok(());
+            }
+            let lost_to = held.value.version();
+            let next = held.value.record_revocations(accepted);
+            let Err(error) = self.register.publish(held.successor(next)?).await else {
+                return Ok(());
+            };
+            held = self.register.current().await?;
+            if held.value.version() == lost_to {
+                return Err(error);
+            }
         }
     }
 
@@ -289,6 +296,22 @@ mod tests {
         let admin = TrustRootAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
         assert_eq!(admin.register.current().await.unwrap().value, racing);
+    }
+
+    #[tokio::test]
+    async fn revocations_that_lose_a_race_are_carried_over_the_set_that_won() {
+        use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
+
+        let mut accepted = PrincipalRevocations::empty("cell-one".to_owned());
+        accepted.observe(TerminalPrincipalRevocation::new(
+            "cell-one".to_owned(), [7; 32].into(), uuid::Uuid::from_bytes([9; 16]),
+        ).unwrap()).unwrap();
+        let racing = RootSet::genesis().record_policy([3; 32]).unwrap();
+        let admin = TrustRootAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing))));
+        admin.record_revocations(&accepted).await.unwrap();
+        let held = admin.register.current().await.unwrap().value;
+        assert_eq!(*held.configured_policy().unwrap().digest(), [3; 32], "the set that won stands");
+        assert_eq!(held.revocations().len(), 1);
     }
 
     #[tokio::test]
