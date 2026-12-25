@@ -348,16 +348,9 @@ impl GuardedWrite {
     /// with each application event. A client tag is never committed without the provenance of the Permit that
     /// admitted its write.
     pub fn with_permit_provenance(mut self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
-        let client_tag = match &self.client_admission_tag {
-            None => None,
-            Some(ClientAdmission::Payload(tag)) => Some(tag.clone()),
-            Some(ClientAdmission::Commitment(_)) => return Err(invalid_record()),
-        };
-        self.write_admission = match provenance {
-            Some(provenance) => Some(recorded_admission(rtdb_domain::admission::WriteAdmission { provenance, client_tag })?),
-            None if client_tag.is_some() => return Err(invalid_record()),
-            None => None,
-        };
+        self.write_admission = submission::evidence(provenance, self.client_admission_tag.clone())?
+            .map(|(provenance, client_tag)| recorded_admission(rtdb_domain::admission::WriteAdmission { provenance, client_tag }))
+            .transpose()?;
         Ok(self)
     }
 
@@ -398,12 +391,9 @@ impl GuardedWrite {
     /// What the effects of both branches do. A typed submission names its own.
     pub fn effect_use(&self) -> EffectUse { self.then.used().and(self.otherwise.used()) }
 
-    pub fn settle_publication(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
-        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
-            .ok_or_else(invalid_record)?;
-        if edit.next.charged_bytes() >= edit.predecessor.charged_bytes() { return Err(invalid_record()); }
-        submission.publication_settlement = Some(edit);
-        Ok(self)
+    pub fn settle_publication(self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
+        let (next, held) = (edit.next.charged_bytes(), edit.predecessor.charged_bytes());
+        Ok(self.releasing(edit, next, held)?)
     }
 
     pub fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> {

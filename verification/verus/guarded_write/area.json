@@ -45,7 +45,9 @@
     "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_binding_adoption": "rust/crates/tx/src/model/submission.rs",
-    "proof::laws::a_write_without_a_submission_takes_no_fence": "verification/verus/guarded_write/laws.rs"
+    "proof::laws::a_write_without_a_submission_takes_no_fence": "verification/verus/guarded_write/laws.rs",
+    "proof::submission::evidence": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
     "a_placed_erase_is_told_as_a_write": {
@@ -657,6 +659,40 @@
           "file": "verification/verus/guarded_write/laws.rs",
           "function": "a_write_without_a_submission_takes_no_fence",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tag_without_a_permit_is_dropped": {
+      "defect": "The tag of a client is dropped where no Permit admitted the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "        (_, Some(_)) => Err(Untyped),\n",
+          "replace": "        (None, Some(_)) => Ok(None),\n        (_, Some(_)) => Err(Untyped),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_that_releases_nothing_goes_on": {
+      "defect": "A publication goes on that releases none of its staged bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "next >= held {",
+          "replace": "next > held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "releasing",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -125,7 +125,7 @@ pub struct GuardedWrite {
     pub anchor: Place,
 }
 
-/// A write lacks the typed submission that a binding needs, so nothing is bound and the write is refused.
+/// A write lacks what a binding needs, such as its typed submission, so nothing is bound and the write is refused.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub struct Untyped;
 
@@ -177,6 +177,10 @@ impl AdapterSubmission {
 
     pub closed spec fn counted(self, count: u64) -> Self { Self { fence_read_count: Some(count), ..self } }
 
+    pub closed spec fn settling(self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Self {
+        Self { publication_settlement: Some(edit), ..self }
+    }
+
     /// Whether the submission publishes staged parts.
     pub closed spec fn publishes(self) -> bool { self.publication_manifest is Some }
 
@@ -211,6 +215,25 @@ impl GuardedWrite {
     pub open spec fn submitting(self, adapter: Option<AdapterSubmission>) -> Self { GuardedWrite { adapter, ..self } }
 }
 
+}
+
+/// What the writer commits as the evidence of an admitted write: the provenance of the Permit that admitted it, with the tag
+/// that its client sent. A tag is refused without a provenance, and so is a tag of which only the commitment is left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> (sent is None || sent->0 is Payload && provenance is Some),
+    out matches Ok(Some((given, tag))) ==> provenance == Some(given)
+        && match tag { Some(tag) => sent == Some(ClientAdmission::Payload(tag)), None => sent is None },
+    out matches Ok(None) ==> provenance is None,
+))]
+pub(super) fn evidence<P>(provenance: Option<P>, sent: Option<ClientAdmission>)
+    -> std::result::Result<Option<(P, Option<ClientAdmissionTag>)>, Untyped>
+{
+    match (provenance, sent) {
+        (Some(provenance), None) => Ok(Some((provenance, None))),
+        (Some(provenance), Some(ClientAdmission::Payload(tag))) => Ok(Some((provenance, Some(tag)))),
+        (None, None) => Ok(None),
+        (_, Some(_)) => Err(Untyped),
+    }
 }
 
 #[allow(clippy::manual_map)] // The contracts need the explicit match.
@@ -456,6 +479,23 @@ impl GuardedWrite {
             Some(held) => {
                 if held.publication_manifest.is_none() { return Err(Untyped); }
                 Some(AdapterSubmission { publication_live_until: live_until, ..held })
+            }
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    /// Binds to a publication the edit that releases its staged parts. The staging root holds `held` bytes before it and `next`
+    /// after it. A publication always releases some, so an edit after which the root holds as many is refused.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> (self.adapter matches Some(write) && write.publishes()) && next < held,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.settling(edit))),
+    ))]
+    pub(super) fn releasing(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit, next: u64, held: u64) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(write) => {
+                if write.publication_manifest.is_none() || next >= held { return Err(Untyped); }
+                Some(AdapterSubmission { publication_settlement: Some(edit), ..write })
             }
             None => return Err(Untyped),
         };
