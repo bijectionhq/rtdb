@@ -171,7 +171,10 @@
     "proof::laws::the_batches_of_a_walk_are_one_answer": "verification/verus/primary_walk/laws.rs",
     "proof::walk::RangeWalk::pages": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
     "proof::walk::RangeWalk::untouched": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
-    "proof::walk::RangeWalk::at": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs"
+    "proof::walk::RangeWalk::at": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::is_same": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::walk::set_aside": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+    "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
     "point_end_skips_ids": {
@@ -1700,6 +1703,91 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_key_is_charged_for_nothing": {
+      "defect": "A live key that waits is charged without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "took(state, if new { Some(key.len()) } else { None })",
+          "replace": "took(state, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "turn",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "every_page_was_read_before": {
+      "defect": "The walk says of every page that one of the same row was read, so no window is charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "let again = is_same(&next.row, &self.last_row);",
+          "replace": "let again = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_rows_are_one": {
+      "defect": "Two rows count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "matches!(order, Ordering::Equal)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_key_is_not_set_aside": {
+      "defect": "A live key that was taken is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "    if waits { taken.push(key); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "set_aside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_charge_forgets_its_bytes": {
+      "defect": "A charge says that no key waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "find": "pub fn of(waits: Option<usize>) -> Self { Self { waits } }",
+          "replace": "pub fn of(waits: Option<usize>) -> Self { let _ = waits; Self { waits: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
+          "function": "of",
           "category": "postcondition not satisfied"
         }
       ]

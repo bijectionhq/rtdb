@@ -7,9 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{live_runs::{LiveKey, LiveRuns}, nomination::{NominationPage, arranged}, nominee::typed_key, waiting::{Ends, Named, Waiting, may_give}};
+use super::{live_runs::{Charged, LiveKey, LiveRuns}, nomination::{NominationPage, arranged}, nominee::typed_key, waiting::{Ends, Named, Waiting, may_give}};
 use rtdb_format::key_bound::{WalkStep, precedes, walk_step};
-use std::collections::BTreeSet;
+use rtdb_value::lex_native;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 #[cfg(verus_keep_ghost)]
 use super::{live_runs::{is_less, is_run}, nomination::{bound_of, in_turn, is_listed, sooner}};
@@ -71,7 +72,7 @@ broadcast use {
 
 /// What the walk is told of the store. A row is known by its identity.
 pub ghost struct Stored {
-    /// The rows of the range that a source of the walk names.
+    /// The rows of the range that a source of the walk has to name. A put that a delete on its own page took is none.
     pub stored: spec_fn([u8; 16]) -> bool,
     /// Page `page` of file `trie` has to name the row, unless it was given out.
     pub on: spec_fn(usize, usize, [u8; 16]) -> bool,
@@ -258,6 +259,9 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     }
 
     pub closed spec fn passed(self) -> Option<Seq<u8>> { match self.passed { Some(key) => Some(key@), None => None } }
+
+    /// The one row of the last such page that was read.
+    pub closed spec fn last_row(self) -> Option<[u8; 16]> { self.last_row }
 
     /// How many keys wait.
     pub closed spec fn waits(self) -> nat { self.waiting.items().len() }
@@ -728,6 +732,29 @@ fn end_of(end: &Option<Vec<u8>>) -> Option<&[u8]> {
     }
 }
 
+/// Whether both name one row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left is Some && *left == *right)))]
+fn is_same(left: &Option<[u8; 16]>, right: &Option<[u8; 16]>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => {
+            let order = lex_native::compare(left.as_slice(), right.as_slice());
+            #[cfg(verus_keep_ghost)]
+            proof! { if left@ == right@ { assert(*left =~= *right); } }
+            matches!(order, Ordering::Equal)
+        }
+        _ => false,
+    }
+}
+
+/// Sets a live key that was taken aside, unless its row was given out. It was charged for just that.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires _charged.waits() == if waits { Some(key.0.len()) } else { None::<usize> },
+    ensures final(taken)@ == if waits { old(taken)@.push(key) } else { old(taken)@ },
+))]
+fn set_aside(taken: &mut Vec<Named>, key: Named, waits: bool, _charged: &Charged) {
+    if waits { taken.push(key); }
+}
+
 /// Adds the rows of `listed` to `names`.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires btree_set_inv(old(names)),
@@ -1086,17 +1113,20 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         requires
             old(self).stands(t), 0 < room,
             forall|state: &mut S, bytes: Option<usize>| #[trigger] call_requires(took, (state, bytes)),
+            forall|state: &mut S, bytes: Option<usize>, out: Charged| #[trigger] call_ensures(took, (state, bytes), Ok(out))
+                ==> out.waits() == bytes,
         ensures
             final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
             out matches Ok(turn) ==> final(self).stands(t) && match turn {
-                Turn::Page { trie, page, .. } => final(self).given() == old(self).given()
-                    && (final(self).unread() matches Some(next) && next.trie == trie && next.page == page),
+                Turn::Page { trie, page, again } => final(self).given() == old(self).given()
+                    && (final(self).unread() matches Some(next) && next.trie == trie && next.page == page
+                        && again == (next.row is Some && next.row == old(self).last_row())),
                 Turn::Keys(keys) => 0 < keys@.len() <= room
                     && gave(t, old(self).reverse(), old(self).given(), final(self).given(), keys@),
                 Turn::Drained => final(self).given() == old(self).given() && final(self).is_done(t),
             },
     ))]
-    pub fn turn<S, E, F: Fn(&mut S, Option<usize>) -> Result<(), E>>(
+    pub fn turn<S, E, F: Fn(&mut S, Option<usize>) -> Result<Charged, E>>(
         &mut self, room: usize, state: &mut S, took: F,
     ) -> Result<Turn, E> {
         #[cfg(verus_keep_ghost)]
@@ -1104,9 +1134,11 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 0 < room, self.stands(t), self.reverse == old(self).reverse, self.end == old(self).end,
-                self.resolved == old(self).resolved,
+                self.resolved == old(self).resolved, self.last_row == old(self).last_row,
                 vstd::laws_cmp::obeys_cmp::<[u8; 16]>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<[u8; 16]>(),
                 forall|state: &mut S, bytes: Option<usize>| #[trigger] call_requires(took, (state, bytes)),
+                forall|state: &mut S, bytes: Option<usize>, out: Charged| #[trigger] call_ensures(took, (state, bytes), Ok(out))
+                    ==> out.waits() == bytes,
             decreases self.live.open(), self.live.moves(),
         ))]
         loop {
@@ -1126,6 +1158,8 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                     settled <= room, taken@.len() <= room - settled,
                     any ==> is_less(self.live, start.live), !any ==> self.live == start.live && taken@.len() == 0,
                     forall|state: &mut S, bytes: Option<usize>| #[trigger] call_requires(took, (state, bytes)),
+                    forall|state: &mut S, bytes: Option<usize>, out: Charged| #[trigger] call_ensures(took, (state, bytes), Ok(out))
+                        ==> out.waits() == bytes,
                 ensures
                     !any && settled < room && self.read >= self.pages@.len()
                         ==> forall|run: int| 0 <= run < self.live.count() ==> (#[trigger] self.live.left(run)).len() == 0,
@@ -1140,19 +1174,21 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 let key = typed_key(self.tag, payload);
                 if !may_give(self.reverse, key.as_slice(), following(self.pages.as_slice(), self.read), None, None) { break; }
                 let new = !self.resolved.contains(&iid);
-                let admitted = took(state, if new { Some(key.len()) } else { None });
-                if let Err(refusal) = admitted { return Err(refusal); }
+                let charged = match took(state, if new { Some(key.len()) } else { None }) {
+                    Ok(charged) => charged,
+                    Err(refusal) => return Err(refusal),
+                };
                 #[cfg(verus_keep_ghost)]
                 proof_decl! {
                     let ghost before = *self;
                     let ghost named: Named = (key, iid);
                     let ghost some = taken@;
                 }
-                self.live.advance(run);
+                set_aside(&mut taken, (key, iid), new, &charged);
+                self.live.advance(run, charged);
                 #[cfg(verus_keep_ghost)]
                 proof! { before.a_walk_stands_with_a_live_key_aside(*self, t, some, run as int, named); }
                 any = true;
-                if new { taken.push((key, iid)); }
             }
             if any {
                 #[cfg(verus_keep_ghost)]
@@ -1175,7 +1211,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             match walk_step(settled, room, self.read < self.pages.len()) {
                 WalkStep::ReadPage => {
                     let next = &self.pages[self.read];
-                    let again = next.row.is_some() && next.row == self.last_row;
+                    let again = is_same(&next.row, &self.last_row);
                     return Ok(Turn::Page { trie: next.trie, page: next.page, again });
                 }
                 WalkStep::Resolve => {
@@ -1219,7 +1255,8 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         ensures
             final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
             final(self).given() == old(self).given(),
-            out is Ok ==> final(self).stands(t),
+            out is Ok ==> final(self).stands(t)
+                && final(self).last_row() == if old(self).unread()->Some_0.row is Some { old(self).unread()->Some_0.row } else { old(self).last_row() },
     ))]
     pub fn read_page<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
         &mut self, rows: usize, state: &mut S, nominee: F,
@@ -1588,7 +1625,7 @@ mod tests {
         let mut walk = RangeWalk::new(reverse, TAG, runs, Vec::new(), bounded);
         let mut out = Vec::new();
         loop {
-            match walk.turn(room, &mut (), |_, _| Ok::<(), ()>(())).unwrap() {
+            match walk.turn(room, &mut (), |_, waits| Ok::<_, ()>(Charged::of(waits))).unwrap() {
                 Turn::Page { page, .. } => walk.read_page(pages[page].len(), &mut (), |_, row, given| {
                     let key = pages[page][row];
                     Ok::<_, ()>((!given.contains(&iid(key))).then(|| (vec![TAG, key], iid(key))))
@@ -1644,7 +1681,7 @@ mod tests {
                 let mut walk = RangeWalk::new(reverse, TAG, Vec::<std::iter::Empty<_>>::new(), Vec::new(), pages);
                 let (mut read, mut out) = (Vec::new(), Vec::new());
                 loop {
-                    match walk.turn(4, &mut (), |_, _| Ok::<(), ()>(())).unwrap() {
+                    match walk.turn(4, &mut (), |_, waits| Ok::<_, ()>(Charged::of(waits))).unwrap() {
                         Turn::Page { page, again, .. } => {
                             // The first page of the hot row holds only versions that the read does not admit.
                             let hidden = page == 1;

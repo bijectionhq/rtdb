@@ -15,6 +15,10 @@ use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 /// The payload of a live key and the identity that it names.
 pub type LiveKey<'k> = (&'k [u8], [u8; 16]);
 
+/// The reader admitted one live key, with the bytes of a key that waits from then on. A key leaves its run only against one of
+/// these, so none is taken without a charge.
+pub struct Charged { waits: Option<usize> }
+
 /// Runs of live keys, each in the direction of the walk.
 pub struct LiveRuns<'k, L> {
     reverse: bool,
@@ -68,6 +72,10 @@ spec fn ready(heads: Seq<Option<LiveKey<'_>>>) -> spec_fn(int) -> nat { |i: int|
 
 spec fn steps<L: Iterator>(runs: Seq<L>) -> spec_fn(int) -> nat { |i: int| IteratorSpec::decrease(&runs[i])->Some_0 }
 
+impl Charged {
+    pub closed spec fn waits(self) -> Option<usize> { self.waits }
+}
+
 impl<'k, L: Iterator<Item = LiveKey<'k>>> LiveRuns<'k, L> {
     pub closed spec fn reverse(self) -> bool { self.reverse }
 
@@ -95,6 +103,12 @@ pub open spec fn is_less<'k, L: Iterator<Item = LiveKey<'k>>>(after: LiveRuns<'k
     after.open() < before.open() || (after.open() == before.open() && after.moves() < before.moves())
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Charged {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.waits() == waits))]
+    pub fn of(waits: Option<usize>) -> Self { Self { waits } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -199,7 +213,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> LiveRuns<'k, L> {
         }
     }
 
-    /// Takes the next key of `run`.
+    /// Takes the next key of `run`, against its charge.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).stands(), run < old(self).count(), old(self).left(run as int).len() > 0,
         ensures
@@ -209,7 +223,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> LiveRuns<'k, L> {
                 ==> #[trigger] final(self).left(other) == old(self).left(other),
             is_less(*final(self), *old(self)),
     ))]
-    pub fn advance(&mut self, run: usize) {
+    pub fn advance(&mut self, run: usize, _charged: Charged) {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = *self;

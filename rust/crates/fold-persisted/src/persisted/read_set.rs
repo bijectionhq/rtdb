@@ -74,7 +74,7 @@ mod tests;
 
 pub(crate) use self::nominee::HeaderRange;
 pub use self::{carriers::{CarrierRead, Carriers, Told}, deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*, selection::SelectedPlaces, shown::{Shown, ShownRead}, sources::AccountedRows};
-use self::{account::Account, cells::*, charge::*, nomination::NominationPage, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
+use self::{account::Account, cells::*, charge::*, live_runs::Charged, nomination::NominationPage, numbered::numbered, reader::*, selection::{Filtered, Selector}, sources::Sources, waiting::Named, walk::{RangeWalk, Shed, Turn}};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]

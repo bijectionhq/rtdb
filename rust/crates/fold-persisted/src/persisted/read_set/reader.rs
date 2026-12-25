@@ -908,8 +908,9 @@ impl<'a> Reader<'a> {
                             let (events, _, _charge) = events_res?;
                             decoded.insert((trie, page), events.len() as u64);
                             let source = numbered(&tries, trie, miss)?;
-                            walk.read_page(events.len(), &mut (None, &mut hold), |(delete, hold), row, given| {
-                                if self.standing && self.is_deleted_on_page(source, &events, row, delete)? { return Ok(None); }
+                            let hidden = self.hidden_on_page(source, &events)?;
+                            walk.read_page(events.len(), &mut hold, |hold, row, given| {
+                                if hidden.contains(&row) { return Ok(None); }
                                 hold.admit(self.nominee_of_row(table, source, &events, row, seek, raw.as_ref(), None, given)?)
                             })?;
                             continue;
@@ -962,8 +963,9 @@ impl<'a> Reader<'a> {
                                 decoded.insert((trie, page), events.len() as u64);
                                 let source = numbered(&tries, trie, miss)?;
                                 let mut gone = Vec::new();
-                                walk.read_page(events.len(), &mut (None, &mut gone, &mut hold), |(delete, gone, hold), row, given| {
-                                    let deleted = self.standing && self.is_deleted_on_page(source, &events, row, delete)?;
+                                let hidden = self.hidden_on_page(source, &events)?;
+                                walk.read_page(events.len(), &mut (&mut gone, &mut hold), |(gone, hold), row, given| {
+                                    let deleted = hidden.contains(&row);
                                     if deleted && !spent { return Ok(None); }
                                     let nominee = self.nominee_of_row(
                                         table, source, &events, row, seek, raw.as_ref(), allowance.as_deref(), given,
@@ -1017,22 +1019,22 @@ impl<'a> Reader<'a> {
         Ok(RangeSeek { entries, work, exhausted })
     }
 
-    /// Whether a delete on the same page took the whole valid time of the put at `row`. Then the put shows nothing, and a
-    /// page of rows needs no key of it: a version that shows is named where it stands. The rows of a page are asked in
-    /// order, which has the newer versions of a row first, and `delete` holds the last delete met.
-    fn is_deleted_on_page(
-        &self, trie: &CatalogTrie, events: &EventBatch, row: usize, delete: &mut Option<EventHeader>,
-    ) -> Result<bool> {
-        let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(false); };
-        if !self.admits_header(header) { return Ok(false); }
-        match header.op {
-            EventOp::Delete => {
-                *delete = Some(header);
-                Ok(false)
+    /// The rows of a page with a put whose whole valid time a delete on the same page took, for a read of standing versions.
+    /// Such a put shows nothing, and a page of rows needs no key of it: a version that shows is named where it stands. A page
+    /// has the newer versions of a row first, so the last delete met is the one to ask.
+    fn hidden_on_page(&self, trie: &CatalogTrie, events: &EventBatch) -> Result<BTreeSet<usize>> {
+        let (mut hidden, mut delete) = (BTreeSet::new(), None);
+        if !self.standing { return Ok(hidden); }
+        for row in 0..events.len() {
+            let Some(header) = trie.clip_header(events.header(row)?) else { continue };
+            if !self.admits_header(header) { continue; }
+            match header.op {
+                EventOp::Delete => delete = Some(header),
+                EventOp::Put if delete.is_some_and(|delete| on_page(delete).hides(&on_page(header))) => { hidden.insert(row); }
+                EventOp::Put | EventOp::Erase | EventOp::Redacted => {}
             }
-            EventOp::Put => Ok(delete.is_some_and(|delete| on_page(delete).hides(&on_page(header)))),
-            EventOp::Erase | EventOp::Redacted => Ok(false),
         }
+        Ok(hidden)
     }
 
     /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits, which its
@@ -1794,10 +1796,11 @@ struct LiveKeys<'a> {
 
 impl LiveKeys<'_> {
     /// Admits one live key, with its bytes where it waits from now on.
-    fn take(&mut self, waits: Option<usize>) -> Result<()> {
+    fn take(&mut self, waits: Option<usize>) -> Result<Charged> {
         if let Some(allowance) = self.allowance.as_deref_mut() { allowance.read(1); }
         self.work.versions = self.work.versions.saturating_add(1);
-        waits.map_or(Ok(()), |bytes| self.hold.add(bytes))
+        if let Some(bytes) = waits { self.hold.add(bytes)?; }
+        Ok(Charged::of(waits))
     }
 }
 
