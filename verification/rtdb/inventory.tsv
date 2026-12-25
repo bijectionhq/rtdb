@@ -12273,3 +12273,12 @@ rust/crates/writer/src/pipeline/restore/rewind_run.rs	rewind_run	verus	keep	r-w1
 rust/crates/writer/src/pipeline/restore/order_step.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
 rust/crates/effects/src/plan/contract.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/query-operators/src/group_order.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+rust/crates/query-operators/src/group_table.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+rust/crates/query-operators/src/vectorized_agg.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/area.json	-	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/area.json	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/laws.rs	-	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/laws.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/proof.rs	-	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active
+verification/verus/group_order/proof.rs	group_order	verus	keep	r-w4-query	The groups of a GROUP BY have the numbers of one pass over all rows (group_order).	design	active

@@ -83,6 +83,7 @@ pub mod effect;
 pub mod materialized;
 pub mod mark;
 mod group_admission;
+mod group_order;
 mod mark_pairs;
 mod part_merge;
 pub mod join_key;

@@ -21,6 +21,7 @@ use rtdb_value::{
 };
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
+use crate::group_order::Numbers;
 use crate::invalid;
 use crate::reduction::without_nullability;
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
@@ -273,34 +274,32 @@ trait Numbering {
     }
 }
 
-/// The place of the next of `len` groups.
-fn next_group(len: usize) -> Result<Place> {
-    if len >= i32::MAX as usize {
-        return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
-    }
-    Place::new(len).ok_or_else(agg_size_error)
+/// The place of a new key.
+fn next_group(numbers: &mut Numbers, is_null: bool) -> Result<Place> {
+    let group = numbers.next(is_null)
+        .ok_or_else(|| invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"))?;
+    Place::new(group).ok_or_else(agg_size_error)
 }
 
 /// The groups of keys of one type. The NULL group needs no slot.
 struct Groups<K: Keys> {
     keys: K,
-    null: Option<Place>,
-    len: usize,
+    numbers: Numbers,
     slots: SlotTable<K::Cell>,
 }
 
 impl<K: Keys> Groups<K> {
-    fn new(keys: K) -> Self { Self { keys, null: None, len: 0, slots: SlotTable::new() } }
+    fn new(keys: K) -> Self { Self { keys, numbers: Numbers::new(), slots: SlotTable::new() } }
 
     fn retained_bytes(&self) -> usize {
         self.keys.retained_bytes().saturating_add(self.slots.slots().saturating_mul(size_of::<Option<K::Cell>>()))
     }
 
     fn key(&self, group: usize) -> Option<K::Key<'_>> {
-        (self.null.map(Place::number) != Some(group)).then(|| self.keys.key(group))
+        self.numbers.has_value(group).then(|| self.keys.key(group))
     }
 
-    fn present(&self) -> Vec<bool> { (0..self.len).map(|group| self.null.map(Place::number) != Some(group)).collect() }
+    fn present(&self) -> Vec<bool> { (0..self.numbers.len()).map(|group| self.numbers.has_value(group)).collect() }
 }
 
 impl<K: Keys> Numbering for Groups<K> {
@@ -308,28 +307,24 @@ impl<K: Keys> Numbering for Groups<K> {
     /// `None` for the NULL key.
     type Free = Option<Vacancy>;
 
-    fn len(&self) -> usize { self.len }
+    fn len(&self) -> usize { self.numbers.len() }
 
     #[inline]
     fn find(&self, key: Option<K::Key<'_>>) -> std::result::Result<Place, Option<Vacancy>> {
-        let Some(key) = key else { return self.null.ok_or(None) };
+        let Some(key) = key else { return self.numbers.null().and_then(Place::new).ok_or(None) };
         let hash = K::hash(key);
         self.slots.find(hash, |cell| self.keys.is(cell, hash, key)).map(K::group).map_err(Some)
     }
 
     fn insert(&mut self, free: Option<Vacancy>, key: Option<K::Key<'_>>, memory: &Arc<MemoryBudget>) -> Result<usize> {
-        let group = next_group(self.len)?;
+        let group = next_group(&mut self.numbers, free.is_none())?;
         self.keys.push(key)?;
-        self.len += 1;
-        match free {
-            None => self.null = Some(group),
-            Some(vacancy) => {
-                let cell = K::cell(vacancy.hash(), group);
-                self.slots.store(vacancy, cell);
-                if self.slots.crowded() {
-                    let _wide = memory.reserve(self.slots.slots().saturating_mul(2 * size_of::<Option<K::Cell>>()))?;
-                    self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;
-                }
+        if let Some(vacancy) = free {
+            let cell = K::cell(vacancy.hash(), group);
+            self.slots.store(vacancy, cell);
+            if self.slots.crowded() {
+                let _wide = memory.reserve(self.slots.slots().saturating_mul(2 * size_of::<Option<K::Cell>>()))?;
+                self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;
             }
         }
         Ok(group.number())
@@ -341,6 +336,7 @@ impl<K: Keys> Numbering for Groups<K> {
 struct BoolGroups {
     /// The groups of false, true and NULL.
     groups: [Option<Place>; 3],
+    numbers: Numbers,
     keys: Vec<Option<bool>>,
 }
 
@@ -349,13 +345,13 @@ impl Numbering for BoolGroups {
     type Key<'k> = Option<bool>;
     type Free = ();
 
-    fn len(&self) -> usize { self.keys.len() }
+    fn len(&self) -> usize { self.numbers.len() }
 
     #[inline]
     fn find(&self, key: Option<bool>) -> std::result::Result<Place, ()> { self.groups[key.map_or(2, usize::from)].ok_or(()) }
 
     fn insert(&mut self, (): (), key: Option<bool>, _: &Arc<MemoryBudget>) -> Result<usize> {
-        let group = next_group(self.keys.len())?;
+        let group = next_group(&mut self.numbers, key.is_none())?;
         self.keys.push(key);
         self.groups[key.map_or(2, usize::from)] = Some(group);
         Ok(group.number())

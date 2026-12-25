@@ -39,6 +39,7 @@ use rtdb_value::{
 
 use crate::aggregate::AggregateWork;
 use crate::flat_keys::flat;
+use crate::group_order::next_head;
 use crate::group_table::GroupTable;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
 use crate::invalid;
@@ -1246,26 +1247,22 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
         .count();
     let best_rows = global_table.len().saturating_add(total_local_groups).saturating_mul(extrema);
     let merge_bytes = total_local_groups.saturating_mul(size_of::<u32>())
-        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<usize>()))
+        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<usize>() + size_of::<&[usize]>()))
         .saturating_add(best_rows.saturating_mul(size_of::<usize>()));
     let Some(_merge) = memory.try_reserve(merge_bytes) else { return Ok(false); };
     let mut id_maps: Vec<Vec<u32>> = workers
         .iter()
         .map(|w| Vec::with_capacity(w.table.len()))
         .collect();
+    let first_rows: Vec<&[usize]> = workers.iter().map(|worker| &*worker.first_row).collect();
     let mut cursors = vec![0usize; workers.len()];
     let mut merged_count = 0usize;
     loop {
         execution.check_cancelled_at(merged_count)?;
-        let mut best_w = None;
-        let mut best_row = usize::MAX;
-        for ((worker, cursor), id_map) in workers.iter().zip(&mut cursors).zip(&mut id_maps) {
-            if let Some(&row) = worker.first_row.get(*cursor) && row < best_row {
-                best_row = row;
-                best_w = Some((worker, cursor, id_map));
-            }
-        }
-        let Some((worker, cursor, id_map)) = best_w else { break; };
+        let Some(next) = next_head(&first_rows, &cursors) else { break; };
+        let (Some(worker), Some(cursor), Some(id_map)) = (workers.get(next), cursors.get_mut(next), id_maps.get_mut(next)) else {
+            return Err(crate::broken("A merge of groups named a worker that there is not"));
+        };
         let ggid = global_table.insert_from_table(&worker.table, *cursor)?;
         *cursor += 1;
         id_map.push(ggid as u32);
