@@ -1,0 +1,92 @@
+{
+  "summary": "A DISTINCT argument is looked for in a bucket that names its group, so no group hides a value of another. A variance is NULL for no value, and for one value of a sample. A list without values is NULL, only VEC_AGG over no row shows it empty.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/aggregate.rs",
+    "rust/crates/query-operators/src/keys/batch.rs",
+    "rust/crates/query-operators/src/reduction.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::aggregate_rules::a_bucket_names_its_group": "rust/crates/query-operators/src/aggregate_rules.rs",
+    "proof::aggregate_rules::bucket": "rust/crates/query-operators/src/aggregate_rules.rs",
+    "proof::aggregate_rules::has_variance": "rust/crates/query-operators/src/aggregate_rules.rs",
+    "proof::aggregate_rules::shows_list": "rust/crates/query-operators/src/aggregate_rules.rs"
+  },
+  "controls": {
+    "two_groups_share_a_bucket": {
+      "defect": "COUNT(DISTINCT x) misses a value that another group has.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "    Some(group * 0x1_0000_0000 + hash as u64)",
+          "replace": "    Some(group + hash as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "function": "bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bucket_has_too_little_room": {
+      "defect": "The hash of one group reads like the number of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "{ group * 0x1_0000_0000 + hash }",
+          "replace": "{ group * 0x1_0000 + hash }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "function": "a_bucket_names_its_group",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "function": "bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_value_has_a_sample_variance": {
+      "defect": "VAR_SAMP of one row divides by zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "if is_sample { count > 1 } else",
+          "replace": "if is_sample { count > 0 } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "function": "has_variance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_list_is_shown": {
+      "defect": "ARRAY_AGG over no value gives an empty list and not NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "find": "-> bool { len > 0 || (is_vector && !saw_rows) }",
+          "replace": "-> bool { len > 0 || !saw_rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate_rules.rs",
+          "function": "shows_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

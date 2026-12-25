@@ -12305,3 +12305,11 @@ verification/verus/spill_frames/area.json	-	verus	keep	r-w4-query	A page of a sp
 verification/verus/spill_frames/area.json	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
 verification/verus/spill_frames/proof.rs	-	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
 verification/verus/spill_frames/proof.rs	spill_frames	verus	keep	r-w4-query	A page of a spill file is read from the place where it was written (spill_frames).	design	active
+rust/crates/query-operators/src/aggregate_rules.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+rust/crates/query-operators/src/aggregate.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+rust/crates/query-operators/src/keys/batch.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+rust/crates/query-operators/src/reduction.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+verification/verus/aggregate_rules/area.json	-	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+verification/verus/aggregate_rules/area.json	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+verification/verus/aggregate_rules/proof.rs	-	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+verification/verus/aggregate_rules/proof.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active

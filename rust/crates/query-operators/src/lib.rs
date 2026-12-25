@@ -118,6 +118,7 @@ pub use reduction::{
 pub mod sort;
 
 pub mod aggregate;
+mod aggregate_rules;
 pub mod apply;
 #[cfg(test)]
 mod apply_contract;

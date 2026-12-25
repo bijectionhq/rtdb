@@ -3,7 +3,6 @@ use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_lang::same_group_in_timezone;
 use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
@@ -19,8 +18,9 @@ use rtdb_columnar::PredicateSelection;
 use crate::{decimal128_value, vector_float};
 #[cfg(test)]
 use rtdb_plan::EmissionMode;
-use crate::keys::{BatchKeyIndex, KeyColumns, KeyHash, compact_group_key_columns};
+use crate::keys::{BatchKeyIndex, KeyColumns, compact_group_key_columns};
 use crate::morsel::MorselConfig;
+use crate::aggregate_rules::shows_list;
 use crate::group_admission::Admission;
 use crate::group_table::GroupTable;
 use crate::vectorized_agg::{
@@ -519,84 +519,38 @@ fn pack_scalar_results(
     Ok((Column::Arrow { array: Arc::clone(array.array()), field, logical: Some(logical) }, memory.reserve(0)?))
 }
 
-struct AggregateColumn { accumulation: Accumulation, distinct: Option<DistinctSeen> }
-/// The distinct arguments each group has taken so far, by the group and the hash of the argument.
-#[allow(clippy::disallowed_types, reason = "arguments are looked up by group and hash and never walked")]
-enum DistinctSeen {
-    FirstBatch,
-    Rows { index: std::collections::HashMap<(usize, u32), Vec<usize>>, values: Vec<(Value, Arc<rtdb_budget::memory::MemoryReservation>)> },
-    Columns(Box<BatchKeyIndex>),
+struct AggregateColumn {
+    accumulation: Accumulation,
+    /// The arguments that each group of a DISTINCT aggregate has taken so far.
+    distinct: Option<Box<BatchKeyIndex>>,
 }
 
-impl DistinctSeen {
-    fn select(
-        &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, mask: &mut [bool], argument: Option<usize>,
-        types: &AggregateTypes, execution: &impl AggregateWork,
-    ) -> Result<()> {
-        if matches!(self, Self::FirstBatch) {
-            *self = match (input, argument) {
-                (_, Some(_)) => Self::Columns(Box::new(BatchKeyIndex::groups(execution)?)),
-                _ => Self::Rows { index: Default::default(), values: Vec::new() },
-            };
-        }
-        let mut retained_source = None;
-        let mut admitted = false;
-        let positions = [argument.unwrap_or_default()];
-        let grouping = KeyHash::group(execution.timezone());
-        let mut typed = None;
-        for (row, (group, selected)) in mapping.iter().zip(mask).enumerate() {
-            execution.check_cancelled()?;
-            if !*selected { continue; }
-            if !admitted {
-                rtdb_plan::validate_equality_types(types.input(), types.input())?;
-                if argument.is_some() {
-                    match KeyColumns::projection(input.batch, &positions).bind_typed(execution) {
-                        Ok(readers) => typed = readers,
-                        Err(error) if error.is_memory_exhausted() => {},
-                        Err(error) => return Err(error),
-                    }
-                }
-                admitted = true;
+/// Takes each selected row out of `mask` whose argument its group has already taken.
+#[allow(clippy::too_many_arguments)]
+fn select_distinct(
+    seen: &mut BatchKeyIndex, input: Rows<'_>, mapping: GroupMapping<'_>, mask: &mut [bool], argument: usize,
+    types: &AggregateTypes, execution: &impl AggregateWork,
+) -> Result<()> {
+    let Rows { batch, shape, .. } = input;
+    let mut retained_source = None;
+    let mut admitted = false;
+    let positions = [argument];
+    let mut typed = None;
+    for (row, (group, selected)) in mapping.iter().zip(mask).enumerate() {
+        execution.check_cancelled()?;
+        if !*selected { continue; }
+        if !admitted {
+            rtdb_plan::validate_equality_types(types.input(), types.input())?;
+            match KeyColumns::projection(batch, &positions).bind_typed(execution) {
+                Ok(readers) => typed = readers,
+                Err(error) if error.is_memory_exhausted() => {},
+                Err(error) => return Err(error),
             }
-            match self {
-                Self::Columns(index) => {
-                    let (Rows { batch, shape, .. }, Some(argument)) = (input, argument) else {
-                        return Err(invalid(crate::errors::AGGREGATE_INPUT, "A distinct batch argument is absent"));
-                    };
-                    *selected = index.insert_distinct_argument(batch, argument, row, group, shape, typed.as_ref(), &mut retained_source, execution)?;
-                }
-                Self::Rows { index, values } => {
-                    let cell = input.value(row, argument)?;
-                    let value = cell.as_ref();
-                    let hash = grouping.value(value)?;
-                    let candidates = index.entry((group, hash)).or_default();
-                    // A NULL argument equals no other.
-                    if !matches!(value, Value::Null | Value::Undefined) {
-                        for &candidate in candidates.iter() {
-                            let (held, _) = values.get(candidate).ok_or_else(|| crate::broken("A distinct candidate has no value"))?;
-                            if same_group_in_timezone(value, held, execution.timezone())? {
-                                *selected = false;
-                                break;
-                            }
-                        }
-                    }
-                    if *selected {
-                        candidates.push(values.len());
-                        let charge = value.retained_bytes()?
-                            .checked_add(std::mem::size_of::<Value>() + 256)
-                            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Distinct aggregate value exceeds addressable memory"))?;
-                        let reservation = execution.memory().reserve(charge)?;
-                        values.push((value.clone(), reservation));
-                    }
-                }
-                Self::FirstBatch => return Err(crate::broken("A distinct argument has no index")),
-            }
+            admitted = true;
         }
-        if let Self::Columns(index) = self {
-            index.finish_distinct_argument(retained_source, execution)?;
-        }
-        Ok(())
+        *selected = seen.insert_distinct_argument(batch, argument, row, group, shape, typed.as_ref(), &mut retained_source, execution)?;
     }
+    seen.finish_distinct_argument(retained_source, execution)
 }
 
 enum AggregateMask {
@@ -635,8 +589,11 @@ enum Accumulation {
 }
 impl AggregateColumn {
     fn new(aggregate: &AggregateExpr, types: &AggregateTypes, schema: &Schema, execution: &impl AggregateWork) -> Result<Self> {
-        let distinct = if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max) {
-            Some(DistinctSeen::FirstBatch)
+        // A second equal value changes no MIN or MAX, and without an argument there is nothing to compare.
+        let distinct = if aggregate.distinct && aggregate.argument.is_some()
+            && !matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max)
+        {
+            Some(Box::new(BatchKeyIndex::groups(execution)?))
         } else {
             None
         };
@@ -668,8 +625,8 @@ impl AggregateColumn {
             mask = AggregateMask::Bitmap(execution.filter_selection(input.batch, filter)?);
         }
         let argument = aggregate.argument.as_ref().map(|argument|argument_position(argument,schema)).transpose()?;
-        if let Some(seen) = &mut self.distinct {
-            seen.select(input, mapping, mask.flags(input.len(), &scope)?, argument, types, execution)?;
+        if let (Some(seen), Some(argument)) = (&mut self.distinct, argument) {
+            select_distinct(seen, input, mapping, mask.flags(input.len(), &scope)?, argument, types, execution)?;
         }
         validate_aggregate_input(aggregate,types)?;
         match &mut self.accumulation {
@@ -834,7 +791,7 @@ impl CollectionVectors {
             let rows = self.groups.get(group).map_or(&[][..], Vec::as_slice);
             end += rows.len() as i32;
             offsets.push(end);
-            valid.push(!rows.is_empty() || (aggregate.function == AggregateFunction::VecAgg && !self.present));
+            valid.push(shows_list(rows.len(), aggregate.function == AggregateFunction::VecAgg, self.present));
         }
         let picks = self.groups.iter().flatten().copied();
         crate::list_collection::collect_lists_from_rows(&self.batches, picks, self.selected, offsets, valid, output, memory)

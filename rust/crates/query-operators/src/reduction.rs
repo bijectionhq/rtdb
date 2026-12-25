@@ -500,7 +500,7 @@ impl ScalarAccumulator {
         };
         let sum = rounded(&self.accumulator)?;
         let squares = rounded(&self.squares)?;
-        if self.count < if sample { 2 } else { 1 } { return None; }
+        if !crate::aggregate_rules::has_variance(self.count, sample) { return None; }
         let difference = match (dyadic(&self.accumulator), dyadic(&self.squares)) {
             (Some(sum), Some(squares)) => spread(self.count, sum, squares, self.count - i64::from(sample))?,
             _ => (squares - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64,

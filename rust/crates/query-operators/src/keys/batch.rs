@@ -951,8 +951,7 @@ impl BatchKeyIndex {
         let equality = self.hashing.equality();
         let null = key.is_null(0);
         let source = &self.batches;
-        let group = u32::try_from(group).map_err(|_| size_error())?;
-        let bucket = (u64::from(group) << 32) | u64::from(hash);
+        let bucket = crate::aggregate_rules::bucket(group, hash).ok_or_else(size_error)?;
         if !null && self.positions.find(bucket, false, context, |_, position| {
             let (batch, shape) = source.get(position.batch).ok_or_else(absent_page)?;
             let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, false, context)?;
