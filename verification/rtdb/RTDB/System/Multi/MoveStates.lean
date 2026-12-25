@@ -57,7 +57,8 @@ structure State where
   moved : Bool
   /-- The source answered that the move is refused. -/
   refused : Bool
-  /-- The adoption is recorded. -/
+  /-- The adoption is recorded, or the recovery of a balance move without class work (`end_left_balance`) took the answer of
+  the adoption in its place. That recovery stores nothing: until the route is published the adopted head is the record. -/
   landed : Bool
   /-- The source answered that its copies are gone and that the head is free. -/
   marked : Bool

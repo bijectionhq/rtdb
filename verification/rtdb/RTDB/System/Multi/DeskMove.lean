@@ -254,7 +254,8 @@ theorem abort_is_the_step {s : State} (kept : sound s = true) (known : knows (.r
 /-! ## A desk among the others -/
 
 /-- One desk and the move, after any interleaving. The desk's own acts are among those of `other`, since a node carries them
-out and may do so late, twice or not at all. A later attempt finds what an earlier one recorded (`replays`). -/
+out and may do so late, twice or not at all. A later attempt finds what an earlier one recorded (`replays`). Where
+`end_left_balance` recorded nothing, that attempt begins again and adopts the adopted head, so the laws cover more than happens. -/
 inductive Desk (judge : Judge) : Stand → State → Prop where
   | begins : Desk judge (.carrying .fencing) start
   | other {stand : Stand} {s : State} (act : Act) : Desk judge stand s → Desk judge stand (step s act)

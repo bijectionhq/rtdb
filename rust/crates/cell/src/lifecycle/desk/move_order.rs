@@ -158,9 +158,11 @@ pub open spec fn route_next(waits: Route, heard: Heard) -> RouteNext {
 pub uninterp spec fn fenced(cut: u64) -> bool;
 /// The destination took the head at `cut`.
 pub uninterp spec fn adopted(cut: u64) -> bool;
-/// The source answered that this move can never be made.
+/// This move can never be made. The source answered so, or the route never selected this order: a lost order is never
+/// selected later (Lean `MoveClaim.a_lost_order_is_never_selected`), and its abort finds nothing to release.
 pub uninterp spec fn excluded() -> bool;
-/// The adoption is recorded where every later attempt finds it.
+/// The adoption is recorded where every later attempt finds it. A balance move whose class work is gone has no record. The
+/// recovery publishes it on the answer of the adoption itself, and until then each later attempt finds the adopted head.
 pub uninterp spec fn recorded() -> bool;
 /// The route names the destination.
 pub uninterp spec fn published() -> bool;

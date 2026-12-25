@@ -956,6 +956,7 @@ Every fence reads the standing, then the route, then replaces the head at the ve
 Nobody serves a database while its move is fenced. So the source also refuses over a fence that the destination has not adopted: one write takes the fence off and marks the move, and it replaces the version that the adoption would replace.
 An adopted head is never taken back. The desk that asked hears of a refusal only after that write.
 The balancer asks for this after any failed adoption, and so does the recovery of a move that its control process left. A client's own call asks only after a failure that excludes the move.
+The recovery takes up a move that two scans in a row found, about five seconds apart. So a client's Move whose adoption is slower than that can be refused by the recovery, and the client then hears of a refused Move.
 A balance move that was given back waits before it is ordered again, from one minute up to an hour. From the third time in a row on each one is an incident with the database and both pools. A move that stays unfinished for an hour is an incident too.
 So no head selects a move that the route released, and a released route names the pool that holds the head (`RTDB.System.Multi.MoveStates`).
 A pool cannot close under a moving head: the route names an admitted move's destination until the move is published or its source refuses it, and a pool closes only once no route names it.

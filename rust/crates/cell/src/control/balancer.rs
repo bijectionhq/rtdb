@@ -532,6 +532,8 @@ impl ControlPlane {
             from: source.pool.clone(), to: found.to.clone(), generation: source.generation, order,
         };
         if step == LeftMove::CarryOn && !self.execute_balance_move(&plan).await? { return Ok(true); }
+        // No class work records this adoption. Its answer, or the route that is published already, stands in for the record, and
+        // a stop before the publication leaves the head adopted for the next scan.
         self.desk.settle_route(Settled::Moved, &plan.from, plan.name, plan.db, &plan.to, &found.order, budget).await?;
         Ok(true)
     }
@@ -584,9 +586,10 @@ impl ControlPlane {
                 Ok(true)
             }
             LifecycleOutcome::Refused { .. } => {
-                self.note_given_back(work);
                 let name = work.name.clone();
                 self.desk.settle_route(Settled::Refused, &work.from, name, work.db, &work.to, &owner, budget).await?;
+                // A failed abort leaves the class work in place, so the same order comes back here. It counts once.
+                self.note_given_back(work);
                 Ok(false)
             }
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
