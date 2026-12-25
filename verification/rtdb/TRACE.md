@@ -1728,6 +1728,7 @@ The table says what is registered. A run record says what passed.
 | [`swap_answer`](../verus/swap_answer/area.json) | 4 | 2 | `rust/crates/keys/src/keyrings/swap_answer.rs` |
 | [`swap_floor`](../verus/swap_floor/area.json) | 5 | 4 | `rust/crates/erasure/src/passes/erasure/swap/floor.rs` |
 | [`cold_line`](../verus/cold_line/area.json) | 5 | 4 | `rust/crates/erasure/src/passes/erasure/asked_step.rs`, `rust/crates/erasure/src/passes/erasure/joins.rs` |
+| [`delivery_window`](../verus/delivery_window/area.json) | 8 | 8 | `rust/crates/delivery/src/window_step.rs` |
 | [`swap_hold`](../verus/swap_hold/area.json) | 7 | 6 | `rust/crates/erasure/src/passes/erasure/swap/hold.rs` |
 | [`swap_or_mark`](../verus/swap_or_mark/area.json) | 23 | 7 | `rust/crates/erasure/src/passes/collection/end_run.rs`, `rust/crates/erasure/src/passes/erasure/swap/send_run.rs`, `rust/crates/erasure/src/progress/closing_step.rs` |
 | [`sweep_run`](../verus/sweep_run/area.json) | 7 | 7 | `rust/crates/row-deadlines/src/head_fence.rs`, `rust/crates/row-deadlines/src/sweep_run.rs` |

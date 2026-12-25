@@ -21,6 +21,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use rtdb_blob::{HeldView, ReadLease};
 pub use rtdb_log::region_answer::RegionServed;
 
+use crate::window_step::{Span, time_left};
+
 /// How long an answer may take from its capture to its handoff. The window is sampled before a release check is asked, so
 /// neither a slow check nor an earlier one extends it.
 const GRANT_WINDOW: Duration = Duration::from_secs(30);
@@ -44,8 +46,8 @@ pub struct DeliveryDeadline {
     sampled: Tick,
     instant: Tick,
     wall: Option<(WallTime, Arc<dyn WallClock>)>,
-    /// An empty interval closes the grant permanently on sampling failure.
-    through_suspend: std::ops::Range<Duration>,
+    /// Closed for good if the clock could not be sampled.
+    through_suspend: Span,
     monotonic: Arc<dyn Monotonic>,
 }
 
@@ -55,9 +57,8 @@ impl DeliveryDeadline {
     }
 
     /// The cutoff `remaining` from now on the port's suspend-counting clock.
-    fn suspend_cutoff(monotonic: &dyn Monotonic, remaining: Duration) -> Option<std::ops::Range<Duration>> {
-        let now = monotonic.through_suspend()?;
-        Some(now..now.checked_add(remaining)?)
+    fn suspend_cutoff(monotonic: &dyn Monotonic, remaining: Duration) -> Option<Span> {
+        Span::starting(monotonic.through_suspend()?.as_nanos(), remaining.as_nanos())
     }
 
     fn sampled(
@@ -74,7 +75,7 @@ impl DeliveryDeadline {
             sampled: now,
             instant: if through_suspend.is_some() { until } else { now },
             wall: wall.map(|(w, clock)| (w.saturating_add(delta), clock)),
-            through_suspend: through_suspend.unwrap_or(Duration::ZERO..Duration::ZERO),
+            through_suspend: through_suspend.unwrap_or(Span::closed()),
             monotonic,
         }
     }
@@ -110,7 +111,7 @@ impl DeliveryDeadline {
             sampled: instant,
             instant: instant.checked_add(allowance)?,
             wall: None,
-            through_suspend: through_suspend..through_suspend.checked_add(allowance)?,
+            through_suspend: Span::starting(through_suspend.as_nanos(), allowance.as_nanos())?,
             monotonic,
         })
     }
@@ -155,9 +156,10 @@ impl DeliveryDeadline {
     }
 
     pub fn earlier(&self, other: &Self) -> Self {
-        if !self.shares_clocks(other) {
-            // No common ordering. The zero boot fence is closed even at boot.
-            return Self { through_suspend: Duration::ZERO..Duration::ZERO, ..self.clone() };
+        let shared = self.shares_clocks(other);
+        let through_suspend = self.through_suspend.overlap(other.through_suspend, shared);
+        if !shared {
+            return Self { through_suspend, ..self.clone() };
         }
         let wall = match (&self.wall, &other.wall) {
             (Some((a, clock)), Some((b, _))) => Some(((*a).min(*b), Arc::clone(clock))),
@@ -165,8 +167,6 @@ impl DeliveryDeadline {
             (None, Some((b, clock))) => Some((*b, Arc::clone(clock))),
             (None, None) => None,
         };
-        let through_suspend = self.through_suspend.start.max(other.through_suspend.start)
-            ..self.through_suspend.end.min(other.through_suspend.end);
         Self {
             sampled: self.sampled.max(other.sampled),
             instant: self.instant.min(other.instant),
@@ -187,24 +187,18 @@ impl DeliveryDeadline {
             (None, _) => true,
             (Some(_), None) => false,
         };
-        self.instant >= other.instant && wall_ok && self.through_suspend.end >= other.through_suspend.end
+        self.instant >= other.instant && wall_ok && self.through_suspend.until >= other.through_suspend.until
     }
 
     /// Check the exact same intervals for local delivery and wire export.
     /// Sample boot last so a blocking wall read also spends the window.
     fn remaining(&self) -> Option<Duration> {
         let tick = self.monotonic.now();
-        tick.checked_duration_since(self.sampled)?;
-        let mut left = self.instant.checked_duration_since(tick)?;
-        if let Some((deadline, clock)) = &self.wall {
-            left = left.min(deadline.duration_since(clock.now())?);
-        }
-        let boot = self.monotonic.through_suspend()?;
-        if !self.through_suspend.contains(&boot) {
-            return None;
-        }
-        left = left.min(self.through_suspend.end.checked_sub(boot)?);
-        (!left.is_zero()).then_some(left)
+        let wall = self.wall.as_ref().map(|(deadline, clock)| deadline.duration_since(clock.now()).map(|left| left.as_nanos()));
+        let suspend = self.monotonic.through_suspend().and_then(|now| self.through_suspend.left(now.as_nanos()));
+        let scheduled = self.instant.checked_duration_since(tick).map(|left| left.as_nanos());
+        let left = time_left(tick.checked_duration_since(self.sampled).is_some(), scheduled, wall, suspend)?;
+        Some(Duration::new(u64::try_from(left / 1_000_000_000).ok()?, (left % 1_000_000_000) as u32))
     }
 
     pub fn is_live(&self) -> bool {
@@ -634,7 +628,7 @@ mod tests {
             assert!(fewer.covers(&window));
             assert!(!window.covers(&fewer));
             let mut other = window.clone();
-            other.through_suspend.end = Duration::MAX;
+            other.through_suspend.until = u128::MAX;
             assert!(!other.covers(&fewer) && !fewer.covers(&other));
             assert!(window.covers(&other.earlier(&fewer)));
             let almost = monotonic.now().saturating_add(GRANT_WINDOW - Duration::from_millis(1));
@@ -696,7 +690,7 @@ mod tests {
         assert!(DeliveryDeadline::relayed(&unbounded, &anchor, Arc::clone(&monotonic)).is_none());
         let fresh = RelayWitness { floor_us: 0, ceiling_us: 0, deadline_us: 3_000_000 };
         let cutoff = DeliveryDeadline::relayed(&fresh, &anchor, monotonic).unwrap();
-        assert!(cutoff.wall.is_none() && !cutoff.through_suspend.is_empty(), "a relayed cutoff is monotonic-only");
+        assert!(cutoff.wall.is_none() && cutoff.through_suspend != Span::closed(), "a relayed cutoff is monotonic-only");
     }
 
     /// History 3: a relayed cutoff has no wall arm, so it keeps the suspend-counting arm in its place. A host suspend

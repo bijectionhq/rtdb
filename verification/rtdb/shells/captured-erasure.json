@@ -437,7 +437,7 @@
         "rust/crates/delivery/src/delivery.rs"
       ],
       "require": {
-        "delivery refuses a reading outside the original boot interval": "if !self\\.through_suspend\\.contains\\(&boot\\) \\{\\s*return None;",
+        "delivery refuses a reading outside the original boot interval": "through_suspend\\(\\)\\.and_then\\(\\|now\\| self\\.through_suspend\\.left\\(now\\.as_nanos\\(\\)\\)\\);",
         "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(&monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::hop_allowance\\(witness, counted\\)\\?\\.min\\(GRANT_WINDOW\\);",
         "an origin caps the wire deadline from the keeper floor within its own window": "RelayWitness::capped\\(floor_us, ceiling_us, u64::try_from\\(remaining\\.as_micros\\(\\)\\)\\.ok\\(\\)\\?\\)"
       }

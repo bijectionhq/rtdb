@@ -1033,7 +1033,7 @@ class HistoryShellTests(ShellCase):
             ("the hop reserves a millisecond before rate conversion",
              "true_us.checked_sub(HANDOFF_US)?", ("true_us",)),
             ("delivery refuses a reading outside the original boot interval",
-             "if !self.through_suspend.contains(&boot) {", ("if boot >= self.through_suspend.end {",)),
+             "self.through_suspend.left(now.as_nanos())", ("self.through_suspend.until.checked_sub(now.as_nanos())",)),
             ("the relay release counts only a positive joint margin",
              "counted_within(witness.release_margin_us(elapsed_bound_us(counted)?, fence_us)?).filter(|allowance| !allowance.is_zero())",
              ("counted_within(witness.release_margin_us(elapsed_bound_us(counted)?, fence_us)?)",

@@ -1,0 +1,159 @@
+{
+  "summary": "How long an answer may leave after its read: the window is open only while each of its parts is, on the scheduling clock, on the wall clock where there is one, and on the clock that counts a suspend; joined windows end with the first of them; without a common clock, after a restart of the host or on a host that counts no suspend nothing is left.",
+  "caller_sources": [
+    "rust/crates/delivery/src/delivery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::window_step::Span::closed": "rust/crates/delivery/src/window_step.rs",
+    "proof::window_step::Span::starting": "rust/crates/delivery/src/window_step.rs",
+    "proof::window_step::Span::overlap": "rust/crates/delivery/src/window_step.rs",
+    "proof::window_step::Span::left": "rust/crates/delivery/src/window_step.rs",
+    "proof::window_step::time_left": "rust/crates/delivery/src/window_step.rs",
+    "proof::laws::another_boot_delivers_nothing": "verification/verus/delivery_window/laws.rs",
+    "proof::laws::joined_windows_end_with_the_first": "verification/verus/delivery_window/laws.rs",
+    "proof::laws::an_uncounted_suspend_delivers_nothing": "verification/verus/delivery_window/laws.rs"
+  },
+  "controls": {
+    "a_closed_part_opens_at_boot": {
+      "defect": "A window whose clock could not be sampled is open just after the host started.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "Self { from: 0, until: 0 }",
+          "replace": "Self { from: 0, until: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_opens_before_its_sample": {
+      "defect": "A window is open for readings before the sample it began with.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "Some(Self { from: now, until: now + allowance })",
+          "replace": "Some(Self { from: 0, until: now + allowance })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "windows_of_two_clocks_are_joined": {
+      "defect": "Two windows without a common clock leave one of them open.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "if !shared { return Self::closed(); }",
+          "replace": "if !shared { return self; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_end_counts": {
+      "defect": "Joined windows end with the first of the two named, also where the other ends earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "until: if self.until < other.until { self.until } else { other.until },",
+          "replace": "until: self.until,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_of_another_boot_counts": {
+      "defect": "A reading below the start of the window, which another boot gave, leaves time.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "if self.from <= now && now < self.until {",
+          "replace": "if now < self.until {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspend_is_not_counted": {
+      "defect": "The time that a suspend used does not shorten the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "let both = if tick < suspend { tick } else { suspend };",
+          "replace": "let both = tick;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_wall_part_is_ignored": {
+      "defect": "A window goes on after its end on the wall clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "Some(None) => return None,",
+          "replace": "Some(None) => both,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_regressed_clock_delivers": {
+      "defect": "A scheduling clock behind the sample of the window still leaves time.",
+      "mutate": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "find": "if !sampled_before { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/delivery/src/window_step.rs",
+          "function": "time_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
