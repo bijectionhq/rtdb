@@ -32,6 +32,7 @@ mod end_step;
 mod head_acts;
 mod history_step;
 mod key_step;
+mod older_keys;
 pub use key_step::GoneKey;
 pub use head_acts::HeadActs;
 use head_acts::Route;
@@ -450,17 +451,10 @@ impl LiveSegmentReachability {
             return None;
         };
         let head_segment = genesis.id();
-        let mut protected = std::collections::BTreeSet::from([head_segment]);
-        name_predecessor_checkpoints(&genesis.predecessor, &mut protected);
-        for segment in walked_live {
-            protected.insert(segment.id);
-            name_predecessor_checkpoints(&segment.genesis.predecessor, &mut protected);
-        }
-        for segment in walked_tombstoned {
-            protected.insert(segment.id);
-            name_predecessor_checkpoints(&segment.genesis.predecessor, &mut protected);
-        }
-        protected.extend(extra_protected);
+        let chain: Vec<_> = std::iter::once(walked(genesis, head_segment))
+            .chain(walked_live.iter().chain(walked_tombstoned).map(|segment| walked(&segment.genesis, segment.id))).collect();
+        let more: Vec<u128> = extra_protected.into_iter().map(|segment| segment.0).collect();
+        let protected = older_keys::protected(&chain, &more).into_iter().map(SegmentId).collect();
         Some(Self { head_segment, head_version: head.version, protected })
     }
 
@@ -469,50 +463,28 @@ impl LiveSegmentReachability {
     }
 }
 
-/// Inserts every segment id named by a checkpoint inside `predecessor` into `protected`.
-pub fn name_predecessor_checkpoints(
-    predecessor: &logkeeper_contract::Predecessor,
-    protected: &mut std::collections::BTreeSet<SegmentId>,
-) {
-    use logkeeper_contract::Predecessor;
-
-    match predecessor {
-        Predecessor::Empty => {}
-        Predecessor::Checkpoint(cp) => {
-            protected.insert(cp.genesis().id());
-        }
-        Predecessor::Segment { checkpoint, .. } => {
-            if let Some(cp) = checkpoint {
-                protected.insert(cp.genesis().id());
-            }
-        }
-        Predecessor::Root { basis, .. } => name_root_basis_checkpoints(basis, protected),
-    }
+/// The segment and the one that a checkpoint inside its link names.
+fn walked(genesis: &SegmentGenesis, id: SegmentId) -> older_keys::Walked {
+    older_keys::Walked { id: id.0, names: checkpoint_named(&genesis.predecessor).map(|checkpoint| checkpoint.genesis().id().0) }
 }
 
-/// Inserts every segment id named by a checkpoint inside `basis` into `protected`.
-pub fn name_root_basis_checkpoints(
-    basis: &RootBasis,
-    protected: &mut std::collections::BTreeSet<SegmentId>,
-) {
-    use logkeeper_contract::DurablePoint;
+/// The checkpoint that a link names. It names one at most.
+fn checkpoint_named(predecessor: &logkeeper_contract::Predecessor) -> Option<&Checkpoint> {
+    use logkeeper_contract::{DurablePoint, Predecessor};
 
-    match basis {
-        RootBasis::Empty => {}
-        RootBasis::Checkpoint(cp) => {
-            protected.insert(cp.genesis().id());
-        }
-        RootBasis::Fork { parent, .. } => {
-            protected.insert(parent.genesis().id());
-        }
-        RootBasis::Lost { durable, .. } => match durable {
-            DurablePoint::Empty => {}
-            DurablePoint::Fork { parent, .. } => {
-                protected.insert(parent.genesis().id());
-            }
-            DurablePoint::Checkpoint(cp) => {
-                protected.insert(cp.genesis().id());
-            }
+    match predecessor {
+        Predecessor::Empty => None,
+        Predecessor::Checkpoint(checkpoint) => Some(checkpoint),
+        Predecessor::Segment { checkpoint, .. } => checkpoint.as_deref(),
+        Predecessor::Root { basis, .. } => match basis {
+            RootBasis::Empty => None,
+            RootBasis::Checkpoint(checkpoint) => Some(checkpoint),
+            RootBasis::Fork { parent, .. } => Some(parent),
+            RootBasis::Lost { durable, .. } => match durable {
+                DurablePoint::Empty => None,
+                DurablePoint::Fork { parent, .. } => Some(parent),
+                DurablePoint::Checkpoint(checkpoint) => Some(checkpoint),
+            },
         },
     }
 }
@@ -1448,19 +1420,24 @@ impl DatabaseLog {
         held_segments: impl IntoIterator<Item = SegmentId>,
     ) -> Result<Option<PreBarrierAuthorization>> {
         let checkpoint = basis.checkpoint();
-        if self.require_public_head().is_err() || crate::lost_end::LostEnd::is_lost(&observed.head.value) {
-            return Ok(None);
-        }
         let Head::Hot { genesis, .. } = &observed.head.value else {
             return Ok(None);
         };
-        if !genesis.db.same_database(&self.db)
-            || !checkpoint.db.same_database(&self.db)
-            || !barrier_parent.genesis.db.same_database(&self.db)
-        {
-            return Ok(None);
-        }
-        if !complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent) {
+        let checkpoint_in_chain = std::iter::once(&genesis.predecessor)
+            .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
+            .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
+            .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
+        let seen = older_keys::Seen {
+            public: self.require_public_head().is_ok(),
+            lost: crate::lost_end::LostEnd::is_lost(&observed.head.value),
+            same_database: [&genesis.db, &checkpoint.db, &barrier_parent.genesis.db].iter().all(|db| db.same_database(&self.db)),
+            whole: complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent),
+            root: match published_reference {
+                Some(reference) => older_keys::Root::Registered { of_checkpoint: reference == &checkpoint.reference() },
+                None => older_keys::Root::Unregistered { in_chain: checkpoint_in_chain },
+            },
+        };
+        if !older_keys::stands(seen) {
             return Ok(None);
         }
         for retired in walked_tombstoned {
@@ -1468,37 +1445,25 @@ impl DatabaseLog {
                 return Ok(None);
             }
         }
-        let checkpoint_in_chain = std::iter::once(&genesis.predecessor)
-            .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
-            .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
-            .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
-        let root_published = match published_reference {
-            Some(reference) => reference == &checkpoint.reference(),
-            None => checkpoint_in_chain,
-        };
-        if !root_published {
-            return Ok(None);
-        }
-        let (barrier, members) = match &barrier_parent.genesis.predecessor {
+        let (segment, members, below) = match &barrier_parent.genesis.predecessor {
             logkeeper_contract::Predecessor::Segment { id, base, end, members, .. } =>
-                (PurgedBarrier { segment: *id, base: *base, end: *end }, members.as_slice()),
-            logkeeper_contract::Predecessor::Checkpoint(cp) if cp.db.same_database(&self.db) => {
+                (*id, members.as_slice(), older_keys::Below::Segment { base: base.0, end: end.0 }),
+            logkeeper_contract::Predecessor::Checkpoint(cp) => {
                 let header = cp.genesis();
-                (PurgedBarrier { segment: header.id(), base: header.base, end: cp.through }, header.members.as_slice())
+                (header.id(), header.members.as_slice(), older_keys::Below::Checkpoint {
+                    base: header.base.0, through: cp.through.0, same_database: cp.db.same_database(&self.db),
+                })
             }
             _ => return Ok(None),
         };
+        let Some(bounds) = older_keys::barrier(below, barrier_parent.genesis.base.0) else { return Ok(None) };
+        let barrier = PurgedBarrier { segment, base: Lsn(bounds.base), end: Lsn(bounds.end) };
         // Recovery can stop on a tombstone even during a keeper outage. A
         // destructive pass additionally needs evidence the walk really ended.
-        let bounds = key_step::Barrier {
-            base: barrier.base.0, end: barrier.end.0, next_base: barrier_parent.genesis.base.0,
-        };
         if !key_step::opens(
             bounds, drop_limit.0, basis.covers(&self.db, drop_limit), accounted.covers(self.database(), barrier.end),
         )
-            || !self.segment_key_state(&self.db, barrier.segment).await.is_tombstoned()
-            || !matches!(self.segments.genesis(&self.db, barrier.segment, members).await,
-                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed))
+            || !self.barrier_purged(barrier.segment, members).await
         {
             return Ok(None);
         }
@@ -1669,6 +1634,16 @@ impl DatabaseLog {
             more_remaining: left.more,
             reconciliation_complete: left.complete,
             lease_deadline,
+        })
+    }
+
+    /// The keepers are asked only once the key is gone.
+    async fn barrier_purged(&self, segment: SegmentId, members: &[logkeeper_contract::Member]) -> bool {
+        let key = self.segment_key_state(&self.db, segment).await.told();
+        if !matches!(key, key_step::Key::Tombstoned) { return false; }
+        older_keys::purged(key, match self.segments.genesis(&self.db, segment, members).await {
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => older_keys::Keepers::Without,
+            Ok(_) | Err(_) => older_keys::Keepers::Other,
         })
     }
 

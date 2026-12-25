@@ -1,0 +1,141 @@
+{
+  "summary": "When the keys of segments older than the chain of a live database may go. The head is public and not lost, the walk is whole, and the root of the checkpoint is published (stands). The barrier is the segment right below the walk, never the parent of a fork (barrier), and it is gone in both regions and from its keepers (purged). Every segment of the walk, every one that a checkpoint in it names, and the birth, the last restore and the held ones keep their keys (protected). Together: a_pass_begins_only_below_a_purged_segment. Assumed: the driver reads each fact from this head and this walk, and Logkeeper gives a key only if it is older than the chain that the head needs.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::older_keys::stands": "rust/crates/log/src/database_scope/older_keys.rs",
+    "proof::older_keys::barrier": "rust/crates/log/src/database_scope/older_keys.rs",
+    "proof::older_keys::purged": "rust/crates/log/src/database_scope/older_keys.rs",
+    "proof::older_keys::protected": "rust/crates/log/src/database_scope/older_keys.rs",
+    "proof::laws::a_pass_begins_only_below_a_purged_segment": "verification/verus/older_keys/laws.rs"
+  },
+  "controls": {
+    "a_walk_with_a_gap_stands": {
+      "defect": "A walk that leaves a segment out is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "seen.same_database && seen.whole && published\n",
+          "replace": "seen.same_database && published\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_root_than_the_registers_stands": {
+      "defect": "The register names another root than the one of the checkpoint, and the pass goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "        Root::Registered { of_checkpoint } => of_checkpoint,\n        Root::Unregistered { in_chain } => in_chain,\n    };",
+          "replace": "        Root::Registered { .. } => true,\n        Root::Unregistered { in_chain } => in_chain,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parent_of_a_fork_is_the_barrier": {
+      "defect": "A checkpoint of the parent database is taken as the segment below the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "Below::Checkpoint { same_database: false, .. } | Below::Nothing => None,",
+          "replace": "Below::Checkpoint { base, through, .. } => Some(Barrier { base, end: through, next_base }),\n        Below::Nothing => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_keeper_lets_the_barrier_go": {
+      "defect": "Keepers that did not answer count as keepers without the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "matches!(key, Key::Tombstoned) && matches!(keepers, Keepers::Without)",
+          "replace": "matches!(key, Key::Tombstoned)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "purged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_barrier_with_a_live_key_is_purged": {
+      "defect": "The key of the barrier is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "matches!(key, Key::Tombstoned) && matches!(keepers, Keepers::Without)",
+          "replace": "matches!(keepers, Keepers::Without)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "purged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_protected": {
+      "defect": "No segment keeps its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "find": "    }\n    kept\n}",
+          "replace": "    }\n    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/older_keys.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_limit": {
+      "defect": "The law claims that a pass stays behind the walk by two positions.",
+      "mutate": [
+        {
+          "file": "verification/verus/older_keys/laws.rs",
+          "find": "barrier.end < next_base\n",
+          "replace": "barrier.end + 1 < next_base\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/older_keys/laws.rs",
+          "function": "a_pass_begins_only_below_a_purged_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

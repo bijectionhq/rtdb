@@ -11692,3 +11692,12 @@ verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is in
 verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+rust/crates/log/src/database_scope/older_keys.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+rust/crates/log/src/database_scope.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/area.json	-	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/area.json	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/laws.rs	-	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/laws.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/proof.rs	-	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+verification/verus/older_keys/proof.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
+rust/crates/log/src/database_scope/key_step.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
