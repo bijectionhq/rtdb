@@ -36,7 +36,7 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
-        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue, group_key, in_key_order, in_order, whole_key},
+        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue, group_key, in_key_order, whole_key},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -393,7 +393,7 @@ fn checked_group_key_bytes(key: &GroupKey) -> Result<u64, Refusal> {
 }
 
 fn checked_written_value_bytes(value: &WrittenValue) -> Result<u64, Refusal> {
-    u64::try_from(value.held_bytes()).map_err(|_| Refusal::Overflow)
+    u64::try_from(value.as_value().held_bytes()).map_err(|_| Refusal::Overflow)
 }
 
 // A side changes membership only under its own input keys. Right-side
@@ -494,7 +494,8 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::CountDistinct(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(WrittenValue::distinct(value))) }
+            if value.is_null() { return Ok(Cell::Null); }
+            WrittenValue::distinct(&value).map(Cell::Ordered).ok_or(Refusal::Overflow)
         },
         RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
@@ -523,8 +524,8 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
             // `check_types` refuses the view where the type is known. A fresh read of the same rows says which type it is.
-            in_order(&value).map_err(|_| Refusal::InvalidMeasure)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(WrittenValue::canonical(value))) }
+            let held = WrittenValue::of(value.canonical()).map_err(|_| Refusal::InvalidMeasure)?;
+            if held.as_value().is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(held)) }
         },
     }
 }
@@ -981,7 +982,11 @@ impl MaintainedRelation {
                     let held = key.held().get(*column).ok_or(Refusal::InvalidPlan)?;
                     // Only a number has several forms, and a group that holds one holds no value of another kind.
                     let number = matches!(held, Value::Int64(_) | Value::Decimal { .. });
-                    cells.push(if number { Cell::Ordered(WrittenValue::canonical(held.clone())) } else { Cell::Null });
+                    cells.push(if number {
+                        Cell::Ordered(WrittenValue::of(held.clone()).map_err(|_| Refusal::InvalidPlan)?)
+                    } else {
+                        Cell::Null
+                    });
                 }
                 self.groups.change_with_budget(
                     key,

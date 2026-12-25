@@ -29,27 +29,27 @@ pub type GroupKey = Shown<Vec<Value>>;
 verus! {
 
 /// Whether `form` is the one form of `value`: of a number the form that all its scales share, and otherwise the value.
-pub(crate) open spec fn is_shown_as(form: Value, value: Value) -> bool {
+pub open spec fn is_shown_as(form: Value, value: Value) -> bool {
     &&& is_form(form)
     &&& number(value) is None ==> form == value
     &&& number(value) is Some ==> number(form) is Some && order(value, form) == Ordering::Equal
 }
 
 /// Whether `said` is what the bytes of a key say of `value`.
-pub(crate) open spec fn said_of(said: Said, value: Value) -> bool {
+pub open spec fn said_of(said: Said, value: Value) -> bool {
     formed(said) && exists|form: Value| #[trigger] is_shown_as(form, value) && means(said, form, true)
 }
 
-pub(crate) open spec fn all_said_of(parts: Seq<Said>, values: Seq<Value>) -> bool {
+pub open spec fn all_said_of(parts: Seq<Said>, values: Seq<Value>) -> bool {
     parts.len() == values.len() && forall|i: int| 0 <= i < parts.len() ==> said_of(#[trigger] parts[i], values[i])
 }
 
 /// Whether `bytes` are what a key of these values is found by.
-pub(crate) open spec fn names(bytes: Seq<u8>, values: Seq<Value>) -> bool {
+pub open spec fn names(bytes: Seq<u8>, values: Seq<Value>) -> bool {
     exists|parts: Seq<Said>| #[trigger] all_said_of(parts, values) && bytes == list_code(parts, parts.len())
 }
 
-pub(crate) open spec fn all_sound(values: Seq<Value>) -> bool {
+pub open spec fn all_sound(values: Seq<Value>) -> bool {
     forall|i: int| 0 <= i < values.len() ==> sound(#[trigger] values[i])
 }
 

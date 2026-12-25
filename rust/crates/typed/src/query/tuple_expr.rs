@@ -30,6 +30,7 @@ mod group_key;
 mod number_form;
 mod value_order;
 mod written_order;
+mod written_value;
 
 use alike::alike;
 use connective::Connective;
@@ -38,7 +39,8 @@ pub use kind::Kind;
 pub use number_form::number_form;
 pub use value_order::compare_values;
 pub(crate) use written_order::is_written_before;
-pub use written_order::{NoOrder, WrittenValue, compare_written, in_order, takes_over};
+pub use written_order::{NoOrder, compare_written, in_order, takes_over};
+pub use written_value::WrittenValue;
 
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},

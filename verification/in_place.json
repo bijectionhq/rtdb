@@ -5225,6 +5225,7 @@
         "rust/crates/typed/src/query/tuple_expr/number_form.rs",
         "rust/crates/typed/src/query/tuple_expr/value_order.rs",
         "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+        "rust/crates/typed/src/query/tuple_expr/written_value.rs",
         "rust/crates/typed/src/read/point_ids.rs",
         "rust/crates/typed/src/read/walk_ranges.rs",
         "rust/crates/typed/src/read/window_rows.rs",

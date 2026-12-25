@@ -1,0 +1,115 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod ordered;
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+pub mod field;
+#[path = "../../../rust/crates/value/src/index_key/order.rs"]
+pub mod order;
+#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+pub mod value;
+pub mod index_key {
+    pub use crate::field::{self, Scalar};
+    pub use crate::value::{self, FieldValue};
+    pub use crate::order::compare_scalars;
+}
+
+#[path = "../value_bytes/model.rs"]
+pub mod model;
+
+#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+pub mod index_value;
+
+pub mod filter {
+    use vstd::prelude::*;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
+    }
+}
+#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+pub mod term;
+pub mod seek { pub use crate::term; }
+
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+pub mod alike;
+use alike::alike;
+pub mod leaf { pub use crate::alike::settled; }
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+pub mod value_order;
+
+#[path = "../typed_value_order/outside.rs"]
+mod outside;
+use outside::{unkeyed, unkeyed_order};
+
+/// `decimal_order/laws.rs` names the file that it is about so.
+pub mod production { pub use crate::decimal_order::*; }
+#[path = "../decimal_order/laws.rs"]
+pub mod decimal_laws;
+
+#[path = "../typed_value_order/laws.rs"]
+pub mod value_laws;
+
+#[path = "../../../rust/crates/value/src/signed_bytes.rs"]
+pub mod signed_bytes;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
+#[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
+mod frame;
+#[path = "../../../rust/crates/typed/src/count_contributors/value_bytes.rs"]
+mod value_bytes;
+mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value}; }
+#[path = "../value_bytes/laws.rs"]
+mod bytes_laws;
+
+#[path = "../../../rust/crates/typed/src/maintained/shown.rs"]
+pub mod shown;
+pub mod maintained { pub use crate::shown; }
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/number_form.rs"]
+pub mod number_form;
+use number_form::number_form;
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/group_key.rs"]
+mod group_key;
+#[path = "../group_key/laws.rs"]
+mod group_laws;
+
+#[path = "../../../rust/crates/value/src/extremum.rs"]
+pub mod extremum;
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
+pub mod written_order;
+#[path = "../written_order/laws.rs"]
+mod written_laws;
+#[path = "../../../rust/crates/typed/src/query/tuple_expr/written_value.rs"]
+mod written_value;
+
+#[path = "../../../rust/crates/value/src/comparison.rs"]
+pub mod comparison;
+#[path = "../../../rust/crates/value/src/lookup.rs"]
+pub mod lookup;
+#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+pub mod counts;
+#[path = "../../../rust/crates/typed/src/maintained/bags.rs"]
+pub mod bags;
+
+mod laws;
+
+fn main() {}

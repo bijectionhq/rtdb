@@ -4,7 +4,7 @@
 //! greatest value. Which form an answer shows depends on the rows alone: this order puts an integer before a decimal that
 //! ties with it, and a decimal before one with more places. MIN shows its least value, MAX its greatest, and a group shows
 //! in each column of its key what MIN over that column shows. A query folds its rows by [`takes_over`], in any order, and a
-//! live view keeps the values that it holds in an ordered map by [`WrittenValue`]. The Verus area is `written_order`.
+//! live view keeps the values that it holds in an ordered map by [`super::WrittenValue`]. The Verus area is `written_order`.
 //!
 //! A vector, a point, a list, a struct and a geometry have no order. Whatever answers which of two values comes first
 //! refuses them by [`in_order`]: MIN, MAX and the terms of an ORDER BY and of a rank. Groups, DISTINCT and partitions
@@ -139,42 +139,6 @@ pub fn takes_over(value: &Value, held: Option<&Value>, minimum: bool) -> Result<
 ))]
 pub(crate) fn is_written_before(value: &Value, held: &Value) -> bool { form(value) < form(held) }
 
-/// A value of a live MIN or MAX, or of a live group's key, in the order of [`compare_written`].
-#[cfg(not(verus_keep_ghost))]
-#[derive(Clone, Debug)]
-pub struct WrittenValue(Value);
-
-#[cfg(not(verus_keep_ghost))]
-impl WrittenValue {
-    /// The value in its canonical form: one NaN, and two zeros.
-    pub fn canonical(value: Value) -> Self { Self(value.canonical()) }
-
-    /// One form for all values that tie, so an ordered set of them has an entry for each distinct value.
-    pub fn distinct(value: Value) -> Self { Self(super::number_form(value.canonical())) }
-
-    pub fn as_value(&self) -> &Value { &self.0 }
-
-    pub fn held_bytes(&self) -> usize { self.0.held_bytes() }
-}
-
-#[cfg(not(verus_keep_ghost))]
-impl PartialEq for WrittenValue {
-    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
-}
-
-#[cfg(not(verus_keep_ghost))]
-impl Eq for WrittenValue {}
-
-#[cfg(not(verus_keep_ghost))]
-impl PartialOrd for WrittenValue {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
-#[cfg(not(verus_keep_ghost))]
-impl Ord for WrittenValue {
-    fn cmp(&self, other: &Self) -> Ordering { compare_written(&self.0, &other.0) }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -190,7 +154,6 @@ mod tests {
                 assert_eq!(takes_over(left, Some(right), true), Ok(at < other));
                 assert_eq!(takes_over(left, Some(right), false), Ok(at > other));
                 assert_eq!(is_written_before(left, right), at < other);
-                assert_eq!(WrittenValue::distinct(left.clone()), WrittenValue::distinct(right.clone()));
             }
         }
         assert_eq!(compare_written(&decimal(501, 2), &Value::Int64(5)), Ordering::Greater);

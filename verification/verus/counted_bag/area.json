@@ -1,5 +1,5 @@
 {
-  "summary": "The bags of a maintained view. A change adds its copies to one value and touches no other, whatever tells equal values apart. No entry stands for nothing, so an empty bag holds nothing. A row of a stored relation leaves no more often than it came. The contracts ask for a lawful order of what the bag holds. The rows and tuples of a live join are held under their bytes and have one (`shown_rows`). The values of its measures (`WrittenValue`) have none that is proved yet, so these laws do not speak of them.",
+  "summary": "The bags of a maintained view. A change adds its copies to one value and touches no other, whatever tells equal values apart. No entry stands for nothing, so an empty bag holds nothing. A row of a stored relation leaves no more often than it came. The contracts ask for a lawful order of what the bag holds. The rows and tuples of a live join are held under their bytes and have one (`shown_rows`). So have the values of its measures (`written_value`).",
   "caller_sources": [
     "rust/crates/typed/src/maintained.rs",
     "rust/crates/typed/src/maintained/relational.rs"

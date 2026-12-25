@@ -1,0 +1,273 @@
+{
+  "summary": "The values that a live view holds in its ordered maps: those of a MIN or MAX and of a group's key by the written order, and those of a distinct count by their bytes. The order is lawful, since no value of a type without an order gets in, and a distinct count holds one entry for the values that a group holds together. Premise, stated and left open as in group_key: each map in a counted value was built by the order of its names. NOT proved: what the accumulators of a view make of their bags.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/maintained/relational.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "written_value",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::written_value::WrittenValue::of": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::distinct": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::as_value": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::eq": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::partial_cmp": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::cmp": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+    "proof::laws::a_kind_has_an_order_or_not": "verification/verus/written_value/laws.rs",
+    "proof::laws::two_values": "verification/verus/written_value/laws.rs",
+    "proof::laws::an_order_comes_first": "verification/verus/written_value/laws.rs",
+    "proof::laws::three_values": "verification/verus/written_value/laws.rs",
+    "proof::laws::written_values_are_ordered": "verification/verus/written_value/laws.rs",
+    "proof::laws::a_distinct_value_has_one_entry": "verification/verus/written_value/laws.rs",
+    "proof::laws::a_live_view_holds_its_values_soundly": "verification/verus/written_value/laws.rs"
+  },
+  "controls": {
+    "any_value_gets_a_place": {
+      "defect": "A list or a struct gets into the map of an extremum.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "match in_order(&value) { Ok(()) => Ok(Self(value)), Err(refused) => Err(refused) }",
+          "replace": "match in_order(&value) { Ok(()) => Ok(Self(value)), Err(_) => Ok(Self(Value::Null)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_value_is_held": {
+      "defect": "What is held is not the value that came.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "Ok(()) => Ok(Self(value)),",
+          "replace": "Ok(()) => Ok(Self(Value::Null)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_distinct_value_is_one": {
+      "defect": "A distinct count holds no bytes of its values.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "Some(Self(Value::Binary(bytes)))",
+          "replace": "Some(Self(Value::Binary(Vec::new())))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_sees_no_value": {
+      "defect": "The value that is shown is not the one that is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "pub fn as_value(&self) -> &Value { &self.0 }",
+          "replace": "pub fn as_value(&self) -> &Value { &Value::Null }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "as_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_order_is_backwards": {
+      "defect": "A map holds its values from the last to the first, so MIN shows MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "compare_written(&self.0, &other.0)",
+          "replace": "compare_written(&other.0, &self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equality_is_not_the_order": {
+      "defect": "Two values are equal where one comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "matches!(self.cmp(other), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_partial_order_has_no_answer": {
+      "defect": "The partial order ties every two values.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "Some(Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_without_an_order_comes_anywhere": {
+      "defect": "Every value without an order comes before every other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_value.rs",
+          "find": "else { ordered(rank_of(a), rank_of(b)) }",
+          "replace": "else { Ordering::Less }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "two_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_kind_has_an_order": {
+      "defect": "The order asks nothing of the kinds that have none.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "is_ordered(value) == (rank_of(value) < 8)",
+          "replace": "is_ordered(value) == (rank_of(value) < 9)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "a_kind_has_an_order_or_not",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "values_without_an_order_come_first": {
+      "defect": "A value without an order comes before one with an order.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "if is_ordered(a) { Ordering::Less } else { Ordering::Greater }",
+          "replace": "if is_ordered(a) { Ordering::Greater } else { Ordering::Less }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "an_order_comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tie_carries_over_from_one_side": {
+      "defect": "Two values tie where only the first two of three do.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "== (held_order(a, b) == Ordering::Equal && held_order(b, c) == Ordering::Equal),",
+          "replace": "== (held_order(a, b) == Ordering::Equal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "three_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_order_of_values_is_not_mirrored": {
+      "defect": "The first of two values depends on which is asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "        two_values(x.value(), y.value());\n    }\n    assert forall|x: WrittenValue, y: WrittenValue, z: WrittenValue|\n        x.partial",
+          "replace": "    }\n    assert forall|x: WrittenValue, y: WrittenValue, z: WrittenValue|\n        x.partial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "written_values_are_ordered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "other_types_are_counted_once": {
+      "defect": "A distinct count takes two values for one where a predicate does not.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "tie == same_group(*one, *other)",
+          "replace": "tie == !same_group(*one, *other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "a_distinct_value_has_one_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bag_forgets_a_copy": {
+      "defect": "A bag holds one copy less than came.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "find": "copies(out@, value) == delta,",
+          "replace": "copies(out@, value) == delta - 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_value/laws.rs",
+          "function": "a_live_view_holds_its_values_soundly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

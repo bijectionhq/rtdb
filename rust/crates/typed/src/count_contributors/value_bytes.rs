@@ -21,20 +21,20 @@ use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}, utf8::encode_u
 use super::frame::Frame;
 use crate::model::Value;
 
-pub(super) const NULL: u8 = 0;
-pub(super) const BOOL: u8 = 1;
-pub(super) const INT64: u8 = 2;
-pub(super) const FLOAT64: u8 = 3;
-pub(super) const TIMESTAMP: u8 = 4;
-pub(super) const DECIMAL: u8 = 5;
-pub(super) const POINT: u8 = 6;
-pub(super) const UTF8: u8 = 7;
-pub(super) const BINARY: u8 = 8;
-pub(super) const ID: u8 = 9;
-pub(super) const GEOMETRY: u8 = 10;
-pub(super) const VECTOR: u8 = 11;
-pub(super) const LIST: u8 = 12;
-pub(super) const STRUCT: u8 = 13;
+pub const NULL: u8 = 0;
+pub const BOOL: u8 = 1;
+pub const INT64: u8 = 2;
+pub const FLOAT64: u8 = 3;
+pub const TIMESTAMP: u8 = 4;
+pub const DECIMAL: u8 = 5;
+pub const POINT: u8 = 6;
+pub const UTF8: u8 = 7;
+pub const BINARY: u8 = 8;
+pub const ID: u8 = 9;
+pub const GEOMETRY: u8 = 10;
+pub const VECTOR: u8 = 11;
+pub const LIST: u8 = 12;
+pub const STRUCT: u8 = 13;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -42,7 +42,7 @@ verus! {
 broadcast use {vstd::map::axiom_map_index_decreases, axiom_btree_map_decreases};
 
 /// What the bytes of a value say.
-pub(crate) enum Said {
+pub enum Said {
     /// A kind whose bytes have one length.
     Word { tag: u8, word: Seq<u8> },
     /// A kind that holds one text or one string of bytes.
@@ -54,7 +54,7 @@ pub(crate) enum Said {
 }
 
 /// How many bytes follow the tag of a kind whose bytes have one length.
-pub(crate) open spec fn width(tag: u8) -> Option<nat> {
+pub open spec fn width(tag: u8) -> Option<nat> {
     if tag == NULL { Some(0) }
     else if tag == BOOL { Some(1) }
     else if tag == INT64 || tag == FLOAT64 || tag == TIMESTAMP { Some(8) }
@@ -64,7 +64,7 @@ pub(crate) open spec fn width(tag: u8) -> Option<nat> {
 }
 
 /// Whether every tag is one of its kind, and every length fits in the word that is written of it.
-pub(crate) open spec fn formed(said: Said) -> bool
+pub open spec fn formed(said: Said) -> bool
     decreases said,
 {
     match said {
@@ -76,19 +76,19 @@ pub(crate) open spec fn formed(said: Said) -> bool
     }
 }
 
-pub(crate) open spec fn fields_formed(parts: Seq<(Seq<u8>, Said)>) -> bool
+pub open spec fn fields_formed(parts: Seq<(Seq<u8>, Said)>) -> bool
     decreases parts,
 {
     &&& parts.len() <= u64::MAX
     &&& forall|i: int| 0 <= i < parts.len() ==> (#[trigger] parts[i]).0.len() <= u64::MAX && formed(parts[i].1)
 }
 
-pub(crate) open spec fn counted(count: nat) -> Seq<u8> { big_endian::bytes(count as u64) }
+pub open spec fn counted(count: nat) -> Seq<u8> { big_endian::bytes(count as u64) }
 
 /// A string of bytes behind its length.
-pub(crate) open spec fn block(text: Seq<u8>) -> Seq<u8> { counted(text.len()) + text }
+pub open spec fn block(text: Seq<u8>) -> Seq<u8> { counted(text.len()) + text }
 
-pub(crate) open spec fn code(said: Said) -> Seq<u8>
+pub open spec fn code(said: Said) -> Seq<u8>
     decreases said, 0nat,
 {
     match said {
@@ -101,14 +101,14 @@ pub(crate) open spec fn code(said: Said) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` numbers.
-pub(crate) open spec fn numbers_code(numbers: Seq<u32>, upto: nat) -> Seq<u8>
+pub open spec fn numbers_code(numbers: Seq<u32>, upto: nat) -> Seq<u8>
     decreases upto,
 {
     if upto == 0 { Seq::empty() } else { numbers_code(numbers, (upto - 1) as nat) + big_endian::bytes32(numbers[upto - 1]) }
 }
 
 /// The bytes of the first `upto` values of a list.
-pub(crate) open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
+pub open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {
     if upto == 0 || upto > parts.len() { Seq::empty() }
@@ -116,7 +116,7 @@ pub(crate) open spec fn list_code(parts: Seq<Said>, upto: nat) -> Seq<u8>
 }
 
 /// The bytes of the first `upto` named values.
-pub(crate) open spec fn fields_code(parts: Seq<(Seq<u8>, Said)>, upto: nat) -> Seq<u8>
+pub open spec fn fields_code(parts: Seq<(Seq<u8>, Said)>, upto: nat) -> Seq<u8>
     decreases parts, upto,
 {
     if upto == 0 || upto > parts.len() { Seq::empty() }
@@ -124,22 +124,22 @@ pub(crate) open spec fn fields_code(parts: Seq<(Seq<u8>, Said)>, upto: nat) -> S
 }
 
 /// The bytes of named values: how many, and each behind its name.
-pub(crate) open spec fn fields_block(parts: Seq<(Seq<u8>, Said)>) -> Seq<u8> { counted(parts.len()) + fields_code(parts, parts.len()) }
+pub open spec fn fields_block(parts: Seq<(Seq<u8>, Said)>) -> Seq<u8> { counted(parts.len()) + fields_code(parts, parts.len()) }
 
-pub(crate) open spec fn nan32(bits: u32) -> bool { bits & 0x7fff_ffff > 0x7f80_0000 }
+pub open spec fn nan32(bits: u32) -> bool { bits & 0x7fff_ffff > 0x7f80_0000 }
 
 /// The bits that are written of a number: its own, or those of the one NaN.
-pub(crate) open spec fn shown64(bits: u64, one_nan: bool) -> u64 { if one_nan { float_bits::canonical_of(bits) } else { bits } }
+pub open spec fn shown64(bits: u64, one_nan: bool) -> u64 { if one_nan { float_bits::canonical_of(bits) } else { bits } }
 
-pub(crate) open spec fn shown32(bits: u32, one_nan: bool) -> u32 { if one_nan && nan32(bits) { 0x7fc0_0000 } else { bits } }
+pub open spec fn shown32(bits: u32, one_nan: bool) -> u32 { if one_nan && nan32(bits) { 0x7fc0_0000 } else { bits } }
 
 /// Whether each name stands before the next, by its bytes.
-pub(crate) open spec fn ascends(parts: Seq<(Seq<u8>, Said)>) -> bool {
+pub open spec fn ascends(parts: Seq<(Seq<u8>, Said)>) -> bool {
     forall|a: int, b: int| 0 <= a < b < parts.len() ==> lex::before((#[trigger] parts[a]).0, (#[trigger] parts[b]).0)
 }
 
 /// Whether `said` is what `value` holds. `one_nan` says that every NaN is one.
-pub(crate) open spec fn means(said: Said, value: Value, one_nan: bool) -> bool
+pub open spec fn means(said: Said, value: Value, one_nan: bool) -> bool
     decreases said,
 {
     match (said, value) {
@@ -171,7 +171,7 @@ pub(crate) open spec fn means(said: Said, value: Value, one_nan: bool) -> bool
 }
 
 /// Whether `parts` are the named values of `of`: each name once, in the order of the bytes, and no other.
-pub(crate) open spec fn fields_mean(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Value>, one_nan: bool) -> bool
+pub open spec fn fields_mean(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Value>, one_nan: bool) -> bool
     decreases parts,
 {
     &&& ascends(parts)
@@ -182,7 +182,7 @@ pub(crate) open spec fn fields_mean(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<St
 }
 
 /// Whether each map within a value was built by the order of its names.
-pub(crate) open spec fn sound(value: Value) -> bool
+pub open spec fn sound(value: Value) -> bool
     decreases value,
 {
     match value {
@@ -195,7 +195,7 @@ pub(crate) open spec fn sound(value: Value) -> bool
     }
 }
 
-pub(crate) open spec fn columns_sound(of: BTreeMap<String, Value>) -> bool {
+pub open spec fn columns_sound(of: BTreeMap<String, Value>) -> bool {
     &&& btree_map_inv(&of)
     &&& forall|name: String| #[trigger] of@.contains_key(name) ==> sound(of@[name])
 }
@@ -270,7 +270,7 @@ proof fn fields_code_kept(one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>
 }
 
 /// Whether a walk of a map meets each of its names once, in the order of the bytes.
-pub(crate) open spec fn walks(all: Seq<(&String, &Value)>, of: Map<String, Value>) -> bool {
+pub open spec fn walks(all: Seq<(&String, &Value)>, of: Map<String, Value>) -> bool {
     &&& forall|k: int| 0 <= k < all.len() ==> of.contains_key(*(#[trigger] all[k]).0) && of[*all[k].0] == *all[k].1
     &&& forall|name: String| #[trigger] of.contains_key(name) ==> exists|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == name
     &&& forall|a: int, b: int| 0 <= a < b < all.len() ==>
