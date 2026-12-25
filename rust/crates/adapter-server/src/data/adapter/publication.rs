@@ -69,7 +69,11 @@ fn cell(cell: Option<proto::PublicationCell>) -> Result<PartCell, Status> {
 
     match cell.and_then(|cell| cell.location) {
         Some(Location::Home(_)) => Ok(PartCell::HOME),
-        Some(Location::Span(span)) => PartCell::range(CellRange { start: span.start, end: span.end })
+        Some(Location::Span(span)) => PartCell::range(CellRange {
+            start: rtdb_adapter_api::told::field::present("cell.span.start", span.start)
+                .map_err(rtdb_adapter_api::status::field_refused)?,
+            end: span.end,
+        })
             .map_err(|_| invalid_request_status("A publication cell span must be nonempty")),
         None => Err(invalid_request_status("A stage must name its placement cell or span")),
     }

@@ -444,7 +444,7 @@ message PublicationTarget {
 
 message PublicationCell {
   message Span {
-    fixed64 start = 1;
+    optional fixed64 start = 1;
     // Exclusive upper bound, or the end of the cell space when absent.
     optional fixed64 end = 2;
   }
