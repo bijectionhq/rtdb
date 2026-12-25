@@ -1324,84 +1324,95 @@ fn put_columns<E: EncodedEvent>(
     let mut columns = Vec::with_capacity(fields.len());
     for (name, ty) in fields {
         let field = put_column_field(&name, &ty)?;
-        if copy && let Some(column) = columns::gather_column(documents, &field, &ty, memory)? {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        let read_size = || {
-            documents.iter().try_fold(0usize, |bytes, doc| {
-                let cell = match doc.put_column(&name) {
-                    Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::estimate_read_cell_bytes(field, array, row)?,
-                    Some(PutColumn::Absent) => std::mem::size_of::<Value>(),
-                    None => 0,
-                };
-                bytes.checked_add(cell).ok_or_else(event_size)
-            })
-        };
-        let mut read_bytes = None;
-        if copy && let Some(column) = selected::column(documents, &field, &ty, memory, || {
-            read_bytes = Some(read_size()?);
-            Ok(())
-        })? {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        if copy && let Some(memory) = memory
-            && let Some(column) = selected::plain_leaf_column(documents, &field, &ty, memory)?
-        {
-            schema.push(field);
-            columns.push(column);
-            continue;
-        }
-        let _scratch = match memory {
-            Some(memory) => {
-                let bytes = read_bytes.map_or_else(read_size, Ok)?;
-                if bytes == 0 { None } else { Some(memory.reserve(bytes)?) }
-            }
-            None => None,
-        };
-        let absent = if ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
-        let column = if let [doc] = documents {
-            let cell = match doc.put_column(&name) {
-                Some(PutColumn::Absent) => std::borrow::Cow::Borrowed(&absent),
-                _ => doc.put_cell(&name, &ty)?,
-            };
-            let values = [cell.as_ref()];
-            match memory {
-                Some(memory) => {
-                    let funded = if copy {
-                        copy_funded_column_refs(&ty, &values, memory)?
-                    } else {
-                        build_funded_column_refs(&ty, &values, memory)?
-                    };
-                    Arc::clone(funded.array())
-                }
-                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
-            }
-        } else {
-            let cells = documents.iter().map(|doc| match doc.put_column(&name) {
-                Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
-                _ => doc.put_cell(&name, &ty),
-            }).collect::<Result<Vec<_>>>()?;
-            let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
-            match memory {
-                Some(memory) => {
-                    let funded = if copy {
-                        copy_funded_column_refs(&ty, &values, memory)?
-                    } else {
-                        build_funded_column_refs(&ty, &values, memory)?
-                    };
-                    Arc::clone(funded.array())
-                }
-                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
-            }
-        };
+        columns.push(put_column(documents, &name, &ty, &field, copy, memory).map_err(|error| told_unread(documents, &name, error))?);
         schema.push(field);
-        columns.push(column);
     }
     build_struct_array(schema.into(), &columns, documents.len(), None)
+}
+
+/// `error` of the copy of column `name`, which says so ([`crate::errors::UNREAD_CELL`]) where a cell of it is damaged: no reader
+/// decodes it, under its own type either.
+fn told_unread<E: EncodedEvent>(documents: &[&E], name: &str, error: Anomaly) -> Anomaly {
+    let damaged = documents.iter().any(|doc| match doc.put_column(name) {
+        Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::read_value(field, array, row).is_err(),
+        _ => false,
+    });
+    if damaged && !error.is_memory_exhausted() { error.with_context(crate::errors::UNREAD_CELL, name.into()) } else { error }
+}
+
+/// The column `name` of `documents`, in the type `ty` that `field` has.
+fn put_column<E: EncodedEvent>(
+    documents: &[&E], name: &str, ty: &LogicalType, field: &Arc<Field>, copy: bool, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<ArrayRef> {
+    if copy && let Some(column) = columns::gather_column(documents, field, ty, memory)? {
+        return Ok(column);
+    }
+    let read_size = || {
+        documents.iter().try_fold(0usize, |bytes, doc| {
+            let cell = match doc.put_column(name) {
+                Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::estimate_read_cell_bytes(field, array, row)?,
+                Some(PutColumn::Absent) => std::mem::size_of::<Value>(),
+                None => 0,
+            };
+            bytes.checked_add(cell).ok_or_else(event_size)
+        })
+    };
+    let mut read_bytes = None;
+    if copy && let Some(column) = selected::column(documents, field, ty, memory, || {
+        read_bytes = Some(read_size()?);
+        Ok(())
+    })? {
+        return Ok(column);
+    }
+    if copy && let Some(memory) = memory
+        && let Some(column) = selected::plain_leaf_column(documents, field, ty, memory)?
+    {
+        return Ok(column);
+    }
+    let _scratch = match memory {
+        Some(memory) => {
+            let bytes = read_bytes.map_or_else(read_size, Ok)?;
+            if bytes == 0 { None } else { Some(memory.reserve(bytes)?) }
+        }
+        None => None,
+    };
+    let absent = if *ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
+    let column = if let [doc] = documents {
+        let cell = match doc.put_column(name) {
+            Some(PutColumn::Absent) => std::borrow::Cow::Borrowed(&absent),
+            _ => doc.put_cell(name, ty)?,
+        };
+        let values = [cell.as_ref()];
+        match memory {
+            Some(memory) => {
+                let funded = if copy {
+                    copy_funded_column_refs(ty, &values, memory)?
+                } else {
+                    build_funded_column_refs(ty, &values, memory)?
+                };
+                Arc::clone(funded.array())
+            }
+            None => if copy { copy_array_refs(ty, &values)? } else { build_array_refs(ty, &values)? },
+        }
+    } else {
+        let cells = documents.iter().map(|doc| match doc.put_column(name) {
+            Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
+            _ => doc.put_cell(name, ty),
+        }).collect::<Result<Vec<_>>>()?;
+        let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
+        match memory {
+            Some(memory) => {
+                let funded = if copy {
+                    copy_funded_column_refs(ty, &values, memory)?
+                } else {
+                    build_funded_column_refs(ty, &values, memory)?
+                };
+                Arc::clone(funded.array())
+            }
+            None => if copy { copy_array_refs(ty, &values)? } else { build_array_refs(ty, &values)? },
+        }
+    };
+    Ok(column)
 }
 
 /// Keeps the declared recency column even when a page is empty.

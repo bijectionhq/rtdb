@@ -121,11 +121,11 @@ impl UnaccountedFile {
 
     /// `error`, which ended the writing of a rewrite, or the refusal of `unread` for it, the inputs with a cell that no reader
     /// decodes. Such a cell cannot be written under another type than its own. The file is then set aside, and its trial takes it
-    /// alone, under the types it has. An error that passes, or that says itself what to do, stands.
+    /// alone, under the types it has. Only an error of the copy of such a cell is held against them.
     pub(crate) fn blamed(error: Anomaly, unread: &[Self]) -> Anomaly {
-        let passes = matches!(error.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted);
-        if unread.is_empty() || passes || error.is_memory_exhausted() || error.code == rtdb_unit_store::errors::MAINTENANCE_CLOSED
-            || !Self::refused_by(&error).is_empty() || RefusedGraduation::refused_by(&error) { return error; }
+        if unread.is_empty() || !error.context.contains_key(rtdb_format::errors::UNREAD_CELL) || RefusedGraduation::refused_by(&error) {
+            return error;
+        }
         Self::refuse(format!("A rewrite of files with a cell that no reader decodes ended with {}: {}",
             error.code.name, error.message.as_deref().unwrap_or("no message")), unread)
     }
@@ -691,15 +691,20 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_write_is_blamed_on_the_files_with_a_damaged_cell_unless_it_says_what_to_do() {
+    fn only_a_failed_copy_of_a_damaged_cell_is_held_against_the_files_with_one() {
         let name = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence: 7 }.history_name();
         let row = UnjudgedRow::new(3, rtdb_value::id::Iid([7; 16]), Some("uri".to_owned()));
         let file = UnaccountedFile::holding(name, &"l00-rc-b07".parse().unwrap(), Some(5), row).unwrap();
         let unread = std::slice::from_ref(&file);
-        assert_eq!(UnaccountedFile::refused_by(&UnaccountedFile::blamed(crate::invalid("no such type"), unread)), [file.clone()]);
-        assert_eq!(UnaccountedFile::blamed(crate::invalid("no such type"), &[]).code, crate::invalid("").code);
-        assert_eq!(UnaccountedFile::blamed(crate::closed(), unread).code, crate::closed().code);
-        let warm = RefusedGraduation::refuse(Anomaly::from_code(rtdb_format::errors::INVALID_PARQUET, "too wide"));
+        let copy = || crate::invalid("no such type").with_context(rtdb_format::errors::UNREAD_CELL, "uri".into());
+        assert_eq!(UnaccountedFile::refused_by(&UnaccountedFile::blamed(copy(), unread)), [file.clone()]);
+        assert_eq!(UnaccountedFile::blamed(copy(), &[]).code, crate::invalid("").code);
+        for other in [crate::invalid("the spill has no room"), crate::closed()] {
+            let code = other.code;
+            let kept = UnaccountedFile::blamed(other, unread);
+            assert!(kept.code == code && UnaccountedFile::refused_by(&kept).is_empty(), "another error is not of the cell");
+        }
+        let warm = RefusedGraduation::refuse(copy());
         assert!(RefusedGraduation::refused_by(&UnaccountedFile::blamed(warm, unread)));
         let held = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file };
         let shown = held.carried().to_string();

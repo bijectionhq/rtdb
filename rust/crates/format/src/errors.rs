@@ -111,6 +111,8 @@ pub const INVALID_EVENT_DATA: Code = Code::new(
     "rtdb.format/invalid-event-data",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// Where an error of the copy of rows names the column with a cell that no reader decodes.
+pub const UNREAD_CELL: &str = "unread_cell";
 /// A stored series block or its retractions that do not decode.
 pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-block");
 pub const INVALID_HLL: Code = Code::new(
