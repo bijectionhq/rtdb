@@ -9,7 +9,7 @@ use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{ends_as_rollback, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
@@ -942,7 +942,8 @@ impl SessionState {
         self.require_write()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await?.applied()?;
+            let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await
+                .map_err(WriteEnd::into_anomaly)?.applied()?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
             return Ok(Some(result));
         }
@@ -1107,10 +1108,10 @@ impl SessionState {
         HeldReadFloor::reserve(current, 1, self.service.memory())
     }
     /// Submits `operations` to `database`'s writer.
-    async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> Result<CommitResult> {
+    async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> std::result::Result<CommitResult, WriteEnd> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
-        let next_floor = self.admit_submission(&database).await.map_err(|error| error.with_key(unasked(commit.key.is_some())))?;
+        let next_floor = self.admit_submission(&database).await.map_err(|error| WriteEnd::before(error, unasked(commit.key.is_some())))?;
         self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
@@ -1129,20 +1130,19 @@ impl SessionState {
         let submitted = submitted.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
-        self.finish_submission(submitted, mode, observer, next_floor)
+        Ok(self.finish_submission(submitted, mode, observer, next_floor)?)
     }
     /// The transaction and the read floor that the session keeps once its writer has decided a commit. A submission that
     /// failed ends before this step and leaves both, and the floor only rises.
     fn finish_submission(
         &mut self, submitted: SubmittedTx, mode: CommitMode, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
         mut floor: HeldReadFloor,
-    ) -> Result<CommitResult> {
+    ) -> AfterApply<CommitResult> {
         if !submitted.result.committed() && let Some(observer) = &observer {
             observer.record_error(rtdb_observe::ExecutionError::Transaction);
         }
         let position = u64::try_from(submitted.tx_id().0).map_err(|_| {
             Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log")
-                .with_prior_use_unknown()
         })?;
         floor.value.advance(Cut::new(submitted.database.0, position));
         self.read_floor = Some(Arc::new(floor));
@@ -1161,7 +1161,7 @@ impl SessionState {
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
         let commit = self.commit_key(None);
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations.into(),
-            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, commit)).await
+            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, commit)).await.map_err(WriteEnd::into_anomaly)
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
@@ -1179,8 +1179,12 @@ impl SessionState {
     /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed. The settings that
     /// the transaction made stay only if its writer says that it committed.
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
+        self.end_by_commit(mode).await.map_err(WriteEnd::into_anomaly)
+    }
+
+    async fn end_by_commit(&mut self, mode: Option<CommitMode>) -> std::result::Result<CommitResult, WriteEnd> {
         let left = self.key_unasked();
-        self.revalidate().await.map_err(|error| error.with_key(left))?;
+        self.revalidate().await.map_err(|error| WriteEnd::before(error, left))?;
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
         let kept = hears(self.txn.failed_by(), Asks::Commit);
@@ -1192,14 +1196,14 @@ impl SessionState {
             }
             TxnState::Failed(FailedTxn { scope, .. }) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-                if kept == Heard::Overtaken { return Err(crate::restart::superseded().with_key(left)); }
-                return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back").with_key(left));
+                if kept == Heard::Overtaken { return Err(WriteEnd::before(crate::restart::superseded(), left)); }
+                return Err(WriteEnd::before(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"), left));
             }
             TxnState::Writing(tx) => tx,
         };
         if let Err(refused) = require_access(&scope) {
             self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
-            return Err(refused.with_key(left));
+            return Err(WriteEnd::before(refused, left));
         }
         let commit = self.commit_key(key);
         // A commit that is stopped while it waits for its writer keeps nothing either.

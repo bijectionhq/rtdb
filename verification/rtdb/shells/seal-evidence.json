@@ -320,7 +320,7 @@
         "rust/crates/session/src/connection/write_retry.rs"
       ],
       "require": {
-        "a SQL result names the version and the time of its receipt": "fn tx_key\\(receipt: &Receipt\\) -> Result<TransactionKey> \\{\\s*receipt\\.basis\\.version\\(\\)\\.transaction_key\\(receipt\\.system_time\\)"
+        "a SQL result names the version and the time of its receipt": "fn tx_key\\(receipt: &Receipt\\) -> AfterApply<TransactionKey> \\{\\s*receipt\\.basis\\.version\\(\\)\\.transaction_key\\(receipt\\.system_time\\)"
       }
     },
     {

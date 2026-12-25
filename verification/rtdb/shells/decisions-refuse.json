@@ -85,7 +85,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native transactions carry the admitted principal scope": "let visibility = ports\\.principal\\.decision_visibility\\(ports\\.database\\.name\\(\\)\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\.map_err\\(WriteEnd::answered\\)\\?;"
+        "native transactions carry the admitted principal scope": "let visibility = ports\\.principal\\.decision_visibility\\(ports\\.database\\.name\\(\\)\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;"
       }
     }
   ]

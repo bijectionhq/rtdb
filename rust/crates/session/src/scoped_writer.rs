@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_budget::memory::MemoryReservation, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryReservation, rtdb_value::error::{Result, WriteEnd}};
 use rtdb_database::transaction::{OrderedTransaction, native_receipt};
 use rtdb_tx::{transact::Receipt, transaction_api::{NativeReceipt, request}};
 use tokio_util::sync::CancellationToken;
@@ -37,23 +37,25 @@ impl NativeWrite {
 }
 
 impl TransactionWriter<'_> {
+    /// The writer looks the key up before it decides, so its refusal speaks for the key.
     pub async fn transact(
         self, request: NativeWrite, visibility: rtdb_value::labels::DecisionVisibility, cancellation: &CancellationToken,
-    ) -> Result<NativeReceipt> {
+    ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let request = request.0.with_visibility(visibility);
         let receipt = match self {
             Self::Unscoped { writer, namespace } => writer.transact(request.with_receipt_namespace(namespace), cancellation).await,
             Self::Scoped { writer, scope } => writer.transact_scoped(request, scope, cancellation).await,
-        }?;
+        }.map_err(WriteEnd::answered)?;
         Ok(native_receipt(receipt))
     }
 
     /// `TxStatus` for `key`, read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home` where it names
-    /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor.
+    /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor. Any other answer
+    /// leaves the key open: the first send can still be on its way, or wait at the writer.
     pub async fn tx_status(
         self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
-    ) -> Result<NativeReceipt> {
-        self.receipt(key, anchor, cancellation).await.map(native_receipt)
+    ) -> std::result::Result<NativeReceipt, WriteEnd> {
+        self.receipt(key, anchor, cancellation).await.map(native_receipt).map_err(WriteEnd::behind)
     }
 
     /// [`Self::tx_status`] before it takes its native form.

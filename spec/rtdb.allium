@@ -1378,6 +1378,7 @@ invariant UnrecordedInputsOnlyRefuseOrParameterize {
 invariant NotAppliedHoldsForItsSend {
     -- A refusal that is not recorded speaks of the send it answers and of what the key had recorded when it was decided, as a fence refusal does.
     -- Another send under the same key that was still in flight then may be ordered later, so the report does not close the key.
+    -- A refusal before the key was looked up is reported as unknown. So is an answer of the transport itself, such as a frame that is too long: it carries no report, and its client takes the outcome as unknown.
     for o in OutcomeReport:
         o.status == not_applied implies (for c in o.evidence.continuations: not c.records_reported_send)
 }

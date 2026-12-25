@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::{Anomaly, Key, MayStand};
+use super::{Anomaly, Key, MayStand, OutcomeEffect};
 
 /// The end of a write call that its caller hears in place of an answer.
 #[derive(Debug)]
@@ -46,9 +46,14 @@ impl WriteEnd {
     pub fn behind(failed: Anomaly) -> Self { Self(MayStand::behind(failed).into_anomaly()) }
 
     /// The word of whoever looked the key up, or knows that no call can have used it. It marks its own doubt, and this adds
-    /// none. Nothing else may be passed here: an unmarked refusal says that no call under the key was applied.
+    /// none. Only the functions that have the key looked up may call it, and the shell rule
+    /// `authz-receipt-birth` names their files: an unmarked refusal says that no call under the key was applied.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.told() == answer))]
     pub fn answered(answer: Anomaly) -> Self { Self(answer) }
+
+    /// Whether the write can stand.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is MayHaveApplied <==> self.told().leaves_open()))]
+    pub fn effect(&self) -> OutcomeEffect { self.0.effect() }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.told()))]
     pub fn into_anomaly(self) -> Anomaly { self.0 }
@@ -61,7 +66,7 @@ impl From<MayStand> for WriteEnd {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use crate::error::{ForbiddenKind, Kind, OutcomeEffect};
+    use crate::error::{ForbiddenKind, Kind};
 
     /// (Unrun.)
     #[test]
@@ -76,6 +81,7 @@ mod tests {
             (WriteEnd::answered(refused()), OutcomeEffect::NotApplied),
             (WriteEnd::answered(refused().with_prior_use_unknown()), OutcomeEffect::MayHaveApplied),
         ] {
+            assert_eq!(end.effect(), effect);
             let told = end.into_anomaly();
             assert_eq!((told.effect(), told.code), (effect, refused().code));
         }

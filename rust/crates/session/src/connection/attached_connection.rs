@@ -13,7 +13,7 @@ use rtdb_tx::values::{ArrowDocumentWrite, TxOp};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::SubmittedTx;
 use {
-    rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result, WriteEnd}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
     rtdb_database::held_read::HeldRead,
     rtdb_database::read_selector::ReadSelector,
@@ -244,7 +244,7 @@ impl Node {
     /// ([`crate::connection::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
     /// for this call, resubmitting within `min(statement_timeout, the key's horizon)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> std::result::Result<SubmittedTx, WriteEnd> {
         let monotonic = self.monotonic();
         let started = monotonic.now();
         let sampled = monotonic.now();
@@ -281,7 +281,7 @@ impl Node {
     /// A node outside a cell has no bindings. Only a principal admitted to the whole write binds a key.
     /// While Control does not answer, `commit` is answered only from the named database's own receipt of it.
     #[allow(clippy::too_many_arguments)]
-    async fn original_outcome(&self, key: &SubmissionKey, commit: (&[TxOp], &SubmitOptions), database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<SubmittedTx>> {
+    async fn original_outcome(&self, key: &SubmissionKey, commit: (&[TxOp], &SubmitOptions), database: &str, needed: RightSet, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> std::result::Result<Option<SubmittedTx>, WriteEnd> {
         let (SubmissionKey::Client(_), Some(births)) = (key, self.key_births()) else { return Ok(None) };
         self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
@@ -600,12 +600,12 @@ impl SessionPlacement {
         }
         Ok(())
     }
-    pub(crate) async fn submit_scheduled(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    pub(crate) async fn submit_scheduled(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> std::result::Result<SubmittedTx, WriteEnd> {
         let placement = if database == self.database {
             self.placement()
         } else {
             let (target, _) = self.node.admit_attached(database, Right::Write, &self.identity, None, cancellation).await
-                .map_err(|error| error.with_key(unasked(commit.key.is_some())))?;
+                .map_err(|error| WriteEnd::before(error, unasked(commit.key.is_some())))?;
             Arc::downgrade(&target)
         };
         self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&placement), cancellation).await
@@ -620,7 +620,7 @@ impl SessionPlacement {
         }
         Ok(())
     }
-    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> std::result::Result<SubmittedTx, WriteEnd> {
         self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
 }

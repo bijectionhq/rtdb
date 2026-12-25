@@ -16,7 +16,7 @@
       "paths": ["rust/crates/session/src/connection/write_retry.rs"],
       "require": {
         "only a definite comparison attests a taken key, and a stopped turn sends nothing": "let \\(fate, error\\) = match outcome \\{\\s*Fated::Decided\\(receipt\\) => return Ok\\(Some\\(receipt\\)\\),\\s*Fated::Refused\\(error\\) => \\(Fate::Refused, error\\),\\s*Fated::UnknownFate \\{ recourse, evidence \\} => \\(Fate::Unknown \\{ recourse \\}, evidence\\),\\s*Fated::Transient\\(error\\) => \\(Fate::Transient, error\\),\\s*\\};\\s*match after_undecided\\(fate, cause\\(&error\\)\\) \\{\\s*Next::TakenKey => return Ok\\(None\\),\\s*Next::Stop => return Err\\(error\\),",
-        "a client reads the error of an undecided call only through the redaction": "decided\\.map_err\\(\\|error\\| told\\(submitting\\.settle\\(error\\)\\)\\)\\?;"
+        "a client reads the error of an undecided call only through the redaction": "decided\\.map_err\\(\\|error\\| WriteEnd::answered\\(told\\(submitting\\.settle\\(error\\)\\)\\)\\)\\?;"
       }
     },
     {

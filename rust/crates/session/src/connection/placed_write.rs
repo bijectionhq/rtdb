@@ -10,7 +10,7 @@ use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent, intent_fin
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
-use rtdb_value::{error::{Anomaly, Result}, labels::DecisionVisibility, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result, WriteEnd}, labels::DecisionVisibility, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
@@ -115,7 +115,7 @@ pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
     visibility: DecisionVisibility, admitted: Option<rtdb_domain::admission::PermitProvenance>, namespace: [u8; 32], mut submitting: Submitting,
     clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
-) -> Result<TransactionResult> {
+) -> std::result::Result<TransactionResult, WriteEnd> {
     let driver = database.serving();
     let writer = driver.write();
     let intent = WriteIntent::new(operations, fingerprinted(options));

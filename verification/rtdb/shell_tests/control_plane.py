@@ -98,6 +98,13 @@ class ControlPlaneShellTests(ShellCase):
                 "shard-due-route", "fired and reaction-debt reads use the selected database's own slots", original, (mutant,),
             )
 
+    def test_only_a_lookup_answers_for_a_key(self):
+        self.check_forbidden_replacements(
+            "authz-receipt-birth", "only the functions that have a key looked up answer for it",
+            "fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::before(refused, Key::Uncompared) }",
+            ("fn unasked(refused: Anomaly) -> WriteEnd { WriteEnd::answered(refused) }",),
+        )
+
     def test_native_key_birth_selection_mutants(self):
         shell = "authz-receipt-birth"
         for law, original, mutant in (
@@ -112,8 +119,8 @@ class ControlPlaneShellTests(ShellCase):
              "births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;",
              "births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(WriteEnd::answered)?;"),
             ("a name-only Native Transact binds its key to the named birth before the writer admits it",
-             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));\n            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await\n                .map_err(WriteEnd::answered)?\n            {",
-             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            if let Some(receipt) = Ok(None)\n                .map_err(WriteEnd::answered)?\n            {"),
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));\n            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await?\n            {",
+             "            let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await\n                .map_err(unasked)?;\n            if let Some(receipt) = Ok::<_, WriteEnd>(None)?\n            {"),
             ("a name-only TxStatus resolves its key's original birth before reading a receipt",
              "let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await",
              "let origin = Ok::<_, rtdb_value::error::Anomaly>(rtdb_session::key_births::KeyOrigin::Unbound)"),
@@ -130,7 +137,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a binding another incarnation made is unknown before its database is compared or its receipt read",
              "if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }", ""),
             ("while Control does not answer, only a receipt that the named database decided itself answers a key",
-             "KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| unanswered(&error)),", "KeyOrigin::Unanswered => Ok(None),"),
+             "KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| WriteEnd::behind(unanswered(&error))),", "KeyOrigin::Unanswered => Ok(None),"),
             ("while Control does not answer, only a receipt that the named database decided itself answers a key",
              "if receipt.basis.database_id() == database { return Ok(receipt); }", "if true { return Ok(receipt); }"),
             ("a refusal by Control is never taken for silence",

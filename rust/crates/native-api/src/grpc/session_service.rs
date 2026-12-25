@@ -277,8 +277,7 @@ impl NativeService {
             let origin = births.bind(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(unasked)?;
             let recorded = admitted.recorded(&key, anchor.as_ref(), Some(&transaction));
-            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
-                .map_err(WriteEnd::answered)?
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await?
             {
                 admitted.check_still_attached().map_err(WriteEnd::behind)?;
                 return transact::receipt(&issued, native_receipt(receipt));
@@ -306,8 +305,7 @@ impl NativeService {
             let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(unasked)?;
             let recorded = admitted.recorded(&key, anchor.as_ref(), None);
-            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await
-                .map_err(WriteEnd::answered)?
+            if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key, recorded).await?
             {
                 admitted.check_still_attached().map_err(WriteEnd::behind)?;
                 return transact::receipt(&issued, native_receipt(receipt));

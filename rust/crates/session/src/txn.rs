@@ -18,7 +18,7 @@ use std::time::Duration;
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{
     error::{
-        Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
+        Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result, WriteEnd,
     },
     outcome::{Outcome, Standing},
     retry_identity::{BoundedIdentity, RetryIdentity},
@@ -183,7 +183,7 @@ impl SubmissionKey {
 
     /// A failure of the commit before its key was looked up. An earlier call can have applied the write under a client key.
     /// A right that is missing now was perhaps there for that call.
-    pub(crate) fn unasked(&self, error: Anomaly) -> Anomaly { error.with_key(unasked_step::unasked(self.resumable())) }
+    pub(crate) fn unasked(&self, error: Anomaly) -> WriteEnd { WriteEnd::before(error, unasked_step::unasked(self.resumable())) }
 
     /// The key the writer's ledger slot holds this submission under, scoped to the key's kind so a client key never
     /// names a minted key, and under the same horizon, so the stored row alone shows when it may be dropped. The owner

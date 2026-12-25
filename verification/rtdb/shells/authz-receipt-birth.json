@@ -2,6 +2,20 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/value/src/error/write_end.rs",
+        "rust/crates/session/src/key_births.rs",
+        "rust/crates/session/src/scoped_writer.rs",
+        "rust/crates/session/src/connection/write_retry.rs"
+      ],
+      "forbid": {
+        "only the functions that have a key looked up answer for it": "WriteEnd::answered\\b"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/maintenance/src/jobs.rs"
       ],
       "require": {
@@ -261,8 +275,8 @@
         "rust/crates/session/src/key_births.rs"
       ],
       "require": {
-        "while Control does not answer, only a receipt that the named database decided itself answers a key": "KeyOrigin::Unanswered => recorded\\.await\\.map\\(Some\\)\\.map_err\\(\\|error\\| unanswered\\(&error\\)\\),[\\s\\S]*?if receipt\\.basis\\.database_id\\(\\) == database \\{ return Ok\\(receipt\\); \\}\\s+Err\\(",
-        "a rebound always settles the original receipt and never admits fresh work": "KeyOrigin::Current \\| KeyOrigin::Unbound => Ok\\(None\\),\\s*KeyOrigin::Rebound \\{ original \\} => settle\\(births\\.original_receipt\\(principal, key, original\\)\\.await\\)\\.map\\(Some\\),",
+        "while Control does not answer, only a receipt that the named database decided itself answers a key": "KeyOrigin::Unanswered => recorded\\.await\\.map\\(Some\\)\\.map_err\\(\\|error\\| WriteEnd::behind\\(unanswered\\(&error\\)\\)\\),[\\s\\S]*?if receipt\\.basis\\.database_id\\(\\) == database \\{ return Ok\\(receipt\\); \\}\\s+Err\\(",
+        "a rebound always settles the original receipt and never admits fresh work": "KeyOrigin::Current \\| KeyOrigin::Unbound => Ok\\(None\\),\\s*KeyOrigin::Rebound \\{ original \\} =>\\s*settle\\(births\\.original_receipt\\(principal, key, original\\)\\.await\\)\\.map\\(Some\\)\\.map_err\\(WriteEnd::answered\\),",
         "a miss after a declared loss names the loss and preserves prior use unknown": "Key::HistoryLost => Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::RetryHistoryLost\\)\\.code\\(\\),\\s*\"[^\"]*\",\\s*\\)\\.with_prior_use_unknown\\(\\),",
         "only complete absence releases a rebound key and unreadability preserves prior use unknown": "(?s)Ok\\(OriginalReceipt::Recorded\\(receipt\\)\\) => return Ok\\(receipt\\),\\s*Ok\\(OriginalReceipt::Missed\\(history\\)\\) => Lookup::Missed\\(history\\),.*?Err\\(_\\) => Lookup::Unread,.*?match settled\\(lookup\\) \\{\\s*Key::Released => Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::RetryBirthRebound\\).+?Key::Open => Anomaly::from_code\\(\\s*Kind::Conflict\\(ConflictKind::RetryBirthRebound\\)\\.code\\(\\),\\s*\"[^\"]*\",\\s*\\)\\.with_prior_use_unknown\\(\\),.+?Key::Unknown => Anomaly::from_code\\(\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\).+?\\.with_prior_use_unknown\\(\\)"
       }

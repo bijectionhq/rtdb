@@ -350,7 +350,7 @@ impl Admitted<'_> {
         // Nobody has looked the key up yet, so no refusal here speaks for an earlier send.
         let request = self.admitted_write(request).map_err(|error| WriteEnd::before(error, Key::Uncompared))?;
         let visibility = ports.principal.decision_visibility(ports.database.name());
-        let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await.map_err(WriteEnd::answered)?;
+        let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
         confirm_transact_reply(receipt, || self.check_still_attached())
     }
 
@@ -408,8 +408,7 @@ impl Admitted<'_> {
         let receipt = self
             .transaction_writer()
             .tx_status(&key, anchor.as_ref(), ports.cancellation)
-            .await
-            .map_err(WriteEnd::behind)?;
+            .await?;
         self.check_still_attached().map_err(WriteEnd::behind)?;
         Ok(receipt)
     }

@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, BusyKind, ConflictKind, Key, Kind, Result},
+        error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd},
         id::Place,
         labels::DecisionVisibility,
         outcome::{Audience, Fate, Outcome as Fated, Recourse},
@@ -69,22 +69,27 @@ pub async fn complete_write(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
     first: FirstAttempt, fresh: &mut dyn ResolveAttempt, clocks: SubmitClocks<'_>, conflicts: &InteractiveConflicts,
     memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-) -> Result<TransactionResult> {
+) -> std::result::Result<TransactionResult, WriteEnd> {
     let decided = decide(writer, submitting, namespace, fingerprint, admitted, first, fresh, clocks, conflicts, memory, cancellation).await;
-    let (key, decided) = decided.map_err(|error| told(submitting.settle(error)))?;
-    match decided {
-        Decided::TakenKey(anchor) => {
-            let original = writer.tx_status_at(&key, *namespace, anchor, cancellation).await
-                .map_err(Anomaly::with_prior_use_unknown)?;
-            if original.key != key { return Err(wrong_receipt()); }
-            let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT,
-                "The idempotency key was used for a different transaction, which may have been applied; this one was not");
-            let tx_key = tx_key(&original)?;
-            let retained = RetainedAnomaly::new(error, memory).map_err(Anomaly::with_prior_use_unknown)?;
-            Ok(TransactionResult::Aborted { tx_key, error: Some(retained) })
-        }
+    let (key, decided) = decided.map_err(|error| WriteEnd::answered(told(submitting.settle(error))))?;
+    Ok(match decided {
+        Decided::TakenKey(anchor) => taken_key(writer, &key, namespace, anchor, memory, cancellation).await,
         Decided::Receipt(receipt) => receipt_result(receipt, memory),
-    }
+    }?)
+}
+
+/// The end of a write whose key the writer decided for another body. That body may have been applied, so no failure here says
+/// that nothing was.
+async fn taken_key(
+    writer: &dyn Writer, key: &RetryIdentity, namespace: &[u8; 32], anchor: Place, memory: &Arc<MemoryBudget>,
+    cancellation: &CancellationToken,
+) -> AfterApply<TransactionResult> {
+    let original = writer.tx_status_at(key, *namespace, anchor, cancellation).await?;
+    if original.key != *key { return Err(wrong_receipt().into()); }
+    let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT,
+        "The idempotency key was used for a different transaction, which may have been applied; this one was not");
+    let tx_key = tx_key(&original)?;
+    Ok(TransactionResult::Aborted { tx_key, error: Some(RetainedAnomaly::new(error, memory)?) })
 }
 
 /// Whether the error tells that a family legal hold stands or is being placed.
@@ -126,14 +131,14 @@ fn told(error: Anomaly) -> Anomaly {
 
 /// A session write's answer from the receipt its key was decided under: here, or at the original birth a rebound
 /// name's client key was bound to.
-pub(crate) fn receipt_result(receipt: Receipt, memory: &Arc<MemoryBudget>) -> Result<TransactionResult> {
+pub(crate) fn receipt_result(receipt: Receipt, memory: &Arc<MemoryBudget>) -> AfterApply<TransactionResult> {
     match receipt.outcome {
         Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
         Outcome::Refused { ref error } => {
-            let error = RetainedAnomaly::new(error.clone(), memory).map_err(Anomaly::with_prior_use_unknown)?;
+            let error = RetainedAnomaly::new(error.clone(), memory)?;
             Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
         }
-        ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}")).with_prior_use_unknown()),
+        ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}")).into()),
     }
 }
 
@@ -194,7 +199,7 @@ async fn decide(
             FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved,
             FirstAttempt::None => match fresh.resolve().await {
                 Ok(resolved) => resolved,
-                Err(error) => return Err(failed_unsent(writer, submitting.key(), namespace, error, cancellation).await),
+                Err(error) => return Err(failed_unsent(writer, submitting.key(), namespace, error, cancellation).await.into_anomaly()),
             },
         };
         anchor = resolved.ops.anchor();
@@ -230,11 +235,11 @@ fn wrong_receipt() -> Anomaly {
 /// log held by then did it. It says nothing of an earlier send that is still on its way (`NotAppliedHoldsForItsSend`).
 pub(super) async fn failed_unsent(
     writer: &dyn Writer, key: &crate::txn::SubmissionKey, namespace: &[u8; 32], error: Anomaly, cancellation: &CancellationToken,
-) -> Anomaly {
-    if !key.resumable() { return error; }
+) -> WriteEnd {
+    if !key.resumable() { return WriteEnd::before(error, Key::Absent); }
     match rtdb_tx::transact::optional_receipt(writer.tx_status_at(&key.ledger_key(), *namespace, Place::Home, cancellation).await) {
-        Ok(None) => error.with_key(Key::Compared),
-        Ok(Some(_)) | Err(_) => error.with_key(Key::Uncompared),
+        Ok(None) => WriteEnd::before(error, Key::Compared),
+        Ok(Some(_)) | Err(_) => WriteEnd::before(error, Key::Uncompared),
     }
 }
 
@@ -275,9 +280,9 @@ async fn submit(
     }
 }
 
-fn tx_key(receipt: &Receipt) -> Result<TransactionKey> {
+fn tx_key(receipt: &Receipt) -> AfterApply<TransactionKey> {
     receipt.basis.version().transaction_key(receipt.system_time)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").with_prior_use_unknown())
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").into())
 }
 
 fn serialization_failure() -> Anomaly {
@@ -525,7 +530,7 @@ mod tests {
         let (key, Decided::Receipt(first)) = run(&writer, &mut Resolutions::default()).await.unwrap() else { panic!() };
         let error = complete_write(&writer, &mut submitting(client_key()), &ALICE, [8; 32], None,
             FirstAttempt::None, &mut Failed, clocks(), &InteractiveConflicts::default(),
-            &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+            &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap().into_anomaly();
         assert!(error.prior_use_unknown());
         for _ in 0..2 {
             let (retry, Decided::Receipt(answer)) = run(&writer, &mut Resolutions::default()).await.unwrap() else { panic!() };
@@ -568,7 +573,7 @@ mod tests {
             };
             let mut fresh = MeetsItsRow { writer: &writer, applies: lands.then_some(first) };
             let error = complete_write(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, FirstAttempt::None, &mut fresh,
-                clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+                clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap().into_anomaly();
             assert_eq!(error.kind, Kind::Conflict(ConflictKind::Duplicate));
             assert_eq!(error.effect(), if lands { OutcomeEffect::MayHaveApplied } else { OutcomeEffect::NotApplied });
         }
@@ -724,6 +729,7 @@ mod tests {
     async fn commit(writer: &FakeWriter, first: FirstAttempt, timeout: Option<Duration>) -> Result<TransactionResult> {
         let mut submitting = Submitting::new(client_key(), now(), timeout, clocks().monotonic.now());
         complete_write(writer, &mut submitting, &ALICE, [9; 32], None, first, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
+            .map_err(WriteEnd::into_anomaly)
     }
 
     fn overloaded() -> Anomaly {
@@ -807,7 +813,7 @@ mod tests {
         let mut resolutions = Resolutions::default();
         let mut submitting = Submitting::new(client_key(), now(), Some(Duration::from_millis(80)), clocks().monotonic.now());
         let ended = complete_write(&writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, &mut resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new())
-            .await.err().unwrap();
+            .await.err().unwrap().into_anomaly();
         assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the held first send may still be decided");

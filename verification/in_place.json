@@ -368,6 +368,7 @@
         "rtdb_value::error::write_end::WriteEnd::answered": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::before": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::behind": "rust/crates/value/src/error/write_end.rs",
+        "rtdb_value::error::write_end::WriteEnd::effect": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::add": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::narrowed": "rust/crates/value/src/exact_sum/coefficients.rs",

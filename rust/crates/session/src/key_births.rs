@@ -12,7 +12,7 @@ use std::future::Future;
 use rtdb_auth::Principal;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind}, retry_identity::RetryIdentity};
+use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind, WriteEnd}, retry_identity::RetryIdentity};
 
 mod settle_step;
 pub use settle_step::{History, Original, history_read};
@@ -78,21 +78,23 @@ pub enum OriginalReceipt {
 pub async fn settle_origin(
     origin: KeyOrigin, births: &dyn KeyBirths, principal: &Principal, key: &RetryIdentity,
     recorded: impl Future<Output = Result<Receipt>>,
-) -> Result<Option<Receipt>> {
+) -> std::result::Result<Option<Receipt>, WriteEnd> {
     match origin {
         KeyOrigin::Current | KeyOrigin::Unbound => Ok(None),
-        KeyOrigin::Rebound { original } => settle(births.original_receipt(principal, key, original).await).map(Some),
-        KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| unanswered(&error)),
+        KeyOrigin::Rebound { original } =>
+            settle(births.original_receipt(principal, key, original).await).map(Some).map_err(WriteEnd::answered),
+        KeyOrigin::Unanswered => recorded.await.map(Some).map_err(|error| WriteEnd::behind(unanswered(&error))),
     }
 }
 
 /// The refusal while Control does not answer and the named database has no receipt to give, for whatever reason.
+/// Its caller leaves the key open.
 fn unanswered(error: &Anomaly) -> Anomaly {
     tracing::debug!(code = %error.code.name, "The named database gives no receipt for a key while Control does not answer");
     Anomaly::from_code(
         Kind::Unavailable(UnavailableKind::Unavailable).code(),
         "Control does not answer, and the named database has no receipt for this request; ask again with the same key",
-    ).with_prior_use_unknown()
+    )
 }
 
 /// `receipt` if `database` decided it. One that it inherited is of a key of its ancestor, which only Control may point to.
