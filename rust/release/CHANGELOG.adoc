@@ -835,6 +835,7 @@ The refusal does not say whether the key was used.
 * A SQL commit under a client key that ends before its key was looked up, or that fails on rows which an earlier send of the same commit wrote, says `MAY_HAVE_APPLIED` (`40003` over the PostgreSQL protocol).
 * A transaction under a client key that fails before its commit says `MAY_HAVE_APPLIED` too, because an earlier transaction under that key may have been applied: for each refused or failed statement, also a read, for a refused `SET TRANSACTION` that names a key, and when a right is missing. Its `COMMIT` is an error with that effect instead of the answer `ROLLBACK`.
 * When a write of such a transaction cannot be staged, the key is looked up at once. If nothing was applied under it, the failure and all that follows in the transaction say `NOT_APPLIED`, and `COMMIT` answers `ROLLBACK`. If a transaction was committed under it, the error carries its id as `recorded-tx-id`, so a client whose write can never be staged again need not repeat it.
+* While such a key is open, the PostgreSQL protocol reports `40003` for each failed statement, also where it was `40001`. A driver that repeats by itself on `40001` does not do so then. Repeat the whole transaction under the same key: that is safe.
 
 Send the same request again with the same key until it gives a receipt, and do not write under a new key meanwhile.
 The code of each error stays the same, except for a commit that is cancelled or times out before its lookup: it ends as completion unknown.
@@ -1063,8 +1064,20 @@ They now answer the account that the connection was admitted as and the search p
 Rows that recorded `xtdb` keep it: nothing in them tells who wrote them.
 A connection that proved a key and no account has no user: these functions fail there with `rtdb.lang/no-session-value`, and `SET ROLE rtdb` is refused.
 Where a trust rule admits a connection, the account is the name that the client gave, so `current_user` is no proof of who is asking.
-A condition that holds a `regclass` or a `regproc`, also in a list or as the text of a column, is evaluated by the node that the client is connected to. A part of a scan on another node knew no search path and one table, so the query failed or left rows out.
 `has_table_privilege` and its kind no longer take `rtdb` as a name for the current user, unless the user is `rtdb`.
+
+=== A condition on a table's name could leave rows out
+
+Wrong answers: a condition on a `regclass` or a `regproc`, such as `WHERE source::text = 'orders'` or one on a list of them, could leave out rows that it should keep, or fail.
+This happened where another node evaluated a part of the scan, because that node knew one table and no search path, so it compared a number with the name.
+The node that the client is connected to evaluates such a condition now.
+Run such queries again if a decision rests on them; stored rows were not changed, except those that a statement wrote from such a result.
+
+=== The name of a setting is the same in any case
+
+* A native client that sent `Search_Path`, `TimeZone` or `Default_Transaction_Read_Only` among its user settings had it kept under that name without effect. It is refused now, as in lower case, and so are one name in two cases and a schema without a name.
+* `RESET name` returns a setting that the client opened its connection with to that value, as `RESET ALL` did. It used to remove it.
+* `SHOW standard_conforming_strings` answers `true` in every session. It answered `false` where nobody had set it, or after a reset, although a backslash in a string is always an ordinary character here.
 
 === A session whose time zone a node does not know can set another
 

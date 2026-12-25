@@ -84,9 +84,9 @@ impl SessionSettings {
 
     /// `SET name = value`, or `RESET name` with `None`, which returns a typed setting to its value in `initial`.
     /// `timezone`, `search_path`, `application_name`, `statement_timeout` and `default_transaction_read_only` are typed; any other name is a user GUC,
-    /// removed by a reset.
+    /// which a reset returns to its value in `initial`, or removes. The case of a name has no bearing, as in PostgreSQL.
     pub fn set(self, name: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
-        match (name, value) {
+        match (name.to_ascii_lowercase().as_str(), value) {
             ("timezone", Some(value)) => self.with_timezone(value),
             ("timezone", None) => self.with_timezone(&initial.timezone),
             ("search_path", Some(value)) => Ok(Self { search_path: parse_search_path(value)?, ..self }),
@@ -109,7 +109,10 @@ impl SessionSettings {
             }
             (name, None) => {
                 let mut next = self;
-                next.user_gucs.remove(name);
+                match initial.user_gucs.get(name) {
+                    Some(opened) => { next.user_gucs.insert(name.to_owned(), opened.clone()); }
+                    None => { next.user_gucs.remove(name); }
+                }
                 Ok(next)
             }
         }
@@ -173,7 +176,8 @@ impl SessionSettings {
     }
 
     /// Applies a typed `rtdb.session.v1.Settings` message: every field it carries replaces the setting, the rest stay;
-    /// `database` names the catalog it resolved to. A typed setting named among the user GUCs is refused.
+    /// `database` names the catalog it resolved to. A typed setting named among the user GUCs is refused in any
+    /// case, and so is a name that comes in two.
     pub fn applying_wire(&self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<Self> {
         let mut next = self.clone();
         if let Some(database) = database {
@@ -183,6 +187,9 @@ impl SessionSettings {
             next = next.with_timezone(&timezone)?;
         }
         if !wire.search_path.is_empty() {
+            if wire.search_path.iter().any(String::is_empty) {
+                return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name"));
+            }
             next.search_path = wire.search_path;
         }
         if let Some(read_only) = wire.default_read_only {
@@ -204,14 +211,20 @@ impl SessionSettings {
         if let Some(name) = wire.application_name {
             next.application_name = Some(name);
         }
-        if let Some(name) = TYPED.iter().find(|name| wire.user_gucs.contains_key(**name)) {
-            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
+        let mut given = BTreeMap::new();
+        for (name, value) in wire.user_gucs {
+            let name = name.to_ascii_lowercase();
+            if TYPED.contains(&name.as_str()) {
+                return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
+            }
+            refuse_identity(&name, &value)?;
+            known::refuse_unobeyed(&name, &value)?;
+            if given.contains_key(&name) {
+                return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
+            }
+            given.insert(name, value);
         }
-        for (name, value) in &wire.user_gucs {
-            refuse_identity(name, value)?;
-            known::refuse_unobeyed(name, value)?;
-        }
-        next.user_gucs.extend(wire.user_gucs);
+        next.user_gucs.extend(given);
         Ok(next)
     }
 
@@ -387,6 +400,15 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_the_same_setting_in_any_case_and_a_reset_gives_a_user_guc_the_value_it_opened_with() {
+        let opened = initial();
+        let opened = opened.clone().set("app.tenant", Some("7"), &opened).unwrap();
+        let set = opened.clone().set("Search_Path", Some("app"), &opened).unwrap().set("App.Tenant", Some("8"), &opened).unwrap();
+        assert_eq!((set.search_path(), set.user_guc("app.tenant")), (&["app".to_owned()][..], Some("8")));
+        assert_eq!(set.set("search_path", None, &opened).unwrap().set("app.tenant", None, &opened).unwrap(), opened);
+    }
+
+    #[test]
     fn a_reset_returns_a_typed_setting_to_its_initial_value_and_removes_a_user_guc() {
         let initial = initial();
         let set = initial.clone()
@@ -479,9 +501,17 @@ mod tests {
         for (seconds, nanos) in [(0, -1), (0, 1_000_000_000), (i64::MAX, 0)] {
             assert_eq!(initial.applying_wire(clock(seconds, nanos), None).unwrap_err().code, INVALID_SETTING);
         }
+        let given = |gucs: &[(&str, &str)]| rtdb_wire::session::v1::Settings {
+            user_gucs: gucs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(), ..Default::default()
+        };
         for name in TYPED {
-            let shadowed = rtdb_wire::session::v1::Settings { user_gucs: [(name.to_owned(), "5s".to_owned())].into(), ..Default::default() };
-            assert_eq!(initial.applying_wire(shadowed, None).unwrap_err().code, INVALID_SETTING, "{name}");
+            for name in [name.to_owned(), name.to_ascii_uppercase()] {
+                assert_eq!(initial.applying_wire(given(&[(name.as_str(), "5s")]), None).unwrap_err().code, INVALID_SETTING, "{name}");
+            }
         }
+        assert_eq!(initial.applying_wire(given(&[("DateStyle", "ISO")]), None).unwrap().show("datestyle").as_deref(), Some("ISO"));
+        assert_eq!(initial.applying_wire(given(&[("App", "1"), ("app", "2")]), None).unwrap_err().code, INVALID_SETTING);
+        let unnamed = rtdb_wire::session::v1::Settings { search_path: vec![String::new(), "app".into()], ..Default::default() };
+        assert_eq!(initial.applying_wire(unnamed, None).unwrap_err().code, INVALID_SETTING);
     }
 }

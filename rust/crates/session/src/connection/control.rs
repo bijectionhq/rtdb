@@ -534,7 +534,8 @@ impl Session {
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
             "rtdb_bounded_retry" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
             "await_token" => (vec![(name, text.clone().maybe())], vec![vec![await_token.map_or(Value::Null, Value::Utf8)]]),
-            "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(setting.as_deref().is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
+            // No session has another value: `SET` refuses it (`settings/known.rs`).
+            "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(true)]]),
             "latest_submitted_tx" => {
                 let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
                 let rows = self.state.last_submitted().map(|tx| {

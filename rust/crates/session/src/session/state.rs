@@ -483,7 +483,7 @@ impl SessionState {
     /// `SET name = value`, or `RESET name` with `None` ([`SessionSettings::set`]). A transaction may refuse the time zone
     /// ([`Self::set_timezone`]).
     pub fn set_parameter(&mut self, name: &str, value: Option<String>) -> Result<()> {
-        if name == "timezone" {
+        if name.eq_ignore_ascii_case("timezone") {
             let timezone = value.unwrap_or_else(|| self.initial.settings.timezone().to_owned());
             return self.set_timezone(timezone);
         }
