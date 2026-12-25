@@ -539,7 +539,7 @@ impl WriteView<'_> {
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, archive: &Archive<'_>,
     ) -> Result<()> {
         let at = segment.genesis.base;
-        let seals = pack_seals(log, segment, Lsn(at.0 - 1), at, at).await?;
+        let seals = pack_seals(log, segment, at, at, at).await?;
         let last = seals.last().ok_or_else(invalid_evidence)?.last;
         if last != at { return Err(invalid_evidence()); }
         let page = log.segments.read(segment, at, 1).await.map_err(log_error)?;
