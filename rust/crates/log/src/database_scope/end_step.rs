@@ -116,3 +116,92 @@ pub(super) fn needs_its_control(scoped: bool, after: After) -> bool {
         After::Moved | After::Parked | After::Ended => scoped,
     }
 }
+
+/// A write that a head takes only in one state.
+#[derive(Clone, Copy)]
+pub(super) enum Write {
+    /// The standing of a suspension, over a parked head.
+    Suspend,
+    /// The standing that ends a Resume.
+    Resumed,
+    /// The wake of a hand-off.
+    HandOff,
+    /// The mark of a lineage.
+    Stamp,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match write {
+        Write::Suspend => over is Parked,
+        Write::Resumed | Write::HandOff | Write::Stamp => over is Hot,
+    },
+))]
+pub(super) fn takes(write: Write, over: After) -> bool {
+    match (write, over) {
+        (Write::Suspend, After::Parked) | (Write::Resumed | Write::HandOff | Write::Stamp, After::Hot) => true,
+        (Write::Suspend | Write::Resumed | Write::HandOff | Write::Stamp, _) => false,
+    }
+}
+
+/// Where a head keeps the standing that is written.
+pub(super) enum Form {
+    /// The default one has no record, as on a head that never had another one.
+    Default,
+    Record,
+    /// In the annex itself, where heads carry no records.
+    Inline,
+    /// The head names a record that nobody here can write.
+    Refused,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Default <==> empty,
+        out is Record <==> !empty && scoped,
+        out is Inline <==> !empty && !scoped && !named,
+))]
+pub(super) fn form(empty: bool, scoped: bool, named: bool) -> Form {
+    if empty {
+        Form::Default
+    } else if scoped {
+        Form::Record
+    } else if !named {
+        Form::Inline
+    } else {
+        Form::Refused
+    }
+}
+
+/// What the fence of its segment says of a checkpoint that only a writer sealed.
+pub(super) enum Fenced {
+    /// The fence stands at the end and chain of the checkpoint, so the fence can stand in for the seal.
+    AsSealed,
+    /// It stands elsewhere: the seal is not the end of the segment.
+    Elsewhere,
+    /// Nothing certifies an end yet.
+    Unknown,
+}
+
+/// `fence` is the certified end and whether its chain is the one of the checkpoint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is AsSealed <==> fence == Some((through, true)),
+        out is Unknown <==> fence is None,
+))]
+pub(super) fn fenced(fence: Option<(u64, bool)>, through: u64) -> Fenced {
+    match fence {
+        None => Fenced::Unknown,
+        Some((end, same_chain)) => if end == through && same_chain { Fenced::AsSealed } else { Fenced::Elsewhere },
+    }
+}
+
+/// What a loss of the region leaves: the covered version and the time of its census. An open erase of whole rows keeps
+/// every import from taking the image, so nothing is left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        open_erase ==> out.0 is None && out.1 is None,
+        !open_erase ==> out.0 == covered && out.1 == census,
+))]
+pub(super) fn left_by_a_loss(open_erase: bool, covered: Option<u64>, census: Option<i64>) -> (Option<u64>, Option<i64>) {
+    if open_erase { (None, None) } else { (covered, census) }
+}

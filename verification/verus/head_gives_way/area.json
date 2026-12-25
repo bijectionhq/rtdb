@@ -18,7 +18,11 @@
     "proof::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::laws::a_restore_with_a_writer_is_asked": "verification/verus/head_gives_way/laws.rs",
     "proof::laws::a_decision_stays_with_its_head": "verification/verus/head_gives_way/laws.rs",
-    "proof::end_step::needs_its_control": "rust/crates/log/src/database_scope/end_step.rs"
+    "proof::end_step::needs_its_control": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::takes": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::form": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::fenced": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::left_by_a_loss": "rust/crates/log/src/database_scope/end_step.rs"
   },
   "controls": {
     "a_wake_may_end_a_head": {
@@ -136,6 +140,91 @@
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
           "function": "needs_its_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_lands_on_a_hot_head": {
+      "defect": "The standing of a suspension is written over a head with a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "        (Write::Suspend, After::Parked) | (Write::Resumed",
+          "replace": "        (Write::Suspend, After::Hot | After::Parked) | (Write::Resumed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_that_a_record_shadows": {
+      "defect": "A standing is written into the annex while the head names a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "    } else if !named {\n        Form::Inline",
+          "replace": "    } else if true {\n        Form::Inline"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_on_another_chain_is_the_end": {
+      "defect": "A fence at the same position with another chain stands in for the seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "if end == through && same_chain {",
+          "replace": "if end == through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_before_the_fence_is_the_end": {
+      "defect": "A fence past the seal stands in for it, so later records are lost from sight.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "if end == through && same_chain {",
+          "replace": "if end >= through && same_chain {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_erase_leaves_the_image": {
+      "defect": "A loss is told to leave an image that no import takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "if open_erase { (None, None) }",
+          "replace": "if false { (None, None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "left_by_a_loss",
           "category": "postcondition not satisfied"
         }
       ]

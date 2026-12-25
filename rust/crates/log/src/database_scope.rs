@@ -550,7 +550,7 @@ pub struct RegionCoverage {
 impl RegionCoverage {
     /// The version and the census time that a loss of the region leaves, each `None` where it leaves nothing of the database.
     pub fn recoverable(&self) -> (Option<u64>, Option<i64>) {
-        if self.open_erase.is_some() { (None, None) } else { (self.covered, self.census_us) }
+        end_step::left_by_a_loss(self.open_erase.is_some(), self.covered, self.census_us)
     }
 }
 
@@ -2012,7 +2012,7 @@ impl DatabaseLog {
     /// seal, and its version advances. A wake that seals first moves the head, and then nothing is suspended.
     pub async fn suspend_parked(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        if !matches!(&observed.head.value, Head::Cold(_)) { return Err(Refusal::InvalidBasis.into()); }
+        if !end_step::takes(end_step::Write::Suspend, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
@@ -2020,7 +2020,7 @@ impl DatabaseLog {
 
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        if !end_step::takes(end_step::Write::Resumed, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
@@ -2159,7 +2159,7 @@ impl DatabaseLog {
     async fn hot_envelope_at(&self, expected: HeadVersion) -> WriteResult<SealEnvelope> {
         let observed = self.observe_head().await?;
         check_seal_predecessor(&observed.head, expected)?;
-        if !matches!(&observed.head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        if !end_step::takes(end_step::Write::HandOff, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         self.require_open_seal(&observed.head).await?;
         self.check_cell_writer().await?;
         Ok(self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None }))
@@ -2433,7 +2433,7 @@ impl DatabaseLog {
         for _ in 0..MAX_ANNEX_RETRY {
             let observed = self.observe_head().await?;
             self.require_not_moving(&observed.head).await?;
-            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
+            if observed.writer_epoch != writer_epoch || !end_step::takes(end_step::Write::Stamp, state(&observed.head.value)) {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             }
             let mut annex = self.open_annex(observed.head).await?;
@@ -2458,20 +2458,21 @@ impl DatabaseLog {
         self.check_head(&observed.value)?;
         let mut open = self.open_annex(observed).await?;
         let annex = open.value_mut();
-        if control.is_empty() {
-            // The default standing has no record of its own, as on a head that never had another one.
-            annex.control = control;
-            annex.control_digest = None;
-            annex.neutral_digest = None;
-        } else if let Some(registers) = &self.scoped_heads {
-            let digest = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, control)
-                .await.map_err(crate::scoped_head::read_error)?;
-            annex.control = Bytes::new();
-            annex.control_digest = Some(digest);
-        } else if annex.control_digest.is_none() {
-            annex.control = control;
-        } else {
-            return Err(Refusal::Corrupted.into());
+        let form = end_step::form(control.is_empty(), self.scoped_heads.is_some(), annex.control_digest.is_some());
+        match (form, &self.scoped_heads) {
+            (end_step::Form::Default, _) => {
+                annex.control = control;
+                annex.control_digest = None;
+                annex.neutral_digest = None;
+            }
+            (end_step::Form::Record, Some(registers)) => {
+                let digest = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, control)
+                    .await.map_err(crate::scoped_head::read_error)?;
+                annex.control = Bytes::new();
+                annex.control_digest = Some(digest);
+            }
+            (end_step::Form::Inline, _) => annex.control = control,
+            (end_step::Form::Record | end_step::Form::Refused, _) => return Err(Refusal::Corrupted.into()),
         }
         self.update_annex(open).await
     }
@@ -2543,12 +2544,15 @@ impl DatabaseLog {
             CheckpointEvidence::Committed { genesis, batch_seal } => {
                 if *genesis != segment.genesis.header() { return Err(Refusal::InvalidBasis); }
                 checkpoint.verify_evidence(self.verifier.as_ref()).map_err(|_| Refusal::InvalidBasis)?;
-                let Some((certificate, end, chain)) = self.checked_quorum_fence(segment).await? else {
-                    return Err(Refusal::NotFenced);
-                };
-                if end != checkpoint.through || chain != checkpoint.chain { return Err(Refusal::InvalidBasis); }
-                Ok(Cow::Owned(Checkpoint::sealed(segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate,
-                    Some(*batch_seal))))
+                let fence = self.checked_quorum_fence(segment).await?;
+                let stands = fence.as_ref().map(|(_, end, chain)| (end.0, *chain == checkpoint.chain));
+                match (end_step::fenced(stands, checkpoint.through.0), fence) {
+                    (end_step::Fenced::AsSealed, Some((certificate, end, chain))) => Ok(Cow::Owned(Checkpoint::sealed(
+                        segment, end, chain, checkpoint.root, checkpoint.last_masking, certificate, Some(*batch_seal),
+                    ))),
+                    (end_step::Fenced::Unknown, _) => Err(Refusal::NotFenced),
+                    (end_step::Fenced::Elsewhere | end_step::Fenced::AsSealed, _) => Err(Refusal::InvalidBasis),
+                }
             }
         }
     }
@@ -3001,6 +3005,14 @@ fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
     match logkeeper_contract::trimmed_read(at.0, base.0) {
         logkeeper_contract::TrimmedRead::BelowFloor { through } => Ok(HistoryRelease::Trimmed { through: Lsn(through) }),
         logkeeper_contract::TrimmedRead::PastEnd { .. } => Err(Refusal::Corrupted),
+    }
+}
+
+fn state(head: &Head) -> end_step::After {
+    match head {
+        Head::Hot { .. } => end_step::After::Hot,
+        Head::Cold(_) => end_step::After::Parked,
+        Head::End { .. } => end_step::After::Ended,
     }
 }
 

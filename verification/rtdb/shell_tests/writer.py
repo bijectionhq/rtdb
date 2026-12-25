@@ -3355,7 +3355,7 @@ class WriterShellTests(ShellCase):
              "} = standing {\n        return Err(identity.refusal(cut, pool, cell));",
              "} = standing {\n        return Ok(());"),
             ("either parked checkpoint retains a local undropped segment",
-             "if end != checkpoint.through || chain != checkpoint.chain", "if end != checkpoint.through"),
+             "*chain == checkpoint.chain", "true"),
             ("either parked checkpoint retains a local undropped segment",
              "if key_step::undecided(missing.is_some(), latest.told()) {", "if false {"),
             ("either parked checkpoint retains a local undropped segment",
