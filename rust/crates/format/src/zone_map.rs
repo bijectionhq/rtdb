@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::{
     error::{Anomaly, Result},
     time::{EventHeader, EventOp},
-    unit_digest::UnitDigest,
+    unit_digest::{UNITS, UnitDigest, attached},
     value::Value,
 };
 use sha2::{Digest, Sha256};
@@ -87,7 +87,7 @@ where
 }
 
 /// Maps an exact interned label or unit slot (`0..64`) to its bit position in a 64-bit bitset.
-#[inline]
+#[cfg(test)]
 pub const fn interned_bit(slot: u8) -> u64 {
     1u64 << (slot & 63)
 }
@@ -135,19 +135,6 @@ impl ValidTimeRange {
         }
     }
 
-    /// Constructs a point-in-time query matching intervals containing `at` (`lower <= at < upper`).
-    pub const fn point(at: i64) -> Self {
-        Self {
-            from: at,
-            to: at.saturating_add(1),
-        }
-    }
-
-    /// Returns true iff `[self.from, self.to)` overlaps `[min_valid_from, max_valid_to)`.
-    #[inline]
-    pub const fn intersects(&self, min_valid_from: i64, max_valid_to: i64) -> bool {
-        self.from < self.to && min_valid_from < self.to && self.from < max_valid_to
-    }
 }
 
 /// Closed erasure-unit criteria passed to [`PageZoneMap::evaluate`].
@@ -170,11 +157,13 @@ impl<'a> ClosedUnitsFilter<'a> {
         }
     }
 
+    #[cfg(test)]
     pub const fn with_epoch(mut self, epoch: u64) -> Self {
         self.erasure_epoch = Some(epoch);
         self
     }
 
+    #[cfg(test)]
     pub const fn with_exact_bitset(mut self, closed_bits: u64) -> Self {
         self.exact_closed_unit_bitset = Some(closed_bits);
         self
@@ -502,6 +491,7 @@ impl PageZoneMap {
     }
 
     /// Constructs a zone map with exact interned label/unit bitsets and valid-time bounds.
+    #[cfg(test)]
     pub const fn exact_bitset(
         label_bitset: u64,
         erasure_unit_bitset: u64,
@@ -529,6 +519,7 @@ impl PageZoneMap {
     }
 
     /// Marks this page as fully erased at or before `epoch`.
+    #[cfg(test)]
     pub const fn with_all_erased_before_epoch(mut self, epoch: u64) -> Self {
         self.all_erased_before_epoch = Some(epoch);
         self.flags |= FLAG_HAS_ALL_ERASED_BEFORE_EPOCH;
@@ -802,37 +793,23 @@ impl PageZoneMapBuilder {
                 place_of(raw_key)
             }),
         });
-        let mut units = Vec::new();
-        match &event.operation {
-            StoredOperation::Put(cells) => {
-                if let Some(Value::List(list) | Value::FixedSizeList(list)) = cells.get("_units") {
-                    for item in list.iter() {
-                        if let Value::Binary(bytes) | Value::FixedSizeBinary(bytes) = item.as_ref() {
-                            units.push(UnitDigest::of(bytes).0);
-                        }
-                    }
-                }
-            }
-            StoredOperation::Delete(held) => units.extend(held.iter().map(|unit| UnitDigest::of(unit).0)),
-            StoredOperation::Erase | StoredOperation::Redacted => {}
-        }
-        self.observe(event.header(), label_column, label, &units);
+        let units = match &event.operation {
+            StoredOperation::Put(cells) => attached(cells.get(UNITS), |unit| UnitDigest::of(unit).0),
+            StoredOperation::Delete(held) => Some(held.iter().map(|unit| UnitDigest::of(unit).0).collect()),
+            StoredOperation::Erase | StoredOperation::Redacted => Some(Vec::new()),
+        };
+        self.observe(event.header(), label_column, label, units.as_deref());
     }
 
     /// Zero-copy observation of one borrowed [`EventRef`] directly from an [`EventBatch`].
     pub fn observe_event_ref(&mut self, event: &EventRef<'_>, label_column: Option<&str>) {
-        let mut units = Vec::new();
-        if event.header().op == EventOp::Put
-            && let Some((field, array, row)) = event.put_column("_units")
-            && let Some(list) = (rtdb_columnar::ArrowCell { field, array, row }).sequence()
-        {
-            for item in list {
-                if let Some(bytes) = item.binary() {
-                    units.push(UnitDigest::of(bytes));
-                }
-            }
-        }
-        self.observe_event_ref_with_units(event, label_column, &units);
+        let units = match event.put_column(UNITS) {
+            Some((field, array, row)) => rtdb_columnar::ColumnReader::new(field)
+                .and_then(|reader| reader.read(array, row)).ok()
+                .and_then(|cell| attached(Some(&cell), UnitDigest::of)),
+            None => Some(Vec::new()),
+        };
+        self.observe_borrowed(event, label_column, units.as_deref());
     }
 
     /// Zero-copy observation of one borrowed [`EventRef`] with caller-resolved erasure unit digests
@@ -843,11 +820,15 @@ impl PageZoneMapBuilder {
         label_column: Option<&str>,
         units: &[UnitDigest],
     ) {
+        self.observe_borrowed(event, label_column, Some(units));
+    }
+
+    fn observe_borrowed(&mut self, event: &EventRef<'_>, label_column: Option<&str>, units: Option<&[UnitDigest]>) {
         let header = event.header();
         if header.op != EventOp::Put {
             let units: Vec<Stem> = event.delete_units().into_iter().flat_map(encoded_units)
                 .map(|unit| UnitDigest::of(unit).0).collect();
-            return self.observe(header, label_column, None, &units);
+            return self.observe(header, label_column, None, Some(&units));
         }
         let label = match label_column {
             Some(column) => event
@@ -864,14 +845,17 @@ impl PageZoneMapBuilder {
                     place_of(raw_key)
                 }),
         };
-        let units: Vec<Stem> = units.iter().map(|unit| unit.0).collect();
-        self.observe(header, label_column, label, &units);
+        let units: Option<Vec<Stem>> = units.map(|units| units.iter().map(|unit| unit.0).collect());
+        self.observe(header, label_column, label, units.as_deref());
     }
 
     /// One row, whatever it was read from. A delete names its units for an erasure scan only. A label from another column
-    /// than the first row's counts as none.
-    fn observe(&mut self, header: EventHeader, label_column: Option<&str>, label: Option<&[u8]>, units: &[Stem]) {
+    /// than the first row's counts as none. `units` are `None` where the row has units that nobody can read: it may have
+    /// any, so every erasure scan opens the page, and no closed unit hides it.
+    fn observe(&mut self, header: EventHeader, label_column: Option<&str>, label: Option<&[u8]>, units: Option<&[Stem]>) {
         if self.fold.is_empty() { self.label_column = label_column.map(str::to_owned); }
+        if units.is_none() { self.erasure_unit_bloom = u64::MAX; }
+        let units = units.unwrap_or_default();
         for unit in units {
             self.erasure_unit_bloom = joined(self.erasure_unit_bloom, unit_bit(&self.zone_map_salt, unit));
         }
@@ -1088,6 +1072,33 @@ mod tests {
     }
 
     #[test]
+    fn a_page_with_a_unit_that_nobody_can_read_is_searched_for_every_unit() {
+        let salt = derive_zone_map_salt(&[0x42; 32]);
+        let closed = UnitDigest::of(b"closed").0;
+        let query = ZoneMapQuery::unrestricted().with_closed_units(vec![closed]);
+        let cells = [
+            Value::Binary(b"closed".to_vec()), Value::list(vec![Value::I64(1)]),
+            Value::list(vec![Value::Binary(b"other".to_vec()), Value::Null]),
+        ];
+        for cell in cells {
+            let fields = StructFields::from([
+                ("_id".into(), Value::Binary(vec![1]).logical_type()), ("_units".into(), cell.logical_type()),
+            ]);
+            let mut damaged = put_event(1, (100, 200), None, &[]);
+            if let StoredOperation::Put(cells) = &mut damaged.operation { cells.insert("_units".into(), cell); }
+            let events = [damaged];
+            let batch = EventBatch::new(crate::batch::build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
+            for zone in [
+                PageZoneMap::from_stored_events(&events, &salt, Some("label")),
+                PageZoneMap::from_event_batch(&batch, &salt, Some("label")).unwrap(),
+            ] {
+                assert!(zone.may_contain_any_erasure_unit(&salt, &[closed]));
+                assert_eq!(query.compile(&salt).evaluate(&zone), ZoneMapDecision::MayMatch);
+            }
+        }
+    }
+
+    #[test]
     fn a_page_holding_a_delete_is_never_skipped_for_the_closed_unit_it_carries() {
         let salt = derive_zone_map_salt(&[0x42; 32]);
         let closed = UnitDigest::of(b"closed").0;
@@ -1298,7 +1309,7 @@ mod tests {
 
             // Ground truth: does ANY event in `events` satisfy valid range, clearance, AND not closed?
             let ground_truth_matches = events.iter().any(|ev| {
-                let valid_ok = q_range.intersects(ev.valid_time.lower().0, ev.valid_time.upper().0);
+                let valid_ok = ev.valid_time.lower().0 < q_range.to && q_range.from < ev.valid_time.upper().0;
                 let StoredOperation::Put(cells) = &ev.operation else {
                     return valid_ok;
                 };
