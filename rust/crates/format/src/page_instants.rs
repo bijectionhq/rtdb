@@ -58,6 +58,18 @@ impl LeafTimes {
         starts && ends && after && before
     }
 
+    /// The valid time of the rows, from the least start up to the greatest end. A page that misses one of the two has none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(span) ==> forall|valid_from: i64, valid_to: i64, system_from: i64|
+            #[trigger] self.encloses(valid_from, valid_to, system_from) ==> span.0.0 <= valid_from && valid_to <= span.1.0,
+    ))]
+    pub fn valid(&self) -> Option<(Timestamp, Timestamp)> {
+        match (self.least_valid_from, self.most_valid_to) {
+            (Some(from), Some(to)) => Some((from, to)),
+            _ => None,
+        }
+    }
+
     /// The bounds that a scan passes the page over by. A page that misses one of them has none, and is read.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(extent) ==> forall|valid_from: i64, valid_to: i64, system_from: i64|

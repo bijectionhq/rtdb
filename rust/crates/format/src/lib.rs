@@ -62,6 +62,8 @@ pub mod timeseries;
 mod label_slots;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_facts;
+mod page_bounds;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod page_ids;
 pub mod page_limit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

@@ -1253,6 +1253,7 @@ The table says what is registered. A run record says what passed.
 | [`packed_bits`](../verus/packed_bits/area.json) | 27 | 25 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
 | [`packed_cells`](../verus/packed_cells/area.json) | 10 | 11 | `rust/crates/format/src/packed_cells.rs` |
 | [`packet_turn`](../verus/packet_turn/area.json) | 4 | 2 | `rust/crates/tx/src/replay/packet.rs` |
+| [`page_bounds`](../verus/page_bounds/area.json) | 11 | 15 | `rust/crates/format/src/key_bound.rs`, `rust/crates/format/src/page_bounds.rs`, `rust/crates/format/src/page_ids.rs`, `rust/crates/format/src/page_instants.rs` |
 | [`page_bytes`](../verus/page_bytes/area.json) | 4 | 8 | `rust/crates/typed/src/read/page_bytes.rs` |
 | [`page_choice`](../verus/page_choice/area.json) | 17 | 24 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
 | [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |

@@ -26,6 +26,44 @@ pub open spec fn admits(bounds: Option<(Iid, Iid)>, id: Seq<u8>) -> bool {
 
 }
 
+/// The id that these bytes are.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(id) ==> id.0@ == bytes@,
+    out is None ==> bytes@.len() != 16,
+))]
+fn id_of(bytes: &[u8]) -> Option<Iid> {
+    if bytes.len() != 16 { return None; }
+    let mut id = [0u8; 16];
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 16, bytes@.len() == 16,
+            forall|i: int| 0 <= i < at ==> #[trigger] id@[i] == bytes@[i],
+        decreases 16 - at,
+    ))]
+    while at < 16 {
+        id[at] = bytes[at];
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(id@ =~= bytes@); }
+    Some(Iid(id))
+}
+
+/// The bounds that a page's column of row ids records, as ids. Bounds that are no ids say nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(ends) ==> recorded is Some && ends.0.0@ == (recorded->0).0@ && ends.1.0@ == (recorded->0).1@,
+))]
+pub fn of_column(recorded: Option<(&[u8], &[u8])>) -> Option<(Iid, Iid)> {
+    match recorded {
+        Some((least, most)) => match (id_of(least), id_of(most)) {
+            (Some(least), Some(most)) => Some((least, most)),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
 /// Whether a row of `id` may stand on a page of `bounds`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits(bounds, id.0@)))]
 pub fn may_stand(bounds: Option<(Iid, Iid)>, id: &Iid) -> bool {

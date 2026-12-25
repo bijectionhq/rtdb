@@ -1,0 +1,292 @@
+{
+  "summary": "The summary of a page is taken from every cell of its columns, and from the cells to the choice of a read no row is lost. The ends of a byte column hold each value of it, also one that is longer than what an end keeps. The ends of a column of numbers hold each number, and a NaN leaves the column without an order, which excludes nothing. A count of none leaves no row with a value. Ends that are no ids, and a valid time of which one end is missing, say nothing. The end-to-end law puts one page through the writer's steps and the reader's and shows that a page left out holds no row that the read looks for. Every file is summarized by this one builder. That it is given every cell of each column, and that a stored summary is read back as it was written, are read off the code.",
+  "caller_sources": [
+    "rust/crates/format/src/statistics.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "page_bounds",
+    "--verify-module",
+    "page_ids",
+    "--verify-module",
+    "page_instants",
+    "--verify-module",
+    "key_bound",
+    "--verify-module",
+    "laws",
+    "--rlimit",
+    "40"
+  ],
+  "required_functions": {
+    "proof::page_bounds::byte_bounds": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::with_number": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::number_bounds": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::count_present": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::a_count_speaks_of_each_row": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_ids::id_of": "rust/crates/format/src/page_ids.rs",
+    "proof::page_ids::of_column": "rust/crates/format/src/page_ids.rs",
+    "proof::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
+    "proof::key_bound::ByteBounds::with": "rust/crates/format/src/key_bound.rs",
+    "proof::laws::a_page_left_out_holds_no_wanted_row": "verification/verus/page_bounds/laws.rs",
+    "proof::laws::a_number_that_is_asked_for_is_not_beside_the_ends": "verification/verus/page_bounds/laws.rs"
+  },
+  "controls": {
+    "a_nan_is_left_out_of_the_ends": {
+      "defect": "A NaN is passed over, so the ends exclude a page for a value that has no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if float_bits::is_nan(value) { return (NAN, NAN); }",
+          "replace": "if float_bits::is_nan(value) { if let Some(ends) = held { return ends; } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "with_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nan_among_the_ends_is_forgotten": {
+      "defect": "A number after a NaN takes the place of both ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if float_bits::is_nan(least) || float_bits::is_nan(most) { return (NAN, NAN); }",
+          "replace": "if float_bits::is_nan(least) || float_bits::is_nan(most) { return (value, value); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "with_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_greatest_number_is_the_last_one": {
+      "defect": "A smaller number after a greater one lowers the upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if float_bits::key(most) < word { value } else { most },",
+          "replace": "value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "with_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_keeps_the_ends_of_its_last_number": {
+      "defect": "Each number starts the ends anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "after = Some(with_number(after, value));",
+          "replace": "after = Some(with_number(None, value));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "number_bounds",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_keeps_the_ends_of_its_last_key": {
+      "defect": "Each key starts the ends anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "ByteBounds::with(after, value)",
+          "replace": "ByteBounds::with(None, value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "byte_bounds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_row_of_a_page_is_passed_over": {
+      "defect": "The walk over the keys starts at the second row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "    let mut after = held;\n    let mut row = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to, to <= cells.len(),\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|row: usize, found: Result<Option<&'a [u8]>",
+          "replace": "    let mut after = held;\n    let mut row = if from < to { from + 1 } else { from };\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to, to <= cells.len(),\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|row: usize, found: Result<Option<&'a [u8]>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "byte_bounds",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_upper_end_keeps_less_of_a_key_than_a_read_compares": {
+      "defect": "The upper end of a page's keys is cut shorter than the prefix that a read holds against it, so a long key stands above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "bounds.max = copied(prefix);",
+          "replace": "bounds.max = copied(if prefix.len() < 32 { prefix } else { &prefix[0..32] });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "with",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_null_counts_as_a_value": {
+      "defect": "A row without a value is counted, so a page without a gap is seen where there is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if found { count += 1; }",
+          "replace": "count += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "count_present",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_value_is_not_counted": {
+      "defect": "The count stays at none, so a page with keys is taken for one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if found { count += 1; }",
+          "replace": "if found && count > 0 { count += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "count_present",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "ends_that_are_no_ids_are_filled_up": {
+      "defect": "An end that is shorter than an id is taken for the id zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "if bytes.len() != 16 { return None; }",
+          "replace": "if bytes.len() != 16 { return Some(Iid([0u8; 16])); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "id_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_at_its_first_row": {
+      "defect": "The upper end of the ids is taken from the lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "(Some(least), Some(most)) => Some((least, most)),",
+          "replace": "(Some(least), Some(_)) => Some((least, least)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_ids.rs",
+          "function": "of_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_valid_time_is_taken_as_its_start": {
+      "defect": "The valid time of a page ends where its earliest row starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "            (Some(from), Some(to)) => Some((from, to)),",
+          "replace": "            (Some(from), Some(_)) => Some((from, from)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_takes_the_least_time_for_the_greatest": {
+      "defect": "The reader takes the least system time of a page for its greatest one, so a read of what is new passes over a page that has it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "find": "max_system_from: leaf.most_system_from, valid",
+          "replace": "max_system_from: leaf.least_system_from, valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "function": "a_page_left_out_holds_no_wanted_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_records_times_that_it_did_not_ask": {
+      "defect": "A page is written whose recorded valid time leaves out the end of a row.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "find": "|| !enclosed(None, leaf.most_valid_to, valid_to)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "function": "a_page_left_out_holds_no_wanted_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_ends_are_taken_from_all_but_the_last_row": {
+      "defect": "The ends of the ids are taken without the last row of the page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "find": "byte_bounds(None, 0, count, row_id)",
+          "replace": "byte_bounds(None, 0, if count > 0 { count - 1 } else { 0 }, row_id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "function": "a_page_left_out_holds_no_wanted_row",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

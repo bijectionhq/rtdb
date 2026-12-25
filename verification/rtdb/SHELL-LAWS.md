@@ -273,7 +273,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-seal-archive`](shells/owner-seal-archive.json) | 3 | 0 | - | `reclaim-ledger`, `writer` |
 | [`owner-segments`](shells/owner-segments.json) | 5 | 0 | - | `history`, `log` |
 | [`owner-single-log`](shells/owner-single-log.json) | 6 | 1 | - | `adapter-api`, `adapter-server`, `cell`, `history`, `writer` |
-| [`page-exclusion`](shells/page-exclusion.json) | 45 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
+| [`page-exclusion`](shells/page-exclusion.json) | 47 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
 | [`page-successors`](shells/page-successors.json) | 77 | 0 | - | `blob`, `catalog`, `erasure`, `fold-persisted`, `keys`, `lineage`, `maintenance`, `unit-store`, `writer` |
 | [`page-values`](shells/page-values.json) | 9 | 0 | - | `format`, `maintenance` |
 | [`partials-sum`](shells/partials-sum.json) | 2 | 7 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `writer` |

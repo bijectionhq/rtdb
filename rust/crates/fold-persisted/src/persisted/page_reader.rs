@@ -2173,12 +2173,11 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
         }.may_name();
         let keys = ids.and_then(|column| column.byte_bounds())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
-        let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
-            .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
+        let iids = rtdb_format::page_ids::of_column(statistics.root_column("_iid").and_then(|column| column.byte_bounds()));
         let times = statistics.times();
         let times = PageTimes {
             min_system_from: times.least_system_from, max_system_from: times.most_system_from,
-            valid: times.least_valid_from.zip(times.most_valid_to),
+            valid: times.valid(),
         };
         let leaf = KeyedPage { page: *data_page_index, keys, iids, times, current_until, names_keys };
         pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);

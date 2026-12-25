@@ -40,6 +40,14 @@ impl Mask {
         span.chain(selected.into_iter().flatten())
     }
 
+    /// Whether the mask keeps `row`, a row of its span.
+    fn keeps(&self, row: usize) -> bool {
+        match self {
+            Self::Selected { offset, rows } => rows.value(row - *offset),
+            _ => true,
+        }
+    }
+
     fn count_in(&self, span: Range<usize>) -> usize {
         match self {
             Self::Selected { offset, rows } => {
@@ -68,7 +76,8 @@ impl Mask {
 #[derive(Default)]
 struct Statistics {
     flavours: StructFields<Flavour>,
-    numeric: BTreeMap<&'static str, (f64, f64)>,
+    /// The ends of the numbers of a kind, as [`crate::page_bounds::number_bounds`] gives them.
+    numeric: BTreeMap<&'static str, Option<(u64, u64)>>,
     bytes_seen: bool,
     bloom: Option<BloomFilter>,
     byte_bounds: Option<ByteBounds>,
@@ -243,18 +252,15 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
                     _ => return Err(invalid("Invalid run-end index width")),
                 }
             } else {
-                let mut count = 0i64;
-                for row in mask.rows(array.len()) {
-                    if reader.is_present(array, row)? { count += 1; }
-                }
-                count
+                let span = mask.span(array.len());
+                let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.is_present(array, row)?) };
+                i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
             }
         }
     };
-    for (name, (min, max)) in statistics.numeric {
-        // The untouched extrema are the only ones out of order. An infinite value is an extremum like any other.
-        let unseen = min > max;
-        statistics.flavours.insert(name.into(), Flavour::Bounds((!unseen).then_some(min), (!unseen).then_some(max)));
+    for (name, ends) in statistics.numeric {
+        let (least, most) = ends.map(|(least, most)| (f64::from_bits(least), f64::from_bits(most))).unzip();
+        statistics.flavours.insert(name.into(), Flavour::Bounds(least, most));
     }
     if statistics.bytes_seen {
         statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom, statistics.byte_bounds));
@@ -527,12 +533,13 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
     let byte_backed = matches!(field.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
     if byte_backed {
         statistics.bytes_seen = true;
-        for row in mask.rows(array.len()) {
-            if array.is_null(row) { continue; }
+        let span = mask.span(array.len());
+        let cell = |row: usize| -> Result<Option<&[u8]>> {
+            if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
             // A cell left out would let a read skip a page that holds it.
-            let value = byte_cell(array, row).ok_or_else(|| invalid("Metadata array and field disagree"))?;
-            statistics.byte_bounds = Some(ByteBounds::with(statistics.byte_bounds.take(), value));
-        }
+            byte_cell(array, row).map(Some).ok_or_else(|| invalid("Metadata array and field disagree"))
+        };
+        statistics.byte_bounds = crate::page_bounds::byte_bounds(statistics.byte_bounds.take(), span.start, span.end, cell)?;
         if with_bloom {
             let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
             if !bloom.insert_byte_cells(array, mask.rows(array.len()), blooms.seed) {
@@ -548,17 +555,18 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) => "numbers",
         _ => return Err(Anomaly::from_code(crate::errors::METADATA_FLAVOUR, format!("Unsupported column metadata type: {:?}", field.data_type()))),
     };
-    let bounds = statistics.numeric.entry(group).or_insert((f64::INFINITY, f64::NEG_INFINITY));
+    let bounds = statistics.numeric.entry(group).or_default();
     let cells = numeric_cells(array);
-    for row in mask.rows(array.len()) {
-        if array.is_null(row) { continue; }
+    let span = mask.span(array.len());
+    let cell = |row: usize| -> Result<Option<u64>> {
+        if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
         let value = match &cells {
             Some(cells) => cells(row),
             None => rtdb_columnar::decimal_cell_as_f64(field, array, row)?,
         };
-        if value.is_nan() || bounds.0.is_nan() { bounds.0 = f64::NAN; } else { bounds.0 = bounds.0.min(value); }
-        if value.is_nan() || bounds.1.is_nan() { bounds.1 = f64::NAN; } else { bounds.1 = bounds.1.max(value); }
-    }
+        Ok(Some(value.to_bits()))
+    };
+    *bounds = crate::page_bounds::number_bounds(*bounds, span.start, span.end, cell)?;
     Ok(())
 }
 
