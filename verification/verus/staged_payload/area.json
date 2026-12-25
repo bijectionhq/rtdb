@@ -624,6 +624,11 @@
           "file": "rust/crates/writer/src/publication/balance.rs",
           "function": "retire",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/publication/balance.rs",
+          "function": "retire",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

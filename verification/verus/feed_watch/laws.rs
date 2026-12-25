@@ -58,7 +58,7 @@ pub(crate) fn no_watched_table_goes<K: Ord, H: Ord>(p: Places<K, H>, place: H, n
     assert(!gone);
 }
 
-pub open spec fn idle_wakes<K, H>(p: Places<K, H>, place: H, name: K) -> bool {
+pub(crate) open spec fn idle_wakes<K, H>(p: Places<K, H>, place: H, name: K) -> bool {
     p.whole > 0 || p.digests@.contains_key(place) || p.names@.contains_key(name)
 }
 

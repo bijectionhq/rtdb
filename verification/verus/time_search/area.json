@@ -54,6 +54,11 @@
           "file": "rust/crates/history/src/basis/time_search.rs",
           "function": "middle",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/basis/time_search.rs",
+          "function": "middle",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

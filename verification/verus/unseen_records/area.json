@@ -42,6 +42,11 @@
           "file": "rust/crates/tx/src/replay/unseen.rs",
           "function": "unseen",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "function": "unseen",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

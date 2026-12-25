@@ -9,7 +9,7 @@ use crate::{bags::copies, comparison::{comparison, same}, counts::Refusal, keyed
 verus! {
 
 /// KEYED-BAGS-1. A side without rows is sound, and holds no copy under any key.
-pub fn a_side_begins_empty<K: Ord, R: Ord>() -> (out: BTreeMap<K, BTreeMap<R, i64>>)
+pub(crate) fn a_side_begins_empty<K: Ord, R: Ord>() -> (out: BTreeMap<K, BTreeMap<R, i64>>)
     requires obeys_cmp::<K>(), obeys_cmp::<R>(),
     ensures sound(&out), forall|key: K, row: R| #[trigger] copies_at(out@, key, row) == 0,
 {
@@ -20,7 +20,7 @@ pub fn a_side_begins_empty<K: Ord, R: Ord>() -> (out: BTreeMap<K, BTreeMap<R, i6
 
 /// KEYED-BAGS-2. A row that comes and leaves again leaves every count under every key as it was, and tells of its key at the end
 /// what it told at the start.
-pub fn a_row_that_leaves_leaves_no_partner<K: Ord, R: Ord>(
+pub(crate) fn a_row_that_leaves_leaves_no_partner<K: Ord, R: Ord>(
     held: &mut BTreeMap<K, BTreeMap<R, i64>>, key: K, row: R, again: (K, R), delta: i64,
 ) -> (out: Result<bool, Refusal>)
     requires sound(old(held)), delta > 0, same(key, again.0), same(row, again.1),
@@ -48,7 +48,7 @@ pub fn a_row_that_leaves_leaves_no_partner<K: Ord, R: Ord>(
 }
 
 /// KEYED-BAGS-3. What a change tells of its row: it was there before if it had a copy, and is there now if one is left.
-pub fn a_change_tells_of_its_row<K: Ord, R: Ord>(held: &mut BTreeMap<K, BTreeMap<R, i64>>, key: K, row: R, delta: i64) -> (out: Option<Taken>)
+pub(crate) fn a_change_tells_of_its_row<K: Ord, R: Ord>(held: &mut BTreeMap<K, BTreeMap<R, i64>>, key: K, row: R, delta: i64) -> (out: Option<Taken>)
     requires sound(old(held)), delta != 0,
     ensures out matches Some(taken) ==> {
         &&& taken.row.0 == (copies_at(old(held)@, key, row) > 0)

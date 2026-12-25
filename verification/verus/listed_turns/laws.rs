@@ -45,7 +45,7 @@ fn a_list_is_read_whole_or_not<T, E, R: Fn(T) -> Result<E, &'static str>>(entrie
     let ghost all = entries@;
     let held = listed::every(entries, read);
     proof {
-        if let Ok(held) = held { assert(call_ensures(read, (all[at],), Ok(held@[at]))); }
+        if held is Ok { let held = held->Ok_0; assert(call_ensures(read, (all[at],), Ok(held@[at]))); }
     }
     assert(held is Err);
 }

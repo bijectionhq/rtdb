@@ -76,16 +76,6 @@
           "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
-          "category": "invariant not satisfied at end of loop body"
-        },
-        {
-          "file": "verification/verus/hot_run/laws.rs",
-          "function": "a_wake_seals_over_an_edit",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -184,6 +174,11 @@
           "file": "verification/verus/hot_run/laws.rs",
           "function": "a_wake_seals_over_an_edit",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/hot_run/laws.rs",
+          "function": "a_takeover_sends_until_a_head_says_that_the_version_is_gone",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

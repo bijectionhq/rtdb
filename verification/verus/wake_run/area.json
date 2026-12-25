@@ -168,16 +168,6 @@
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/wake_run/laws.rs",
-          "function": "a_wake_seats_only_over_the_head_that_it_read",
-          "category": "invariant not satisfied at end of loop body"
-        },
-        {
-          "file": "verification/verus/wake_run/laws.rs",
-          "function": "the_waits_end",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -200,11 +190,6 @@
           "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/wake_run/laws.rs",
-          "function": "a_wake_seats_only_over_the_head_that_it_read",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

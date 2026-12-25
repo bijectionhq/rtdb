@@ -98,6 +98,11 @@
           "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
           "function": "settling_floor",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/instant_step.rs",
+          "function": "settling_floor",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     }

@@ -27,11 +27,6 @@
           "file": "rust/crates/session/src/portable/floor_step.rs",
           "function": "floor_named",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/session_floor/laws.rs",
-          "function": "a_hidden_database_is_answered_as_an_absent_one",
-          "category": "postcondition not satisfied"
         }
       ]
     },

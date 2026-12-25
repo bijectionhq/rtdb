@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/seal/src/place.rs",
           "function": "push",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

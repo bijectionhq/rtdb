@@ -7,7 +7,7 @@ verus! {
 
 /// A seal that is prepared again over a moved head still goes over the head that its writer saw at `expected`: no other seal
 /// came between, and the version only grew.
-pub fn a_seal_prepared_again_follows_the_same_seal(
+pub(crate) fn a_seal_prepared_again_follows_the_same_seal(
     expected: u64, prepared: (u64, u64), refused: Found, read: Found, sealed_at: u64,
 ) -> (again: bool)
     requires
@@ -22,7 +22,7 @@ pub fn a_seal_prepared_again_follows_the_same_seal(
 }
 
 /// A database is told as swept only by a pass that saw no key in either region up to the end of the list.
-pub fn a_swept_database_has_no_key_left(first: Pass, second: Pass) -> (done: bool)
+pub(crate) fn a_swept_database_has_no_key_left(first: Pass, second: Pass) -> (done: bool)
     ensures
         done ==> (first.both_regions && !first.key_seen && !first.follows)
             || (second.both_regions && !second.key_seen && !second.follows),

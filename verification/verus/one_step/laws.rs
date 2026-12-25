@@ -104,7 +104,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     }
 }
 
-pub open spec fn newest(from: int, bounds: Seq<int>) -> int
+pub(crate) open spec fn newest(from: int, bounds: Seq<int>) -> int
     decreases bounds.len(),
 {
     if bounds.len() == 0 { from } else {
@@ -201,7 +201,7 @@ proof fn a_commit_is_its_replay<Table, Rows, Meta, Event, Notice, Rest, Record>(
 }
 
 /// Of a write, the keys that the conflict check compares, as `ReadFootprint::of` gives them.
-pub open spec fn is_seen<Table, Rows, Key, Value>(
+pub(crate) open spec fn is_seen<Table, Rows, Key, Value>(
     after: spec_fn(Table, Seq<Rows>) -> Table, value: spec_fn(Table, Key) -> Value, touches: spec_fn(Rows, Key) -> bool,
 ) -> bool {
     // Area `write_touch`.

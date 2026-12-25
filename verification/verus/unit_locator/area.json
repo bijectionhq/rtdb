@@ -122,6 +122,11 @@
           "file": "verification/verus/unit_locator/laws.rs",
           "function": "two_seals_have_two_locators",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "function": "encode",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

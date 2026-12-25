@@ -278,6 +278,11 @@
           "file": "rust/crates/format/src/zone_map/question.rs",
           "function": "either",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/format/src/zone_map/question.rs",
+          "function": "either",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

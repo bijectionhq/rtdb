@@ -90,7 +90,8 @@ pub fn a_takeover_sends_until_a_head_says_that_the_version_is_gone(
                     proof { heard = hears(heard, told, pinned); }
                     turn = run.on(told);
                     proof {
-                        if let Next::Ask(act, _) = turn { heard = asked(heard, act); }
+                        let t = turn;
+                        if let Next::Ask(act, _) = t { heard = asked(heard, act); }
                     }
                 }
             },

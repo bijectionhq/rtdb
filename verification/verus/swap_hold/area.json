@@ -177,7 +177,7 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
           "function": "next",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

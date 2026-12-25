@@ -180,7 +180,7 @@
         {
           "file": "verification/verus/tuple_condition/laws.rs",
           "find": "    while i < terms.len()\n",
-          "replace": "    while i + 1 < terms.len()\n"
+          "replace": "    while i < terms.len().saturating_sub(1)\n"
         }
       ],
       "expect": [

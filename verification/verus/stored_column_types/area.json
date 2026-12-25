@@ -134,6 +134,11 @@
           "file": "rust/crates/tx/src/family/column_types.rs",
           "function": "field_types_said",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/tx/src/family/column_types.rs",
+          "function": "field_types_said",
+          "category": "assertion failed"
         }
       ]
     },

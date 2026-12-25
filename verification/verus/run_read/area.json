@@ -171,6 +171,11 @@
           "file": "verification/verus/run_read/laws.rs",
           "function": "an_entry_of_the_range_is_given_back",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/run_read/laws.rs",
+          "function": "an_entry_of_the_range_is_given_back",
+          "category": "assertion failed"
         }
       ]
     },

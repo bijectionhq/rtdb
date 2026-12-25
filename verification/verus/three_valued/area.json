@@ -92,257 +92,349 @@
     },
     "true_absorbs_a_conjunction": {
       "defect": "A true left operand is taken to decide AND, so `true AND false` short-circuits to true.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    matches!(left, Some(held) if held != conjunctive)",
-        "replace": "    matches!(left, Some(_))"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "absorbs",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    matches!(left, Some(held) if held != conjunctive)",
+          "replace": "    matches!(left, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "absorbs",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "is_unknown_never_holds": {
       "defect": "`IS UNKNOWN` (and `IS NULL`) holds of no row.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "        Definite::IsUnknown => truth.is_none(),",
-        "replace": "        Definite::IsUnknown => false,"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "tested",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        Definite::IsUnknown => truth.is_none(),",
+          "replace": "        Definite::IsUnknown => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "tested",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unknown_row_reads_its_value_bit": {
       "defect": "An unknown row of a word truth is read back as its value bit, so a NULL comparison comes back false.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    if present { Some((value >> row) & 1 == 1) } else { None }",
-        "replace": "    Some((value >> row) & 1 == 1)"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "lane_truth",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    if present { Some((value >> row) & 1 == 1) } else { None }",
+          "replace": "    Some((value >> row) & 1 == 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "lane_truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "join_null_matches_null": {
       "defect": "Join keys put NULL with NULL, so an inner join pairs absent keys.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "        NullEquality::Unknown => None,\n        NullEquality::Grouped => Some(left_absent && right_absent),",
-        "replace": "        NullEquality::Unknown | NullEquality::Grouped => Some(left_absent && right_absent),"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "absent_equality",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        NullEquality::Unknown => None,\n        NullEquality::Grouped => Some(left_absent && right_absent),",
+          "replace": "        NullEquality::Unknown | NullEquality::Grouped => Some(left_absent && right_absent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "absent_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "in_with_null_answers_false": {
       "defect": "A row that matched nothing is false even when the list holds a NULL, so NOT IN admits it.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    let known = if absent { matched & present } else { present };",
-        "replace": "    let known = present;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "within_words",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    let known = if absent { matched & present } else { present };",
+          "replace": "    let known = present;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "within_words",
+          "category": "assertion failed"
+        }
+      ]
     },
     "unknown_constant_is_known": {
       "defect": "The constant unknown word marks every row known and false.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "        None => (0u64, 0u64),",
-        "replace": "        None => (0u64, !0u64),"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "constant_words",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        None => (0u64, 0u64),",
+          "replace": "        None => (0u64, !0u64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "constant_words",
+          "category": "assertion failed"
+        }
+      ]
     },
     "less_than_holds_on_equal": {
       "defect": "`<` holds between equal operands.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "Order::Equal => matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq),",
-        "replace": "Order::Equal => matches!(relation, Relation::Eq | Relation::Lt | Relation::LtEq | Relation::GtEq),"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "compared",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "Order::Equal => matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq),",
+          "replace": "Order::Equal => matches!(relation, Relation::Eq | Relation::Lt | Relation::LtEq | Relation::GtEq),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "absent_operand_compares_false": {
       "defect": "A comparison with an absent operand is false, so NOT turns it true.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "        None => return None,",
-        "replace": "        None => return Some(false),"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "compared",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "        None => return None,",
+          "replace": "        None => return Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "compared_words_reads_absent_rows": {
       "defect": "The word comparison keeps the held bits of rows with an absent operand, so its result is not canonical.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    let out = held & present;",
-        "replace": "    let out = held;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "compared_words",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    let out = held & present;",
+          "replace": "    let out = held;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "compared_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "and_unknown_absorbs_false": {
       "defect": "Unknown AND false answers unknown, so a false conjunct no longer excludes a row with an unknown one.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "Some(held) => if held { None } else { Some(false) },",
-        "replace": "Some(held) => if held { None } else { None },"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "Some(held) => if held { None } else { Some(false) },",
+          "replace": "Some(held) => if held { None } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "or_true_waits_for_the_right": {
       "defect": "True OR unknown answers unknown.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "Some(held) => if held { Some(true) } else { right },",
-        "replace": "Some(held) => if held { right } else { right },"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "or",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "Some(held) => if held { Some(true) } else { right },",
+          "replace": "Some(held) => if held { right } else { right },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "or",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "not_keeps_its_operand": {
       "defect": "NOT returns its operand.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),",
-        "replace": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(held),"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "not",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),",
+          "replace": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "not",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "and_words_forgets_a_right_false": {
       "defect": "A row false only on the right stays unknown in the word AND.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "let known = value | (left_known & !left_value) | (right_known & !right_value);",
-        "replace": "let known = value | (left_known & !left_value);"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and_words",
-        "category": "assertion failed"
-      }, {
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and_words",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "let known = value | (left_known & !left_value) | (right_known & !right_value);",
+          "replace": "let known = value | (left_known & !left_value);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and_words",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "and_words_trusts_unknown_values": {
       "defect": "The word AND reads value bits of unknown rows.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "let value = (left_known & left_value) & (right_known & right_value);",
-        "replace": "let value = left_value & right_value;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and_words",
-        "category": "assertion failed"
-      }, {
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and_words",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "let value = (left_known & left_value) & (right_known & right_value);",
+          "replace": "let value = left_value & right_value;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and_words",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "or_words_knows_any_false": {
       "defect": "The word OR calls a row false when only one side is false.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "let known = value | ((left_known & !left_value) & (right_known & !right_value));",
-        "replace": "let known = value | ((left_known & !left_value) | (right_known & !right_value));"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "or_words",
-        "category": "assertion failed"
-      }, {
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "or_words",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "let known = value | ((left_known & !left_value) & (right_known & !right_value));",
+          "replace": "let known = value | ((left_known & !left_value) | (right_known & !right_value));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "or_words",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "or_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "not_words_flips_unknown_rows": {
       "defect": "The word NOT turns unknown rows true.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    let out = known & !value;",
-        "replace": "    let out = !value;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "not_words",
-        "category": "assertion failed"
-      }, {
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "not_words",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    let out = known & !value;",
+          "replace": "    let out = !value;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "not_words",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "not_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "is_unknown_reads_values": {
       "defect": "IS UNKNOWN passes the rows whose value bit is clear, including known false ones.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "Definite::IsUnknown => !known,",
-        "replace": "Definite::IsUnknown => !value,"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "test_words",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "Definite::IsUnknown => !known,",
+          "replace": "Definite::IsUnknown => !value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "test_words",
+          "category": "assertion failed"
+        }
+      ]
     },
     "conjunction_contract_is_the_join": {
       "defect": "The scalar contract of AND is replaced by the join, which the word AND does not meet.",
-      "mutate": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "find": "    if rank(left) <= rank(right) { left } else { right }",
-        "replace": "    if rank(right) <= rank(left) { left } else { right }"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and",
-        "category": "postcondition not satisfied"
-      }, {
-        "file": "rust/crates/value/src/truth.rs",
-        "function": "and_words",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "find": "    if rank(left) <= rank(right) { left } else { right }",
+          "replace": "    if rank(right) <= rank(left) { left } else { right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "and_words",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "a_decided_chain_stays",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "a_short_chain",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/truth.rs",
+          "function": "connected",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

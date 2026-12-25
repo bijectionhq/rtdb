@@ -7,7 +7,7 @@ verus! {
 
 /// A restore that claims a stored head takes it from the writer that it names, at a version not older than the last seal.
 /// So no writer sealed between the choice of the head and the claim.
-pub fn a_claimed_head_had_no_later_writer(head: Stored, same_database: bool, cold: bool, epoch: u64, expected: u64) -> (ours: bool)
+pub(crate) fn a_claimed_head_had_no_later_writer(head: Stored, same_database: bool, cold: bool, epoch: u64, expected: u64) -> (ours: bool)
     ensures ours ==> head.epoch == epoch && epoch <= expected && head.last_seal <= expected && cold && same_database,
 {
     if !coherent(head) {
@@ -18,7 +18,7 @@ pub fn a_claimed_head_had_no_later_writer(head: Stored, same_database: bool, col
 }
 
 /// A birth that was published is never replaced, and publishing it again changes nothing.
-pub fn a_database_is_born_once(first: Held, hot: bool, same_database: bool, same_key: bool) -> (writes_again: bool)
+pub(crate) fn a_database_is_born_once(first: Held, hot: bool, same_database: bool, same_key: bool) -> (writes_again: bool)
     ensures !writes_again,
 {
     match birth_over(first, hot, same_database, same_key) {
@@ -29,7 +29,7 @@ pub fn a_database_is_born_once(first: Held, hot: bool, same_database: bool, same
 }
 
 /// What a seal keeps is told to the writer that it let in, and to no other.
-pub fn a_predecessor_is_told_to_its_writer_alone(named: u64, sealed: u64, now: u64) -> (told: Option<u64>)
+pub(crate) fn a_predecessor_is_told_to_its_writer_alone(named: u64, sealed: u64, now: u64) -> (told: Option<u64>)
     ensures told == (if now == sealed { Some(named) } else { None::<u64> }),
 {
     told_predecessor(true, now, held_predecessor(Some(named), sealed))

@@ -32,6 +32,11 @@
           "file": "rust/crates/typed/src/read/walk_ranges.rs",
           "function": "owed_ranges",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "owed_ranges",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -49,6 +54,11 @@
           "file": "rust/crates/typed/src/read/walk_ranges.rs",
           "function": "owed_ranges",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/read/walk_ranges.rs",
+          "function": "owed_ranges",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

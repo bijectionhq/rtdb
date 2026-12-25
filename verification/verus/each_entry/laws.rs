@@ -20,7 +20,8 @@ fn a_rule_for_one_entry_holds_for_every_one<'a, K: Ord, V, A, E, F: Fn(A, (&'a K
 {
     let out = each_entry(map, start, step);
     proof {
-        if let Ok(end) = out {
+        if out is Ok {
+            let end = out->Ok_0;
             let items = choose|items: Seq<(&'a K, &'a V)>| #[trigger] led(step, start, end, items) && entries_of(items, map@);
             each_is_served(step, start, end, items, served);
             assert forall|key: K| #[trigger] map@.contains_key(key) implies served((&key, &map@[key]), end) by {

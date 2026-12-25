@@ -112,6 +112,11 @@
           "file": "verification/verus/writer_asked/laws.rs",
           "function": "a_boxed_control_carries_its_own_reply",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "keyed",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -213,6 +218,11 @@
         {
           "file": "verification/verus/writer_asked/laws.rs",
           "function": "a_deciding_reply_is_the_callers",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "into_reply",
           "category": "postcondition not satisfied"
         }
       ]

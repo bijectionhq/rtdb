@@ -804,7 +804,7 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
           "function": "push_rows",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

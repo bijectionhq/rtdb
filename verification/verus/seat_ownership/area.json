@@ -1711,6 +1711,11 @@
           "file": "verification/verus/seat_ownership/laws.rs",
           "function": "a_working_key_keeps_the_database",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_second_question_waits_a_whole_period",
+          "category": "assertion failed"
         }
       ]
     },
