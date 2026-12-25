@@ -39,6 +39,8 @@ mod wide;
 
 pub use coefficients::CoefficientSum;
 pub use state::{ExactSum, LinearSum};
+#[cfg(verus_keep_ghost)]
+pub use state::{Tally, a_state_counts_its_rows};
 use answer::Chosen;
 use magnitude::negated;
 use state::{LIMBS, UNIT};
@@ -148,11 +150,6 @@ impl LinearSum {
     /// binary64 with ties to even: null when empty. Avoids double rounding when
     /// `|sum| > 2^53` and keeps finite means when `|sum| > f64::MAX`.
     pub fn average(&self) -> Option<f64> { self.mean_bits().map(f64::from_bits) }
-
-    /// Heap bytes held beyond the inline state.
-    pub fn retained_bytes(&self) -> usize {
-        self.fraction.as_ref().map_or(0, |_| std::mem::size_of::<ExactSum>())
-    }
 }
 
 impl CoefficientSum {

@@ -365,7 +365,7 @@ pub(super) proof fn the_rows_decide_the_answer(tracked one: &DecimalAccumulator,
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DecimalAccumulator {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.at_scale() == scale, out.held() == 0, out.sum() == 0, out.extra() == 0,
+        out.at_scale() == scale, out.held() == 0, out.sum() == 0, out.extra() == 0, out.room(scale) == 0,
         forall|at: int| #[trigger] out.rows_at(at) == 0,
     ))]
     pub(crate) fn new(scale: u8) -> Self {
@@ -375,7 +375,9 @@ impl DecimalAccumulator {
         Self { scale, contributors: 0, total, rows: Vec::new() }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.held(), out >= 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.held(), out >= 0, out == 0 ==> forall|at: int| #[trigger] self.rows_at(at) == 0,
+    ))]
     pub(crate) fn contributors(&self) -> i64 {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&*self); }
@@ -534,6 +536,8 @@ impl DecimalAccumulator {
             == old(self).rows_at(at) + if at == scale { delta as int } else { 0 },
         out is Ok && final(self).held() > 0 ==> final(self).sum() == old(self).sum() + in_finest(unscaled * delta, scale),
         out is Ok && delta != 0 ==> final(self).extra() <= old(self).room(scale),
+        out is Ok && delta < 0 ==> final(self).extra() <= old(self).extra(),
+        delta != 0 && scale > MAX_DECIMAL_PRECISION ==> out is Err,
     ))]
     pub(crate) fn change_widening(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
         #[cfg(verus_keep_ghost)]

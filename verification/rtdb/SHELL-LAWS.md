@@ -126,7 +126,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 86 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
-| [`error-as-answer`](shells/error-as-answer.json) | 4 | 4 | - | `catalog`, `cell-due`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `store`, `unit-store`, every crate |
+| [`error-as-answer`](shells/error-as-answer.json) | 4 | 4 | - | `catalog`, `cell-due`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `keys`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `s3`, `store`, `unit-store`, every crate |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed` |
 | [`every-place-authority`](shells/every-place-authority.json) | 3 | 0 | - | `adapter-server` |
 | [`exact-before-fence`](shells/exact-before-fence.json) | 3 | 1 | - | `log`, `tx`, `writer` |
@@ -165,7 +165,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`group-commit`](shells/group-commit.json) | 78 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
 | [`head-annex-budget`](shells/head-annex-budget.json) | 3 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `value` |
-| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 37 | 5 | - | `adapter-api`, `catalog`, `database`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 38 | 7 | - | `adapter-api`, `catalog`, `database`, `erase-ledger`, `fold-persisted`, `rust/proto`, `tx`, `typed-memory`, `typed`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
 | [`held-image-erasure`](shells/held-image-erasure.json) | 22 | 0 | - | `catalog`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-memory`, `typed`, `value` |
 | [`history-evidence-requests`](shells/history-evidence-requests.json) | 9 | 0 | - | `adapter-server` |

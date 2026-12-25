@@ -189,6 +189,9 @@ impl LinearSum {
     pub closed spec fn counted(self) -> int { self.contributors as int }
 
     pub closed spec fn whole(self) -> int { self.integer as int }
+
+    /// The state holds its doubles apart, on the heap. It does from the first double on.
+    pub closed spec fn split(self) -> bool { self.fraction is Some }
 }
 
 /// Where every count fits, the sum holds the counts themselves.
@@ -216,6 +219,14 @@ pub(super) proof fn a_state_holds_its_totals(state: LinearSum, tally: Tally)
     same_is_equal(state.contributors as int, tally.contributors, word());
     same_is_equal(state.floats as int, tally.floats, word());
     same_is_equal(state.integer as int, tally.integer, word());
+}
+
+/// Where every total fits, the state counts the rows themselves.
+pub proof fn a_state_counts_its_rows(state: LinearSum, tally: Tally)
+    requires state.stands(tally), tally.fits(),
+    ensures state.counted() == tally.contributors,
+{
+    a_state_holds_its_totals(state, tally);
 }
 
 /// The limbs as a two's complement number.
@@ -749,7 +760,7 @@ pub(super) fn add_limbs<const N: usize>(limbs: &mut [u64; N], more: &[u64; N]) {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LinearSum {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(Tally::none()), !out.split()))]
     pub fn empty() -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { assert(wraps(0, 0, word(), 0)); }
@@ -758,8 +769,10 @@ impl LinearSum {
 
     /// Add an integer contributor with a signed multiplicity.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures forall|tally: Tally| #[trigger] old(self).stands(tally)
-            ==> final(self).stands(tally.plus(Tally::of_integer(value as int, weight as int))),
+        ensures
+            final(self).split() == old(self).split(),
+            forall|tally: Tally| #[trigger] old(self).stands(tally)
+                ==> final(self).stands(tally.plus(Tally::of_integer(value as int, weight as int))),
     ))]
     pub fn add_integer(&mut self, value: i64, weight: i64) {
         #[cfg(verus_keep_ghost)]
@@ -790,10 +803,12 @@ impl LinearSum {
 
     /// Adds the double with these bits as a contributor with a signed multiplicity.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures forall|tally: Tally| #[trigger] old(self).stands(tally)
-            ==> final(self).stands(tally.plus(Tally::of_float(bits, weight as int))),
+        ensures
+            final(self).split(),
+            forall|tally: Tally| #[trigger] old(self).stands(tally)
+                ==> final(self).stands(tally.plus(Tally::of_float(bits, weight as int))),
     ))]
-    pub(crate) fn add_bits(&mut self, bits: u64, weight: i64) {
+    pub fn add_bits(&mut self, bits: u64, weight: i64) {
         let more = weight as i128;
         self.contributors = wrapped(self.contributors, more);
         self.floats = wrapped(self.floats, more);
@@ -877,6 +892,17 @@ impl LinearSum {
     /// The net count of non-null contributors.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.counted()))]
     pub fn contributors(&self) -> i128 { self.contributors }
+
+    /// Heap bytes held beyond the inline state.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out as nat == if self.split() { vstd::layout::size_of::<ExactSum>() } else { 0 },
+    ))]
+    pub fn retained_bytes(&self) -> usize {
+        match &self.fraction {
+            Some(_) => std::mem::size_of::<ExactSum>(),
+            None => 0,
+        }
+    }
 
     /// Whether the integer, floating, NaN and infinity contributor counts
     /// are all non-negative, as every admitted multiset's are. A state that

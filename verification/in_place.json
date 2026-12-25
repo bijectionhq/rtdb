@@ -972,7 +972,8 @@
         "rtdb_value::exact_sum::product::halves": "rust/crates/value/src/exact_sum/product.rs",
         "rtdb_value::exact_sum::product::product": "rust/crates/value/src/exact_sum/product.rs",
         "rtdb_value::unit_digest::held_form::is_tagged": "rust/crates/value/src/unit_digest/held_form.rs",
-        "rtdb_value::unit_digest::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs"
+        "rtdb_value::unit_digest::held_form::is_anchored": "rust/crates/value/src/unit_digest/held_form.rs",
+        "rtdb_value::exact_sum::state::LinearSum::retained_bytes": "rust/crates/value/src/exact_sum/state.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1772,6 +1773,12 @@
           "file": "rust/crates/value/src/unit_digest/held_form.rs",
           "find": "is_tagged(tag, rest)",
           "replace": "is_tagged(tag, unit)"
+        },
+        "the_doubles_of_a_sum_take_no_heap": {
+          "function": "rtdb_value::exact_sum::state::LinearSum::retained_bytes",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "            Some(_) => std::mem::size_of::<ExactSum>(),",
+          "replace": "            Some(_) => 0,"
         }
       }
     },
@@ -3881,7 +3888,16 @@
         "rtdb_typed::workspace::meter::judge": "rust/crates/typed/src/workspace/meter.rs",
         "rtdb_typed::workspace::meter::part": "rust/crates/typed/src/workspace/meter.rs",
         "rtdb_typed::workspace::meter::settled": "rust/crates/typed/src/workspace/meter.rs",
-        "rtdb_typed::workspace::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs"
+        "rtdb_typed::workspace::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs",
+        "rtdb_typed::maintained::bags::foreseen": "rust/crates/typed/src/maintained/bags.rs",
+        "rtdb_typed::maintained::bags::moved": "rust/crates/typed/src/maintained/bags.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::extra_bytes": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::linear": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::room_for": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::settle": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::take_decimal": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::take_double": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::maintained::number_sum::NumberSum::take_integer": "rust/crates/typed/src/maintained/number_sum.rs"
       },
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
@@ -4572,6 +4588,48 @@
           "file": "rust/crates/typed/src/submit/edit_time.rs",
           "find": "        None => ValidTime { from: i64::MIN, to: None },\n    }\n}\n\n#[cfg(test)]",
           "replace": "        None => ValidTime { from: i64::MAX, to: None },\n    }\n}\n\n#[cfg(test)]"
+        },
+        "the_doubles_of_a_sum_take_no_bytes": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::extra_bytes",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "linear.retained_bytes() as u64,",
+          "replace": "0,"
+        },
+        "a_first_double_needs_no_room": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::room_for",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "                Ok(std::mem::size_of::<ExactSum>() as u64)\n",
+          "replace": "                Ok(0)\n"
+        },
+        "a_refused_integer_stays_unseen": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::take_integer",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "        linear.add_integer(number, delta);\n        self.settle(linear)",
+          "replace": "        linear.add_integer(number, delta);\n        let _ = self.settle(linear);\n        Ok(())"
+        },
+        "a_double_comes_whatever_its_copies": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::take_double",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "linear.add_bits(bits, delta);",
+          "replace": "linear.add_bits(bits, 1);"
+        },
+        "an_empty_sum_keeps_its_kind": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::take_decimal",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "if sum.contributors() != 0 { *self = NumberSum::Decimal(sum); }",
+          "replace": "*self = NumberSum::Decimal(sum);"
+        },
+        "a_decimal_sum_starts_anew_for_an_integer": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::linear",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "                *self = NumberSum::Decimal(sum);\n                Err(Refusal::InvalidMeasure)",
+          "replace": "                Err(Refusal::InvalidMeasure)"
+        },
+        "an_empty_sum_stays_a_number": {
+          "function": "rtdb_typed::maintained::number_sum::NumberSum::settle",
+          "file": "rust/crates/typed/src/maintained/number_sum.rs",
+          "find": "if linear.contributors() == 0 { NumberSum::Empty } else { NumberSum::Linear(linear) }",
+          "replace": "NumberSum::Linear(linear)"
         }
       }
     }

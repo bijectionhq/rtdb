@@ -23,7 +23,9 @@
     "proof::bags::consolidate_entry": "rust/crates/typed/src/maintained/bags.rs",
     "proof::laws::two_changes_in_either_order": "verification/verus/counted_bag/laws.rs",
     "proof::laws::an_empty_bag_holds_nothing": "verification/verus/counted_bag/laws.rs",
-    "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/counted_bag/laws.rs"
+    "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/counted_bag/laws.rs",
+    "proof::bags::moved": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::bags::foreseen": "rust/crates/typed/src/maintained/bags.rs"
   },
   "controls": {
     "a_value_that_is_not_there_has_a_copy": {
@@ -159,6 +161,40 @@
           "file": "verification/verus/counted_bag/laws.rs",
           "function": "a_row_that_leaves_leaves_nothing",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_last_copy_leaves_its_entry": {
+      "defect": "The last copy of a value leaves, and its entry is said to stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "        MapMutation::Removed\n",
+          "replace": "        MapMutation::Unchanged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_foreseen_without_its_copies": {
+      "defect": "A change is foreseen as if it moved nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "find": "    let next = counted(had, delta)?;\n    Ok(moved(had, next))\n}\n\n/// Takes copies into the bag of a stored",
+          "replace": "    let next = counted(had, 0)?;\n    Ok(moved(had, next))\n}\n\n/// Takes copies into the bag of a stored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "function": "foreseen",
+          "category": "postcondition not satisfied"
         }
       ]
     }

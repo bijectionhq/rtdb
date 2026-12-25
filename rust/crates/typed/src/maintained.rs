@@ -25,6 +25,8 @@ mod joined_buckets;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod joined_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number_sum;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prior;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
@@ -52,7 +54,7 @@ pub mod vector_top_k;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::exact_sum::{ExactSum, LinearSum, decimal_mean};
+use rtdb_value::exact_sum::decimal_mean;
 
 pub use counts::Refusal;
 pub use join_change::{Join, Side};
@@ -94,9 +96,10 @@ pub use vector_top_k::{
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
-use bags::{MapMutation, adjust, consolidate_entry};
-use counts::{advance, checked_add_u64, checked_mul_u64, next_count};
+use bags::{MapMutation, adjust, consolidate_entry, foreseen};
+use counts::{advance, checked_add_u64, checked_mul_u64, counted, next_count};
 use failed_pairs::FailedPairs;
+use number_sum::{NumberKind, NumberSum};
 use publication::{Move, Standing, Update, changes, staged};
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
@@ -541,27 +544,15 @@ fn live_cell<V>(sum: Exact) -> Result<Cell<V>, Refusal> {
     })
 }
 
-enum NumericSum {
-    Empty,
-    Linear(LinearSum),
-    Decimal(DecimalAccumulator),
-}
-
-enum AverageAccumulator {
-    Empty,
-    Linear(LinearSum),
-    Decimal(DecimalAccumulator),
-}
-
 enum Accumulator<V> {
     Count(i64),
     Distinct(BTreeMap<V, i64>),
-    /// Exact numeric sum: Int64/Float64 via `LinearSum`, or exact widening Decimal.
-    Numeric(NumericSum),
+    /// The exact sum of integers and doubles, or of decimals of any scale.
+    Numeric(NumberSum),
     /// Fixed-scale decimal sum (`Reduction::DecimalSum`).
     Decimal(DecimalAccumulator),
-    /// Average over Int64/Float64 (`LinearSum`) or exact widening Decimal.
-    Average(AverageAccumulator),
+    /// The same sum, shown as its mean.
+    Average(NumberSum),
     Extreme(BTreeMap<V, i64>),
 }
 
@@ -570,9 +561,9 @@ impl<V: Ord + Clone> Accumulator<V> {
         match reduction {
             Reduction::Count => Self::Count(0),
             Reduction::CountDistinct => Self::Distinct(BTreeMap::new()),
-            Reduction::Sum => Self::Numeric(NumericSum::Empty),
+            Reduction::Sum => Self::Numeric(NumberSum::Empty),
             Reduction::DecimalSum(scale) => Self::Decimal(DecimalAccumulator::new(scale)),
-            Reduction::Average => Self::Average(AverageAccumulator::Empty),
+            Reduction::Average => Self::Average(NumberSum::Empty),
             Reduction::Min | Reduction::Max => Self::Extreme(BTreeMap::new()),
         }
     }
@@ -588,92 +579,13 @@ impl<V: Ord + Clone> Accumulator<V> {
                 adjust(values, value, delta).map(Some)
             },
             // Signed intermediate sums stay exact; only a negative multiplicity refuses.
-            (Self::Numeric(sum), Cell::Integer(n)) => {
-                if matches!(sum, NumericSum::Empty) {
-                    *sum = NumericSum::Linear(LinearSum::default());
-                }
-                let NumericSum::Linear(linear) = sum else { return Err(Refusal::InvalidMeasure) };
-                linear.add_integer(n, delta);
-                if !linear.is_multiset() {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                if linear.contributors() == 0 {
-                    *sum = NumericSum::Empty;
-                }
-                Ok(None)
-            },
-            (Self::Numeric(sum), Cell::Float(n)) => {
-                if matches!(sum, NumericSum::Empty) {
-                    *sum = NumericSum::Linear(LinearSum::default());
-                }
-                let NumericSum::Linear(linear) = sum else { return Err(Refusal::InvalidMeasure) };
-                linear.add_float(n.0, delta);
-                if !linear.is_multiset() {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                if linear.contributors() == 0 {
-                    *sum = NumericSum::Empty;
-                }
-                Ok(None)
-            },
-            (Self::Numeric(sum), Cell::Decimal { scale, unscaled }) => {
-                if matches!(sum, NumericSum::Empty) {
-                    if scale > MAX_DECIMAL_PRECISION {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                    *sum = NumericSum::Decimal(DecimalAccumulator::new(scale));
-                }
-                let NumericSum::Decimal(dec) = sum else { return Err(Refusal::InvalidMeasure) };
-                dec.change_widening(scale, unscaled, delta)?;
-                if dec.contributors() == 0 {
-                    *sum = NumericSum::Empty;
-                }
-                Ok(None)
+            (Self::Numeric(sum) | Self::Average(sum), Cell::Integer(number)) => sum.take_integer(number, delta).map(|()| None),
+            (Self::Numeric(sum) | Self::Average(sum), Cell::Float(number)) => sum.take_double(number.0.to_bits(), delta).map(|()| None),
+            (Self::Numeric(sum) | Self::Average(sum), Cell::Decimal { scale, unscaled }) => {
+                sum.take_decimal(scale, unscaled, delta).map(|()| None)
             },
             (Self::Decimal(dec), Cell::Decimal { scale, unscaled }) => {
                 dec.change(scale, unscaled, delta)?;
-                Ok(None)
-            },
-            (Self::Average(avg), Cell::Integer(n)) => {
-                if matches!(avg, AverageAccumulator::Empty) {
-                    *avg = AverageAccumulator::Linear(LinearSum::default());
-                }
-                let AverageAccumulator::Linear(linear) = avg else { return Err(Refusal::InvalidMeasure) };
-                linear.add_integer(n, delta);
-                if !linear.is_multiset() {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                if linear.contributors() == 0 {
-                    *avg = AverageAccumulator::Empty;
-                }
-                Ok(None)
-            },
-            (Self::Average(avg), Cell::Float(n)) => {
-                if matches!(avg, AverageAccumulator::Empty) {
-                    *avg = AverageAccumulator::Linear(LinearSum::default());
-                }
-                let AverageAccumulator::Linear(linear) = avg else { return Err(Refusal::InvalidMeasure) };
-                linear.add_float(n.0, delta);
-                if !linear.is_multiset() {
-                    return Err(Refusal::InvalidMultiplicity);
-                }
-                if linear.contributors() == 0 {
-                    *avg = AverageAccumulator::Empty;
-                }
-                Ok(None)
-            },
-            (Self::Average(avg), Cell::Decimal { scale, unscaled }) => {
-                if matches!(avg, AverageAccumulator::Empty) {
-                    if scale > MAX_DECIMAL_PRECISION {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                    *avg = AverageAccumulator::Decimal(DecimalAccumulator::new(scale));
-                }
-                let AverageAccumulator::Decimal(dec) = avg else { return Err(Refusal::InvalidMeasure) };
-                dec.change_widening(scale, unscaled, delta)?;
-                if dec.contributors() == 0 {
-                    *avg = AverageAccumulator::Empty;
-                }
                 Ok(None)
             },
             (Self::Extreme(values), Cell::Ordered(value)) => {
@@ -699,12 +611,12 @@ impl<V: Ord + Clone> Accumulator<V> {
             },
             // The read subsystem's narrowing point, with the maintained
             // presentation: seed, replay and a fresh read agree in any order.
-            Self::Numeric(NumericSum::Empty) => Ok(Cell::Null),
-            Self::Numeric(NumericSum::Linear(sum)) => live_cell(crate::query::exact_sum(sum.total())),
-            Self::Numeric(NumericSum::Decimal(dec)) | Self::Decimal(dec) => dec.answer(),
-            Self::Average(AverageAccumulator::Empty) => Ok(Cell::Null),
-            Self::Average(AverageAccumulator::Linear(sum)) => live_cell(exact_mean(sum.average())),
-            Self::Average(AverageAccumulator::Decimal(dec)) => dec.average(),
+            Self::Numeric(NumberSum::Empty) => Ok(Cell::Null),
+            Self::Numeric(NumberSum::Linear(sum)) => live_cell(crate::query::exact_sum(sum.total())),
+            Self::Numeric(NumberSum::Decimal(dec)) | Self::Decimal(dec) => dec.answer(),
+            Self::Average(NumberSum::Empty) => Ok(Cell::Null),
+            Self::Average(NumberSum::Linear(sum)) => live_cell(exact_mean(sum.average())),
+            Self::Average(NumberSum::Decimal(dec)) => dec.average(),
         }
     }
 
@@ -725,16 +637,9 @@ impl<V: Ord + Clone> Accumulator<V> {
 
     fn checked_heap_bytes(&self, value_bytes: &impl Fn(&V) -> Result<u64, Refusal>) -> Result<u64, Refusal> {
         match self {
-            Self::Count(_)
-            | Self::Numeric(NumericSum::Empty)
-            | Self::Average(AverageAccumulator::Empty) => Ok(0),
-            Self::Numeric(NumericSum::Decimal(dec))
-            | Self::Decimal(dec)
-            | Self::Average(AverageAccumulator::Decimal(dec)) => Ok(dec.extra_bytes()),
-            Self::Numeric(NumericSum::Linear(sum))
-            | Self::Average(AverageAccumulator::Linear(sum)) => {
-                u64::try_from(sum.retained_bytes()).map_err(|_| Refusal::Overflow)
-            },
+            Self::Count(_) => Ok(0),
+            Self::Decimal(dec) => Ok(dec.extra_bytes()),
+            Self::Numeric(sum) | Self::Average(sum) => Ok(sum.extra_bytes()),
             Self::Distinct(values) | Self::Extreme(values) => {
                 let mut bytes = 0u64;
                 for v in values.keys() {
@@ -915,10 +820,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 
         let existing = self.groups.get(&key);
         let cur_rows = existing.map_or(0, |g| g.rows);
-        let next_rows = cur_rows.checked_add(delta).ok_or(Refusal::Overflow)?;
-        if next_rows < 0 {
-            return Err(Refusal::InvalidMultiplicity);
-        }
+        counted(cur_rows, delta)?;
 
         let mut added_distinct: usize = 0;
         let mut added_bytes: u64 = 0;
@@ -935,8 +837,8 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             added_bytes = checked_add_u64(added_bytes, group_shell)?;
         }
 
-        let exact_sum_size = u64::try_from(std::mem::size_of::<ExactSum>())
-            .map_err(|_| Refusal::MemoryBound)?;
+        // What a group without a row holds.
+        let (no_numbers, no_values) = (NumberSum::Empty, BTreeMap::new());
 
         for (idx, (&reduction, value)) in self.reductions.iter().zip(values).enumerate() {
             if matches!(value, Cell::Null) {
@@ -945,141 +847,50 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             let acc = existing.map(|g| g.measures.get(idx).ok_or(Refusal::InvalidMeasure)).transpose()?;
             match (reduction, value) {
                 (Reduction::Count, _) => {
-                    let cur = match acc {
-                        Some(Accumulator::Count(c)) => *c,
+                    let count = match acc {
+                        Some(Accumulator::Count(count)) => *count,
                         None => 0,
                         _ => return Err(Refusal::InvalidMeasure),
                     };
-                    let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
-                    if next < 0 {
-                        return Err(Refusal::InvalidMultiplicity);
-                    }
+                    counted(count, delta)?;
                 },
-                (Reduction::CountDistinct, Cell::Ordered(v)) => {
-                    let existing_entry = match acc {
-                        Some(Accumulator::Distinct(map)) => map.get_key_value(v),
-                        None => None,
+                (Reduction::CountDistinct | Reduction::Min | Reduction::Max, Cell::Ordered(v)) => {
+                    let distinct = matches!(reduction, Reduction::CountDistinct);
+                    let held = match acc {
+                        Some(Accumulator::Distinct(held)) if distinct => held,
+                        Some(Accumulator::Extreme(held)) if !distinct => held,
+                        None => &no_values,
                         _ => return Err(Refusal::InvalidMeasure),
                     };
-                    match existing_entry {
-                        Some((_, &cur)) => {
-                            let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
-                            if next < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
-                        },
-                        None => {
-                            if delta < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
+                    if matches!(foreseen(held, v, delta)?, MapMutation::Inserted) {
+                        if distinct {
                             added_distinct = added_distinct.checked_add(1).ok_or(Refusal::DistinctBound)?;
-                            if let Some((_, _, _, ref vb)) = budget {
-                                added_bytes = checked_add_u64(added_bytes, checked_add_u64(72, vb(v)?)?)?;
-                            }
-                        },
+                        }
+                        if let Some((_, _, _, ref vb)) = budget {
+                            added_bytes = checked_add_u64(added_bytes, checked_add_u64(72, vb(v)?)?)?;
+                        }
                     }
                 },
-                (Reduction::Min | Reduction::Max, Cell::Ordered(v)) => {
-                    let existing_entry = match acc {
-                        Some(Accumulator::Extreme(map)) => map.get_key_value(v),
-                        None => None,
+                (Reduction::Sum | Reduction::Average, Cell::Integer(_) | Cell::Float(_) | Cell::Decimal { .. }) => {
+                    let kind = match value {
+                        Cell::Integer(_) => NumberKind::Integer,
+                        Cell::Float(_) => NumberKind::Double,
+                        Cell::Decimal { scale, .. } => NumberKind::Decimal(*scale),
+                        Cell::Null | Cell::Ordered(_) => return Err(Refusal::InvalidMeasure),
+                    };
+                    let held = match acc {
+                        Some(Accumulator::Numeric(held) | Accumulator::Average(held)) => held,
+                        None => &no_numbers,
                         _ => return Err(Refusal::InvalidMeasure),
                     };
-                    match existing_entry {
-                        Some((_, &cur)) => {
-                            let next = cur.checked_add(delta).ok_or(Refusal::Overflow)?;
-                            if next < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
-                        },
-                        None => {
-                            if delta < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
-                            if let Some((_, _, _, ref vb)) = budget {
-                                added_bytes = checked_add_u64(added_bytes, checked_add_u64(72, vb(v)?)?)?;
-                            }
-                        },
-                    }
-                },
-                (Reduction::Sum, Cell::Integer(_)) => {
-                    if matches!(acc, Some(Accumulator::Numeric(NumericSum::Decimal(_)))) {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                },
-                (Reduction::Sum, Cell::Float(_)) => match acc {
-                    Some(Accumulator::Numeric(NumericSum::Decimal(_))) => return Err(Refusal::InvalidMeasure),
-                    Some(Accumulator::Numeric(NumericSum::Linear(linear))) if linear.retained_bytes() > 0 => {},
-                    _ => {
-                        if delta < 0 {
-                            return Err(Refusal::InvalidMultiplicity);
-                        }
-                        if budget.is_some() {
-                            added_bytes = checked_add_u64(added_bytes, exact_sum_size)?;
-                        }
-                    },
-                },
-                (Reduction::Sum, Cell::Decimal { scale, .. }) => {
-                    if *scale > MAX_DECIMAL_PRECISION {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                    match acc {
-                        Some(Accumulator::Numeric(NumericSum::Linear(_))) => return Err(Refusal::InvalidMeasure),
-                        Some(Accumulator::Numeric(NumericSum::Decimal(dec))) => {
-                            if budget.is_some() && delta > 0 {
-                                added_bytes = checked_add_u64(added_bytes, dec.growth(*scale))?;
-                            }
-                        },
-                        _ => {
-                            if delta < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
-                        },
+                    let room = held.room_for(kind, delta)?;
+                    if budget.is_some() {
+                        added_bytes = checked_add_u64(added_bytes, room)?;
                     }
                 },
                 (Reduction::DecimalSum(fixed_scale), Cell::Decimal { scale, .. }) => {
                     if *scale > fixed_scale || fixed_scale > MAX_DECIMAL_PRECISION {
                         return Err(Refusal::InvalidMeasure);
-                    }
-                },
-                (Reduction::Average, Cell::Integer(_)) => {
-                    if matches!(acc, Some(Accumulator::Average(AverageAccumulator::Decimal(_)))) {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                },
-                (Reduction::Average, Cell::Float(_)) => match acc {
-                    Some(Accumulator::Average(AverageAccumulator::Decimal(_))) => {
-                        return Err(Refusal::InvalidMeasure);
-                    },
-                    Some(Accumulator::Average(AverageAccumulator::Linear(linear)))
-                        if linear.retained_bytes() > 0 => {},
-                    _ => {
-                        if delta < 0 {
-                            return Err(Refusal::InvalidMultiplicity);
-                        }
-                        if budget.is_some() {
-                            added_bytes = checked_add_u64(added_bytes, exact_sum_size)?;
-                        }
-                    },
-                },
-                (Reduction::Average, Cell::Decimal { scale, .. }) => {
-                    if *scale > MAX_DECIMAL_PRECISION {
-                        return Err(Refusal::InvalidMeasure);
-                    }
-                    match acc {
-                        Some(Accumulator::Average(AverageAccumulator::Linear(_))) => {
-                            return Err(Refusal::InvalidMeasure);
-                        },
-                        Some(Accumulator::Average(AverageAccumulator::Decimal(dec))) => {
-                            if budget.is_some() && delta > 0 {
-                                added_bytes = checked_add_u64(added_bytes, dec.growth(*scale))?;
-                            }
-                        },
-                        _ => {
-                            if delta < 0 {
-                                return Err(Refusal::InvalidMultiplicity);
-                            }
-                        },
                     }
                 },
                 _ => return Err(Refusal::InvalidMeasure),
@@ -1339,18 +1150,9 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             for state in &group.measures {
                 bytes = bytes.saturating_add(std::mem::size_of_val(state) as u64);
                 match state {
-                    Accumulator::Count(_)
-                    | Accumulator::Numeric(NumericSum::Empty)
-                    | Accumulator::Average(AverageAccumulator::Empty) => {},
-                    Accumulator::Numeric(NumericSum::Decimal(dec))
-                    | Accumulator::Decimal(dec)
-                    | Accumulator::Average(AverageAccumulator::Decimal(dec)) => {
-                        bytes = bytes.saturating_add(dec.extra_bytes());
-                    },
-                    Accumulator::Numeric(NumericSum::Linear(sum))
-                    | Accumulator::Average(AverageAccumulator::Linear(sum)) => {
-                        bytes = bytes.saturating_add(sum.retained_bytes() as u64);
-                    },
+                    Accumulator::Count(_) => {},
+                    Accumulator::Decimal(dec) => bytes = bytes.saturating_add(dec.extra_bytes()),
+                    Accumulator::Numeric(sum) | Accumulator::Average(sum) => bytes = bytes.saturating_add(sum.extra_bytes()),
                     Accumulator::Distinct(values) | Accumulator::Extreme(values) => {
                         for v in values.keys() {
                             bytes = bytes.saturating_add(72).saturating_add(value_bytes(v));

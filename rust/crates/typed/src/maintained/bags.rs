@@ -219,6 +219,38 @@ fn settle<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, count: i64) {
     let _ = had;
 }
 
+/// What the entry of a value does where its copies go from `had` to `next`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Inserted == (had == 0 && next != 0), out is Removed == (had != 0 && next == 0),
+))]
+fn moved(had: i64, next: i64) -> MapMutation {
+    if had == 0 {
+        if next == 0 { MapMutation::Unchanged } else { MapMutation::Inserted }
+    } else if next == 0 {
+        MapMutation::Removed
+    } else {
+        MapMutation::Unchanged
+    }
+}
+
+/// What [`adjust`] would answer. The bag stays as it is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        stands(bag) && all_held(bag@) ==> {
+            let had = copies(bag@, *value);
+            &&& out is Ok == (0 <= had + delta <= i64::MAX)
+            &&& out == Ok::<MapMutation, Refusal>(MapMutation::Inserted) <==> had == 0 && 0 < delta
+            &&& out == Ok::<MapMutation, Refusal>(MapMutation::Removed) <==> had > 0 && had + delta == 0
+        },
+))]
+pub(super) fn foreseen<T: Ord>(bag: &BTreeMap<T, i64>, value: &T, delta: i64) -> Result<MapMutation, Refusal> {
+    let had = held(bag, value);
+    #[cfg(verus_keep_ghost)]
+    proof! { if stands(bag) && all_held(bag@) { nothing_is_held_below_zero(bag, *value); } }
+    let next = counted(had, delta)?;
+    Ok(moved(had, next))
+}
+
 /// Takes copies into the bag of a stored relation. A row leaves no more often than it came, and a refused change leaves the bag
 /// as it is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -244,13 +276,7 @@ pub(super) fn adjust<T: Ord>(bag: &mut BTreeMap<T, i64>, value: T, delta: i64) -
     settle(bag, value, next);
     #[cfg(verus_keep_ghost)]
     proof! { if stands(&start) { the_change_is_added(&start, &*bag, value, had, delta, next); } }
-    Ok(if had == 0 {
-        if next == 0 { MapMutation::Unchanged } else { MapMutation::Inserted }
-    } else if next == 0 {
-        MapMutation::Removed
-    } else {
-        MapMutation::Unchanged
-    })
+    Ok(moved(had, next))
 }
 
 /// Takes copies into the bag of a change, where a row may leave before it comes.
