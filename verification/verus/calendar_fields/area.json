@@ -1,0 +1,138 @@
+{
+  "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. Read, not proved: which function a field name calls, the ISO week, and the number of a weekday and of a day in its year.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/temporal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::calendar_fields::age_of": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::decade_of": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::quarter_of": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::quarter_start": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::clock_of": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs"
+  },
+  "controls": {
+    "the_year_2000_opens_a_century": {
+      "defect": "The year 2000 lies in the 21st century.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "if year > 0 { year as i64 - 1 }",
+          "replace": "if year > 0 { year as i64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "age_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "there_is_a_century_zero": {
+      "defect": "1 BC lies in the century 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "if year > 0 { number } else { -number }",
+          "replace": "if year > 0 { number } else { 1 - number }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "age_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decade_before_year_zero_is_one_too_high": {
+      "defect": "The year -5 lies in the decade 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "as i64 - 214_748_365",
+          "replace": "as i64 - 214_748_364"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "decade_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "march_opens_a_quarter": {
+      "defect": "March lies in the second quarter.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "{ (month - 1) / 3 + 1 }",
+          "replace": "{ month / 3 + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "quarter_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarter_starts_a_month_late": {
+      "defect": "The second quarter starts in May.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "{ 3 * (quarter_of(month) - 1) + 1 }",
+          "replace": "{ 3 * (quarter_of(month) - 1) + 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "quarter_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_minutes_run_past_the_hour": {
+      "defect": "13:05 has 785 minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "minute: second_of_day / 60 % 60,",
+          "replace": "minute: second_of_day / 60,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "clock_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_minutes_lose_the_sign": {
+      "defect": "The offset -03:30 has the minutes 30.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "(-hours, -minutes)",
+          "replace": "(-hours, minutes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "offset_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

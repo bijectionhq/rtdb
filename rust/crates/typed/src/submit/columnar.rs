@@ -615,7 +615,7 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
 }
 
 /// Any zone names the same instant. A time without one would have to be taken for UTC, which it does not say.
-const NO_INSTANT: &str = "a typed time is a timestamp in microseconds with a time zone, such as UTC";
+const NO_INSTANT: &str = "a typed time needs an instant: send Timestamp(Microsecond, \"UTC\"), not another unit or a timestamp without a time zone";
 
 /// Maps an Arrow [`Field`] to its RTDB [`ColumnType`].
 pub fn column_type_from_field(field: &Field) -> Result<ColumnType, &'static str> {

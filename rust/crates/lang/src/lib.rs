@@ -20,6 +20,7 @@ pub mod aggregate;
 mod aggregate_absence;
 mod arrow_kernel;
 mod bits;
+mod calendar_fields;
 pub mod cast;
 mod cast_table;
 mod integer_result;

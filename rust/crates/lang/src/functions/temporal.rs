@@ -15,6 +15,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
+use crate::calendar_fields::{Clock, age_of, clock_of, decade_of, offset_parts, quarter_of, quarter_start};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::errors::overflow;
@@ -210,15 +211,12 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     };
     let (local, offset_secs) = to_civil_datetime(source, zone)?;
     let (year, month, day) = local.date().ymd();
-    let sec_of_day = local.second_of_day();
-    let hour = sec_of_day / 3600;
-    let minute = (sec_of_day / 60) % 60;
-    let second = sec_of_day % 60;
+    let Clock { hour, minute, second } = clock_of(local.second_of_day());
     let nano = local.nano();
 
     let out: i64 = match field_name.to_ascii_lowercase().as_str() {
         "year" => i64::from(year),
-        "quarter" => i64::from((month - 1) / 3 + 1),
+        "quarter" => i64::from(quarter_of(month)),
         "month" => i64::from(month),
         "day" => i64::from(day),
         "hour" => i64::from(hour),
@@ -234,9 +232,9 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         "doy" => i64::from(local.date().day_of_year()),
         "isodow" => i64::from(local.date().iso_day_of_week()),
         "dow" => i64::from(local.date().iso_day_of_week() % 7),
-        "decade" => i64::from(year.div_euclid(10)),
-        "century" => i64::from(if year > 0 { (year - 1) / 100 + 1 } else { year / 100 - 1 }),
-        "millennium" => i64::from(if year > 0 { (year - 1) / 1000 + 1 } else { year / 1000 - 1 }),
+        "decade" => decade_of(year),
+        "century" => age_of(year, 100),
+        "millennium" => age_of(year, 1000),
         "epoch" => {
             if let Some(off) = offset_secs {
                 local.epoch_second() - i64::from(off)
@@ -245,29 +243,35 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             }
         }
         "timezone" => i64::from(offset_secs.unwrap_or(0)),
-        "timezone_hour" => i64::from(offset_secs.unwrap_or(0) / 3600),
-        "timezone_minute" => i64::from((offset_secs.unwrap_or(0) % 3600) / 60),
+        "timezone_hour" => offset_parts(offset_secs.unwrap_or(0)).0,
+        "timezone_minute" => offset_parts(offset_secs.unwrap_or(0)).1,
         other => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported EXTRACT field: {other}"))),
     };
     Ok(Value::I64(out))
 }
 
-fn truncate_interval(value: &Value, precision: &str) -> Option<Result<Value>> {
+/// A 32-bit field of an interval, cut toward zero to a multiple of `step`.
+fn cut_field(value: i32, step: i64) -> Result<i32> {
+    cut_tick(i64::from(value), step, Cut::TowardZero).and_then(|value| i32::try_from(value).ok()).ok_or_else(overflow)
+}
+
+/// Each field is cut toward zero, as XTDB cuts it. The fields below the unit become zero.
+fn truncate_interval(value: &Value, precision: &str) -> Result<Option<Value>> {
     let (mut months, mut days, mut clock, ticks_per_millisecond) = match value {
         Value::IntervalYearMonth(months) => (*months, 0, 0, 1_000_000),
         Value::IntervalDayTime { days, milliseconds } => (0, *days, i64::from(*milliseconds), 1),
         Value::IntervalMonthDayMicro { months, days, nanoseconds }
         | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, *nanoseconds, 1_000_000),
-        _ => return None,
+        _ => return Ok(None),
     };
     match precision {
         "millennium" | "century" | "decade" | "year" | "quarter" | "month" => {
             let quantum = match precision { "millennium" => 12_000, "century" => 1_200, "decade" => 120, "year" => 12, "quarter" => 3, _ => 1 };
-            months = months / quantum * quantum;
+            months = cut_field(months, quantum)?;
             days = 0;
             clock = 0;
         }
-        "week" => { days = days / 7 * 7; clock = 0; }
+        "week" => { days = cut_field(days, 7)?; clock = 0; }
         "day" => clock = 0,
         _ => {
             let millis = match precision {
@@ -276,13 +280,13 @@ fn truncate_interval(value: &Value, precision: &str) -> Option<Result<Value>> {
                 "second" => 1_000,
                 "millisecond" | "milliseconds" => 1,
                 "microsecond" | "microseconds" => 0,
-                _ => return Some(Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}")))),
+                _ => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}"))),
             };
             let quantum = if millis == 0 { (ticks_per_millisecond / 1_000).max(1) } else { millis * ticks_per_millisecond };
-            clock = clock / quantum * quantum;
+            clock = cut_tick(clock, quantum, Cut::TowardZero).ok_or_else(overflow)?;
         }
     }
-    Some(Ok(match value {
+    Ok(Some(match value {
         Value::IntervalYearMonth(_) => Value::IntervalYearMonth(months),
         Value::IntervalDayTime { .. } => Value::IntervalDayTime { days, milliseconds: clock as i32 },
         Value::IntervalMonthDayMicro { .. } => Value::IntervalMonthDayMicro { months, days, nanoseconds: clock },
@@ -298,7 +302,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(time_err("DATE_TRUNC expects (text, temporal[, timezone])"));
     };
     let precision = precision.to_ascii_lowercase();
-    if let Some(result) = truncate_interval(source, &precision) { return result; }
+    if let Some(result) = truncate_interval(source, &precision)? { return Ok(result); }
     if let Value::Timestamp { value, unit, timezone, .. } = source {
         let fraction = match precision.as_str() {
             "millisecond" | "milliseconds" => Some(1_000),
@@ -321,14 +325,14 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     };
     let (local, _) = to_civil_datetime(source, zone)?;
     let (year, month, _) = local.date().ymd();
-    let sec_of_day = local.second_of_day();
-    let hour = sec_of_day / 3600;
-    let minute = (sec_of_day / 60) % 60;
-    let second = sec_of_day % 60;
+    let within_day = |nanos: i64| {
+        let cut = cut_tick(local.nano_of_day() as i64, nanos, Cut::Before).ok_or_else(overflow)?;
+        CivilDateTime::new(local.date(), cut as u64)
+    };
 
     let truncated = match precision.as_str() {
         "year" => CivilDateTime::midnight(CivilDate::from_ymd(year, 1, 1)?),
-        "quarter" => CivilDateTime::midnight(CivilDate::from_ymd(year, ((month - 1) / 3) * 3 + 1, 1)?),
+        "quarter" => CivilDateTime::midnight(CivilDate::from_ymd(year, quarter_start(month), 1)?),
         "month" => CivilDateTime::midnight(CivilDate::from_ymd(year, month, 1)?),
         "week" => {
             let back = i64::from(local.date().iso_day_of_week() - 1);
@@ -338,17 +342,12 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             CivilDateTime::midnight(local.date().plus_days(-back)?)
         }
         "day" => CivilDateTime::midnight(local.date()),
-        "hour" => CivilDateTime::new(local.date(), u64::from(hour) * 3_600_000_000_000)?,
-        "minute" => CivilDateTime::new(local.date(), u64::from(hour * 3600 + minute * 60) * 1_000_000_000)?,
-        "second" => CivilDateTime::new(local.date(), u64::from(hour * 3600 + minute * 60 + second) * 1_000_000_000)?,
-        "millisecond" | "milliseconds" => {
-            let ms_nanos = (local.nano_of_day() / 1_000_000) * 1_000_000;
-            CivilDateTime::new(local.date(), ms_nanos)?
-        }
-        "microsecond" | "microseconds" => {
-            let us_nanos = (local.nano_of_day() / 1_000) * 1_000;
-            CivilDateTime::new(local.date(), us_nanos)?
-        }
+        "hour" => within_day(3_600_000_000_000)?,
+        "minute" => within_day(60_000_000_000)?,
+        "second" => within_day(1_000_000_000)?,
+        "millisecond" | "milliseconds" => within_day(1_000_000)?,
+        "microsecond" | "microseconds" => within_day(1_000)?,
+        // XTDB lists MILLENNIUM, CENTURY and DECADE too, and cuts 2026 to the century 2000 where PostgreSQL gives 2001.
         other => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {other}"))),
     };
 

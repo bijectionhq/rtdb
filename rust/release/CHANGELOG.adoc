@@ -1110,6 +1110,8 @@ Three things in an Arrow batch of a client were taken for something that they ar
 * A timestamp without a time zone in a typed table, also in a list or a struct and in `_valid_from`, `_valid_to` and `_expires`. It was taken for an instant of UTC. Send microseconds with the zone UTC. Any other zone names the same instant and is taken.
 * A timestamp of such a union without a time zone under the name of one with a zone. It was taken for an instant.
 
+A row that was written from such a batch holds the wrong value, and nothing in it tells so. Write it anew from its source.
+
 === A set holds no member twice
 
 An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.

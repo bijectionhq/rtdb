@@ -13132,6 +13132,12 @@ verification/verus/interval_fields/area.json	-	verus	keep	r-w4-query	An interval
 verification/verus/interval_fields/area.json	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 verification/verus/interval_fields/proof.rs	-	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 verification/verus/interval_fields/proof.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
+rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+rust/crates/lang/src/functions/temporal.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+verification/verus/calendar_fields/area.json	-	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+verification/verus/calendar_fields/area.json	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+verification/verus/calendar_fields/proof.rs	-	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+verification/verus/calendar_fields/proof.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 rust/crates/query-operators/src/frame_fill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 rust/crates/query-operators/src/hash_spill.rs	frame_fill	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
 verification/verus/frame_fill/area.json	-	verus	keep	r-w4-query	FRAME-FILL-1: a hash spill keeps what it holds within its limit, and its writes end (frame_fill)	design	active
