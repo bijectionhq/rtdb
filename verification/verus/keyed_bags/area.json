@@ -133,6 +133,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_rows_have_no_order": {
+      "defect": "A side is begun over rows whose order nobody showed to be lawful.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_bags/laws.rs",
+          "find": "    requires obeys_cmp::<K>(), obeys_cmp::<R>(),\n    ensures sound(&out)",
+          "replace": "    requires obeys_cmp::<K>(),\n    ensures sound(&out)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_bags/laws.rs",
+          "function": "a_side_begins_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_is_not_promised": {
+      "defect": "The contract does not say whether the row was there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "                &&& delta != 0 ==> taken.row == (had > 0, had + delta > 0)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_bags/laws.rs",
+          "function": "a_change_tells_of_its_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

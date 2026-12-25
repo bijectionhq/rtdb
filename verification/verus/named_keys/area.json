@@ -376,6 +376,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_limit_of_an_ordered_type_is_not_promised": {
+      "defect": "The contract of the tighter limit is silent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tighter_limit.rs",
+          "find": "ensures T::obeys_cmp_spec() ==> out == tighter(left, right)",
+          "replace": "ensures true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "the_earlier_of_two_caps_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lookup_by_node_is_not_promised": {
+      "defect": "The contract of the lookup is silent, as it was for a node id without a specified equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
+          "find": "ensures N::obeys_eq_spec() ==> looks_up_node(",
+          "replace": "ensures !N::obeys_eq_spec() ==> looks_up_node("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "a_member_is_found_by_its_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
