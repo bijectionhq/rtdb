@@ -82,6 +82,7 @@ pub mod patch;
 pub mod effect;
 pub mod materialized;
 pub mod mark;
+mod mark_pairs;
 pub mod join_key;
 mod join_sides;
 mod run_starts;

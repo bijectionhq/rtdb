@@ -4856,6 +4856,12 @@ verification/verus/rule_shapes/area.json	-	verus	keep	r-w4-query	A rule builds t
 verification/verus/rule_shapes/area.json	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 verification/verus/rule_shapes/proof.rs	-	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 verification/verus/rule_shapes/proof.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
+rust/crates/query-operators/src/mark_pairs.rs	mark_pairs	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
+rust/crates/query-operators/src/mark.rs	mark_pairs	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
+verification/verus/mark_pairs/area.json	-	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
+verification/verus/mark_pairs/area.json	mark_pairs	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
+verification/verus/mark_pairs/proof.rs	-	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
+verification/verus/mark_pairs/proof.rs	mark_pairs	verus	keep	r-w4-query	A mark that finds its candidates by the hash of a key is the mark that compares every pair (mark_pairs).	design	active
 rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/rules/decorrelate.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/relation.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active

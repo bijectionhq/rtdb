@@ -580,25 +580,7 @@ impl Spec {
     }
 
     fn build_general_index(&self, batches: &[ColumnBatch], rows: usize) -> Result<HashIndex> {
-        let context = self.work.as_ref();
-        let _hashes = context.memory().reserve(rows.checked_mul(std::mem::size_of::<u32>()).ok_or_else(size_error)?)?;
-        let mut hashes = Vec::with_capacity(rows);
-        for batch in batches {
-            if batch.len == 0 { continue; }
-            if !self.build_keys.is_empty()
-                && let Some(keys) = KeyColumns::projection(batch, &self.build_keys).bind_typed(context)? {
-                let start = hashes.len();
-                hashes.resize(start.checked_add(batch.len).ok_or_else(size_error)?, 0);
-                let page = hashes.get_mut(start..).ok_or_else(|| crate::broken("A build page has no hashes"))?;
-                keys.hash_into(page, context, self.hash)?;
-            } else {
-                for row in 0..batch.len {
-                    context.check_cancelled_at(row)?;
-                    hashes.push(crate::join_key::hash_join_row(batch, row, &self.build_keys, self.shape[0], self.hash, context)?);
-                }
-            }
-        }
-        HashIndex::new(&hashes, context.memory())
+        crate::join_key::index_rows(batches, rows, &self.build_keys, self.shape[0], self.hash, self.work.as_ref())
     }
 
     fn direct_anti_equality(&self) -> bool {

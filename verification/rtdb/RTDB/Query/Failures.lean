@@ -189,7 +189,26 @@ theorem a_split_list_is_the_written_one (table : Option Truth → Bool) : ∀ cs
       rw [kept, left]
       exact (either_left_comm _ _ _).trans (congrArg (either c) ih)
 
-/-- Where no comparison fails, the list is the mark of its table. -/
+/-- A mark that asks only the pairs that `met` keeps is the mark of all pairs, where each other pair is false (Rust
+`mark::SharedBatchMark`, which finds the pairs by the hash of a key; Verus `mark_pairs`). -/
+theorem a_hashed_mark_is_the_mark {β : Type} (met : β → Bool) (pair : β → Option Truth)
+    (left : ∀ b, met b = false → pair b = some (some false)) : ∀ rows : List β,
+    anyOf ((rows.filter met).map pair) = anyOf (rows.map pair)
+  | [] => rfl
+  | b :: rest => by
+    have ih := a_hashed_mark_is_the_mark met pair left rest
+    cases h : met b with
+    | true =>
+      have kept : (b :: rest).filter met = b :: rest.filter met := List.filter_cons_of_pos h
+      rw [kept]
+      exact congrArg (either (pair b)) ih
+    | false =>
+      have dropped : (b :: rest).filter met = rest.filter met := List.filter_cons_of_neg (by simp [h])
+      rw [dropped, ih]
+      show anyOf (rest.map pair) = either (pair b) (anyOf (rest.map pair))
+      rw [left b h]
+      rcases anyOf (rest.map pair) with _ | (_ | (_ | _)) <;> rfl
+
 theorem a_table_that_cannot_fail_is_its_mark {α β : Type} (on : α → β → Truth) (a : α) : ∀ rows : List β,
     anyOf (rows.map fun b => some (on a b)) = some (markOf on a rows)
   | [] => rfl
@@ -200,6 +219,12 @@ theorem a_table_that_cannot_fail_is_its_mark {α β : Type} (on : α → β → 
 
 /-- A table that holds a failing candidate fails beside a match, where the list written out is true. -/
 theorem a_failing_candidate_leaves_the_table : anyOf [some (some true), none] = some (some true) := rfl
+
+/-- Planted error: a pair whose comparison is unknown is left out, because its key is NULL. -/
+theorem an_unknown_pair_counts : anyOf [some none] ≠ anyOf [] := by decide
+
+/-- Planted error: a pair that fails is left out. -/
+theorem a_failing_pair_counts : anyOf [none] ≠ anyOf [] := by decide
 
 /-- `b` is tested only where `a` admits the row (Rust `can_fail::tested_in_order`). -/
 def andThen (a b : Option Truth) : Option Truth := a.bind fun s =>
@@ -216,6 +241,13 @@ def every : Option Truth → Option Truth → Option Truth
   | none, some (some true) => none
   | none, some _ => some (some false)
   | none, none => none
+
+/-- A pair is false where an equality of the condition that cannot fail is not true, whatever the other conjuncts and the
+comparison give, a failure included. So a key may leave it out (`a_hashed_mark_is_the_mark`). -/
+theorem a_pair_without_its_key_is_false (key : Truth) (rest comparison : Option Truth) (h : admits key = false) :
+    andThen (every (some key) rest) comparison = some (some false) := by
+  rcases key with _ | (_ | _) <;> rcases rest with _ | (_ | (_ | _)) <;>
+    first | rfl | exact absurd h (by decide)
 
 theorem every_comm (a b : Option Truth) : every a b = every b a := by
   rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl

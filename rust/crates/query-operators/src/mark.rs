@@ -8,7 +8,7 @@ use rtdb_columnar::{
     distinct_charges, gather::{SelectionCustody, project_columns},
     poll_nested_batch, size_error,
 };
-use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
+use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter, UnaryOp};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType},
@@ -17,7 +17,10 @@ use rtdb_value::{
 };
 
 use crate::hash_split::{Step, Walk};
+use crate::join_key::{JoinLayout, KeyedBatches, hash_join_row, index_rows};
 use crate::join_sides::BuildKeys;
+use crate::join_storage::HashIndex;
+use crate::mark_pairs::{Place, leaves_out};
 use crate::{
     batch_join::{JoinWork, ProbeInput},
     expression_execution::ExpressionExecution,
@@ -384,6 +387,31 @@ pub fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Opti
     (probe < probe_width && build >= probe_width).then(|| (probe, build - probe_width))
 }
 
+/// What a pair adds to the mark: `comparison` where `condition` is true, and false elsewhere. The condition is asked as the
+/// WHERE that it was, so a conjunct that is false or unknown lets the failure of another one go.
+pub fn marked_pair(condition: &Option<Expr>, comparison: &Expr) -> Expr {
+    let Some(condition) = condition else { return comparison.clone() };
+    Expr::Case {
+        branches: vec![(Expr::unary(UnaryOp::IsTrue, condition.clone()), comparison.clone())],
+        otherwise: Box::new(Expr::Literal(Value::Bool(false))),
+    }
+}
+
+/// The equalities of a mark that hashing may ask first: a pair for which one of them is not true is false.
+pub fn hashed_equalities(condition: &Option<Expr>, comparison: &Expr) -> Option<Expr> {
+    let mut pending: Vec<_> = condition.iter().map(|condition| (Place::Condition, condition)).chain([(Place::Comparison, comparison)]).collect();
+    let mut equalities = Vec::new();
+    while let Some((place, expression)) = pending.pop() {
+        match expression {
+            Expr::Binary { op: BinaryOp::And, left, right } => pending.extend([(place, right.as_ref()), (place, left.as_ref())]),
+            Expr::Binary { op: BinaryOp::Eq, .. } if !expression.is_volatile() && leaves_out(place, !rtdb_plan::infallible(expression)) =>
+                equalities.push(expression.clone()),
+            _ => {}
+        }
+    }
+    equalities.into_iter().reduce(|first, next| Expr::binary(BinaryOp::And, first, next))
+}
+
 /// Adds the comparisons of `probe` with the rows of `page` to `mark`, what `IN` or `ANY` gave over the rows read before (Lean
 /// `Relational.fold_within`, `Failures.readUntil_anyOf`). A row that compares true settles it, and lets a comparison that fails go.
 pub async fn compare_page(
@@ -397,26 +425,39 @@ pub async fn compare_page(
     for row in 0..page.len {
         execution.context.check_cancelled_at(row)?;
         if settled(mark) { break; }
-        let input = MarkRow {
-            probe: BatchRow { batch: probe.batch, row: probe.row, admit_dates: probe.admit_dates },
-            candidate: BatchRow { batch: page, row, admit_dates: true },
-        };
-        let direct = keys.and_then(|(left, right)| {
-            direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, KeyPurpose::Pair.nulls())
-        });
-        let equal = if let Some(equal) = direct {
-            Ok(equal)
-        } else {
-            let scope = execution.scope()?;
-            match rtdb_lang::of_a_row(execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await)? {
-                Ok(Value::Bool(equal)) => Ok(Some(equal)),
-                Ok(Value::Null) => Ok(None),
-                Ok(_) => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
-                Err(error) => Err(error),
-            }
-        };
-        *mark = truth::joined(false, std::mem::replace(mark, Ok(None)), || Ok(equal))?;
+        compare_row(probe, page, row, invocation, mark, keys, execution).await?;
     }
+    Ok(())
+}
+
+async fn compare_row(
+    probe: &BatchRow<'_>,
+    page: &ColumnBatch,
+    row: usize,
+    invocation: &rtdb_eval::Program,
+    mark: &mut Result<Option<bool>>,
+    keys: Option<(usize, usize)>,
+    execution: &ExpressionExecution,
+) -> Result<()> {
+    let input = MarkRow {
+        probe: BatchRow { batch: probe.batch, row: probe.row, admit_dates: probe.admit_dates },
+        candidate: BatchRow { batch: page, row, admit_dates: true },
+    };
+    let direct = keys.and_then(|(left, right)| {
+        direct_key_equal(probe.batch.columns.get(left)?, probe.row, page.columns.get(right)?, row, KeyPurpose::Pair.nulls())
+    });
+    let equal = if let Some(equal) = direct {
+        Ok(equal)
+    } else {
+        let scope = execution.scope()?;
+        match rtdb_lang::of_a_row(execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await)? {
+            Ok(Value::Bool(equal)) => Ok(Some(equal)),
+            Ok(Value::Null) => Ok(None),
+            Ok(_) => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
+            Err(error) => Err(error),
+        }
+    };
+    *mark = truth::joined(false, std::mem::replace(mark, Ok(None)), || Ok(equal))?;
     Ok(())
 }
 
@@ -449,6 +490,9 @@ pub struct SharedBatchMark {
     state: SharedState,
     schema: Schema,
     comparison: Expr,
+    keys: Option<JoinLayout>,
+    /// How the build side and the probe side read dates.
+    shapes: (BatchShape, BatchShape),
     work: Arc<dyn JoinWork>,
     execution: ExpressionExecution,
     observation: Arc<dyn OperatorObservation>,
@@ -457,13 +501,58 @@ pub struct SharedBatchMark {
 
 enum SharedState {
     Unopened { build: ProbeInput, probe: ProbeInput },
-    Open { candidates: CandidatePages, probe: BoxBatchCursor },
+    Open { candidates: CandidatePages, probe: ProbePages },
+    Parts(MarkParts),
     Done,
 }
 
 enum CandidatePages {
-    Memory(PaidVec<ColumnBatch>),
+    Memory { pages: PaidVec<ColumnBatch>, places: Option<Places> },
     Spill { file: Arc<SpillFile>, width: usize, multiple_pages: bool },
+}
+
+/// The candidates as they were read: whole, or in parts by the hash of their keys.
+enum Candidates {
+    Pages(CandidatePages),
+    Parts(Partitions),
+}
+
+/// The probe side, with its keys behind its columns where the mark has keys.
+enum ProbePages {
+    Plain(BoxBatchCursor),
+    Keyed(KeyedBatches),
+}
+
+impl ProbePages {
+    async fn next(&mut self) -> Result<Option<ColumnBatch>> {
+        match self {
+            Self::Plain(batches) => poll_nested_batch(batches.as_mut()).await,
+            Self::Keyed(batches) => match batches.next().await? {
+                // A key that can fail is none of a mark (`hashed_equalities`).
+                Some((_, Some(_))) => Err(crate::broken("A key of a mark failed")),
+                Some((batch, None)) => Ok(Some(batch)),
+                None => Ok(None),
+            },
+        }
+    }
+}
+
+/// The candidates by the hash of their keys.
+struct Places {
+    index: HashIndex,
+    /// The number of the first row of each page.
+    starts: Vec<usize>,
+    _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
+/// Both sides on disk, split alike by the hash of their keys. A probe row finds each candidate with its hash in one part.
+struct MarkParts {
+    build: Partitions,
+    probe: Partitions,
+    walk: Walk,
+    candidates: Option<CandidatePages>,
+    /// The next frame of the probe part that is read.
+    frame: usize,
 }
 
 impl Drop for SharedBatchMark {
@@ -480,6 +569,7 @@ impl SharedBatchMark {
         probe: ProbeInput,
         schema: Schema,
         comparison: Expr,
+        keys: Option<JoinLayout>,
         work: Arc<dyn JoinWork>,
         execution: ExpressionExecution,
         observation: Arc<dyn OperatorObservation>,
@@ -490,6 +580,8 @@ impl SharedBatchMark {
             state: SharedState::Unopened { build, probe },
             schema,
             comparison,
+            keys,
+            shapes: (BatchShape::Native, BatchShape::Native),
             work,
             execution,
             observation,
@@ -498,7 +590,8 @@ impl SharedBatchMark {
     }
 
     /// The rows of `build`, or its failure, which counts only where the probe side has a row.
-    async fn candidates(&mut self, build: ProbeInput) -> Result<CandidatePages> {
+    async fn candidates(&mut self, build: ProbeInput) -> Result<Candidates> {
+        if self.keys.is_some() { return self.keyed_candidates(build).await; }
         let context = self.work.as_ref();
         let memory = context.memory();
         let schema = Arc::new(build.schema().clone());
@@ -523,9 +616,115 @@ impl SharedBatchMark {
                 batches.push(batch)?;
             }
         }
-        match spill {
-            Some(writer) => Ok(CandidatePages::Spill { file: writer.finish().await?, width: schema.len(), multiple_pages }),
-            None => Ok(CandidatePages::Memory(batches)),
+        Ok(Candidates::Pages(match spill {
+            Some(writer) => CandidatePages::Spill { file: writer.finish().await?, width: schema.len(), multiple_pages },
+            None => CandidatePages::Memory { pages: batches, places: None },
+        }))
+    }
+
+    fn layout(&self) -> Result<&JoinLayout> { self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout")) }
+
+    async fn keyed_candidates(&mut self, build: ProbeInput) -> Result<Candidates> {
+        let context = self.work.as_ref();
+        let memory = context.memory();
+        let layout = self.layout()?;
+        let BatchInput { batches, shape } = BatchMembership::open(build).await?;
+        let mut input = ProbePages::Keyed(layout.left.project_batches(batches, &self.execution)?);
+        let mut held = PaidVec::new(memory);
+        let mut rows = 0i64;
+        let mut spill = None::<BlockWriter>;
+        while let Some(batch) = input.next().await? {
+            batch.validate_readable(context)?;
+            if batch.len == 0 { continue; }
+            rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
+            if spill.is_none() && rows > context.join_build_rows() {
+                let mut writer = BlockWriter::new(&layout.left.schema, context).await?;
+                for held in held.drain() { writer.append(held, context).await?; }
+                spill = Some(writer);
+            }
+            match &mut spill {
+                Some(writer) => writer.append(batch, context).await?,
+                None => held.push(batch)?,
+            }
+        }
+        let candidates = match spill {
+            Some(writer) => Candidates::Parts(writer.finish(context).await?
+                .shuffle_keys(1, context, layout.left.key_positions(), shape, KeyHash::join(context.timezone()), None).await?),
+            None => {
+                let places = self.places(&held, shape)?;
+                Candidates::Pages(CandidatePages::Memory { pages: held, places: Some(places) })
+            }
+        };
+        self.shapes.0 = shape;
+        Ok(candidates)
+    }
+
+    fn places(&self, pages: &[ColumnBatch], shape: BatchShape) -> Result<Places> {
+        let context = self.work.as_ref();
+        let bytes = pages.len().checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
+        let reservation = context.memory().reserve(bytes)?;
+        let mut starts = Vec::with_capacity(pages.len());
+        let mut rows = 0usize;
+        for page in pages {
+            starts.push(rows);
+            rows = rows.checked_add(page.len).ok_or_else(mark_size)?;
+        }
+        let index = index_rows(pages, rows, self.layout()?.left.key_positions(), shape, KeyHash::join(context.timezone()), context)?;
+        Ok(Places { index, starts, _reservation: reservation })
+    }
+
+    /// The probe side on disk, in parts that nest with those of `build`.
+    async fn probe_parts(&mut self, probe: BoxBatchCursor, build: Partitions) -> Result<MarkParts> {
+        let context = self.work.as_ref();
+        let layout = self.layout()?;
+        let mut input = ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?);
+        let mut writer = BlockWriter::new(&layout.right.schema, context).await?;
+        while let Some(batch) = input.next().await? {
+            batch.validate_readable(context)?;
+            writer.append(batch, context).await?;
+        }
+        let probe = writer.finish(context).await?
+            .shuffle_keys(build.count(), context, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), None).await?;
+        Ok(MarkParts { walk: Walk::new(build.nesting(&probe)?), build, probe, candidates: None, frame: 0 })
+    }
+
+    async fn next_of_parts(&mut self, parts: &mut MarkParts) -> Result<Option<ColumnBatch>> {
+        loop {
+            self.work.check_cancelled()?;
+            let part = parts.walk.part();
+            let partition = match parts.walk.step() {
+                Step::Done => return Ok(None),
+                Step::Close => {
+                    parts.candidates = None;
+                    parts.walk.advance();
+                    continue;
+                }
+                Step::Probe(partition) => partition,
+            };
+            if parts.frame >= parts.probe.frames(partition)? {
+                parts.frame = 0;
+                parts.walk.advance();
+                continue;
+            }
+            let candidates = match parts.candidates.take() {
+                Some(candidates) => candidates,
+                None => {
+                    let frames = parts.build.frames(part)?;
+                    let mut pages = PaidVec::with_capacity(self.work.memory(), frames)?;
+                    for frame in 0..frames {
+                        self.work.check_cancelled()?;
+                        pages.push(parts.build.read(part, frame).await?)?;
+                        if let Some(frames) = &mut self.candidate_replay_frames { *frames = frames.saturating_add(1); }
+                    }
+                    let places = self.places(&pages, self.shapes.0)?;
+                    CandidatePages::Memory { pages, places: Some(places) }
+                }
+            };
+            let batch = parts.probe.read(partition, parts.frame).await?;
+            parts.frame += 1;
+            let output = self.apply(batch, &candidates).await?;
+            parts.candidates = Some(candidates);
+            return Ok(Some(output));
         }
     }
 
@@ -548,7 +747,18 @@ impl SharedBatchMark {
             let probe = BatchRow { batch: &batch, row, admit_dates: true };
             let mut mark = Ok(Some(false));
             match candidates {
-                CandidatePages::Memory(pages) => for page in pages {
+                CandidatePages::Memory { pages, places: Some(places) } => {
+                    let layout = self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout"))?;
+                    let hash = hash_join_row(&batch, row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
+                    for (asked, candidate) in places.index.candidates(hash).enumerate() {
+                        context.check_cancelled_at(asked)?;
+                        let (page, offset) = crate::run_starts::place(&places.starts, candidate);
+                        let page = pages.get(page).ok_or_else(|| crate::broken("A candidate of a mark has no page"))?;
+                        compare_row(&probe, page, offset, &invocation, &mut mark, keys, &self.execution).await?;
+                        if settled(&mark) { break; }
+                    }
+                }
+                CandidatePages::Memory { pages, places: None } => for page in pages {
                     compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
                     if settled(&mark) { break; }
                 },
@@ -580,6 +790,10 @@ impl SharedBatchMark {
             marks.append_option(mark?);
         }
         drop(first_page);
+        if let Some(layout) = &self.keys && layout.right.original.len() < batch.columns.len() {
+            let columns: Vec<usize> = (0..layout.right.original.len()).collect();
+            batch = project_columns(&batch, &columns, SelectionCustody::Copy, memory)?;
+        }
         let ty = LogicalType::Scalar(ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
         batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(ty) }, reservation, memory)?;
@@ -613,11 +827,23 @@ impl BatchCursor for SharedBatchMark {
                             continue;
                         }
                     };
-                    let probe = BatchMembership::open(probe).await?.batches;
-                    self.state = SharedState::Open { candidates, probe };
+                    let BatchInput { batches: probe, shape } = BatchMembership::open(probe).await?;
+                    self.shapes.1 = shape;
+                    self.state = match candidates {
+                        Candidates::Parts(build) => SharedState::Parts(self.probe_parts(probe, build).await?),
+                        Candidates::Pages(candidates) => SharedState::Open { candidates, probe: match &self.keys {
+                            Some(layout) => ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?),
+                            None => ProbePages::Plain(probe),
+                        } },
+                    };
+                }
+                SharedState::Parts(mut parts) => {
+                    let output = self.next_of_parts(&mut parts).await?;
+                    if output.is_some() { self.state = SharedState::Parts(parts); }
+                    return Ok(output);
                 }
                 SharedState::Open { candidates, mut probe } => {
-                    let Some(batch) = poll_nested_batch(probe.as_mut()).await? else { return Ok(None); };
+                    let Some(batch) = probe.next().await? else { return Ok(None); };
                     let output = self.apply(batch, &candidates).await?;
                     self.state = SharedState::Open { candidates, probe };
                     return Ok(Some(output));

@@ -7,12 +7,36 @@ use crate::{expression_execution::ExpressionExecution, expressions::{BatchRow, p
 use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BoxBatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}, poll_nested_batch};
 use rtdb_value::{error::Anomaly, value::Value};
-use crate::keys::{KeyHash, Key, KeyWork};
+use crate::join_storage::HashIndex;
+use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
 ) -> Result<u32> {
     Key::for_columns(batch, row, shape, positions, context)?.hash(hashing)
+}
+
+/// The `rows` rows of `batches` by the hash of their keys, numbered through all batches.
+pub(crate) fn index_rows(
+    batches: &[ColumnBatch], rows: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
+) -> Result<HashIndex> {
+    let _hashes = context.memory().reserve(rows.checked_mul(std::mem::size_of::<u32>()).ok_or_else(size_error)?)?;
+    let mut hashes = Vec::with_capacity(rows);
+    for batch in batches {
+        if batch.len == 0 { continue; }
+        if !positions.is_empty() && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)? {
+            let start = hashes.len();
+            hashes.resize(start.checked_add(batch.len).ok_or_else(size_error)?, 0);
+            let page = hashes.get_mut(start..).ok_or_else(|| crate::broken("A build page has no hashes"))?;
+            keys.hash_into(page, context, hashing)?;
+        } else {
+            for row in 0..batch.len {
+                context.check_cancelled_at(row)?;
+                hashes.push(hash_join_row(batch, row, positions, shape, hashing, context)?);
+            }
+        }
+    }
+    HashIndex::new(&hashes, context.memory())
 }
 
 pub struct JoinInput {

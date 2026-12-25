@@ -216,6 +216,42 @@ async fn a_comparison_that_decides_wins_over_one_that_fails() {
     }
 }
 
+/// A pair with another key, or with a NULL key, is no pair of the outer row, whatever its comparison gives. A NULL key of the
+/// comparison itself is unknown.
+#[tokio::test]
+async fn a_correlated_membership_as_a_value_asks_only_the_pairs_with_its_key() {
+    let t = "(VALUES (1.0e0,1),(1.0e0,NULL),(2.0e0,3),(NULL,9),(0.0e0,5),('NaN'::DOUBLE PRECISION,6)) t(k,j)";
+    let o = "(VALUES (1,1),(2,2),(4,1),(NULL,9),(0,5)) o(k,i)";
+    let (yes, no, unknown) = (Value::Bool(true), Value::Bool(false), Value::Null);
+    let sql = format!("SELECT o.i IN (SELECT t.j FROM {t} WHERE t.k=o.k), EXISTS (SELECT 1 FROM {t} WHERE t.k=o.k),
+        o.i < ANY (SELECT t.j FROM {t} WHERE t.k=o.k), o.i <> ALL (SELECT t.j FROM {t} WHERE t.k=o.k) FROM {o} ORDER BY o.k NULLS LAST");
+    assert_eq!(query(&sql, vec![]).await.unwrap(), vec![
+        vec![yes.clone(), yes.clone(), no.clone(), no.clone()],
+        vec![yes.clone(), yes.clone(), unknown, no.clone()],
+        vec![no.clone(), yes.clone(), yes.clone(), yes.clone()],
+        vec![no.clone(), no.clone(), no.clone(), yes.clone()],
+        vec![no.clone(), no.clone(), no.clone(), yes.clone()],
+    ]);
+    let sql = format!("SELECT EXISTS (SELECT 1 FROM {t} WHERE t.k=o.k) FROM (VALUES (-0.0e0),('NaN'::DOUBLE PRECISION)) o(k)");
+    assert_eq!(query(&sql, vec![]).await.unwrap(), vec![vec![yes.clone()], vec![yes.clone()]]);
+    // The comparison with a month fails, and only a pair with the key of the row asks it.
+    let t = "(VALUES (1,INTERVAL 'P2D'),(2,INTERVAL 'P1M'),(NULL,INTERVAL 'P1M')) t(k,j)";
+    for asked in [format!("INTERVAL 'P1D' < ANY (SELECT t.j FROM {t} WHERE t.k=o.k)"), format!("EXISTS (SELECT 1 FROM {t} WHERE t.k=o.k AND INTERVAL 'P1D' < t.j)")] {
+        let ask = |key: &str| format!("SELECT {asked} FROM (VALUES ({key})) o(k)");
+        assert_eq!(query(&ask("1"), vec![]).await.unwrap(), vec![vec![yes.clone()]], "{asked}");
+        assert_eq!(query(&ask("CAST(NULL AS BIGINT)"), vec![]).await.unwrap(), vec![vec![no.clone()]], "{asked}");
+        assert_eq!(query(&ask("2"), vec![]).await.unwrap_err().code.name, "rtdb.lang/cannot-compare-mdn-interval-with-months", "{asked}");
+    }
+}
+
+/// The negated form is an anti join. A comparison that is true takes the row out, whatever the other one does.
+#[tokio::test]
+async fn a_comparison_that_decides_wins_in_a_negated_quantifier() {
+    let sql = "SELECT o.k FROM (VALUES (INTERVAL 'P1D',1)) o(i,k) WHERE NOT (o.i < ANY (SELECT t.j
+        FROM (VALUES (INTERVAL 'P1M',1),(INTERVAL 'P2D',1)) t(j,k) WHERE t.k=o.k))";
+    assert_eq!(query(sql, vec![]).await.unwrap(), Vec::<Vec<Value>>::new());
+}
+
 #[tokio::test]
 async fn quantified_arrays_keep_null_and_empty_distinct_and_capture_each_outer_row() {
     assert_eq!(query("SELECT 1 = ANY (ARRAY[]), 1 = ALL (ARRAY[]), 1 = ANY (NULL), 1 = ALL (NULL)", vec![]).await.unwrap(), vec![vec![Value::Bool(false), Value::Bool(true), Value::Null, Value::Null]]);

@@ -1,0 +1,66 @@
+{
+  "summary": "A mark that finds its candidates by the hash of a key leaves out only pairs that are false, so it is the mark that compares every pair.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/mark.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::mark_pairs::leaves_out": "rust/crates/query-operators/src/mark_pairs.rs",
+    "proof::mark_pairs::the_hashed_mark_is_the_mark": "rust/crates/query-operators/src/mark_pairs.rs"
+  },
+  "controls": {
+    "a_null_key_is_dropped": {
+      "defect": "The mark hashes by its comparison. A NULL key meets nothing, and `x IN (NULL)` is false where it is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "        Place::Comparison => false,\n",
+          "replace": "        Place::Comparison => !can_fail,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "function": "leaves_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failing_pair_is_skipped": {
+      "defect": "An equality that can fail is a key, and a pair whose equality fails is left out of the mark that it makes fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "        Place::Condition => !can_fail,\n",
+          "replace": "        Place::Condition => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "function": "leaves_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_that_is_not_true_is_left_out": {
+      "defect": "The law lets a hash leave out each pair that is not true, also one that is unknown or fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "find": "!met[at] ==> #[trigger] answers[at] == no_match(),",
+          "replace": "!met[at] ==> #[trigger] answers[at] != Some(Some(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/mark_pairs.rs",
+          "function": "the_hashed_mark_is_the_mark",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

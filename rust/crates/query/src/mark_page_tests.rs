@@ -251,6 +251,47 @@ async fn mark_checks_eligibility_and_keeps_unknown_marks_in_memory_and_on_disk()
     }
 }
 
+/// An equality beside `OR FALSE` is no key, so the mark compares every pair with it.
+#[tokio::test]
+async fn a_hashed_mark_is_the_mark_of_every_pair_in_memory_and_on_disk() {
+    use Value::{F64, I64, Null};
+    let (int, double) = (LogicalType::Scalar(ScalarType::I64).maybe(), LogicalType::Scalar(ScalarType::F64).maybe());
+    let values = |fields: Vec<Field>, rows: &[(Value, Value)]| Arc::new(Relation::new(Schema::new(fields).unwrap(), RelationNode::Values {
+        rows: rows.iter().map(|(key, value)| vec![Expr::Literal(key.clone()), Expr::Literal(value.clone())]).collect(),
+    }).unwrap());
+    let [key, value, other_key, other] = [field(0, double.clone()), field(1, int.clone()), field(3, int), field(4, double)];
+    let keys = [F64(0.0), F64(-0.0), F64(1.0), F64(2.0), F64(1.5), F64(f64::NAN), Null];
+    let input = values(vec![key.clone(), value.clone()], &keys.iter().flat_map(|key| [(key.clone(), I64(1)), (key.clone(), Null)]).collect::<Vec<_>>());
+    let dependent = values(vec![other_key.clone(), other.clone()], &[
+        (I64(0), F64(1.0)), (I64(1), F64(2.0)), (I64(1), Null), (I64(2), F64(3.0)), (Null, F64(1.0)), (I64(7), F64(1.0)),
+    ]);
+    let equality = Expr::binary(BinaryOp::Eq, key.expression(), other_key.expression());
+    let every_pair = Expr::binary(BinaryOp::Or, equality.clone(), Expr::Literal(Value::Bool(false)));
+    for comparison in [Expr::binary(BinaryOp::Eq, value.expression(), other.expression()), Expr::Literal(Value::Bool(true))] {
+        for threshold in [1, 100] {
+            let mut answers = Vec::new();
+            for condition in [&equality, &every_pair] {
+                assert_eq!(rtdb_query_operators::mark::hashed_equalities(&Some(condition.clone()), &comparison).is_some(), std::ptr::eq(condition, &equality));
+                let output = field(5, LogicalType::Scalar(ScalarType::Bool).maybe());
+                let schema = input.schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap();
+                let relation = Arc::new(Relation::new(schema, RelationNode::Mark { input: Arc::clone(&input), dependent: Arc::clone(&dependent),
+                    arguments: vec![], condition: Some(condition.clone()), comparison: comparison.clone(), output }).unwrap());
+                let execution = execution_threshold(2, threshold);
+                let mut cursor = open(relation, &execution).await;
+                let mut rows = Vec::new();
+                while let Some(page) = cursor.next_batch().await.unwrap() { rows.extend(page_rows(page).into_iter().map(|row| format!("{row:?}"))); }
+                assert_eq!(execution.context.spill_peak_bytes() > 0, threshold == 1);
+                drop(cursor);
+                crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
+                rows.sort();
+                assert_eq!(rows.len(), 2 * keys.len());
+                answers.push(rows);
+            }
+            assert_eq!(answers[0], answers[1]);
+        }
+    }
+}
+
 #[tokio::test]
 async fn mark_publishes_one_complete_page_for_each_nonempty_probe_page() {
     for batch_rows in [1,1024] {

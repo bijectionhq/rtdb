@@ -429,7 +429,7 @@ async fn build_complex_batches_inner(
             if batch_shape(&probe)?.is_none() || batch_shape(&build)?.is_none() { return Ok(None); }
             let keys = condition.is_none().then(|| rtdb_query_operators::mark::batch_membership_keys(probe.schema(), build.schema(), comparison)).flatten();
             let schema = probe.schema().concat(build.schema())?;
-            let dependent = Arc::clone(build.relation());
+            let (dependent, input) = (Arc::clone(build.relation()), Arc::clone(probe.relation()));
             let Some(build) = probe_input(build, execution.child(1), None)? else { return Ok(None); };
             let Some(probe) = probe_input(probe, execution.child(0), None)? else { return Ok(None); };
             let observes = crate::context::operator_evidence_enabled(&execution.context);
@@ -441,14 +441,15 @@ async fn build_complex_batches_inner(
                     build, probe, keys, !bounded, execution.context.clone(), observation, observes,
                 ))
             } else {
-                let comparison = match condition {
-                    Some(condition) => Expr::Case { branches: vec![(condition.clone(), comparison.clone())],
-                        otherwise: Box::new(Expr::Literal(Value::Bool(false))) },
-                    None => comparison.clone(),
-                };
                 let expressions = execution.expressions();
+                let keys = keys_of_mark(&dependent, &input, condition, comparison, build.schema(), probe.schema(), &expressions)?;
+                let schema = match &keys {
+                    Some(keys) => keys.right.schema.concat(&keys.left.schema)?,
+                    None => schema,
+                };
+                let comparison = rtdb_query_operators::mark::marked_pair(condition, comparison);
                 Box::new(rtdb_query_operators::mark::SharedBatchMark::new(
-                    build, probe, schema, comparison, execution.context.clone(), expressions, observation, observes,
+                    build, probe, schema, comparison, keys, execution.context.clone(), expressions, observation, observes,
                 ))
             };
             Ok(Some(mark))
@@ -457,11 +458,7 @@ async fn build_complex_batches_inner(
             let child = runtime.child(0)?;
             let schema = child.output();
             let dependent = runtime.child(1)?;
-            let comparison = match condition {
-                Some(condition) => Expr::Case { branches: vec![(condition.clone(), comparison.clone())],
-                    otherwise: Box::new(Expr::Literal(Value::Bool(false))) },
-                None => comparison.clone(),
-            };
+            let comparison = rtdb_query_operators::mark::marked_pair(condition, comparison);
             let comparison_schema = schema.schema().concat(dependent.schema())?;
             let Some(input) = open_batch_cursor(child, execution.child(0), None).await? else { return Ok(None); };
             let plan = apply_plan(dependent, schema, arguments, ApplyKind::Mark, None, Some((comparison, comparison_schema)), None, execution);
@@ -626,6 +623,17 @@ fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> R
 /// Whether the subtree opens as batches, and if so whether they pass through a projection; the same for either batch output.
 fn batch_shape(runtime: &Arc<EmittedRelation>) -> Result<Option<BatchShape>> {
     runtime.operators().shape(|| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || batch_shape_at(runtime)))
+}
+
+/// The keys by which a mark finds the candidates of a row. `None` where no equality of its condition is between the two sides.
+fn keys_of_mark(dependent: &Relation, input: &Relation, condition: &Option<Expr>, comparison: &Expr, build: &Schema, probe: &Schema,
+    expressions: &rtdb_query_operators::expression_execution::ExpressionExecution,
+) -> Result<Option<rtdb_query_operators::join_key::JoinLayout>> {
+    let Some(equalities) = rtdb_query_operators::mark::hashed_equalities(condition, comparison) else { return Ok(None) };
+    let mut layout = rtdb_query_operators::join_key::JoinLayout::new(dependent, input, Some(&equalities), expressions.context.memory())?;
+    if layout.left.key_count() == 0 { return Ok(None); }
+    layout.resolve_types(build, probe, expressions)?;
+    Ok(Some(layout))
 }
 
 fn template_mismatch() -> rtdb_value::error::Anomaly { invalid(crate::errors::OPERATOR_TEMPLATE, "Operator template disagrees with its plan") }
