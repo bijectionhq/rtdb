@@ -64,6 +64,10 @@ thread_local! {
     static BARRIERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// The barriers that this thread has issued.
+#[cfg(test)]
+pub(crate) fn barriers() -> u64 { BARRIERS.get() }
+
 #[cfg(test)]
 pub(crate) struct NoLeaseBarrier(u64);
 

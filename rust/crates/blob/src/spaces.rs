@@ -271,11 +271,17 @@ impl ForkSpace<'_> {
     ) -> Result<ForkTransfer> {
         self.check_fork_token(key, id, token)?;
         let expected = ExpectedObject { sha256: digest, length: Some(size) };
-        let published = match self.0.store.transfer_fork(token, payload, expected).await?.open(token, expected)? {
+        let published = match self.0.store.transfer_fork(token, payload, expected).await?
+            .open(token, expected).map_err(Error::after_change)?
+        {
             CreateOutcome::Created(tag) => Published { digest, size, tag, version: None },
             CreateOutcome::Occupied => {
                 if !self.cancel_fork(key, id, token).await?.fences_transfer() {
-                    return Err(Error::Closed("fork upload could not be fenced after a concurrent write".into()));
+                    // Its bytes can still land, so this is no refusal.
+                    return Err(Error::Remote {
+                        key: key.to_string(),
+                        message: "fork upload could not be fenced after a concurrent write".into(),
+                    });
                 }
                 verify_occupied(self.0.store.as_ref(), token.key(), digest, size).await?
             }

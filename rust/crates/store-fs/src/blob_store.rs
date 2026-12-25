@@ -316,10 +316,14 @@ fn stage_path(root: &Path, stage_id: Uuid) -> PathBuf {
 }
 
 /// Links `staged` at its key `dest` iff that is absent, durably.
-fn link_create_only(staged: Synced<Publication<'_>>, dest: &Path) -> Result<bool> {
+fn link_create_only(staged: Synced<Publication<'_>>, dest: &Path, root: &Path, apple_sync: AppleSync) -> Result<bool> {
     create_parent(dest)?;
     let failed = |error| Error::io(dest, error);
-    let Some(published) = staged.publish_new().map_err(failed)? else { return Ok(false) };
+    let Some(published) = staged.publish_new().map_err(failed)? else {
+        // The writer that came first may have stopped before its own sync, and the caller may take its object as published.
+        sync_publication_parents(dest, root, apple_sync).map_err(Error::after_change)?;
+        return Ok(false);
+    };
     published.settle().map(|_| true).map_err(|error| failed(error).after_change())
 }
 
@@ -540,7 +544,7 @@ impl BlobStore for FsBlobStore {
                     let objects = Publication { root: &root, apple_sync };
                     let staged = prepare_stage(objects, &dest, &root, generation, StagePayload::Bytes(bytes))?;
                     let _guard = lock.lock()?;
-                    link_create_only(staged.file, &dest)?
+                    link_create_only(staged.file, &dest, &root, apple_sync)?
                 }
                 Custody::Ephemeral => {
                     let (staged, _, _) = write_stage(&root, generation, StagePayload::Bytes(bytes))?;
@@ -920,7 +924,7 @@ impl BlobStore for FsBlobStore {
             let synced = Written::<Publication<'_>>::opened(objects, &staged, &dest, file)
                 .sync()
                 .map_err(|error| Error::io(&staged, error))?;
-            let created = link_create_only(synced, &dest)?;
+            let created = link_create_only(synced, &dest, &root, apple_sync)?;
             abort_stage(&root, generation, apple_sync).map_err(Error::after_change)?;
             Ok(if created { CreateOutcome::Created(tag) } else { CreateOutcome::Occupied })
         }).await
@@ -1011,7 +1015,7 @@ impl BlobStore for FsBlobStore {
                     Error::io(&marker, error)
                 }
             })?;
-            let created = link_create_only(staged.file, &dest)?;
+            let created = link_create_only(staged.file, &dest, &root, apple_sync)?;
             abort_stage(&root, stage_id, apple_sync)?;
             Ok(if created { CreateOutcome::Created(object_metadata::tag(stage_id)) } else { CreateOutcome::Occupied })
         }).await.map(|outcome| token.reply(expected, outcome))
@@ -1164,6 +1168,22 @@ mod tests {
         assert!(!abort_stage(root.path(), id, AppleSync::Fsync).unwrap());
         fs::remove_dir(&dir).unwrap();
         assert!(abort_stage(root.path(), id, AppleSync::Fsync).is_err());
+    }
+
+    #[test]
+    fn a_create_that_finds_an_object_syncs_its_name() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join(STAGE_DIR)).unwrap();
+        let dest = root.path().join("a/object");
+        let link = || {
+            let objects = Publication { root: root.path(), apple_sync: AppleSync::Fsync };
+            let staged = prepare_stage(objects, &dest, root.path(), Uuid::new_v4(), StagePayload::Bytes(Bytes::from_static(b"x"))).unwrap();
+            let before = crate::durability::barriers();
+            let created = link_create_only(staged.file, &dest, root.path(), AppleSync::Fsync).unwrap();
+            (created, crate::durability::barriers() > before)
+        };
+        assert_eq!(link(), (true, true));
+        assert_eq!(link(), (false, true));
     }
 
     #[tokio::test]

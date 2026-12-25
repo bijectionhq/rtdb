@@ -1149,7 +1149,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let key_u = ObjectKey::new("catalog/00000000000000000000000000008801/race-page").unwrap();
     let name_u = UnitName::new(key_u).unwrap();
     let err_u = pub_u.put_unit(&name_u, &FIXED, Bytes::from_static(b"raced-page-bytes")).await.unwrap_err();
-    assert!(matches!(err_u, Error::Closed(_)), "unfenced occupied race must fail closed: {err_u:?}");
+    assert!(err_u.is_unknown_write(), "the transfer that was not fenced can still land: {err_u:?}");
     writer_u.abort().await.unwrap();
     staging_u.drain(attempt_u, &units_u).await.unwrap();
     assert_eq!(staging_u.observe(attempt_u).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
