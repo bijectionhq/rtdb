@@ -1,0 +1,46 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_typed;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+#[path = "../../../rust/crates/value/src/id/placed.rs"]
+mod placed;
+#[path = "../../../rust/crates/value/src/id/iid.rs"]
+mod iid;
+pub mod id { pub use crate::iid::Iid; }
+#[path = "../../../rust/crates/value/src/iid_order.rs"]
+pub mod iid_order;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+pub mod coord { pub use crate::line::Version; }
+
+#[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
+mod delivery;
+#[path = "../../../rust/crates/typed/src/changes/writer_cursor.rs"]
+mod writer_cursor;
+pub mod changes {
+    pub use crate::delivery::{is_owed, is_within, owed};
+    pub use crate::writer_cursor::WriterChangeCursor;
+}
+
+#[path = "../../../rust/crates/database/src/ordered_reads/erase_line.rs"]
+mod erase_line;
+mod ordered_reads { pub use crate::erase_line::EraseLine; }
+#[path = "../../../rust/crates/database/src/feeds/page_start.rs"]
+mod page_start;
+#[path = "../../../rust/crates/database/src/feeds/page_span.rs"]
+mod page_span;
+#[path = "../../../rust/crates/database/src/feeds/opening.rs"]
+mod opening;
+#[path = "../../../rust/crates/database/src/feeds/noted_erases.rs"]
+mod noted_erases;
+
+mod laws;
+
+fn main() {}

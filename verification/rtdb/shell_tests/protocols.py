@@ -1650,7 +1650,7 @@ class ProtocolsShellTests(ShellCase):
     def test_hosted_history_resume_keeps_the_receipt_at_the_interest_boundary(self):
         self.check_rejected_replacements(
             "change-feed", "a hosted history resume keeps the boundary receipt for other interests",
-            "|after| receipt >= after", ("|after| receipt > after",),
+            "page_span::due(self.stands_at(), Version(at), &receipt)", ("at > self.after",),
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",

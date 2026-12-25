@@ -1,0 +1,201 @@
+//! Which events of the change order lie on one page, receipt by receipt.
+//!
+//! A page starts at a cursor of the writer's receipts and ends at another one, where the next page starts. A page that starts
+//! at a receipt owes that receipt again, for the interests that have not had it. So two pages that follow each other leave no
+//! event out, and share at most the one that the cursor between them names. Verus area `page_chain`.
+
+#![allow(unexpected_cfgs)]
+
+use std::cmp::Ordering;
+
+use rtdb_typed::changes::{WriterChangeCursor, owed};
+use rtdb_value::{coord::Version, lex_native::compare};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::lex::{before, leads, order, trails};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A page that starts at `start` owes the event. A start at a receipt owes that receipt again.
+pub(crate) open spec fn is_due(start: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
+    at.0 > start.stands_in().0
+        || (at.0 == start.stands_in().0 && (start.taken() matches Some(taken) && !before(receipt, taken@)))
+}
+
+/// The event lies after a cursor whose own receipt is settled.
+pub(crate) open spec fn is_after(cursor: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
+    at.0 > cursor.stands_in().0
+        || (at.0 == cursor.stands_in().0 && (cursor.taken() matches Some(taken) && before(taken@, receipt)))
+}
+
+/// The scan from a cursor names the event. It takes the receipt of the cursor again where the flag says so.
+pub(crate) open spec fn is_scanned(from: (WriterChangeCursor, bool), at: Version, receipt: Seq<u8>) -> bool {
+    if from.1 { is_due(from.0, at, receipt) } else { is_after(from.0, at, receipt) }
+}
+
+/// A page that ends at `end` holds the event, if it owes it.
+pub(crate) open spec fn is_reached(end: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
+    at.0 < end.stands_in().0
+        || (at.0 == end.stands_in().0 && (end.taken() matches Some(last) ==> !before(last@, receipt)))
+}
+
+/// The place of the last event of a page that may hold `most` new ones.
+pub(crate) open spec fn last_place(most: usize) -> int { if most == 0 { 1 } else { most as int } }
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_due(start, at, receipt@)))]
+pub(super) fn due(start: WriterChangeCursor, at: Version, receipt: &[u8; 32]) -> bool {
+    let past = match start.receipt() {
+        Some(taken) => Some(!matches!(compare(receipt.as_slice(), taken.as_slice()), Ordering::Less)),
+        None => None,
+    };
+    owed(at.0, start.version().0, past)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_reached(end, at, receipt@)))]
+pub(super) fn reached(end: WriterChangeCursor, at: Version, receipt: &[u8; 32]) -> bool {
+    let version = end.version();
+    if at.0 != version.0 { return at.0 < version.0; }
+    match end.receipt() {
+        Some(last) => !matches!(compare(last.as_slice(), receipt.as_slice()), Ordering::Less),
+        None => true,
+    }
+}
+
+/// The end of a page: its `last` receipt where the page leaves others out, or any receipt of the commit at `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    last is None ==> out.stands_in().0 == through && out.taken() is None,
+    last matches Some(last) ==> out.stands_in() == last.0 && out.taken() == Some(last.1),
+))]
+pub(super) fn end_of(through: u64, last: Option<(Version, [u8; 32])>) -> WriterChangeCursor {
+    match last {
+        Some((at, receipt)) => WriterChangeCursor::event(at, receipt),
+        None => WriterChangeCursor::commit(Version(through)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> one.stands_in().0 > other.stands_in().0
+        || (one.stands_in().0 == other.stands_in().0 && (other.taken() matches Some(than)
+            && (one.taken() matches Some(taken) ==> before(than@, taken@)))),
+))]
+fn stands_later(one: WriterChangeCursor, other: WriterChangeCursor) -> bool {
+    let (version, than) = (one.version(), other.version());
+    if version.0 != than.0 { return version.0 > than.0; }
+    match (one.receipt(), other.receipt()) {
+        (Some(taken), Some(than)) => matches!(compare(taken.as_slice(), than.as_slice()), Ordering::Greater),
+        (None, Some(_)) => true,
+        (_, None) => false,
+    }
+}
+
+/// Where the scan of a lane starts. The lane has settled what it took at `lane`, and the page as a whole starts at `page`.
+/// The flag says that the scan takes the receipt of its start again. The scan names exactly the events that both leave open.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 ==> out.0.taken() is Some,
+    forall|at: Version, receipt: Seq<u8>| #[trigger] is_scanned(out, at, receipt)
+        <==> is_due(page, at, receipt) && is_after(lane, at, receipt),
+))]
+pub(super) fn scan_start(page: WriterChangeCursor, lane: WriterChangeCursor) -> (WriterChangeCursor, bool) {
+    let start = if stands_later(page, lane) { (page, page.receipt().is_some()) } else { (lane, false) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: Version, receipt: Seq<u8>| #[trigger] is_scanned(start, at, receipt)
+            <==> is_due(page, at, receipt) && is_after(lane, at, receipt) by {
+            if page.taken() is Some && lane.taken() is Some {
+                let (taken, than) = (page.taken()->0@, lane.taken()->0@);
+                if before(than, taken) {
+                    if !before(receipt, taken) { leads(than, taken, receipt); }
+                } else if before(than, receipt) {
+                    trails(taken, than, receipt);
+                    order(taken, receipt);
+                }
+            }
+        }
+    }
+    start
+}
+
+/// The last event of a page that may hold `most` new ones, where the page leaves others out. `events` are what follows the
+/// start of the page, in order. The first of them can be the receipt that the page starts at, so one more is held.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        events.obeys_prophetic_iter_laws(),
+        events.decrease() is Some,
+    ensures
+        out is None <==> events.remaining().len() <= last_place(most) + 1,
+        out matches Some(last) ==> last == events.remaining()[last_place(most)],
+))]
+pub(super) fn last_of_page<I: Iterator>(events: I, most: usize) -> Option<I::Item> {
+    let mut rest = events;
+    let mut left = if most == 0 { 1 } else { most };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = IteratorSpec::remaining(&rest);
+        let ghost mut seen: int = 0;
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            all == events.remaining(),
+            0 <= seen <= all.len(),
+            seen + left == last_place(most),
+            IteratorSpec::remaining(&rest) == all.skip(seen),
+            IteratorSpec::obeys_prophetic_iter_laws(&rest),
+            IteratorSpec::decrease(&rest) is Some,
+        decreases IteratorSpec::decrease(&rest)->Some_0,
+    ))]
+    loop {
+        let Some(event) = rest.next() else { return None };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(event == all[seen]);
+            assert(all.skip(seen).drop_first() =~= all.skip(seen + 1));
+        }
+        if left == 0 {
+            return match rest.next() {
+                Some(_) => Some(event),
+                None => None,
+            };
+        }
+        left -= 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { seen = seen + 1; }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    /// Unrun.
+    #[test]
+    fn two_pages_share_only_the_receipt_between_them() {
+        let cursors = |version| [
+            WriterChangeCursor::commit(Version(version)), WriterChangeCursor::event(Version(version), [1; 32]),
+            WriterChangeCursor::event(Version(version), [2; 32]),
+        ];
+        for middle in (0..3).flat_map(cursors) {
+            for (at, receipt) in (0..3).flat_map(|at| [0, 1, 2, 3].map(|byte| (Version(at), [byte; 32]))) {
+                let (first, second) = (reached(middle, at, &receipt), due(middle, at, &receipt));
+                assert!(first || second);
+                assert_eq!(first && second, middle.version() == at && middle.receipt() == Some(receipt));
+            }
+            for lane in (0..3).flat_map(cursors) {
+                assert_eq!(stands_later(middle, lane), middle > lane);
+            }
+        }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_page_names_its_last_event_only_where_another_follows() {
+        assert_eq!(last_of_page(0..3, 1), Some(1));
+        assert_eq!(last_of_page(0..2, 1), None);
+        assert_eq!(last_of_page(0..3, 0), Some(1));
+        assert_eq!(last_of_page(0..9, 7), Some(7));
+        assert_eq!(last_of_page(0..8, 7), None);
+    }
+}

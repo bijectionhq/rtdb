@@ -12590,3 +12590,25 @@ verification/verus/interest_postings/laws.rs	interest_postings	verus	keep	r-w1-c
 verification/verus/interest_postings/proof.rs	-	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 verification/verus/interest_postings/proof.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interval_tree	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/value/src/lex.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/byte_order_keys.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/lex_native.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/id/placed.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/id/iid.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/iid_order.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/coord/line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/typed/src/changes/delivery.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/typed/src/changes/writer_cursor.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/ordered_reads/erase_line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/feeds/page_start.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/feeds/page_span.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/feeds/opening.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/feeds/noted_erases.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/database/src/feeds/adapter_changes.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	inferred	active
+rust/crates/database/src/feeds/definitions.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	inferred	active
+verification/verus/page_chain/area.json	-	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+verification/verus/page_chain/area.json	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+verification/verus/page_chain/laws.rs	-	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+verification/verus/page_chain/laws.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+verification/verus/page_chain/proof.rs	-	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+verification/verus/page_chain/proof.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active

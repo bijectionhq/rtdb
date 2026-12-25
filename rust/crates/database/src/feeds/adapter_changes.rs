@@ -20,7 +20,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
+use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -142,7 +142,7 @@ impl AdapterChangesRequest {
     }
 
     pub(super) fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
-        rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
+        page_span::due(self.stands_at(), Version(at), &receipt)
     }
 
     fn start(&self) -> PageStart { PageStart::of(self.after, self.after_event) }
@@ -159,11 +159,10 @@ impl AdapterChangesRequest {
     }
 
     fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
-        let transport = self.stands_at();
-        if transport > after && let Some(receipt) = transport.receipt() {
-            Bound::Included((transport.version(), receipt))
-        } else {
-            transport.max(after).unconsumed()
+        let (from, again) = page_span::scan_start(self.stands_at(), after);
+        match from.receipt() {
+            Some(receipt) if again => Bound::Included((from.version(), receipt)),
+            _ => from.unconsumed(),
         }
     }
 }
@@ -768,7 +767,7 @@ pub async fn read_adapter_owner_changes(
 
 /// The last receipt that a page may hold: that of its `frontier`, or any receipt of the commit at `through`.
 fn page_end(through: u64, frontier: Option<EventPosition>) -> WriterChangeCursor {
-    frontier.map_or_else(|| WriterChangeCursor::commit(Version(through)), |end| WriterChangeCursor::event(end.at, end.key))
+    page_span::end_of(through, frontier.map(|end| (end.at, end.key)))
 }
 
 /// What a page opens, settled before any row history is read.
@@ -878,16 +877,15 @@ fn local_slot_frontier(
     if first > through { return None; }
     let manifest = index.instant_series();
     if manifest.is_instant_series_table(&request.table) {
-        let mut positions = manifest.events.range(Version(first)..=Version(through))
+        let positions = manifest.events.range(Version(first)..=Version(through))
             .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
                 if edit.table.table_ref() != request.table { return None; }
                 let key = series_change_key(&request.table, *ordinal);
                 request.retains_event(at.0, key).then_some(EventPosition { at, key })
             }));
-        let last = positions.nth(requested.max(1))?;
-        return positions.next().map(|_| last);
+        return page_span::last_of_page(positions, requested);
     }
-    let mut positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
+    let positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
         let slots = commit.local_writer_slots().unwrap_or_default();
         let start = request.after_event.filter(|_| at.0 == request.after)
@@ -895,8 +893,7 @@ fn local_slot_frontier(
         slots.iter().skip(start).filter(move |slot| slot.table == request.table)
             .map(move |slot| EventPosition { at, key: slot.writer_receipt })
     });
-    let last = positions.nth(requested.max(1))?;
-    positions.next().map(|_| last)
+    page_span::last_of_page(positions, requested)
 }
 
 struct OwnerAddressPage {
@@ -1015,7 +1012,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| rtdb_typed::changes::within(position, after, through, request.after_event.is_some());
     let includes_time = |time: Timestamp| within_time(time.0, after_time.0, through_time.0, request.after_event.is_some());
-    let within_frontier = |at, key| nomination.frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
+    let last = nomination.frontier.map(|end| WriterChangeCursor::event(end.at, end.key));
+    let within_frontier = |at, key| last.is_none_or(|last| page_span::reached(last, Version(at), &key));
     let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
@@ -1125,7 +1123,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
         let set = storage.feed_named_histories(head, table, rows, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?;
         let named = set.rows().iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
-        ended.is_subset(&named).then_some(set)
+        all_named(&ended, &named).then_some(set)
     } else {
         None
     };
@@ -1163,7 +1161,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         // Erase within the requested bounds and put the range's surviving rows again in the same batch.
         let possible_iids = feed_iid_bounds(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
-        let mut range_erases = BTreeMap::<u64, EraseLine>::new();
+        let mut range_erases = BTreeMap::<u64, NotedErase>::new();
         for (iid, at, line) in erasures.boundaries(possible_iids.clone()) {
             let erase = RowErase {
                 named: named.contains(&iid), in_page: includes(at),
@@ -1171,7 +1169,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             };
             if erase.ends_range() {
                 if !range_erases.contains_key(&at) { range_memory.charge(96)?; }
-                range_erases.entry(at).and_modify(|held| *held = line.max(*held)).or_insert(line);
+                note(&mut range_erases, at, NotedErase { repair: false, line });
             }
         }
         if cells.is_some_and(|cells| !cells.contains(rtdb_value::cell::Cell::At(possible_iids.start().cell()))
@@ -1180,7 +1178,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "An erased range has no retained key within the certified owner scope"));
         }
         let range = head.fold().snapshot().lineage_keys().change_range(table, lo, hi.as_deref().unwrap_or_default());
-        for (at, line) in range_erases {
+        for (at, NotedErase { line, .. }) in range_erases {
             let t_e = erase_time(&mut erase_times, &mut scratch, time_at, at).await?;
             let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
@@ -1249,8 +1247,8 @@ fn add_closing_touches(
     let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[b"unnamed"]);
     let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let closings = erasures.closings(|at| {
-        let event = WriterChangeCursor::event(Version(at), receipt);
-        request.retains_event(at, receipt) && event <= through && owed(event)
+        request.retains_event(at, receipt) && page_span::reached(through, Version(at), &receipt)
+            && owed(WriterChangeCursor::event(Version(at), receipt))
     });
     for at in closings {
         let visibility = visibility_at_change(head, table, Timestamp::MIN, Some(at));
@@ -1296,12 +1294,12 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         erases = erases.with(at, through);
     }
-    let mut boundaries = BTreeMap::<u64, (bool, EraseLine)>::new();
+    let mut boundaries = BTreeMap::<u64, NotedErase>::new();
     for (at, repair, line) in erasures.boundaries_of(newest.iid) {
         erases = erases.with(at, through);
         if at <= through && includes(at) {
             row_memory.charge(128)?;
-            boundaries.entry(at).and_modify(|held| *held = (held.0 | repair, held.1.max(line))).or_insert((repair, line));
+            note(&mut boundaries, at, NotedErase { repair, line });
         }
     }
     let latest_erasure = erases.reached;
@@ -1364,7 +1362,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         changes.push((index, event, at, receipt, version, change));
     }
-    for (&at, &(repair, line)) in &boundaries {
+    for (&at, &NotedErase { repair, line }) in &boundaries {
         let erase = LedgerErase {
             repair,
             stored: events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at)),
@@ -1422,7 +1420,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
         };
         // The erase that a boundary at the same version names is this one, and its line counts here.
-        let line = boundaries.get(&at).map_or(EraseLine::Own, |&(_, line)| line).max(erasures.line_at(at));
+        let line = boundaries.get(&at).map_or(EraseLine::Own, |noted| noted.line).max(erasures.line_at(at));
         if matches!(version.told(), Told::Erase)
             && erase_ends_feed(head, storage, request, scratch, erase_times, Some(key), event.system_from, (at, line), visible).await?
         {
@@ -1702,26 +1700,23 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<std::result::Result<(Timestamp, u64), AdapterChanges>> {
     let after = start.after;
-    // A head below the one that the feed opened at can lack an erase that later pages take as known to the reader.
-    if matches!(follows, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| opened > seen)) {
-        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The feed opened past the applied head"));
-    }
     // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
     let settled = home.fold().meta.held_copies_settled();
     let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
     let ending = FeedEnding::of(home, follows, start);
     // The head has settled the edits and erase marks of a series below this version, so no page can tell of them.
-    let min_floor = min_floor.max(match follows {
+    let settled_series = match follows {
         Follows::Rows(request) if home.fold().meta.instant_series().is_instant_series_table(&request.table) =>
-            home.fold().meta.instant_series().retained_floor().0,
-        _ => 0,
-    });
+            Some(home.fold().meta.instant_series().retained_floor().0),
+        _ => None,
+    };
     // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it. So would one
     // under masks that left the rows in the ledger, and each entry point reads those first ([`CapturedHead::telling`]).
     let asked = |table: &TableRef| follows.follows(table);
     let named = owner.fold().erases_named_from(asked).max(home.fold().erases_named_from(asked));
-    let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0).max(named.map_or(0, |at| at.0));
+    let named = named.map(|at| at.0);
+    let min_floor = floor_of(min_floor, settled_series, owner.floor_version().0, home.floor_version().0, named);
     let floor_time = owner.history_floor().max(home.history_floor());
     let raised = home.raised_floor();
     let shown_after = move |at: u64| match follows {
@@ -1741,31 +1736,33 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         while let Some(shown) = shown_after(at) { at = shown; }
         Ok::<_, Anomaly>(at)
     };
-    if after < min_floor || (start.inside && named == Some(Version(after))) {
-        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
-    }
-    if let Some(shown) = shown_after(after) {
-        return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err);
-    }
-    let restore = history.restore(after);
-    let finishes_cap = start.finishes(restore.map(|mark| mark.position));
-    if let Some(mark) = restore.filter(|_| !finishes_cap) {
-        let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
-            return ending.end(WhyEnded::Erased, time).await.map(Err);
-        };
-        let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
-        return Ok(Err(AdapterChanges::Restored { past, cap_time }));
-    }
-    if after > seen {
-        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
-    }
+    let cursor = Cursor {
+        start, seen, floor: min_floor, named, shown: shown_after(after),
+        opened: match follows { Follows::Rows(request) => request.holds_nothing_at, Follows::Every(_) => None },
+        restore: history.restore(after).map(|mark| (mark.position, mark)),
+    };
+    let ends_here = match cursor.opening() {
+        Opening::Open { ends_here } => ends_here,
+        // A head below the one that the feed opened at can lack an erase that later pages take as known to the reader.
+        Opening::Behind => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The feed opened past the applied head")),
+        Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err),
+        Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err),
+        Opening::Restored(mark) => {
+            let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
+                return ending.end(WhyEnded::Erased, time).await.map(Err);
+            };
+            let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
+            return Ok(Err(AdapterChanges::Restored { past, cap_time }));
+        }
+        Opening::Ahead => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head")),
+    };
     let Some(after_time) = optional_batch_time(time, after).await? else {
         return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
     };
     if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {
         return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
     }
-    let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
+    let through = if ends_here { after } else { history.bound(after, upper)?.through };
     Ok(Ok((after_time, through)))
 }
 
@@ -1819,8 +1816,8 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
 
 /// Whether the keys of `[lo, hi)` all lie in one place, which `lo` names.
 fn within_one_place(lo: &[u8], hi: Option<&[u8]>) -> bool {
-    split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(_, place_end)| {
-        place_end.as_deref().is_none_or(|end| hi.is_some_and(|hi| !hi.is_empty() && hi <= end))
+    split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(start, end)| {
+        requested(&start, end.as_deref()).covers(requested(lo, hi))
     })
 }
 
@@ -1939,12 +1936,8 @@ async fn cursor_is_expired(
 async fn floor_drops_a_version(
     home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64, floor_time: Timestamp,
 ) -> Result<bool> {
-    let shows = |last: u64| {
-        let last = last.min(seen);
-        rtdb_typed::changes::within(last, start.after, last, start.inside)
-    };
     // Another owner can hold a version whose time Home does not.
-    if !home.state().holds_full_history() { return Ok(shows(seen)); }
+    if !home.state().holds_full_history() { return Ok(shows(start, seen, seen)); }
     let below = match storage.first_surviving_version_at_or_after(home, floor_time).await? {
         Some(first) => first.saturating_sub(1),
         None => home.cut().basis.position(),
@@ -1952,7 +1945,7 @@ async fn floor_drops_a_version(
     if storage.recorded_time(home, below).await?.is_none() { return Ok(false); }
     // A merge also takes an image that ended at the floor itself, so a version at that time counts as passed.
     let later = storage.first_surviving_version_at_or_after(home, floor_time.following_or_last()).await?;
-    Ok(shows(later.map_or(home.cut().basis.position(), |later| later.saturating_sub(1))))
+    Ok(shows(start, last_passed(later, home.cut().basis.position()), seen))
 }
 
 async fn batch_time_at(

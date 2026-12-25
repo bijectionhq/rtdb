@@ -3939,9 +3939,9 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, owner_page, "(range, request.scan_after(after))",
             ("(range, request.scan_after(lane.retained_after()))",))
         seek = "a keyed owner seeks from the stricter lane or transport frontier (R74)"
-        self.check_rejected_replacements(shell, seek, "transport.max(after).unconsumed()", ("after.unconsumed()",))
-        self.check_rejected_replacements(shell, seek, "transport > after && let Some(receipt)",
-            ("transport >= after && let Some(receipt)",))
+        self.check_rejected_replacements(shell, seek, "page_span::scan_start(self.stands_at(), after)", ("(after, false)",))
+        self.check_rejected_replacements(shell, seek, "Some(receipt) if again => Bound::Included(",
+            ("Some(receipt) if again => Bound::Excluded(",))
         self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified)",
             ("place, key, windows, WriterChangeCursor::commit(certified.version()))",
              "place, &KeySelector::RowId, windows, certified)"))

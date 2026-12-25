@@ -228,8 +228,6 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`birth_release`](areas/birth_release/Equivalences.lean) | `link_releasable` |
 | [`bound_cutoff`](areas/bound_cutoff/Equivalences.lean) | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
 | [`burst_step`](areas/burst_step/Equivalences.lean) | `link_sends_next`, `link_none_held`, `link_every_absent`, `link_goes_again` |
-| [`move_claim`](areas/move_claim/Equivalences.lean) | `link_used_up`, `link_claimed` |
-| [`move_order`](areas/move_order/Equivalences.lean) | `link_carry_next`, `link_route_first`, `link_route_next` |
 | [`byte_difference`](areas/byte_difference/Equivalences.lean) | `link_chunk_difference` |
 | [`canonical_number`](areas/canonical_number/Equivalences.lean) | `link_bytes` |
 | [`cap_settlement`](areas/cap_settlement/Equivalences.lean) | `link_reached`, `link_needs_spec` |
@@ -309,6 +307,8 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`log_relief`](areas/log_relief/Equivalences.lean) | `link_next_step` |
 | [`logkeeper_law`](areas/logkeeper_law/Equivalences.lean) | `link_claim_survives_loss`, `link_raises`, `link_witness_before`, `link_budget_admits_spec` |
 | [`membership_step`](areas/membership_step/Equivalences.lean) | `link_holds_record`, `link_renew_code` |
+| [`move_claim`](areas/move_claim/Equivalences.lean) | `link_used_up`, `link_claimed` |
+| [`move_order`](areas/move_order/Equivalences.lean) | `link_carry_next`, `link_route_first`, `link_route_next` |
 | [`nearest_integer`](areas/nearest_integer/Equivalences.lean) | `link_takes_next` |
 | [`open_units`](areas/open_units/Equivalences.lean) | `link_barred` |
 | [`ordered_postings`](areas/ordered_postings/Equivalences.lean) | `link_leaves` |

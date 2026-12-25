@@ -11,7 +11,7 @@ use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
 use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
 
-use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_start::PageStart};
+use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};
 
 /// What a page that starts after a cursor reads the rows of one table under.
@@ -60,8 +60,8 @@ pub(super) async fn add_schema_touches(
     let receipt = schema_change_key(name);
     let meta = &head.fold().meta;
     let commits = meta.index().definition_history(name).map(|(at, _)| at).filter(|&at| {
-        let event = WriterChangeCursor::event(at, receipt);
-        request.retains_event(at.0, receipt) && event <= through && owed(event)
+        request.retains_event(at.0, receipt) && page_span::reached(through, at, &receipt)
+            && owed(WriterChangeCursor::event(at, receipt))
     }).collect::<BTreeSet<_>>();
     if commits.is_empty() { return Ok(()); }
     let registered = Registered::read(head, storage, &table).await?;

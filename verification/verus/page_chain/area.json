@@ -1,0 +1,375 @@
+{
+  "summary": "Which events of the change order a feed page holds, when it opens, and which erases it notes. `page_span` leaves no event between two pages, and cuts a page only where another event follows. `Cursor::opening` opens a page only where every history that it reads is whole after its cursor, and passes over no restore. `note` keeps each erase of a page, and `all_named` refuses the reading by name where an erase took the name of a row. Premise by reading: `open_window` fills `Cursor` from the heads and the store, the scans of `local_slot_frontier` give the events after the start in order, and the loops of `collect_touches` and `project_row_touches` ask `due` and `reached` for each receipt.",
+  "caller_sources": [
+    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/database/src/feeds/definitions.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::stands_later": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::scan_start": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::opening::Cursor::opening": "rust/crates/database/src/feeds/opening.rs",
+    "proof::opening::later": "rust/crates/database/src/feeds/opening.rs",
+    "proof::opening::floor_of": "rust/crates/database/src/feeds/opening.rs",
+    "proof::opening::shows": "rust/crates/database/src/feeds/opening.rs",
+    "proof::opening::last_passed": "rust/crates/database/src/feeds/opening.rs",
+    "proof::noted_erases::NotedErase::with": "rust/crates/database/src/feeds/noted_erases.rs",
+    "proof::noted_erases::note": "rust/crates/database/src/feeds/noted_erases.rs",
+    "proof::noted_erases::all_named": "rust/crates/database/src/feeds/noted_erases.rs",
+    "proof::laws::no_event_falls_between_two_pages": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_page_without_a_last_event_takes_its_commit_whole": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_lane_scan_leaves_no_event_out": "verification/verus/page_chain/laws.rs",
+    "proof::laws::an_open_page_reads_whole_histories": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_restore_is_never_passed_over": "verification/verus/page_chain/laws.rs",
+    "proof::laws::a_passed_version_ends_the_feed": "verification/verus/page_chain/laws.rs",
+    "proof::laws::no_erase_is_overwritten": "verification/verus/page_chain/laws.rs"
+  },
+  "controls": {
+    "a_page_forgets_the_receipt_at_its_start": {
+      "defect": "A page does not owe the receipt that it starts at, so another interest loses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "Some(!matches!(compare(receipt.as_slice(), taken.as_slice()), Ordering::Less))",
+          "replace": "Some(matches!(compare(receipt.as_slice(), taken.as_slice()), Ordering::Greater))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_leaves_out_its_last_event": {
+      "defect": "A page does not hold the receipt that it ends with.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "Some(last) => !matches!(compare(last.as_slice(), receipt.as_slice()), Ordering::Less)",
+          "replace": "Some(last) => matches!(compare(last.as_slice(), receipt.as_slice()), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_page_ends_with_its_whole_commit": {
+      "defect": "A page that leaves events of its last commit out ends as if it held the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "Some((at, receipt)) => WriterChangeCursor::event(at, receipt)",
+          "replace": "Some((at, _receipt)) => WriterChangeCursor::commit(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_commit_is_no_later_than_its_receipts": {
+      "defect": "A cursor after a whole commit counts as one before the receipts of that commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "(None, Some(_)) => true",
+          "replace": "(None, Some(_)) => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "stands_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lane_starts_after_the_receipt_of_the_page": {
+      "defect": "A scan that starts at the receipt of the page does not take that receipt again.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "{ (page, page.receipt().is_some()) }",
+          "replace": "{ (page, false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "scan_start",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_with_one_more_event_is_not_cut": {
+      "defect": "A page that leaves one event out ends as if it held all.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "                Some(_) => Some(event),",
+          "replace": "                Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "last_of_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_is_cut": {
+      "defect": "A page that leaves nothing out names a last event.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "find": "                None => None,\n            };",
+          "replace": "                None => Some(event),\n            };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "function": "last_of_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_opens_below_its_floor": {
+      "defect": "A cursor below the first whole version opens a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if after < self.floor || unnamed {",
+          "replace": "if unnamed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_opens_in_a_commit_without_names": {
+      "defect": "A cursor inside a commit whose erases name no row opens a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if after < self.floor || unnamed {",
+          "replace": "if after < self.floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_opens_on_an_older_head": {
+      "defect": "A head older than the one that the feed opened at serves a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if opened > self.seen { return Opening::Behind; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copies_that_no_change_names_are_passed_over": {
+      "defect": "A page opens after a record that showed copies which no change names.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "        if let Some(shown) = self.shown { return Opening::Untold(shown); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_is_passed_over": {
+      "defect": "A page opens at a cursor that a restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if !self.start.finishes(Some(cap)) { return Opening::Restored(mark); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_after_the_head_opens_a_page": {
+      "defect": "A cursor after the last version opens an empty page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if after > self.seen { Opening::Ahead } else { Opening::Open { ends_here } }",
+          "replace": "Opening::Open { ends_here }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_floor_replaces_a_newer_one": {
+      "defect": "The floor of one history lowers that of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "Some(other) if other > one => other",
+          "replace": "Some(other) if other < one => other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_forgets_the_erases_without_names": {
+      "defect": "The floor of a feed leaves out the last version whose erases name no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "later(later(later(later(least, series), Some(owner)), Some(home)), named)",
+          "replace": "{ let _ = named; later(later(later(least, series), Some(owner)), Some(home)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "floor_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resumed_page_shows_nothing_of_its_commit": {
+      "defect": "A page that starts inside a commit counts as one that shows no more of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if start.inside { start.after <= end } else { start.after < end }",
+          "replace": "start.after < end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_passes_no_last_version": {
+      "defect": "The last version before the time floor counts as one that still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "find": "if first == 0 { 0 } else { first - 1 }",
+          "replace": "if first < 2 { 0 } else { first - 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/opening.rs",
+          "function": "last_passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repair_is_forgotten": {
+      "defect": "A second erase at a version drops the repair that the first one asks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "find": "repair: self.repair || other.repair",
+          "replace": "repair: other.repair"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_erase_replaces_the_first": {
+      "defect": "A second erase at a version replaces the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "find": "Some(held) => (*held).with(erase)",
+          "replace": "Some(_) => erase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_name_is_forgotten": {
+      "defect": "The page reads by name although no history names one of the erased rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "find": "                }\n            }\n            return false;",
+          "replace": "                }\n            }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "function": "all_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
