@@ -25,8 +25,11 @@ mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadline_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_fence;
 pub use head_fence::fences_publication;
+use deadline_step::{CreatePageOutcome, ExpiryEditAction, FiredTransition, FiredVisitAction, MovedExpiryAction, SlotChangeAction, TargetKind};
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
@@ -102,7 +105,10 @@ pub enum DueTarget {
 }
 
 impl DueTarget {
-    pub fn is_unsharded(&self) -> bool { matches!(self, Self::Unsharded) }
+    pub fn is_unsharded(&self) -> bool {
+        let kind = match *self { Self::Unsharded => TargetKind::Unsharded, Self::Shard(s) => TargetKind::Shard(s) };
+        deadline_step::target_is_unsharded(kind)
+    }
 }
 
 /// One row-deadline slot as the index holds it: the row's table and key, the deadline role, its Store-microsecond time,
@@ -150,10 +156,10 @@ pub struct RowRemovals {
 }
 
 impl RowRemovals {
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.tables.is_empty() && self.slots.is_empty() }
+    pub fn is_empty(&self) -> bool { deadline_step::removals_empty(self.rows.is_empty(), self.tables.is_empty(), self.slots.is_empty()) }
 
     /// Whether `row` is removed, alone or with its table.
-    pub fn removes(&self, row: &RowAddress) -> bool { self.rows.contains(row) || self.tables.contains(&row.table) }
+    pub fn removes(&self, row: &RowAddress) -> bool { deadline_step::row_is_removed(self.rows.contains(row), self.tables.contains(&row.table)) }
 }
 
 /// The parts of a row's folded keys after its iid, in key order.
@@ -239,8 +245,8 @@ pub fn rearmed_timers(held: &BTreeMap<RowAddress, Slots>, restored: &BTreeMap<Ro
     let mut timers = armed_timers(restored);
     timers.retain(|timer| {
         let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-        !held.get(&row).is_some_and(|slots| slots.armed().any(|(role, armed)| {
-            role == timer.role && armed.event_id == timer.event_id && armed.at_micros == timer.at_micros
+        held.get(&row).map_or(true, |slots| slots.armed().all(|(role, armed)| {
+            deadline_step::should_rearm_timer(true, role == timer.role, armed.event_id == timer.event_id, armed.at_micros == timer.at_micros)
         }))
     });
     timers
@@ -434,9 +440,12 @@ impl<'a> DeadlinePages<'a> {
     async fn create(&self, key: &str, bytes: Bytes) -> Result<()> {
         if self.objects.create(key, bytes.clone()).await?.applied().is_some() { return Ok(()); }
         // The head need not name this object yet, so a sweep can have taken it since.
-        let (stored, _) = self.objects.get_tagged(key).await?.ok_or_else(|| page_missing(key))?;
-        if stored != bytes { return Err(invalid("The deadline index page differs from its address")); }
-        Ok(())
+        let stored = self.objects.get_tagged(key).await?.map(|(b, _)| b);
+        match deadline_step::create_page_outcome(false, stored.is_some(), stored.as_ref().is_some_and(|s| *s == bytes)) {
+            CreatePageOutcome::Created => Ok(()),
+            CreatePageOutcome::Missing => Err(page_missing(key)),
+            CreatePageOutcome::Mismatch => Err(invalid("The deadline index page differs from its address")),
+        }
     }
 
     async fn root(&self, root: Option<[u8; 32]>) -> Result<Option<RootRef>> {
@@ -547,10 +556,14 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(found) = found.first() else { return Ok(None) };
         let (row, role): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &found.value)?;
         let slot = self.read_slots(&root, &slot_key(&row)).await?.get(&role);
-        match slot {
-            Some(slot) if self.names().await?.id(&row, &role, slot.schedule().event_id) == id => Ok(Some(NamedSlot { row, role, slot })),
-            _ => Err(invalid("A named deadline differs from its slot")),
+        let same_id = match &slot {
+            Some(slot) => self.names().await?.id(&row, &role, slot.schedule().event_id) == id,
+            None => false,
+        };
+        if deadline_step::named_slot_matches(slot.is_some(), same_id) {
+            return Ok(slot.map(|slot| NamedSlot { row, role, slot }));
         }
+        Err(invalid("A named deadline differs from its slot"))
     }
 
     /// The index with the keys that name a reaction's place in its progress. Every other operation works without them.
@@ -569,6 +582,36 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok((id, keys.change_place(&address.row().table, place)))
     }
 
+    async fn scan_slot_page(&self, root: &RootRef, start: Vec<u8>) -> Result<(Vec<Row>, bool, Vec<u8>)> {
+        const PAGE: usize = 32;
+        let mut rows = Vec::new();
+        let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
+        rtdb_cow_tree::visit(&self.pages, root, start.max(slots.start)..slots.end, self.memory, |row| {
+            rows.push(row);
+            Ok(rows.len() < PAGE)
+        }).await?;
+        let complete = deadline_step::page_is_complete(rows.len(), PAGE);
+        let next = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
+        Ok((rows, complete, next))
+    }
+
+    async fn emit_armed_rows<F>(rows: Vec<Row>, visit: &mut (impl FnMut(RowDeadlineTimer) -> F + Send)) -> Result<()>
+    where
+        F: Future<Output = Result<()>> + Send,
+    {
+        for row in rows {
+            let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            for (role, armed) in slots.armed() {
+                visit(RowDeadlineTimer {
+                    target: DueTarget::Unsharded,
+                    table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
+                    at_micros: armed.at_micros, event_id: armed.event_id,
+                }).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn visit_armed<F>(
         &self, roots: RowDeadlineRoots, mut visit: impl FnMut(RowDeadlineTimer) -> F + Send,
     ) -> Result<()>
@@ -578,25 +621,9 @@ impl<'a> RowDeadlineIndex<'a> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(()) };
         let mut start = Vec::new();
         loop {
-            const PAGE: usize = 32;
-            let mut rows = Vec::new();
-            let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, self.memory, |row| {
-                rows.push(row);
-                Ok(rows.len() < PAGE)
-            }).await?;
-            let complete = rows.len() < PAGE;
-            start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
-            for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                for (role, armed) in slots.armed() {
-                    visit(RowDeadlineTimer {
-                        target: DueTarget::Unsharded,
-                        table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
-                        at_micros: armed.at_micros, event_id: armed.event_id,
-                    }).await?;
-                }
-            }
+            let (rows, complete, next) = self.scan_slot_page(&root, start).await?;
+            start = next;
+            Self::emit_armed_rows(rows, &mut visit).await?;
             if complete { return Ok(()); }
         }
     }
@@ -606,21 +633,9 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut out = BTreeMap::new();
         let mut start = Vec::new();
         loop {
-            const PAGE: usize = 32;
-            let mut rows = Vec::new();
-            let slots = RowRange { table: None, start: &[], end: None }.fired_keys();
-            rtdb_cow_tree::visit(&self.pages, &root, start.max(slots.start)..slots.end, self.memory, |row| {
-                rows.push(row);
-                Ok(rows.len() < PAGE)
-            }).await?;
-            let complete = rows.len() < PAGE;
-            start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
-            for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                if !slots.is_empty() {
-                    out.insert(address, slots);
-                }
-            }
+            let (rows, complete, next) = self.scan_slot_page(&root, start).await?;
+            start = next;
+            collect_nonempty_slots(rows, &mut out)?;
             if complete { return Ok(out); }
         }
     }
@@ -676,37 +691,50 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<(BTreeMap<RowAddress, Slots>, Vec<RowDeadlineTimer>)> {
         let mut removed: BTreeMap<RowAddress, Slots> = removals.rows.iter().map(|row| (row.clone(), Slots::default())).collect();
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok((removed, Vec::new())) };
-        for table in &removals.tables {
-            let rows = self.read_table_rows(&root, table).await?;
+        self.collect_dropped_table_rows(&root, &removals.tables, &mut removed).await?;
+        let mut armed = self.collect_removed_armed(&root, removed.keys()).await?;
+        let kept = self.collect_ended_slots(&root, removals, &mut armed).await?;
+        removed.extend(kept);
+        Ok((removed, armed))
+    }
+
+    async fn collect_dropped_table_rows(
+        &self, root: &RootRef, tables: &BTreeSet<TableRef>, removed: &mut BTreeMap<RowAddress, Slots>,
+    ) -> Result<()> {
+        for table in tables {
+            let rows = self.read_table_rows(root, table).await?;
             removed.extend(rows.into_iter()
                 .filter(|row| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none())
                 .map(|row| (row, Slots::default())));
         }
+        Ok(())
+    }
+
+    async fn collect_removed_armed<'b>(
+        &self, root: &RootRef, rows: impl Iterator<Item = &'b RowAddress>,
+    ) -> Result<Vec<RowDeadlineTimer>> {
         let mut armed = Vec::new();
-        for row in removed.keys() {
-            let slots = self.read_slots(&root, &slot_key(row)).await?;
-            armed.extend(slots.armed().map(|(role, slot)| RowDeadlineTimer {
-                target: DueTarget::Unsharded,
-                table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
-                at_micros: slot.at_micros, event_id: slot.event_id,
-            }));
+        for row in rows {
+            let slots = self.read_slots(root, &slot_key(row)).await?;
+            armed.extend(slots.armed().map(|(role, slot)| row_timer(row, role, slot.at_micros, slot.event_id)));
         }
+        Ok(armed)
+    }
+
+    async fn collect_ended_slots(
+        &self, root: &RootRef, removals: &RowRemovals, armed: &mut Vec<RowDeadlineTimer>,
+    ) -> Result<BTreeMap<RowAddress, Slots>> {
         let mut kept = BTreeMap::<RowAddress, Slots>::new();
         for (row, role) in removals.slots.iter().filter(|(row, _)| !removals.removes(row)) {
             let slots = match kept.entry(row.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(self.read_slots(&root, &slot_key(row)).await?),
+                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(self.read_slots(root, &slot_key(row)).await?),
             };
             if let Some(Slot::Armed(slot)) = slots.end(role) {
-                armed.push(RowDeadlineTimer {
-                    target: DueTarget::Unsharded,
-                    table: row.table.clone(), row_key: row.row_key.clone(), role: role.clone(),
-                    at_micros: slot.at_micros, event_id: slot.event_id,
-                });
+                armed.push(row_timer(row, role, slot.at_micros, slot.event_id));
             }
         }
-        removed.extend(kept);
-        Ok((removed, armed))
+        Ok(kept)
     }
 
     /// Builds both indexes for the changed rows. Readers see the new versions together when the head commits their roots.
@@ -735,44 +763,21 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut debt_changes = Vec::new();
         for (row, next) in changes {
             let key = slot_key(&row);
-            let before = match base {
-                Some(root) => self.read_slots(root, &key).await?,
-                None => Slots::default(),
-            };
-            if before == next { continue; }
+            let before = self.read_before_slots(base, &key).await?;
+            let action = deadline_step::slot_change_action(before == next, next.is_empty());
+            if matches!(action, SlotChangeAction::Unchanged) { continue; }
             debt_changes.extend(ReactionDebtChange::between(&row, &before, &next));
-            // A mask ends the armings of the rows it erases. The slot of a reaction is no row's: the mask only wakes it.
-            if matches!(transition, DeadlineTransition::LineageMask)
-                && rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none()
-            {
-                for event in before.arming_events() {
-                    edits.slots.insert(masked_arming_key(event), Some(Vec::new()));
-                }
-            }
-            // Every slot is found by the name of its timer for as long as it stands, armed or fired.
-            let named = |slots: &Slots| slots.events().map(|(role, event)| (names.id(&row, role, event), role.to_owned())).collect::<BTreeMap<_, _>>();
-            let (held, stands) = (named(&before), named(&next));
-            for id in held.keys().filter(|id| !stands.contains_key(*id)) { edits.slots.insert(named_slot_key(*id), None); }
-            for (id, role) in stands.iter().filter(|(id, _)| !held.contains_key(*id)) {
-                edits.slots.insert(named_slot_key(*id), Some(encode_value(NAMED_SLOT_FORMAT, &(&row, role))?));
-            }
-            let previous = before.pending().collect::<BTreeMap<_, _>>();
-            let pending = next.pending().collect::<BTreeMap<_, _>>();
-            for (role, fired) in &previous {
-                if pending.get(role) != Some(fired) {
-                    edits.fired.insert(FiredKey::new(&row, fired.fired_at_micros, fired.armed.event_id).into_bytes(), None);
-                    edits.ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
-                }
-            }
-            for (role, slot) in pending {
-                if previous.get(role) == Some(&slot) { continue; }
-                let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                edits.fired.insert(fired.key().into_bytes(), Some(encode_value(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
-            }
-            let slots = (!next.is_empty()).then(|| encode_value(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
+            record_mask_armings(transition, &row, &before, &mut edits.slots);
+            diff_named_slots(&names, &row, &before, &next, &mut edits.slots)?;
+            diff_fired_slots(&row, &before, &next, edits)?;
+            let slots = encode_slot_action(action, &row, &next)?;
             edits.slots.insert(key, slots);
         }
         self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
+    }
+
+    async fn read_before_slots(&self, base: Option<&RootRef>, key: &[u8]) -> Result<Slots> {
+        match base { Some(root) => self.read_slots(root, key).await, None => Ok(Slots::default()) }
     }
 
     async fn commit_deadline_edits(
@@ -798,21 +803,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut before = self.all_slots(roots).await?;
         let mut changes = BTreeMap::new();
         let reaction = self.reaction_rewind(roots, cut.basis.version(), cut.system_time, marker).await?;
-        let checkpoint = match reaction {
-            Some(reaction) => {
-                self.edit_reaction_rewind(roots, reaction.historical, marker, &mut edits.slots).await?;
-                for (row, slots) in reaction.rows {
-                    if slots.is_empty() {
-                        before.remove(&row);
-                        changes.insert(row, slots);
-                    } else {
-                        before.insert(row, slots);
-                    }
-                }
-                Some(marker)
-            }
-            None => None,
-        };
+        let checkpoint = self.apply_reaction_rewind(roots, reaction, marker, &mut before, &mut changes, &mut edits.slots).await?;
         let mut restored = reconcile_restored_slots(
             folded, &before, cut.system_time, marker.0, cut.basis.position(), witnessed_upper,
         );
@@ -823,6 +814,23 @@ impl<'a> RowDeadlineIndex<'a> {
         self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, checkpoint.is_some(), &mut edits).await?;
         let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, checkpoint).await?;
         Ok((next, restored))
+    }
+
+    async fn apply_reaction_rewind(
+        &self, roots: RowDeadlineRoots, reaction: Option<reaction_cuts::ReactionRewind>, marker: Version,
+        before: &mut BTreeMap<RowAddress, Slots>, changes: &mut BTreeMap<RowAddress, Slots>, slot_edits: &mut TreeEdits,
+    ) -> Result<Option<Version>> {
+        let Some(reaction) = reaction else { return Ok(None) };
+        self.edit_reaction_rewind(roots, reaction.historical, marker, slot_edits).await?;
+        for (row, slots) in reaction.rows {
+            if slots.is_empty() {
+                before.remove(&row);
+                changes.insert(row, slots);
+            } else {
+                before.insert(row, slots);
+            }
+        }
+        Ok(Some(marker))
     }
 
     /// Removes from `folded` every arming whose event an inherited lineage mask ended in `roots`: it stays ended across a rewind
@@ -923,42 +931,57 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn stage_automatic_expiry(
         &self, roots: RowDeadlineRoots, removals: &RowRemovals, entries: BTreeMap<ExpiryDeadline, bool>,
     ) -> Result<RowDeadlineRoots> {
-        if removals.is_empty() && entries.is_empty() { return Ok(roots); }
+        if deadline_step::expiry_stage_noop(removals.is_empty(), entries.is_empty()) { return Ok(roots); }
         let base = self.pages.root(roots.slots).await?;
         let mut edits = BTreeMap::new();
-        if let Some(root) = &base {
-            let prefixes = removals.tables.iter().map(table_prefix)
-                .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
-            for prefix in prefixes {
-                rtdb_cow_tree::visit_prefix(&self.pages, root, automatic_prefix(prefix), self.memory, |row| {
-                    let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
-                    if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
-                    edits.insert(row.key, None);
-                    edits.insert(deadline.time_key(), None);
-                    Ok(true)
-                }).await?;
-            }
-        }
+        if let Some(root) = &base { self.clear_removed_expiries(root, removals, &mut edits).await?; }
         for (deadline, armed) in entries {
-            let encoded = armed.then(|| encode_value(EXPIRY_DEADLINE_FORMAT, &deadline)).transpose()?;
-            for key in [deadline.row_key(), deadline.time_key()] {
-                let mut unchanged = encoded.is_none();
-                if let Some(root) = &base {
-                    let range = key.clone()..strictly_after(key.clone());
-                    rtdb_cow_tree::visit(&self.pages, root, range, self.memory, |row| {
-                        unchanged = encoded.as_deref() == Some(row.value.as_slice());
-                        Ok(false)
-                    }).await?;
-                }
-                if unchanged {
-                    edits.remove(&key);
-                } else {
-                    edits.insert(key, encoded.clone());
-                }
-            }
+            self.stage_expiry_entry(base.as_ref(), &deadline, armed, &mut edits).await?;
         }
         let slots = self.apply_slots(roots.slots, base.as_ref(), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
+    }
+
+    async fn clear_removed_expiries(&self, root: &RootRef, removals: &RowRemovals, edits: &mut TreeEdits) -> Result<()> {
+        let prefixes = removals.tables.iter().map(table_prefix)
+            .chain(removals.rows.iter().filter(|row| !removals.tables.contains(&row.table)).map(row_prefix));
+        for prefix in prefixes {
+            rtdb_cow_tree::visit_prefix(&self.pages, root, automatic_prefix(prefix), self.memory, |row| {
+                let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+                if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
+                edits.insert(row.key, None);
+                edits.insert(deadline.time_key(), None);
+                Ok(true)
+            }).await?;
+        }
+        Ok(())
+    }
+
+    async fn stage_expiry_entry(
+        &self, base: Option<&RootRef>, deadline: &ExpiryDeadline, armed: bool, edits: &mut TreeEdits,
+    ) -> Result<()> {
+        let encoded = armed.then(|| encode_value(EXPIRY_DEADLINE_FORMAT, deadline)).transpose()?;
+        for key in [deadline.row_key(), deadline.time_key()] {
+            let (has_existing, matches_existing) = self.probe_expiry_key(base, &key, encoded.as_deref()).await?;
+            match deadline_step::expiry_edit_action(armed, has_existing, matches_existing) {
+                ExpiryEditAction::RemovePendingEdit => { edits.remove(&key); }
+                ExpiryEditAction::WriteDelete => { edits.insert(key, None); }
+                ExpiryEditAction::WritePut => { edits.insert(key, encoded.clone()); }
+            }
+        }
+        Ok(())
+    }
+
+    async fn probe_expiry_key(&self, base: Option<&RootRef>, key: &[u8], encoded: Option<&[u8]>) -> Result<(bool, bool)> {
+        let Some(root) = base else { return Ok((false, false)) };
+        let (mut has_existing, mut matches_existing) = (false, false);
+        let range = key.to_vec()..strictly_after(key.to_vec());
+        rtdb_cow_tree::visit(&self.pages, root, range, self.memory, |row| {
+            has_existing = true;
+            matches_existing = encoded == Some(row.value.as_slice());
+            Ok(false)
+        }).await?;
+        Ok((has_existing, matches_existing))
     }
 
     /// The first deadline across the owner's rows, including a future deadline when nothing has fired yet.
@@ -1003,8 +1026,11 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut deadlines = BTreeSet::new();
         rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::AutomaticByRow.key(), self.memory, |row| {
             let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
-            if deadline.row_key() != row.key { return Err(invalid("The expiry address differs from its row key")); }
-            if moved(&deadline) { deadlines.insert(deadline); }
+            match deadline_step::moved_expiry_action(deadline.row_key() == row.key, moved(&deadline)) {
+                MovedExpiryAction::KeyMismatch => return Err(invalid("The expiry address differs from its row key")),
+                MovedExpiryAction::Collect => { deadlines.insert(deadline); }
+                MovedExpiryAction::Skip => {}
+            }
             Ok(true)
         }).await?;
         Ok(deadlines)
@@ -1036,16 +1062,18 @@ impl<'a> RowDeadlineIndex<'a> {
         if let Some(after) = after { range.start = range.start.max(strictly_after(after.as_bytes().to_vec())); }
         rtdb_cow_tree::visit(&self.pages, &root, range, self.memory, |row| {
             let fired: FiredRow = decode_value(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
-            if fired.key().as_bytes() != row.key.as_slice() { return Err(invalid("The fired address differs from its indexed key")); }
-            if !rows.contains(&fired.row) { return Ok(true); }
-            visit(fired)
+            match deadline_step::fired_visit_action(fired.key().as_bytes() == row.key.as_slice(), rows.contains(&fired.row)) {
+                FiredVisitAction::KeyMismatch => Err(invalid("The fired address differs from its indexed key")),
+                FiredVisitAction::Skip => Ok(true),
+                FiredVisitAction::Visit => visit(fired),
+            }
         }).await
     }
 
     async fn apply_slots(
         &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, mut edits: TreeEdits, rewind_cut: Option<Version>,
     ) -> Result<Option<[u8; 32]>> {
-        if edits.is_empty() && rewind_cut.is_none() { return Ok(observed); }
+        if deadline_step::apply_noop(edits.is_empty(), rewind_cut.is_some()) { return Ok(observed); }
         if let Some(previous) = base.map(reaction_cuts::inline_cut).transpose()?.flatten() {
             if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(reaction_cuts::cut_key(previous)) {
                 entry.insert(Some(reaction_cuts::encode_cut(observed)?));
@@ -1057,18 +1085,87 @@ impl<'a> RowDeadlineIndex<'a> {
     async fn apply(
         &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, edits: TreeEdits, inline_cut: Option<Version>,
     ) -> Result<Option<[u8; 32]>> {
-        if edits.is_empty() && inline_cut.is_none() { return Ok(observed); }
+        if deadline_step::apply_noop(edits.is_empty(), inline_cut.is_some()) { return Ok(observed); }
         let edits = edits.into_iter().map(|(key, value)| match value {
             Some(value) => Edit::Put(Row { key, value }),
             None => Edit::Delete(key),
         }).collect();
         let root = rtdb_cow_tree::apply(&self.pages, base, edits, self.memory).await?;
         let Some(root) = root else {
-            if inline_cut.is_some() { return Err(invalid("A rewind checkpoint has no slot tree")); }
+            if !deadline_step::empty_root_valid(inline_cut.is_some()) { return Err(invalid("A rewind checkpoint has no slot tree")); }
             return Ok(None);
         };
         let root = root.with_summary(inline_cut.map(|version| version.0.to_be_bytes().to_vec()).unwrap_or_default());
         self.pages.put_root(&root).await.map(Some)
+    }
+}
+
+fn collect_nonempty_slots(rows: Vec<Row>, out: &mut BTreeMap<RowAddress, Slots>) -> Result<()> {
+    for row in rows {
+        let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+        if !slots.is_empty() { out.insert(address, slots); }
+    }
+    Ok(())
+}
+
+fn row_timer(row: &RowAddress, role: &str, at_micros: i64, event_id: Uuid) -> RowDeadlineTimer {
+    RowDeadlineTimer {
+        target: DueTarget::Unsharded, table: row.table.clone(), row_key: row.row_key.clone(),
+        role: role.to_owned(), at_micros, event_id,
+    }
+}
+
+fn record_mask_armings(transition: DeadlineTransition, row: &RowAddress, before: &Slots, slot_edits: &mut TreeEdits) {
+    // A mask ends the armings of the rows it erases. The slot of a reaction is no row's: the mask only wakes it.
+    if matches!(transition, DeadlineTransition::LineageMask)
+                && rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none()
+    {
+        for event in before.arming_events() {
+            slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
+        }
+    }
+}
+
+fn diff_named_slots(
+    names: &TimerNames, row: &RowAddress, before: &Slots, next: &Slots, slot_edits: &mut TreeEdits,
+) -> Result<()> {
+    let named = |slots: &Slots| slots.events().map(|(role, event)| (names.id(row, role, event), role.to_owned())).collect::<BTreeMap<_, _>>();
+    let (held, stands) = (named(before), named(next));
+    for id in held.keys().filter(|id| !stands.contains_key(*id)) { slot_edits.insert(named_slot_key(*id), None); }
+    for (id, role) in stands.iter().filter(|(id, _)| !held.contains_key(*id)) {
+        slot_edits.insert(named_slot_key(*id), Some(encode_value(NAMED_SLOT_FORMAT, &(row, role))?));
+    }
+    Ok(())
+}
+
+fn diff_fired_slots(row: &RowAddress, before: &Slots, next: &Slots, edits: &mut DeadlineEdits) -> Result<()> {
+    let previous = before.pending().collect::<BTreeMap<_, _>>();
+    let pending = next.pending().collect::<BTreeMap<_, _>>();
+    for (role, fired) in &previous {
+        if pending.get(role) != Some(fired) {
+            edits.fired.insert(FiredKey::new(&row, fired.fired_at_micros, fired.armed.event_id).into_bytes(), None);
+            edits.ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
+        }
+    }
+    let check_transition = deadline_step::fired_slot_transition;
+    for (role, slot) in pending {
+        let prev = previous.get(role);
+        if matches!(check_transition(prev.is_some(), true, prev == Some(&slot)), FiredTransition::Unchanged) { continue; }
+        let (key, val) = encode_fired_row(row, role, slot)?;
+        edits.fired.insert(key, Some(val));
+    }
+    Ok(())
+}
+
+fn encode_fired_row(row: &RowAddress, role: &str, slot: rtdb_history::row_deadline::FiredPending) -> Result<(Vec<u8>, Vec<u8>)> {
+    let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
+    Ok((fired.key().into_bytes(), encode_value(ROW_DEADLINE_INDEX_FORMAT, &fired)?))
+}
+
+fn encode_slot_action(action: SlotChangeAction, row: &RowAddress, next: &Slots) -> Result<Option<Vec<u8>>> {
+    match action {
+        SlotChangeAction::Store => Ok(Some(encode_value(ROW_DEADLINE_SLOT_FORMAT, &(row, next))?)),
+        SlotChangeAction::Delete | SlotChangeAction::Unchanged => Ok(None),
     }
 }
 

@@ -77,20 +77,32 @@ impl Drop for LocalDirectory {
     }
 }
 
+fn open_marked_owner(directory: &Path) -> io::Result<Option<File>> {
+    let owner = directory.join(OWNER);
+    let is_dir = fs::symlink_metadata(directory)?.is_dir();
+    let owner_is_file = fs::symlink_metadata(&owner)?.is_file();
+    if !is_dir || !owner_is_file {
+        return Ok(None);
+    }
+    let mut file = File::open(&owner)?;
+    let mut mark = Vec::new();
+    Read::by_ref(&mut file).take(OWNER_MARK.len() as u64 + 1).read_to_end(&mut mark)?;
+    if crate::scratch_step::abandoned_entry_valid(is_dir, owner_is_file, mark == OWNER_MARK) {
+        Ok(Some(file))
+    } else {
+        Ok(None)
+    }
+}
+
 /// The lock of `directory`, taken over from its dead owner.
 fn abandoned(directory: &Path) -> io::Result<Option<File>> {
-    let owner = directory.join(OWNER);
-    let mark = (|| -> io::Result<Option<File>> {
-        if !fs::symlink_metadata(directory)?.is_dir() || !fs::symlink_metadata(&owner)?.is_file() { return Ok(None); }
-        let mut file = File::open(&owner)?;
-        let mut mark = Vec::new();
-        Read::by_ref(&mut file).take(OWNER_MARK.len() as u64 + 1).read_to_end(&mut mark)?;
-        Ok((mark == OWNER_MARK).then_some(file))
-    })();
-    let file = match mark {
+    let file = match open_marked_owner(directory) {
         Ok(Some(file)) => file,
         Ok(None) => return Ok(None),
-        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) => return Ok(None),
+        Err(error) if crate::scratch_step::abandoned_error_ignored(
+            error.kind() == io::ErrorKind::NotFound,
+            error.kind() == io::ErrorKind::PermissionDenied,
+        ) => return Ok(None),
         Err(error) => return Err(error),
     };
     match file.try_lock() {
@@ -102,7 +114,13 @@ fn abandoned(directory: &Path) -> io::Result<Option<File>> {
 
 /// Removes `directory`, its owner file last: a removal that stops midway leaves a directory that a sweep still knows.
 fn remove(directory: &Path) -> io::Result<()> {
-    let gone = |error: io::Error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) };
+    let gone = |error: io::Error| {
+        if crate::scratch_step::remove_error_ignored(error.kind() == io::ErrorKind::NotFound) {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    };
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) => return gone(error),

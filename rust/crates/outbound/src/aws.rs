@@ -27,10 +27,17 @@ const UPLOAD_BYTES_PER_SECOND: u64 = 1 << 20;
 /// The time from the start of an exchange to the head of its response: what the client `named`, else [`ANSWER_LIMIT`]
 /// beyond the upload. An upload of unknown length has only `whole`, the bound of the exchange, which nothing exceeds.
 fn answer_limit(named: Option<Duration>, upload: Option<u64>, whole: Duration) -> Duration {
-    named.unwrap_or_else(|| match upload {
-        Some(bytes) => ANSWER_LIMIT.saturating_add(Duration::from_secs(bytes.div_ceil(UPLOAD_BYTES_PER_SECOND))),
-        None => whole,
-    }).min(whole)
+    let candidate = match (named, upload) {
+        (Some(named), _) => named,
+        (None, Some(bytes)) => Duration::from_secs(crate::outbound_step::upload_answer_secs(
+            bytes,
+            ANSWER_LIMIT.as_secs(),
+            UPLOAD_BYTES_PER_SECOND,
+        )),
+        (None, None) => whole,
+    };
+    let clamped = crate::outbound_step::clamp_timeout_nanos(candidate.as_nanos(), whole.as_nanos());
+    Duration::from_secs((clamped / 1_000_000_000) as u64) + Duration::from_nanos((clamped % 1_000_000_000) as u64)
 }
 
 /// Passive Smithy transport sharing the infrastructure client's connection pool.

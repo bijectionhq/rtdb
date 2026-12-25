@@ -7,12 +7,15 @@
 //! There is no plain mode and no `sealed: bool` switch.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
 mod local;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod scratch_step;
 
 pub use local::LocalDirectory;
 
@@ -160,19 +163,7 @@ impl ScratchRegion {
 
     /// Exact sealed byte size required to store `plaintext_bytes`.
     pub fn sealed_size_for(plaintext_bytes: u64) -> Option<u64> {
-        if plaintext_bytes == 0 {
-            return Some(0);
-        }
-        let block = SCRATCH_BLOCK_BYTES as u64;
-        let full_blocks = plaintext_bytes / block;
-        let rem = plaintext_bytes % block;
-        let full_bytes = full_blocks.checked_mul(SEALED_FULL_BLOCK_BYTES)?;
-        let tail_bytes = if rem == 0 {
-            0
-        } else {
-            rem.checked_add(SCRATCH_BLOCK_OVERHEAD)?
-        };
-        full_bytes.checked_add(tail_bytes)
+        scratch_step::sealed_size_for(plaintext_bytes, SCRATCH_BLOCK_OVERHEAD)
     }
 
     pub fn limit_bytes(&self) -> u64 {
@@ -209,14 +200,14 @@ impl ScratchRegion {
             .checked_add(additional_plaintext)
             .ok_or_else(quota_exceeded)?;
         let total_sealed = Self::sealed_size_for(total_plaintext).ok_or_else(quota_exceeded)?;
-        let delta = total_sealed.saturating_sub(already_charged);
+        let delta = scratch_step::growth_delta(total_sealed, already_charged);
         self.admitted(self.used.load(Ordering::Acquire), delta)
             .map(drop)
             .ok_or_else(quota_exceeded)
     }
 
     fn admitted(&self, used: u64, bytes: u64) -> Option<u64> {
-        used.checked_add(bytes).filter(|total| *total <= self.limit)
+        scratch_step::quota_admitted(used, bytes, self.limit)
     }
 
     fn reserve_sealed(&self, bytes: u64) -> io::Result<()> {
@@ -308,10 +299,13 @@ fn writer_failed() -> io::Error {
 }
 
 fn retire(path: tempfile::TempPath, region: &ScratchRegion, charge: u64) {
-    match path.close() {
-        Ok(()) => region.release_sealed(charge),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => region.release_sealed(charge),
-        Err(_) => {}
+    let closed = path.close();
+    let release = match &closed {
+        Ok(()) => scratch_step::retire_releases_charge(true, false),
+        Err(error) => scratch_step::retire_releases_charge(false, error.kind() == io::ErrorKind::NotFound),
+    };
+    if release {
+        region.release_sealed(charge);
     }
 }
 
@@ -403,15 +397,14 @@ impl Write for ScratchWriter {
             .ok_or_else(|| io::Error::other("Scratch file length overflow"))?;
         let next_sealed =
             ScratchRegion::sealed_size_for(next_plaintext).ok_or_else(quota_exceeded)?;
-        let delta = next_sealed.saturating_sub(self.charged_bytes);
+        let delta = scratch_step::growth_delta(next_sealed, self.charged_bytes);
         if delta > 0 {
             self.region.reserve_sealed(delta)?;
             self.charged_bytes += delta;
         }
 
         while !bytes.is_empty() {
-            let space = SCRATCH_BLOCK_BYTES - self.buffer.len();
-            let take = bytes.len().min(space);
+            let take = scratch_step::write_chunk_take(bytes.len(), self.buffer.len(), SCRATCH_BLOCK_BYTES);
             let (block, rest) = bytes.split_at(take);
             self.buffer.extend_from_slice(block);
             self.plaintext_len += take as u64;
@@ -500,7 +493,7 @@ pub struct ScratchReader {
 
 impl ScratchReader {
     pub fn check_extent(&self) -> io::Result<()> {
-        if self.file.metadata()?.len() != self.entry.charged_bytes {
+        if !scratch_step::extent_matches(self.file.metadata()?.len(), self.entry.charged_bytes) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Scratch file extent mismatch"));
         }
         Ok(())
@@ -519,10 +512,14 @@ impl ScratchReader {
         let block_start = block_index
             .checked_mul(SCRATCH_BLOCK_BYTES as u64)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Scratch block overflow"))?;
-        if block_start >= self.entry.plaintext_len {
+        let expected_plain = scratch_step::block_slice_len(
+            self.entry.plaintext_len,
+            block_start,
+            SCRATCH_BLOCK_BYTES as u64,
+        );
+        if expected_plain == 0 {
             return Ok(Vec::new());
         }
-        let expected_plain = (self.entry.plaintext_len - block_start).min(SCRATCH_BLOCK_BYTES as u64);
         let expected_sealed = expected_plain + SCRATCH_BLOCK_OVERHEAD;
         let disk_offset = block_index
             .checked_mul(SEALED_FULL_BLOCK_BYTES)
@@ -537,7 +534,7 @@ impl ScratchReader {
             &Sealed::<EphemeralScratchKey>::from_bytes(raw),
         )
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-        if opened.len() as u64 != expected_plain {
+        if !scratch_step::opened_block_matches(opened.len() as u64, expected_plain) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Scratch block length mismatch",
@@ -568,8 +565,8 @@ impl Seek for ScratchReader {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
         let target = match pos {
             SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(delta) => self.entry.plaintext_len.checked_add_signed(delta),
-            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+            SeekFrom::End(delta) => scratch_step::seek_target(self.entry.plaintext_len, delta),
+            SeekFrom::Current(delta) => scratch_step::seek_target(self.position, delta),
         }
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Seek before start of scratch file"))?;
         self.position = target;

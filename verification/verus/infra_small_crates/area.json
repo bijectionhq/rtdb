@@ -1,0 +1,1543 @@
+{
+  "summary": "Pure Verus-verified decision steps carved out of layout, identity-issuer, cli, scratch, identity-aws, observe, and outbound: fixed paging layout, issuer startup configuration, CLI flag/readiness/settlement gating, scratch framing/quota/seek/sweep arithmetic, AWS role/keeper/register/origin attestation, metric/traceparent/span-queue validation, and outbound egress/TLS/timeout/pooling policy.",
+  "caller_sources": [
+    "rust/crates/layout/src/lib.rs",
+    "rust/crates/identity-issuer/src/main.rs",
+    "rust/crates/cli/src/arguments.rs",
+    "rust/crates/cli/src/main.rs",
+    "rust/crates/cli/src/members.rs",
+    "rust/crates/cli/src/store_admission.rs",
+    "rust/crates/scratch/src/lib.rs",
+    "rust/crates/scratch/src/local.rs",
+    "rust/crates/identity-aws/src/ec2.rs",
+    "rust/crates/identity-aws/src/issuance.rs",
+    "rust/crates/identity-aws/src/lib.rs",
+    "rust/crates/identity-aws/src/network.rs",
+    "rust/crates/identity-aws/src/registers.rs",
+    "rust/crates/observe/src/catalog.rs",
+    "rust/crates/observe/src/ports.rs",
+    "rust/crates/observe/src/recording.rs",
+    "rust/crates/outbound/src/aws.rs",
+    "rust/crates/outbound/src/binding.rs",
+    "rust/crates/outbound/src/connection_pool.rs",
+    "rust/crates/outbound/src/connector.rs",
+    "rust/crates/outbound/src/egress.rs",
+    "rust/crates/outbound/src/http_client.rs",
+    "rust/crates/outbound/src/http_stream.rs",
+    "rust/crates/outbound/src/infrastructure.rs",
+    "rust/crates/outbound/src/security.rs",
+    "rust/crates/outbound/src/timeout.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::layout_step::next_fixed_page_len": "rust/crates/layout/src/layout_step.rs",
+    "proof::layout_step::fixed_needs_empty_page": "rust/crates/layout/src/layout_step.rs",
+    "proof::layout_step::fixed_page_count": "rust/crates/layout/src/layout_step.rs",
+    "proof::layout_step::layout_pages_valid": "rust/crates/layout/src/layout_step.rs",
+    "proof::issuer_step::client_domain_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
+    "proof::issuer_step::keepers_config_choice": "rust/crates/identity-issuer/src/issuer_step.rs",
+    "proof::issuer_step::cell_name_valid": "rust/crates/identity-issuer/src/issuer_step.rs",
+    "proof::cli_step::option_admitted": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::flag_takes_value": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::operator_uses_issuer": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::local_ready_decision": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::members_pool_matches": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::members_settlement": "rust/crates/cli/src/cli_step.rs",
+    "proof::cli_step::store_admission_outcome": "rust/crates/cli/src/cli_step.rs",
+    "proof::scratch_step::sealed_size_for": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::quota_admitted": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::growth_delta": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::retire_releases_charge": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::extent_matches": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::block_slice_len": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::opened_block_matches": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::seek_target": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::write_chunk_take": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::abandoned_entry_valid": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::abandoned_error_ignored": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::scratch_step::remove_error_ignored": "rust/crates/scratch/src/scratch_step.rs",
+    "proof::aws_step::task_role_kind": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::member_pool_owner_admitted": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::member_account_admitted": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::attest_route": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::operator_caller_admitted": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::instance_id_len_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::lower_hex_byte": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::task_node_len_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::issuance_http_status": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::ec2_placement_matches": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::cert_parts_present": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::function_url_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::function_response_action": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::register_size_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::register_unread_action": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::ecs_source_admitted": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::host_under_prefix": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::https_origin_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::imds_role_char_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::metadata_document_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::aws_step::container_uri_valid": "rust/crates/identity-aws/src/aws_step.rs",
+    "proof::observe_step::metric_segment_first_byte_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::metric_segment_byte_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::metric_name_parts_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::hex_nibble": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::traceparent_header_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::traceparent_ids_nonzero": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::trace_capacity_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::next_nonzero_sequence": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::span_queue_accepts": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::unsigned_attr_clamped": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::sample_step_allows": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::database_tag_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::clamp_timeout_nanos": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::upload_answer_secs": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::is_ipv4_cgnat": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::is_ipv6_link_local": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::is_ipv6_unique_local": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::host_port_policy_check": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::ip_policy_check": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::suffix_rule_matches": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::url_credentials_absent": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::is_default_http_port": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::secret_requires_tls": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::plaintext_connection_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::body_fits_limit": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::next_body_capacity": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::pool_entry_reusable": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::pool_evict_oldest": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::infrastructure_security_admitted": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::trust_anchors_non_empty": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::export_uri_valid": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::laws::layout_fixed_progress_and_count": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::issuer_keepers_partial_rejected": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::cli_ready_file_requires_local_absolute": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::scratch_quota_and_growth_bounds": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::aws_member_namespace_isolated": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::observe_sequence_never_zero": "verification/verus/infra_small_crates/laws.rs",
+    "proof::laws::outbound_reserved_and_secret_tls_fail_closed": "verification/verus/infra_small_crates/laws.rs"
+  },
+  "controls": {
+    "layout_next_fixed_page_len_ignores_cap": {
+      "defect": "Fixed page length ignores FIXED_PAGE_BYTES cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "find": "    if remaining >= FIXED_PAGE_BYTES {\n        FIXED_PAGE_BYTES\n    } else {\n        remaining\n    }",
+          "replace": "    remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "function": "next_fixed_page_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_fixed_needs_empty_page_inverted": {
+      "defect": "Empty-page trigger is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "find": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count == 0\n}",
+          "replace": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count != 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "function": "fixed_needs_empty_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_fixed_page_count_zero_returns_zero": {
+      "defect": "Zero-length object returns zero pages instead of one empty page.",
+      "mutate": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "find": "    if length == 0 {\n        1\n    } else {",
+          "replace": "    if length == 0 {\n        0\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "function": "fixed_page_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "layout_pages_valid_accepts_empty_page": {
+      "defect": "Layout validator accepts an empty page.",
+      "mutate": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "find": "    page_count > 0 && !any_page_empty\n}",
+          "replace": "    page_count > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/layout/src/layout_step.rs",
+          "function": "layout_pages_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "issuer_client_domain_invalid_treated_as_absent": {
+      "defect": "Invalid client domain env var silently degrades to Absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "find": "        EnvPresence::Invalid => ClientDomainChoice::RejectInvalid,",
+          "replace": "        EnvPresence::Invalid => ClientDomainChoice::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "function": "client_domain_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "issuer_keepers_partial_treated_as_disabled": {
+      "defect": "Half-configured keeper variables silently disable keeper attestation.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "find": "        _ => KeepersConfigChoice::RejectPartial,",
+          "replace": "        _ => KeepersConfigChoice::Disabled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "function": "keepers_config_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "issuer_cell_name_valid_inverted": {
+      "defect": "Invalid cell name is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "find": "pub fn cell_name_valid(control_pool_ok: bool) -> bool {\n    control_pool_ok\n}",
+          "replace": "pub fn cell_name_valid(control_pool_ok: bool) -> bool {\n    !control_pool_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-issuer/src/issuer_step.rs",
+          "function": "cell_name_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_option_admitted_allows_operator_on_non_operator_cmd": {
+      "defect": "Operator flag is admitted on commands that disallow operator flags.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    in_own || (allows_operator && in_operator)\n}",
+          "replace": "    in_own || in_operator\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "option_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_flag_takes_value_consumes_next_flag": {
+      "defect": "Flag consumes another `--flag` token as its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    has_next && !next_starts_with_dashes\n}",
+          "replace": "    has_next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "flag_takes_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_operator_uses_issuer_inverted": {
+      "defect": "Operator identity choice between issuer URL and static cert is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "pub fn operator_uses_issuer(has_identity_url: bool) -> bool {\n    has_identity_url\n}",
+          "replace": "pub fn operator_uses_issuer(has_identity_url: bool) -> bool {\n    !has_identity_url\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "operator_uses_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_local_ready_accepts_relative_path": {
+      "defect": "Relative --ready-file path is accepted instead of rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    } else if !ready_is_absolute {\n        LocalReadyDecision::RejectRelativePath",
+          "replace": "    } else if !ready_is_absolute {\n        LocalReadyDecision::UsePath"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "local_ready_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_process_log_destination_swaps_local_stdout": {
+      "defect": "Local cell logs to stdout instead of stderr.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    if is_local {\n        LogDestination::Stderr",
+          "replace": "    if is_local {\n        LogDestination::Stdout"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "process_log_destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_members_pool_matches_always_true": {
+      "defect": "Members reply ignores requested pool identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "pub fn members_pool_matches(pool_matches: bool) -> bool {\n    pool_matches\n}",
+          "replace": "pub fn members_pool_matches(pool_matches: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "members_pool_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_members_settlement_ignores_cell_mismatch": {
+      "defect": "Cell identity mismatch between listings is accepted as unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    if !cell_matches {\n        MembersSettlement::RejectCellMismatch",
+          "replace": "    if !cell_matches {\n        MembersSettlement::Unsettled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "members_settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cli_store_admission_outcome_ignores_unrecorded": {
+      "defect": "Unrecorded store-admission edit is treated as recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "find": "    if recorded {\n        StoreAdmissionOutcome::Recorded\n    } else {\n        StoreAdmissionOutcome::Moved\n    }",
+          "replace": "    StoreAdmissionOutcome::Recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cli/src/cli_step.rs",
+          "function": "store_admission_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_sealed_size_drops_tail_overhead": {
+      "defect": "Partial trailing block omits authentication overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    let tail_bytes: u128 = if rem == 0 { 0 } else { rem + overhead as u128 };",
+          "replace": "    let tail_bytes: u128 = if rem == 0 { 0 } else { rem };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "sealed_size_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_quota_admitted_ignores_limit": {
+      "defect": "Quota admission skips remaining-headroom comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    if used <= limit && delta <= limit - used {\n        Some(used + delta)",
+          "replace": "    if used <= limit && delta <= u64::MAX - used {\n        Some(used + delta)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "quota_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_growth_delta_returns_zero": {
+      "defect": "Growth delta returns zero even when total_sealed exceeds already_charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    if total_sealed > already_charged {\n        total_sealed - already_charged",
+          "replace": "    if total_sealed > already_charged {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "growth_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_retire_ignores_not_found": {
+      "defect": "Already-removed scratch file fails to release its charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "pub fn retire_releases_charge(close_ok: bool, not_found: bool) -> bool {\n    close_ok || not_found\n}",
+          "replace": "pub fn retire_releases_charge(close_ok: bool, not_found: bool) -> bool {\n    close_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "retire_releases_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_extent_matches_allows_extended": {
+      "defect": "Extent check accepts an extended physical scratch file.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    actual_bytes == charged_bytes\n}",
+          "replace": "    actual_bytes >= charged_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "extent_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_block_slice_len_ignores_block_cap": {
+      "defect": "Block slice ignores block_bytes cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "        if remaining >= block_bytes {\n            block_bytes\n        } else {\n            remaining\n        }",
+          "replace": "        remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "block_slice_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_opened_block_matches_allows_short": {
+      "defect": "Opened block check accepts truncated plaintext.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    opened_len == expected_plain\n}",
+          "replace": "    opened_len <= expected_plain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "opened_block_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_seek_target_off_by_one_negative": {
+      "defect": "Negative seek subtracts one byte too few.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "        let step = (-(delta + 1)) as u64 + 1;",
+          "replace": "        let step = (-(delta + 1)) as u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "seek_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_write_chunk_take_returns_zero": {
+      "defect": "Write chunk sizing takes zero bytes when space is available.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "        if available <= space {\n            available\n        } else {\n            space\n        }",
+          "replace": "        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "write_chunk_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_abandoned_entry_skips_mark": {
+      "defect": "Abandoned directory sweep ignores RTDB owner mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    is_dir && owner_is_file && mark_matches\n}",
+          "replace": "    is_dir && owner_is_file\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "abandoned_entry_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_abandoned_error_drops_permission_denied": {
+      "defect": "Permission-denied error during sweep is not ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "    is_not_found || is_permission_denied\n}",
+          "replace": "    is_not_found\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "abandoned_error_ignored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scratch_remove_error_ignored_always_true": {
+      "defect": "All removal I/O errors are ignored instead of only NotFound.",
+      "mutate": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "find": "pub fn remove_error_ignored(is_not_found: bool) -> bool {\n    is_not_found\n}",
+          "replace": "pub fn remove_error_ignored(is_not_found: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scratch/src/scratch_step.rs",
+          "function": "remove_error_ignored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_task_role_allows_control_for_member_account": {
+      "defect": "Non-home member account is admitted to the control role.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    if part_count == 3 && home {",
+          "replace": "    if part_count == 3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "task_role_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_member_pool_owner_ignores_owner_match": {
+      "defect": "Member account is admitted to another member's pool namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "        has_member_prefix && owner_matches_account",
+          "replace": "        has_member_prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "member_pool_owner_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_member_account_admitted_always_true": {
+      "defect": "Closed member account is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "pub fn member_account_admitted(home: bool, account_open: bool) -> bool {\n    home || account_open\n}",
+          "replace": "pub fn member_account_admitted(home: bool, account_open: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "member_account_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_attest_route_allows_non_keeper_zone": {
+      "defect": "Non-keeper caller with a requested zone routes to Task instead of refusing.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    } else if has_requested_zone {\n        AttestRoute::RejectNonKeeperZone",
+          "replace": "    } else if has_requested_zone {\n        AttestRoute::Task"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "attest_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_operator_caller_allows_slash_in_session": {
+      "defect": "Operator session containing '/' is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    is_home && session_non_empty && !session_has_slash\n}",
+          "replace": "    is_home && session_non_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "operator_caller_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_instance_id_len_drops_long_form": {
+      "defect": "17-character EC2 instance IDs are rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    suffix_len == 8 || suffix_len == 17\n}",
+          "replace": "    suffix_len == 8\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "instance_id_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_lower_hex_byte_accepts_uppercase": {
+      "defect": "Lowercase hex check accepts uppercase ASCII hex digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f')\n}",
+          "replace": "    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f') || (b'A' <= byte && byte <= b'F')\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "lower_hex_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_task_node_len_accepts_longer": {
+      "defect": "ECS task ID length check accepts strings longer than 32 hex chars.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "pub fn task_node_len_valid(len: usize) -> bool {\n    len == 32\n}",
+          "replace": "pub fn task_node_len_valid(len: usize) -> bool {\n    len >= 32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "task_node_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_issuance_http_status_turns_forbidden_into_503": {
+      "defect": "Forbidden issuance refusal returns 503 instead of 403.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    } else if is_forbidden {\n        403",
+          "replace": "    } else if is_forbidden {\n        503"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "issuance_http_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_ec2_placement_skips_owner_check": {
+      "defect": "EC2 placement verification ignores reservation owner account.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    reservation_count == 1 && instance_count == 1 && owner_matches && instance_matches\n}",
+          "replace": "    reservation_count == 1 && instance_count == 1 && instance_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "ec2_placement_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_cert_parts_allows_missing_chain": {
+      "defect": "Missing certificate chain is accepted as Complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    } else if !has_chain {\n        CertPartsCheck::MissingChain",
+          "replace": "    } else if !has_chain {\n        CertPartsCheck::Complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "cert_parts_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_function_url_allows_http": {
+      "defect": "Function URL validation accepts non-HTTPS schemes.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    is_https && has_host && !has_fragment && !has_username && !has_password\n}",
+          "replace": "    has_host && !has_fragment && !has_username && !has_password\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "function_url_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_function_response_treats_403_as_unavailable": {
+      "defect": "HTTP 403 refusal is misclassified as retryable Unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    if status == 403 {\n        FunctionResponseAction::Refused",
+          "replace": "    if status == 403 {\n        FunctionResponseAction::Unavailable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "function_response_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_register_size_allows_zero_bytes": {
+      "defect": "Zero-byte issuer register object is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    has_len && len >= 1 && len <= max_bytes\n}",
+          "replace": "    has_len && len >= 0 && len <= max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "register_size_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_register_unread_403_reads_as_absent": {
+      "defect": "HTTP 403 permission denial is downgraded to Absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "        Some(403) => RegisterUnreadAction::PermissionDenied,",
+          "replace": "        Some(403) => RegisterUnreadAction::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "register_unread_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_ecs_source_allows_full_uri": {
+      "defect": "ECS credentials permit arbitrary AWS_CONTAINER_CREDENTIALS_FULL_URI.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "pub fn ecs_source_admitted(has_full_uri: bool) -> bool {\n    !has_full_uri\n}",
+          "replace": "pub fn ecs_source_admitted(has_full_uri: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "ecs_source_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_host_under_prefix_allows_equal_len": {
+      "defect": "Host prefix match accepts a bare prefix with no domain suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    starts_with && host_len > prefix_len\n}",
+          "replace": "    starts_with && host_len >= prefix_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "host_under_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_https_origin_allows_query": {
+      "defect": "AWS HTTPS origin check permits query strings.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    is_https && has_host && path_empty_or_slash && !has_query && !has_userinfo_or_fragment\n}",
+          "replace": "    is_https && has_host && path_empty_or_slash && !has_userinfo_or_fragment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "https_origin_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_imds_role_char_allows_slash": {
+      "defect": "IMDS role character check admits path-traversal slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "        || byte == b'-'\n}",
+          "replace": "        || byte == b'-' || byte == b'/'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "imds_role_char_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_metadata_document_ignores_token": {
+      "defect": "Metadata credential check accepts empty session token.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "    code_ok && access_non_empty && secret_non_empty && token_non_empty\n}",
+          "replace": "    code_ok && access_non_empty && secret_non_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "metadata_document_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aws_container_uri_allows_protocol_relative": {
+      "defect": "Container credential URI check admits protocol-relative //host paths.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "find": "pub fn container_uri_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash && !starts_with_double_slash\n}",
+          "replace": "pub fn container_uri_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity-aws/src/aws_step.rs",
+          "function": "container_uri_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_metric_first_byte_allows_digit": {
+      "defect": "Metric segment leading byte admits ASCII digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "pub fn metric_segment_first_byte_valid(byte: u8) -> bool {\n    b'a' <= byte && byte <= b'z'\n}",
+          "replace": "pub fn metric_segment_first_byte_valid(byte: u8) -> bool {\n    (b'a' <= byte && byte <= b'z') || (b'0' <= byte && byte <= b'9')\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "metric_segment_first_byte_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_metric_byte_drops_underscore": {
+      "defect": "Metric segment character check rejects underscore.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    (b'a' <= byte && byte <= b'z') || (b'0' <= byte && byte <= b'9') || byte == b'_'\n}",
+          "replace": "    (b'a' <= byte && byte <= b'z') || (b'0' <= byte && byte <= b'9')\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "metric_segment_byte_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_metric_name_allows_two_segments": {
+      "defect": "Metric name validator allows rtdb.<owner> without a metric segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    is_rtdb && owner_valid && rest_count > 0 && rest_all_valid\n}",
+          "replace": "    is_rtdb && owner_valid && rest_all_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "metric_name_parts_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_hex_nibble_wrong_upper_offset": {
+      "defect": "Uppercase hex nibble offset is off by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "        b'A'..=b'F' => Some(byte - b'A' + 10),",
+          "replace": "        b'A'..=b'F' => Some(byte - b'A' + 9),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "hex_nibble",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_traceparent_allows_ff_version": {
+      "defect": "W3C traceparent accepts forbidden version ff.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    !has_extra && version_len == 2 && !version_is_ff && flags_len == 2\n}",
+          "replace": "    !has_extra && version_len == 2 && flags_len == 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "traceparent_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_traceparent_allows_zero_span_id": {
+      "defect": "W3C traceparent accepts an all-zero span_id.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    trace_nonzero && span_nonzero\n}",
+          "replace": "    trace_nonzero\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "traceparent_ids_nonzero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_trace_capacity_allows_zero": {
+      "defect": "Span recorder accepts zero capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "pub fn trace_capacity_valid(capacity: usize) -> bool {\n    capacity > 0\n}",
+          "replace": "pub fn trace_capacity_valid(capacity: usize) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "trace_capacity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_next_sequence_wraps_to_zero": {
+      "defect": "Sequence wraparound yields zero identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    if prev == u64::MAX {\n        1\n    } else {",
+          "replace": "    if prev == u64::MAX {\n        0\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "next_nonzero_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_span_queue_accepts_when_full": {
+      "defect": "Span queue accepts a span when already at capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    !closed && len < capacity\n}",
+          "replace": "    !closed && len <= capacity\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "span_queue_accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_unsigned_attr_skips_clamp": {
+      "defect": "Unsigned trace attribute is not clamped to i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    if value <= i64::MAX as u64 {\n        value\n    } else {\n        i64::MAX as u64\n    }",
+          "replace": "    value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "unsigned_attr_clamped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_sample_step_allows_cumulative": {
+      "defect": "Default sample_step allows non-gauge cumulative rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "pub fn sample_step_allows(any_non_gauge: bool) -> bool {\n    !any_non_gauge\n}",
+          "replace": "pub fn sample_step_allows(any_non_gauge: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "sample_step_allows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observe_database_tag_accepts_empty": {
+      "defect": "Empty database tag is treated as valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "    present && non_empty\n}",
+          "replace": "    present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "database_tag_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_timeout_allows_zero": {
+      "defect": "Zero timeout duration is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    secs > 0 || nanos > 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "timeout_duration_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_clamp_timeout_ignores_whole": {
+      "defect": "Answer timeout ignores the whole-exchange ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    if candidate_nanos <= whole_nanos {\n        candidate_nanos\n    } else {\n        whole_nanos\n    }",
+          "replace": "    candidate_nanos"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "clamp_timeout_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_upload_answer_drops_base_on_zero": {
+      "defect": "Zero-byte upload omits base answer allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    if extra <= u64::MAX - base_secs {\n        base_secs + extra",
+          "replace": "    if extra <= u64::MAX - base_secs {\n        extra"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "upload_answer_secs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_cgnat_wrong_mask": {
+      "defect": "CGNAT IPv4 mask misses upper 100.64.0.0/10 range.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    b0 == 100 && (b1 & 0xc0) == 64\n}",
+          "replace": "    b0 == 100 && b1 == 64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "is_ipv4_cgnat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_ipv6_link_local_wrong_mask": {
+      "defect": "IPv6 link-local check matches only exact 0xfe80 segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    (seg0 & 0xffc0) == 0xfe80\n}",
+          "replace": "    seg0 == 0xfe80\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "is_ipv6_link_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_ipv6_ula_wrong_mask": {
+      "defect": "IPv6 ULA check misses fd00::/8.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    (seg0 & 0xfe00) == 0xfc00\n}",
+          "replace": "    (seg0 & 0xff00) == 0xfc00\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "is_ipv6_unique_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_host_port_admits_metadata": {
+      "defect": "Metadata host bypasses egress denial.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    } else if is_metadata {\n        HostPortVerdict::MetadataDenied",
+          "replace": "    } else if is_metadata {\n        HostPortVerdict::Admit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "host_port_policy_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_ip_policy_admits_cgnat": {
+      "defect": "CGNAT IP bypasses reserved-IP block.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    if is_reserved || is_cgnat {\n        IpVerdict::BlockedReserved",
+          "replace": "    if is_reserved {\n        IpVerdict::BlockedReserved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "ip_policy_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_suffix_rule_admits_bare_suffix": {
+      "defect": "DNS suffix rule admits a host with length equal to the dot-suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    ends_with && host_len > dot_suffix_len\n}",
+          "replace": "    ends_with && host_len >= dot_suffix_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "suffix_rule_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_url_credentials_allows_password": {
+      "defect": "URL check ignores embedded password.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    username_empty && !has_password\n}",
+          "replace": "    username_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "url_credentials_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_default_port_treats_80_as_https": {
+      "defect": "Port 80 is treated as default port for HTTPS.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    (!is_https && port == 80) || (is_https && port == 443)\n}",
+          "replace": "    port == 80 || (is_https && port == 443)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "is_default_http_port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_scheme_matches_security_always_true": {
+      "defect": "Plaintext transport is accepted for an HTTPS destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn scheme_matches_security(is_https: bool, is_verified_tls: bool) -> bool {\n    is_https == is_verified_tls\n}",
+          "replace": "pub fn scheme_matches_security(is_https: bool, is_verified_tls: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "scheme_matches_security",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_secret_allows_plaintext": {
+      "defect": "Clear-text secret auth is allowed over plaintext.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn secret_requires_tls(has_secret: bool, is_verified_tls: bool) -> bool {\n    !has_secret || is_verified_tls\n}",
+          "replace": "pub fn secret_requires_tls(has_secret: bool, is_verified_tls: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "secret_requires_tls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_plaintext_always_admitted": {
+      "defect": "Plaintext connection ignores allow_plaintext policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn plaintext_connection_admitted(is_plaintext: bool, allow_plaintext: bool) -> bool {\n    !is_plaintext || allow_plaintext\n}",
+          "replace": "pub fn plaintext_connection_admitted(is_plaintext: bool, allow_plaintext: bool) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "plaintext_connection_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_resolved_port_ignores_mismatch": {
+      "defect": "DNS resolution port check accepts any port.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn resolved_port_matches(resolved_port: u16, expected_port: u16) -> bool {\n    resolved_port == expected_port\n}",
+          "replace": "pub fn resolved_port_matches(resolved_port: u16, expected_port: u16) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "resolved_port_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_body_fits_limit_strict_less": {
+      "defect": "Response body at exact remaining byte limit is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn body_fits_limit(bytes: u64, remaining: u64) -> bool {\n    bytes <= remaining\n}",
+          "replace": "pub fn body_fits_limit(bytes: u64, remaining: u64) -> bool {\n    bytes < remaining\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "body_fits_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_next_body_capacity_ignores_limit": {
+      "defect": "Response buffer growth ignores the byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    let capped = if doubled <= limit { doubled } else { limit };",
+          "replace": "    let capped = doubled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "next_body_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_pool_reuses_closed_connection": {
+      "defect": "Closed pooled connection is treated as reusable.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    within_idle_ttl && !is_closed\n}",
+          "replace": "    within_idle_ttl\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "pool_entry_reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_pool_evict_never_fires": {
+      "defect": "Full idle connection pool never evicts.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn pool_evict_oldest(idle_len: usize, max_idle: usize) -> bool {\n    idle_len >= max_idle\n}",
+          "replace": "pub fn pool_evict_oldest(idle_len: usize, max_idle: usize) -> bool {\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "pool_evict_oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_metadata_path_allows_double_slash": {
+      "defect": "Metadata path admits protocol-relative //host.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn metadata_path_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash && !starts_with_double_slash\n}",
+          "replace": "pub fn metadata_path_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "metadata_path_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_infra_security_allows_unpinned_https": {
+      "defect": "Infrastructure HTTPS without anchors is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn infrastructure_security_admitted(is_https: bool, has_anchors: bool) -> bool {\n    is_https == has_anchors\n}",
+          "replace": "pub fn infrastructure_security_admitted(is_https: bool, has_anchors: bool) -> bool {\n    !is_https || has_anchors || is_https\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "infrastructure_security_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_trust_anchors_allows_empty": {
+      "defect": "Empty trust anchor bundle is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "pub fn trust_anchors_non_empty(cert_count: usize) -> bool {\n    cert_count > 0\n}",
+          "replace": "pub fn trust_anchors_non_empty(cert_count: usize) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "trust_anchors_non_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_export_uri_allows_fragment": {
+      "defect": "Exporter URI admits a fragment.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "    !has_fragment && has_authority && is_http_or_https\n}",
+          "replace": "    has_authority && is_http_or_https\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "export_uri_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

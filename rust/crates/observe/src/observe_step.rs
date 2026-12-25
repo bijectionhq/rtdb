@@ -1,0 +1,139 @@
+//! Pure verified observation, metric naming, traceparent parsing, and span queue rules for `rtdb-observe`.
+//!
+//! `verification/verus/infra_small_crates` mounts this file and Cargo Verus checks it in-place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether `byte` is a valid leading byte of an RTDB metric name segment (`a`..=`z`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (b'a' <= byte && byte <= b'z'),
+))]
+pub fn metric_segment_first_byte_valid(byte: u8) -> bool {
+    b'a' <= byte && byte <= b'z'
+}
+
+/// Whether `byte` is a valid character within an RTDB metric name segment (`a`..=`z`, `0`..=`9`, `_`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((b'a' <= byte && byte <= b'z') || (b'0' <= byte && byte <= b'9') || byte == b'_'),
+))]
+pub fn metric_segment_byte_valid(byte: u8) -> bool {
+    (b'a' <= byte && byte <= b'z') || (b'0' <= byte && byte <= b'9') || byte == b'_'
+}
+
+/// Whether the segmented parts of a metric name satisfy `rtdb.<owner>.<metric...>` with valid segments.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_rtdb && owner_valid && rest_count > 0 && rest_all_valid),
+))]
+pub fn metric_name_parts_valid(
+    is_rtdb: bool,
+    owner_valid: bool,
+    rest_count: usize,
+    rest_all_valid: bool,
+) -> bool {
+    is_rtdb && owner_valid && rest_count > 0 && rest_all_valid
+}
+
+/// Decodes one ASCII hexadecimal digit to its 4-bit nibble value (`0..=15`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (b'0' <= byte && byte <= b'9') ==> out == Some((byte - b'0') as u8),
+        (b'a' <= byte && byte <= b'f') ==> out == Some((byte - b'a' + 10) as u8),
+        (b'A' <= byte && byte <= b'F') ==> out == Some((byte - b'A' + 10) as u8),
+        !((b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f') || (b'A' <= byte && byte <= b'F'))
+            ==> out is None,
+        out matches Some(v) ==> v < 16,
+))]
+pub fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Validates W3C `traceparent` header structural framing (`<2-hex != ff>-<trace>-<span_id>-<2-hex>`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!has_extra && version_len == 2 && !version_is_ff && flags_len == 2),
+))]
+pub fn traceparent_header_valid(
+    version_len: usize,
+    version_is_ff: bool,
+    flags_len: usize,
+    has_extra: bool,
+) -> bool {
+    !has_extra && version_len == 2 && !version_is_ff && flags_len == 2
+}
+
+/// Validates that decoded W3C trace and span identifiers are both non-zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (trace_nonzero && span_nonzero),
+))]
+pub fn traceparent_ids_nonzero(trace_nonzero: bool, span_nonzero: bool) -> bool {
+    trace_nonzero && span_nonzero
+}
+
+/// Whether a span recorder capacity is strictly positive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (capacity > 0),
+))]
+pub fn trace_capacity_valid(capacity: usize) -> bool {
+    capacity > 0
+}
+
+/// Advances a recorder sequence counter while guaranteeing the returned identifier is never zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 1,
+        prev < u64::MAX ==> out == prev + 1,
+        prev == u64::MAX ==> out == 1,
+))]
+pub fn next_nonzero_sequence(prev: u64) -> u64 {
+    if prev == u64::MAX {
+        1
+    } else {
+        prev + 1
+    }
+}
+
+/// Whether a bounded span queue accepts another completed span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!closed && len < capacity),
+))]
+pub fn span_queue_accepts(closed: bool, len: usize, capacity: usize) -> bool {
+    !closed && len < capacity
+}
+
+/// Clamps an unsigned trace attribute integer to `i64::MAX` for OTLP-compatible integer encoding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= i64::MAX as u64,
+        value <= i64::MAX as u64 ==> out == value,
+        value > i64::MAX as u64 ==> out == i64::MAX as u64,
+))]
+pub fn unsigned_attr_clamped(value: u64) -> u64 {
+    if value <= i64::MAX as u64 {
+        value
+    } else {
+        i64::MAX as u64
+    }
+}
+
+/// Whether the default `CatalogMetrics::sample_step` may return the sampled rows (gauges only).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !any_non_gauge,
+))]
+pub fn sample_step_allows(any_non_gauge: bool) -> bool {
+    !any_non_gauge
+}
+
+/// Whether a catalog metric's `database` tag identifies a database series (present and non-empty).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (present && non_empty),
+))]
+pub fn database_tag_valid(present: bool, non_empty: bool) -> bool {
+    present && non_empty
+}

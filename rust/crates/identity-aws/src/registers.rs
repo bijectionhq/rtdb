@@ -32,7 +32,11 @@ impl S3IssuerRegisters {
             Ok(object) => object,
             Err(error) => return unread(&error, &key),
         };
-        if !matches!(object.content_length(), Some(1..=MAX_RECORD_BYTES)) {
+        let (has_len, len) = match object.content_length() {
+            Some(len) => (true, len),
+            None => (false, 0),
+        };
+        if !crate::aws_step::register_size_valid(has_len, len, MAX_RECORD_BYTES) {
             return Err(unavailable("Invalid issuer register size"));
         }
         let bytes = object.body.collect().await.map_err(unavailable)?.into_bytes();

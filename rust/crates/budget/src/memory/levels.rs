@@ -53,10 +53,16 @@ pub struct Level<C, T, E, L> {
 pub trait Shown {}
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<B> Shown for B {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Amount {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<G> Amount for G {}
+
+/// Why a claim was refused, and which budget refused it.
+pub(super) enum Denied<'a, C, T, E, L> {
+    /// The budget itself, or its share, had no room when its count showed `shown`.
+    Full { level: &'a Level<C, T, E, L>, bytes: usize, shown: usize },
+    /// No count holds the sum.
+    TooLarge { level: &'a Level<C, T, E, L>, bytes: usize },
+    /// Another overdraft of the node holds the turn beyond the parent.
+    Lent { level: &'a Level<C, T, E, L>, bytes: usize },
+}
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -75,10 +81,6 @@ pub trait Shown {
 
     /// The sheet after each single step so far.
     spec fn seen(&self) -> Seq<Sheet>;
-}
-
-pub trait Amount {
-    spec fn amount(&self) -> int;
 }
 
 pub open spec fn above<C, T, E, L>(level: Level<C, T, E, L>) -> Option<Level<C, T, E, L>> {
@@ -272,42 +274,19 @@ pub proof fn seen_from_below<C, T, E, L>(
 }
 
 impl<'a, C, T, E, L, B: Shown> Ledger for Chain<'a, C, T, E, L, B> {
-    open spec fn taken(&self) -> int { part(self.books.sheet(), self.level.depth as int) }
-    open spec fn most(&self) -> int { self.level.limit - self.books.sheet().others[self.level.depth as int] }
+    open spec fn taken(&self) -> int { self.books.sheet().held[self.level.depth as int] - self.others@ }
+    open spec fn most(&self) -> int { self.level.limit - self.others@ }
     open spec fn stands(&self) -> bool {
-        stands(*self.level, self.books.sheet()) && self.books.sheet().others[self.level.depth as int] >= 0
+        stands(*self.level, self.books.sheet()) && self.others@ >= 0
     }
 }
 
 }
 
-/// A lease under its lock.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Leased: Amount + Sized {
-    fn settled(&self) -> bool;
-
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.amount()))]
-    fn bytes(&self) -> usize;
-
-    /// The work that it was paid for is done. Says no where the lease stays as it was paid.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(self).amount() == old(self).amount()))]
-    fn settle(&mut self) -> bool;
-}
-
 /// What every budget of a chain holds, where other threads move it too.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Books<'a, R, C, T, E, L>: Shown + Sized {
-    type Lease: Leased;
-
-    /// Begins the work of the one holder that took `bytes` of `level`. All the rest is from others.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
-        final(self).seen() == old(self).seen(),
-        final(self).sheet() == (Sheet {
-            others: old(self).sheet().others.insert(level.depth as int, old(self).sheet().held[level.depth as int] - bytes),
-            ..old(self).sheet()
-        }),
-    ))]
-    fn work_for(&mut self, level: &Level<C, T, E, L>, bytes: usize);
+pub trait Books<'a, C, T, E, L>: Shown + Sized {
+    type Lease;
 
     /// What the count of `level` shows now. It may be another number at once.
     fn shown(&self, level: &Level<C, T, E, L>) -> usize;
@@ -330,18 +309,6 @@ pub trait Books<'a, R, C, T, E, L>: Shown + Sized {
             stepped(*old(self), *final(self), holds_more(old(self).sheet(), level.depth as int, -(bytes as int))),
     ))]
     fn lower(&mut self, level: &Level<C, T, E, L>, bytes: usize) -> usize;
-
-    /// The refusal of `level` where its count shows `shown`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures unmoved(*old(self), *final(self))))]
-    fn refused(&mut self, level: &Level<C, T, E, L>, bytes: usize, shown: usize) -> R;
-
-    /// The refusal of a total that no count holds.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures unmoved(*old(self), *final(self))))]
-    fn too_large(&mut self, level: &Level<C, T, E, L>, bytes: usize) -> R;
-
-    /// The refusal of an overdraft that is not at its turn.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures unmoved(*old(self), *final(self))))]
-    fn lent(&mut self, level: &Level<C, T, E, L>, bytes: usize) -> R;
 
     /// Takes `bytes` of what the databases share, or nothing.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
@@ -375,14 +342,14 @@ pub trait Books<'a, R, C, T, E, L>: Shown + Sized {
     ))]
     fn repay(&mut self, level: &Level<C, T, E, L>, excess: &E, bytes: usize) -> usize;
 
-    /// The lease of `level`, which nobody else moves until it is let go.
+    /// Opens the lease of `level`, which nobody else moves until it is let go. With `settle`, settles it too.
+    /// Answers the guard, whether the lease is settled (or settled now), and the bytes it holds.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        unmoved(*old(self), *final(self)), out.amount() == old(self).sheet().beside[level.depth as int],
+        unmoved(*old(self), *final(self)), out.2 == old(self).sheet().beside[level.depth as int],
     ))]
-    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L) -> Self::Lease;
+    fn lease_of(&mut self, level: &Level<C, T, E, L>, lease: &'a L, settle: bool) -> (Self::Lease, bool, usize);
 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
-        final(lease).amount() == bytes,
         stepped(*old(self), *final(self), has_beside(old(self).sheet(), level.depth as int, bytes as int)),
     ))]
     fn set_lease(&mut self, level: &Level<C, T, E, L>, lease: &mut Self::Lease, bytes: usize);
@@ -427,15 +394,15 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
     out is Err ==> unmoved(*old(books), *final(books)),
 ))]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
-fn count<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
-) -> Result<(), R> {
+) -> Result<(), Denied<'a, C, T, E, L>> {
     let mut current = books.shown(level);
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(invariant unmoved(*old(books), *books)))]
     loop {
         let next = match admitted(current, bytes, level.limit) {
             Some(next) => next,
-            None => return Err(books.refused(level, bytes, current)),
+            None => return Err(Denied::Full { level, bytes, shown: current }),
         };
         match books.raise(level, current, next) {
             Ok(()) => return Ok(()),
@@ -455,9 +422,9 @@ fn count<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         out is Err ==> stands(*level, final(books).sheet()),
     decreases level.depth, 1nat,
 ))]
-fn take_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn take_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
-) -> Result<(), R> {
+) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -477,7 +444,7 @@ fn take_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
             let parent = &**parent;
             if !books.grant(level, share, bytes) {
                 let shown = books.shown(level);
-                return Err(books.refused(level, bytes, shown));
+                return Err(Denied::Full { level, bytes, shown });
             }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost granted = books.sheet(); let ghost second = books.seen(); }
@@ -510,13 +477,13 @@ fn take_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         }
         Up::Beyond(parent, excess) => {
             let parent = &**parent;
-            let out: Result<(), R> = take_at(parent, books, bytes);
+            let out = take_at(parent, books, bytes);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost asked = books.sheet(); let ghost second = books.seen(); }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { seen_from_below(*level, *parent, start, first, second, start.held[parent.depth as int]); }
             if out.is_ok() { return Ok(()); }
-            if !books.hold(level, excess, bytes) { return Err(books.lent(level, bytes)); }
+            if !books.hold(level, excess, bytes) { return Err(Denied::Lent { level, bytes }); }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let last = books.sheet();
@@ -540,7 +507,7 @@ fn take_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         stands(*level, final(books).sheet()),
     decreases level.depth, 1nat,
 ))]
-fn give_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize) {
+fn give_above<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize) {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     match &level.up {
@@ -601,14 +568,14 @@ fn give_above<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(level: &'a Level<C
         stands(*level, final(books).sheet()),
     decreases level.depth, 1nat,
 ))]
-fn take_prepaid<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, payer: &'a Arc<Level<C, T, E, L>>, lease: &'a L, books: &mut B, bytes: usize,
-) -> Result<(), R> {
+) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     let payer = &**payer;
-    let mut paid = books.lease_of(level, lease);
-    if !paid.settled() {
+    let (mut paid, settled, before) = books.lease_of(level, lease, false);
+    if !settled {
         let out = count(level, books, bytes);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
@@ -622,9 +589,8 @@ fn take_prepaid<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         return out;
     }
     let shown = books.shown(level);
-    if admitted(shown, bytes, level.limit).is_none() { return Err(books.refused(level, bytes, shown)); }
-    let before = paid.bytes();
-    let after = match before.checked_add(bytes) { Some(after) => after, None => return Err(books.too_large(level, bytes)) };
+    if admitted(shown, bytes, level.limit).is_none() { return Err(Denied::Full { level, bytes, shown }); }
+    let after = match before.checked_add(bytes) { Some(after) => after, None => return Err(Denied::TooLarge { level, bytes }) };
     let above = take_at(payer, books, bytes);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost asked = books.sheet(); let ghost second = books.seen(); }
@@ -654,7 +620,7 @@ fn take_prepaid<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
             Ok(())
         }
         Err(refusal) => {
-            shrink(level, payer, books, &mut paid, before);
+            shrink(level, payer, books, &mut paid, after, before);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { then_watched(*level, start, leased, first, third, books.seen(), own); }
             Err(refusal)
@@ -666,7 +632,7 @@ fn take_prepaid<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires
         stands(*level, old(books).sheet()), level.up is Prepaid, above(*level) == Some(*payer),
-        old(paid).amount() == old(books).sheet().beside[level.depth as int], bytes <= old(paid).amount(),
+        paid_bytes == old(books).sheet().beside[level.depth as int], bytes <= paid_bytes,
     ensures
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int],
@@ -675,12 +641,13 @@ fn take_prepaid<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         stands(*level, final(books).sheet()),
     decreases level.depth, 0nat,
 ))]
-fn shrink<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, books: &mut B, paid: &mut B::Lease, bytes: usize,
+fn shrink<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, payer: &'a Level<C, T, E, L>, books: &mut B,
+    paid: &mut B::Lease, paid_bytes: usize, bytes: usize,
 ) {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
-    let rest = paid.bytes() - bytes;
+    let rest = paid_bytes - bytes;
     books.set_lease(level, paid, bytes);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost leased = books.sheet(); let ghost second = books.seen(); }
@@ -709,9 +676,9 @@ fn shrink<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         stands(*level, final(books).sheet()),
     decreases level.depth, 2nat,
 ))]
-pub(super) fn take_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
-) -> Result<(), R> {
+) -> Result<(), Denied<'a, C, T, E, L>> {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     match &level.up {
@@ -719,7 +686,7 @@ pub(super) fn take_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         // Its own limit answers first, so that an erase that is too large never asks for the turn.
         Up::Beyond(_, _) => {
             let shown = books.shown(level);
-            if admitted(shown, bytes, level.limit).is_none() { return Err(books.refused(level, bytes, shown)); }
+            if admitted(shown, bytes, level.limit).is_none() { return Err(Denied::Full { level, bytes, shown }); }
         }
         _ => {}
     }
@@ -751,8 +718,8 @@ pub(super) fn take_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
 /// Gives back `bytes` that the holder of `level` took, to `level` and to every budget above it.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires
-        stands(*level, old(books).sheet()), old(books).sheet().others[level.depth as int] >= 0,
-        bytes <= part(old(books).sheet(), level.depth as int),
+        stands(*level, old(books).sheet()),
+        bytes <= old(books).sheet().held[level.depth as int],
     ensures
         only_above(level.depth as int, old(books).sheet(), final(books).sheet()),
         final(books).sheet().held[level.depth as int] == old(books).sheet().held[level.depth as int] - bytes,
@@ -761,14 +728,14 @@ pub(super) fn take_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         stands(*level, final(books).sheet()),
     decreases level.depth, 2nat,
 ))]
-pub(super) fn give_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+pub(super) fn give_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
 ) {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost start = books.sheet(); let ghost first = books.seen(); let ghost own = start.held[level.depth as int]; }
     if let Up::Prepaid(payer, lease) = &level.up {
         let payer = &**payer;
-        let mut paid = books.lease_of(level, lease);
+        let (mut paid, settled, paid_bytes) = books.lease_of(level, lease, false);
         let before = books.lower(level, bytes);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost lowered = books.sheet(); let ghost second = books.seen(); }
@@ -779,8 +746,8 @@ pub(super) fn give_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
             one_step(*level, start, lowered, first, own - bytes);
         }
         let left = before - bytes;
-        if paid.settled() && left < paid.bytes() {
-            shrink(level, payer, books, &mut paid, left);
+        if settled && left < paid_bytes {
+            shrink(level, payer, books, &mut paid, paid_bytes, left);
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { then_watched(*level, start, lowered, first, second, books.seen(), own - bytes); }
         }
@@ -810,12 +777,12 @@ pub(super) fn give_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         watched(*level, old(books).sheet(), old(books).seen(), final(books).seen(), old(books).sheet().held[level.depth as int]),
         stands(*level, final(books).sheet()),
 ))]
-pub(super) fn settle_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B) {
+pub(super) fn settle_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(level: &'a Level<C, T, E, L>, books: &mut B) {
     if let Up::Prepaid(payer, lease) = &level.up {
-        let mut paid = books.lease_of(level, lease);
-        if !paid.settle() { return; }
+        let (mut paid, settled, paid_bytes) = books.lease_of(level, lease, true);
+        if !settled { return; }
         let shown = books.shown(level);
-        if shown < paid.bytes() { shrink(level, &**payer, books, &mut paid, shown); }
+        if shown < paid_bytes { shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }
     }
 }
 
@@ -823,6 +790,8 @@ pub(super) fn settle_at<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(level: &
 pub struct Chain<'a, C, T, E, L, B> {
     pub level: &'a Level<C, T, E, L>,
     pub books: B,
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    pub others: Ghost<int>,
 }
 
 /// The account of a reservation that holds `bytes` of `level`.
@@ -832,16 +801,18 @@ pub struct Chain<'a, C, T, E, L, B> {
         out.stands(), out.taken() == bytes, *out.level == *level,
         out.books.sheet().held == books.sheet().held,
 ))]
-pub(super) fn account<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+pub(super) fn account<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: B, bytes: usize,
 ) -> Chain<'a, C, T, E, L, B> {
-    let mut books = books;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost start = books.sheet(); }
-    books.work_for(level, bytes);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { others_below_do_not_matter(*level, start, books.sheet()); }
-    Chain { level, books }
+    let others: Ghost<int> = verus_exec_expr!(Ghost(books.sheet().held[level.depth as int] - bytes));
+    let _ = bytes;
+    Chain {
+        level,
+        books,
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        others,
+    }
 }
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -861,8 +832,8 @@ pub proof fn others_below_do_not_matter<C, T, E, L>(level: Level<C, T, E, L>, be
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>> Account<R> for Chain<'a, C, T, E, L, B> {
-    fn take(&mut self, bytes: usize) -> Result<(), R> { take_at(self.level, &mut self.books, bytes) }
-    fn give_back(&mut self, bytes: usize) { give_at::<R, C, T, E, L, B>(self.level, &mut self.books, bytes); }
-    fn refuse(&mut self, bytes: usize) -> R { self.books.too_large(self.level, bytes) }
+impl<'a, C, T, E, L, B: Books<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> for Chain<'a, C, T, E, L, B> {
+    fn take(&mut self, bytes: usize) -> Result<(), Denied<'a, C, T, E, L>> { take_at(self.level, &mut self.books, bytes) }
+    fn give_back(&mut self, bytes: usize) { give_at::<C, T, E, L, B>(self.level, &mut self.books, bytes); }
+    fn refuse(&mut self, bytes: usize) -> Denied<'a, C, T, E, L> { Denied::TooLarge { level: self.level, bytes } }
 }

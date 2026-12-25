@@ -17,20 +17,23 @@ pub(crate) struct CellMembers {
 
 /// A pool that joins meanwhile is not read: the answer then says that the list of pools did not settle.
 pub(crate) async fn read(dialer: &OperatorDialer, control: &str) -> Result<CellMembers> {
+    use rtdb_cli::cli_step::{MembersSettlement, members_pool_matches, members_settlement};
     let ask = |pool| dialer.request_admin(control, Request::Members { pool });
     let Reply::MemberPools { cell, pools: listed } = ask(None).await? else { return Err(unexpected()) };
     let mut pools = Vec::with_capacity(listed.len());
     for pool in &listed {
         match ask(Some(pool.clone())).await? {
-            Reply::Members(population) if population.pool == *pool => pools.push(population),
+            Reply::Members(population) if members_pool_matches(population.pool == *pool) => pools.push(population),
             _ => return Err(unexpected()),
         }
     }
     let Reply::MemberPools { cell: answering, pools: still } = ask(None).await? else { return Err(unexpected()) };
-    if answering != cell {
-        return Err(unexpected());
-    }
-    Ok(CellMembers { schema: SCHEMA, cell, pools_settled: still == listed, pools })
+    let pools_settled = match members_settlement(answering == cell, still == listed) {
+        MembersSettlement::RejectCellMismatch => return Err(unexpected()),
+        MembersSettlement::Settled => true,
+        MembersSettlement::Unsettled => false,
+    };
+    Ok(CellMembers { schema: SCHEMA, cell, pools_settled, pools })
 }
 
 fn unexpected() -> Anomaly {

@@ -42,7 +42,7 @@ impl Lease {
 impl Pool {
     fn take(&self, destination: &Destination, security: &TransportSecurity, now: Tick) -> Option<Lease> {
         let mut idle = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        idle.retain(|entry| now - entry.since < MAX_IDLE_TIME && !entry.lease.sender.is_closed());
+        idle.retain(|entry| crate::outbound_step::pool_entry_reusable(now - entry.since < MAX_IDLE_TIME, entry.lease.sender.is_closed()));
         let index = idle.iter().rposition(|entry| {
             entry.lease.destination.same_origin(destination) && &entry.lease.security == security
         })?;
@@ -52,8 +52,8 @@ impl Pool {
     pub(crate) fn release(&self, lease: Lease, now: Tick) {
         if lease.driver.is_none() || lease.sender.is_closed() { return; }
         let mut idle = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        idle.retain(|entry| now - entry.since < MAX_IDLE_TIME && !entry.lease.sender.is_closed());
-        if idle.len() == MAX_IDLE_CONNECTIONS { idle.remove(0); }
+        idle.retain(|entry| crate::outbound_step::pool_entry_reusable(now - entry.since < MAX_IDLE_TIME, entry.lease.sender.is_closed()));
+        if crate::outbound_step::pool_evict_oldest(idle.len(), MAX_IDLE_CONNECTIONS) { idle.remove(0); }
         idle.push(IdleConnection { since: now, lease });
     }
 

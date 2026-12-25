@@ -42,7 +42,9 @@ impl HttpStream {
     ) -> Result<Self> {
         let (head, incoming) = response.into_parts();
         let remaining = limit.get();
-        if incoming.size_hint().lower() > remaining as u64 { return Err(response_too_large()); }
+        if !crate::outbound_step::body_fits_limit(incoming.size_hint().lower(), remaining as u64) {
+            return Err(response_too_large());
+        }
         let mut stream = Self {
             status: head.status, headers: head.headers,
             state: BodyState::Reading { incoming, lease: Box::new(lease) },
@@ -91,7 +93,9 @@ impl HttpStream {
             BodyState::Failed(error) => return Err(error.clone()),
         };
         if let Some(chunk) = frame.data_ref() {
-            if chunk.len() > self.remaining { return self.fail(response_too_large()); }
+            if !crate::outbound_step::body_fits_limit(chunk.len() as u64, self.remaining as u64) {
+                return self.fail(response_too_large());
+            }
             self.remaining -= chunk.len();
         }
         self.release_if_complete();
@@ -132,7 +136,7 @@ impl HttpStream {
         while let Some(chunk) = self.read_data().await? {
             let needed = body.len() + chunk.len();
             if needed > body.capacity() {
-                body.hold(needed.max(body.capacity().saturating_mul(2).min(limit)))?;
+                body.hold(crate::outbound_step::next_body_capacity(needed, body.capacity(), limit))?;
             }
             body.append(&chunk)?;
         }

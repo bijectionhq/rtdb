@@ -13,7 +13,7 @@ mod opened;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pairs;
 
-use opened::Opened;
+use opened::Flattened;
 
 /// A value of a cell, a parameter or an expression.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -91,11 +91,19 @@ impl Value {
     /// two records with their fields in another order for one, and a cast to text writes each of these as it is. An
     /// expression that holds one of the values may stand for one that holds the other only where they are the same here.
     /// The type of a list is the join of the types of its members, however they are stored, so the members alone decide.
-    pub fn is_same(&self, other: &Self) -> bool { same_value::same(&Opened::of(self), &Opened::of(other)) }
+    pub fn is_same(&self, other: &Self) -> bool {
+        let (left, right) = (Flattened::of(self), Flattened::of(other));
+        let ((left_nodes, left_root), (right_nodes, right_root)) = (left.nodes(), right.nodes());
+        same_value::same(&left_nodes, left_root, &right_nodes, right_root)
+    }
 
     /// Appends the bytes that identify this value: its head ([`Identity::head`]), then its members in their order.
     /// Values with the same bytes are the same ([`Self::is_same`]), also where more values follow.
-    pub fn identify(&self, out: &mut Identity) { same_value::identify(&Opened::of(self), out); }
+    pub fn identify(&self, out: &mut Identity) {
+        let flat = Flattened::of(self);
+        let (nodes, root) = flat.nodes();
+        same_value::identify(&nodes, root, out);
+    }
 
     /// A set of `members` in their order, without the later one of two that are the same ([`Self::is_same`]).
     pub fn set(members: Vec<Self>) -> Self {

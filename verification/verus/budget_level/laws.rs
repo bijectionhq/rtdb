@@ -17,7 +17,7 @@ pub enum Use {
 /// LEVEL-1: over any claims, refusals and returns of two holders of one budget, what is held is what was taken: at this budget by
 /// the two, and at every budget above it by the one below. No budget passes its limit. At no single step in between does a budget
 /// show less than the one below it holds. When both have given back, the budget shows what it showed before.
-fn every_use_keeps_the_chain<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn every_use_keeps_the_chain<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: B, uses: &[Use],
 ) -> (out: B)
     requires stands(*level, books.sheet()),
@@ -74,7 +74,7 @@ fn every_use_keeps_the_chain<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
 }
 
 /// A holder of `held` bytes gives back `bytes` of them.
-fn returned<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn returned<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: B, held: usize, bytes: usize,
 ) -> (out: B)
     requires stands(*level, books.sheet()), bytes <= held <= books.sheet().held[level.depth as int],
@@ -85,16 +85,13 @@ fn returned<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         forall|i: int| 0 <= i < books.seen().len() ==> #[trigger] out.seen()[i] == books.seen()[i],
         forall|i: int| books.seen().len() <= i < out.seen().len() ==> covered(*level, #[trigger] out.seen()[i]),
 {
-    let ghost start = books.sheet();
     let mut books = books;
-    books.work_for(level, held);
-    proof { others_below_do_not_matter(*level, start, books.sheet()); }
     give_at(level, &mut books, bytes);
     books
 }
 
 /// LEVEL-2: a claim goes back once, at every budget of the chain.
-fn a_claim_goes_back_once<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
+fn a_claim_goes_back_once<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: B, bytes: usize,
 ) -> (out: B)
     requires stands(*level, books.sheet()),
@@ -102,10 +99,7 @@ fn a_claim_goes_back_once<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
         stands(*level, out.sheet()),
         out.sheet().held[level.depth as int] == books.sheet().held[level.depth as int],
 {
-    let ghost start = books.sheet();
     let mut books = books;
-    books.work_for(level, 0);
-    proof { others_below_do_not_matter(*level, start, books.sheet()); }
     if take_at(level, &mut books, bytes).is_ok() {
         give_at(level, &mut books, bytes);
     }

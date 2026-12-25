@@ -4,6 +4,7 @@
 //! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
 //! Connections use the injected network port and a [`NonZeroTimeout`].
 #![forbid(unsafe_code)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -15,6 +16,8 @@ pub mod egress;
 pub mod http_client;
 mod http_stream;
 pub mod infrastructure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod outbound_step;
 pub mod security;
 pub mod timeout;
 pub mod errors;

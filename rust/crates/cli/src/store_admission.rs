@@ -22,11 +22,13 @@ pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects
             let revisions = arguments.required("revisions")?.split(',').map(str::to_owned).collect();
             let reply = dialer.set_store_admission(control, arguments.required_number("expected-generation")?, revisions).await?;
             let current = reply.admission.unwrap_or_default();
-            if !reply.recorded {
-                return Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED,
-                    format!("The cell's store admission is at generation {}; nothing was recorded", current.generation)));
+            match rtdb_cli::cli_step::store_admission_outcome(reply.recorded) {
+                rtdb_cli::cli_step::StoreAdmissionOutcome::Recorded => current,
+                rtdb_cli::cli_step::StoreAdmissionOutcome::Moved => {
+                    return Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED,
+                        format!("The cell's store admission is at generation {}; nothing was recorded", current.generation)));
+                }
             }
-            current
         }
         _ => return Err(usage(format!("Unknown store-admission action {action}"))),
     };

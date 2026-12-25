@@ -6,6 +6,7 @@
 //! `BlankEndEntityCertificate_APIPassthrough` template, so the CSR's own
 //! names are ignored and the function's are the only ones issued.
 #![forbid(unsafe_code)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -39,6 +40,8 @@ use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey,
     issuance::{CertificateAuthority, IssuableSubject}};
 
 pub mod accounts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod aws_step;
 pub mod ec2;
 pub mod issuance;
 pub mod errors;
@@ -114,6 +117,45 @@ async fn alternative_names(
         .collect())
 }
 
+fn build_ca_extensions(identity: &IssuableSubject) -> aws_sdk_acmpca::types::builders::ExtensionsBuilder {
+    let mut extensions = Extensions::builder()
+        .extended_key_usage(
+            ExtendedKeyUsage::builder()
+                .extended_key_usage_type(ExtendedKeyUsageType::ClientAuth)
+                .build(),
+        )
+        .key_usage(KeyUsage::builder().digital_signature(true).build());
+    if identity.process().is_some() {
+        extensions = extensions.extended_key_usage(
+            ExtendedKeyUsage::builder().extended_key_usage_type(ExtendedKeyUsageType::ServerAuth).build(),
+        );
+    }
+    extensions
+}
+
+async fn await_issued_certificate(
+    client: &aws_sdk_acmpca::Client,
+    authority_arn: &str,
+    certificate_arn: &str,
+) -> Result<Certificate> {
+    for _ in 0..20 {
+        match client
+            .get_certificate()
+            .certificate_authority_arn(authority_arn)
+            .certificate_arn(certificate_arn)
+            .send()
+            .await
+        {
+            Ok(output) => return certificate_from_parts(output.certificate(), output.certificate_chain()),
+            Err(error) if error.code() == Some("RequestInProgressException") => {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            Err(error) => return Err(unavailable(crate::errors::PRIVATE_CA, error)),
+        }
+    }
+    Err(unavailable(crate::errors::PRIVATE_CA, "the certificate was not issued in time"))
+}
+
 #[async_trait]
 impl CertificateAuthority for PrivateCa {
     async fn issue(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {
@@ -128,18 +170,7 @@ impl CertificateAuthority for PrivateCa {
             .value(seconds)
             .build()
             .map_err(|error| unavailable(crate::errors::PRIVATE_CA, error))?;
-        let mut extensions = Extensions::builder()
-            .extended_key_usage(
-                ExtendedKeyUsage::builder()
-                    .extended_key_usage_type(ExtendedKeyUsageType::ClientAuth)
-                    .build(),
-            )
-            .key_usage(KeyUsage::builder().digital_signature(true).build());
-        if identity.process().is_some() {
-            extensions = extensions.extended_key_usage(
-                ExtendedKeyUsage::builder().extended_key_usage_type(ExtendedKeyUsageType::ServerAuth).build(),
-            );
-        }
+        let mut extensions = build_ca_extensions(identity);
         for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), &self.domain, self.bindings.as_ref(), identity).await? {
             extensions = extensions.subject_alternative_names(name);
         }
@@ -163,37 +194,23 @@ impl CertificateAuthority for PrivateCa {
             .certificate_arn()
             .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA, "no certificate ARN"))?
             .to_owned();
-        for _ in 0..20 {
-            match self
-                .client
-                .get_certificate()
-                .certificate_authority_arn(&self.authority_arn)
-                .certificate_arn(&certificate_arn)
-                .send()
-                .await
-            {
-                Ok(output) => {
-                    return certificate_from_parts(output.certificate(), output.certificate_chain());
-                }
-                Err(error) if error.code() == Some("RequestInProgressException") => {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                Err(error) => return Err(unavailable(crate::errors::PRIVATE_CA, error)),
-            }
-        }
-        Err(unavailable(
-            crate::errors::PRIVATE_CA,
-            "the certificate was not issued in time",
-        ))
+        await_issued_certificate(&self.client, &self.authority_arn, &certificate_arn).await
     }
 }
 
 fn certificate_from_parts(leaf: Option<&str>, chain: Option<&str>) -> Result<Certificate> {
-    let leaf = leaf.filter(|part| !part.trim().is_empty())
-        .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate"))?;
-    let chain = chain.filter(|part| !part.trim().is_empty())
-        .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain"))?;
-    Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
+    use crate::aws_step::{CertPartsCheck, cert_parts_present};
+    let leaf = leaf.filter(|part| !part.trim().is_empty());
+    let chain = chain.filter(|part| !part.trim().is_empty());
+    match cert_parts_present(leaf.is_some(), chain.is_some()) {
+        CertPartsCheck::MissingLeaf => Err(unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate")),
+        CertPartsCheck::MissingChain => Err(unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain")),
+        CertPartsCheck::Complete => {
+            let leaf = leaf.ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate"))?;
+            let chain = chain.ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain"))?;
+            Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
+        }
+    }
 }
 
 /// The node's port: posts a CSR to the issuance function URL, signed with
@@ -217,15 +234,20 @@ impl FunctionUrlPort {
         http: HttpClient<Infrastructure>,
     ) -> Result<Self> {
         let url = url::Url::parse(url).map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        if url.scheme() != "https" || url.host_str().is_none() || url.fragment().is_some()
-            || !url.username().is_empty() || url.password().is_some()
-        {
+        if !crate::aws_step::function_url_valid(
+            url.scheme() == "https",
+            url.host_str().is_some(),
+            url.fragment().is_some(),
+            !url.username().is_empty(),
+            url.password().is_some(),
+        ) {
             return Err(unavailable(crate::errors::ISSUANCE, "Issuance requires an HTTPS URL without userinfo or a fragment"));
         }
         Ok(Self { url, region: region.into(), credentials, http, trust, wall })
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
+        use crate::aws_step::{FunctionResponseAction, function_response_action};
         let body = serde_json::to_vec(&Request::new(&key.csr()?))
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let now = signing_time(self.wall.as_ref(), crate::errors::ISSUANCE)?;
@@ -238,15 +260,15 @@ impl FunctionUrlPort {
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let status = response.status();
         let bytes = response.bytes().await.map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        if status.as_u16() == 403 {
-            return Err(Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, String::from_utf8_lossy(&bytes).into_owned()));
+        match function_response_action(status.as_u16()) {
+            FunctionResponseAction::Refused => {
+                Err(Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, String::from_utf8_lossy(&bytes).into_owned()))
+            }
+            FunctionResponseAction::Unavailable => Err(unavailable(crate::errors::ISSUANCE, status)),
+            FunctionResponseAction::Success => serde_json::from_slice::<Response>(&bytes)
+                .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
+                .certificate(),
         }
-        if !status.is_success() {
-            return Err(unavailable(crate::errors::ISSUANCE, status));
-        }
-        serde_json::from_slice::<Response>(&bytes)
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
-            .certificate()
     }
 }
 

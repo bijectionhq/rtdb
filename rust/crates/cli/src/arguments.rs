@@ -232,6 +232,37 @@ For gRPC and Flight SQL use ALPN h2 on the same edge port, a client certificate 
 
 const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "identity-ca", "certificate", "private-key"];
 
+const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
+    ("help", &[], false),
+    ("--help", &[], false),
+    ("-h", &[], false),
+    ("run", &["config", "ready-file", "parent-stdin"], false),
+    ("admin", &["control", "request"], true),
+    ("members", &["control"], true),
+    ("move", &["control", "pool", "node", "db-id", "to"], true),
+    ("drain", &["control", "pool", "node"], true),
+    ("grant-root show", &["control"], true),
+    ("grant-root register", &["control", "version", "root", "rule", "ceiling"], true),
+    ("grant-root widen", &["control", "version", "root", "ceiling"], true),
+    ("grant-root remove", &["control", "version", "root"], true),
+    ("store-admission show", &["control"], true),
+    ("store-admission set", &["control", "expected-generation", "revisions"], true),
+    ("due-signing-key", &["config", "cell", "pool", "version"], false),
+    ("destroyed-keeper-store", &["config", "cell", "keeper", "store", "statement"], false),
+    ("ended-node-logs", &["config", "cell", "pool", "node", "statement"], false),
+    ("destroyed-region", &["control", "db-id", "lost-cell", "loss", "statement", "holds", "readings", "read-micros", "release"], true),
+    ("release-import", &["control", "lost-cell", "loss", "source", "db-id"], true),
+    ("bind-pool-domain", &["config", "pool"], false),
+    ("move-domain-media", &["config", "from"], false),
+    ("pool-domains", &["config", "pools"], false),
+    ("head-look", &["bucket", "region", "cell", "domain", "db-id", "head-version", "position"], false),
+    ("birth-look", &["bucket", "region", "cell", "domain", "db-id"], false),
+];
+
+fn command_spec(command: &str) -> Option<(&'static [&'static str], bool)> {
+    COMMAND_SPECS.iter().find(|(name, _, _)| *name == command).map(|(_, own, operator)| (*own, *operator))
+}
+
 pub(crate) struct Arguments {
     flags: BTreeMap<String, Option<String>>,
 }
@@ -242,39 +273,21 @@ pub(crate) fn help() -> String {
 
 impl Arguments {
     pub(crate) fn parse(command: &str, arguments: &[String]) -> Result<Self> {
-        let (own, operator): (&[&str], bool) = match command {
-            "help" | "--help" | "-h" => (&[], false),
-            "run" => (&["config", "ready-file", "parent-stdin"], false),
-            "admin" => (&["control", "request"], true),
-            "members" => (&["control"], true),
-            "move" => (&["control", "pool", "node", "db-id", "to"], true),
-            "drain" => (&["control", "pool", "node"], true),
-            "grant-root show" => (&["control"], true),
-            "grant-root register" => (&["control", "version", "root", "rule", "ceiling"], true),
-            "grant-root widen" => (&["control", "version", "root", "ceiling"], true),
-            "grant-root remove" => (&["control", "version", "root"], true),
-            "store-admission show" => (&["control"], true),
-            "store-admission set" => (&["control", "expected-generation", "revisions"], true),
-            "due-signing-key" => (&["config", "cell", "pool", "version"], false),
-            "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
-            "ended-node-logs" => (&["config", "cell", "pool", "node", "statement"], false),
-            "destroyed-region" => (&["control", "db-id", "lost-cell", "loss", "statement", "holds", "readings", "read-micros", "release"], true),
-            "release-import" => (&["control", "lost-cell", "loss", "source", "db-id"], true),
-            "bind-pool-domain" => (&["config", "pool"], false),
-            "move-domain-media" => (&["config", "from"], false),
-            "pool-domains" => (&["config", "pools"], false),
-            "head-look" => (&["bucket", "region", "cell", "domain", "db-id", "head-version", "position"], false),
-            "birth-look" => (&["bucket", "region", "cell", "domain", "db-id"], false),
-            _ => return Err(usage(format!("Unknown command {command}"))),
+        let Some((own, operator)) = command_spec(command) else {
+            return Err(usage(format!("Unknown command {command}")));
         };
         let mut flags = BTreeMap::new();
         let mut iterator = arguments.iter().peekable();
         while let Some(flag) = iterator.next() {
             let name = flag.strip_prefix("--").ok_or_else(|| usage(format!("Unexpected argument {flag}")))?;
-            if !own.contains(&name) && !(operator && OPERATOR_FLAGS.contains(&name)) {
+            if !rtdb_cli::cli_step::option_admitted(own.contains(&name), operator, OPERATOR_FLAGS.contains(&name)) {
                 return Err(usage(format!("Unknown {command} option {flag}")));
             }
-            let value = if iterator.peek().is_some_and(|next| !next.starts_with("--")) { iterator.next().cloned() } else { None };
+            let (has_next, next_is_flag) = match iterator.peek() {
+                Some(next) => (true, next.starts_with("--")),
+                None => (false, false),
+            };
+            let value = if rtdb_cli::cli_step::flag_takes_value(has_next, next_is_flag) { iterator.next().cloned() } else { None };
             flags.insert(name.to_owned(), value);
         }
         Ok(Self { flags })
@@ -304,15 +317,16 @@ impl Arguments {
     /// `--private-key`.
     pub(crate) fn operator(&self) -> Result<(PathBuf, IdentitySource)> {
         let trust = PathBuf::from(self.required("trust")?);
-        let source = match self.optional("identity-url") {
-            Some(url) => IdentitySource::Issued {
-                url: url.to_owned(),
+        let source = if rtdb_cli::cli_step::operator_uses_issuer(self.optional("identity-url").is_some()) {
+            IdentitySource::Issued {
+                url: self.required("identity-url")?.to_owned(),
                 ca_certificate: std::fs::read_to_string(self.required("identity-ca")?).map_err(io)?,
-            },
-            None => IdentitySource::Certificate(CertificateFiles {
+            }
+        } else {
+            IdentitySource::Certificate(CertificateFiles {
                 certificate: self.required("certificate")?.into(),
                 private_key: self.required("private-key")?.into(),
-            }),
+            })
         };
         Ok((trust, source))
     }

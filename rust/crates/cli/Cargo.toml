@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 description = "The rtdb binary: `rtdb run --config FILE` for every process role, and the operator verbs"
 
+[package.metadata.verus]
+verify = true
+
 [[bin]]
 name = "rtdb"
 path = "src/main.rs"
@@ -14,6 +17,19 @@ path = "src/main.rs"
 [features]
 # The release image uses this feature to publish cloud nodes' metrics, including the read demand that scales followers.
 cloudwatch = ["rtdb-host/cloudwatch"]
+verus = [
+    "rtdb-adapter-api/verus",
+    "rtdb-adapter-server/verus",
+    "rtdb-cell/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-deploy/verus",
+    "rtdb-effects/verus",
+    "rtdb-head-look/verus",
+    "rtdb-host/verus",
+    "rtdb-identity/verus",
+    "rtdb-net/verus",
+    "rtdb-value/verus",
+]
 
 [dependencies]
 rtdb-head-look.workspace = true

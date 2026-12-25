@@ -28,7 +28,7 @@ pub(crate) mod room;
 
 use held::{Account, Held};
 use kinds::{Beyond, Counts, Lease, Opened, Paid};
-use levels::{Books, Chain, Level, Leased, Up};
+use levels::{Books, Chain, Denied, Level, Up};
 use room::{Kind, Room, Short};
 
 pub use levels::MOST_LEVELS;
@@ -184,7 +184,7 @@ impl MemoryBudget {
     /// Prepays a region until its work finishes. The region can then return unused credit
     /// while live allocations continue to charge the original budget for their actual lifetime.
     pub fn prepay_reclaimable(self: &Arc<Self>, bytes: usize) -> Result<Arc<Self>> {
-        self.account(0).take(bytes).map_err(Refusal::into_anomaly)?;
+        self.account(0).take(bytes).map_err(|denied| into_refusal(denied).into_anomaly())?;
         let lease = Lease::Settling(Paid::new(Arc::clone(self), bytes));
         Ok(Self::open(Up::Prepaid(Arc::clone(self), lease), bytes))
     }
@@ -217,7 +217,7 @@ impl MemoryBudget {
 
     fn lease(self: &Arc<Self>, bytes: usize) -> std::result::Result<MemoryReservation, Refusal> {
         let mut held = Held::nothing();
-        held.extend(bytes, &mut self.account(0))?;
+        held.extend(bytes, &mut self.account(0)).map_err(into_refusal)?;
         Ok(MemoryReservation { budget: Arc::clone(self), held, backing: Box::default() })
     }
 
@@ -310,14 +310,21 @@ impl MemoryBudget {
     }
 }
 
+fn into_refusal(denied: Denied<'_, Counts, TenantShare, Mutex<Beyond>, Lease>) -> Refusal {
+    match denied {
+        Denied::Full { level, bytes, shown } => level.refuse(bytes, shown, level.cause()),
+        Denied::TooLarge { level, bytes } => level.refuse(bytes, level.used_bytes(), Cause::Full),
+        Denied::Lent { level, bytes } => level.refuse(bytes, level.used_bytes(), Cause::ReserveLent),
+    }
+}
+
 /// The counters and the locks of the budgets. What the proof believes of them ([`Books`]): an exchange stores the new number
 /// exactly where it answers `Ok`, a subtraction takes off what it is told, and a lock gives its holder the value alone.
 struct Counters;
 
-impl<'a> Books<'a, Refusal, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
+impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     type Lease = Opened<'a>;
 
-    fn work_for(&mut self, _: &MemoryBudget, _: usize) {}
     fn shown(&self, level: &MemoryBudget) -> usize { level.state.used_bytes.load(Ordering::Relaxed) }
     fn raise(&mut self, level: &MemoryBudget, from: usize, to: usize) -> std::result::Result<(), usize> {
         let counts = &level.state;
@@ -326,9 +333,6 @@ impl<'a> Books<'a, Refusal, Counts, TenantShare, Mutex<Beyond>, Lease> for Count
         Ok(())
     }
     fn lower(&mut self, level: &MemoryBudget, bytes: usize) -> usize { level.state.used_bytes.fetch_sub(bytes, Ordering::AcqRel) }
-    fn refused(&mut self, level: &MemoryBudget, bytes: usize, shown: usize) -> Refusal { level.refuse(bytes, shown, level.cause()) }
-    fn too_large(&mut self, level: &MemoryBudget, bytes: usize) -> Refusal { level.refuse(bytes, level.used_bytes(), Cause::Full) }
-    fn lent(&mut self, level: &MemoryBudget, bytes: usize) -> Refusal { level.refuse(bytes, level.used_bytes(), Cause::ReserveLent) }
 
     fn grant(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) -> bool { share.admit(bytes) }
     fn give_share(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) { share.release(bytes); }
@@ -348,7 +352,12 @@ impl<'a> Books<'a, Refusal, Counts, TenantShare, Mutex<Beyond>, Lease> for Count
         repaid
     }
 
-    fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease) -> Opened<'a> { lease.open() }
+    fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease, settle: bool) -> (Opened<'a>, bool, usize) {
+        let mut opened = lease.open();
+        let settled = if settle { opened.settle() } else { opened.settled() };
+        let bytes = opened.bytes();
+        (opened, settled, bytes)
+    }
     fn set_lease(&mut self, _: &MemoryBudget, lease: &mut Opened<'a>, bytes: usize) { lease.set(bytes); }
 }
 
@@ -381,25 +390,28 @@ impl MemoryReservation {
     /// Takes `more` bytes beside those it holds, before the caller allocates them.
     /// A refusal leaves every charge as it was; the peaks of ancestors may record what a refused claim held for a moment.
     pub fn extend(&mut self, more: usize) -> Result<()> {
-        self.held.extend(more, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.extend(more, &mut self.budget.account(self.held.bytes()))
+            .map_err(|denied| self.budget.refused(into_refusal(denied), self.held.bytes()))
     }
 
     /// Holds at least `bytes`. It asks no budget where it holds them already.
     pub fn cover(&mut self, bytes: usize) -> Result<()> {
-        self.held.cover(bytes, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.cover(bytes, &mut self.budget.account(self.held.bytes()))
+            .map_err(|denied| self.budget.refused(into_refusal(denied), self.held.bytes()))
     }
 
     /// Holds exactly `bytes`: what an estimate had too much goes back, and what it lacked is taken. The bytes must cover every
     /// allocation retained under this lease. A total within what is held is never refused, and the recorded peaks stay.
     pub fn settle_to(&mut self, bytes: usize) -> Result<()> {
-        self.held.settle(bytes, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.settle(bytes, &mut self.budget.account(self.held.bytes()))
+            .map_err(|denied| self.budget.refused(into_refusal(denied), self.held.bytes()))
     }
 
     /// Pays for `entries` of a container in `room`, and for `beside` more that they move from.
     pub(crate) fn make_room(&mut self, room: &mut Room, entries: usize, beside: usize, kind: Kind) -> Result<()> {
         let mut account = self.budget.account(self.held.bytes());
         room.make(entries, beside, kind, &mut self.held, &mut account).map_err(|short| match short {
-            Short::Refused(refusal) => self.budget.refused(refusal, self.held.bytes()),
+            Short::Refused(denied) => self.budget.refused(into_refusal(denied), self.held.bytes()),
             Short::TooLarge => Anomaly::from_code(crate::errors::RESERVATION_SIZE, "A container exceeds addressable memory"),
         })
     }

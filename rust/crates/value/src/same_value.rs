@@ -1,16 +1,22 @@
 //! Whole values that are the same, and the bytes that identify one: [`crate::identity`] for a value with its members.
 //!
-//! [`same`] and [`identify`] read one tree ([`crate::tree`]), so two values are the same exactly where their bytes are
-//! (`bytes_name_a_value`). A hash of these bytes is therefore the same for the same values.
+//! [`same`] and [`identify`] read one bottom-up node table ([`ValueNode`]), so two values are the same exactly where
+//! their bytes are (`bytes_name_a_value`). A hash of these bytes is therefore the same for the same values.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::{held::Held, identity::{self, Identity}, tree::Node};
+use crate::{held::Held, identity::{self, Identity}};
 #[cfg(verus_keep_ghost)]
-use crate::{held::{Shown, shown}, identity::{code, codes, fits, heads_bind}, tree::{Shape, Tree}};
+use crate::{held::{Shown, shown}, identity::{code, codes, fits, heads_bind}, tree::Tree};
+
+/// One node of a flattened value tree, referring to its members by strictly earlier indices in the node slice.
+pub struct ValueNode<'a> {
+    pub head: Held<'a>,
+    pub members: Vec<usize>,
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -34,6 +40,37 @@ pub open spec fn whole(tree: Tree<Shown>) -> bool
     &&& fits(tree.head)
     &&& tree.members.len() == counted(tree.head)
     &&& forall|i: int| 0 <= i < tree.members.len() ==> whole(#[trigger] tree.members[i])
+}
+
+/// Every node refers only to strictly earlier nodes and has the member count its head states.
+pub open spec fn well_formed(nodes: Seq<ValueNode<'_>>) -> bool {
+    forall|at: int| 0 <= at < nodes.len() ==> {
+        let node = #[trigger] nodes[at];
+        &&& fits(shown(node.head))
+        &&& node.members@.len() == counted(shown(node.head))
+        &&& forall|i: int| 0 <= i < node.members@.len() ==> (node.members@[i] as int) < at
+    }
+}
+
+/// The tree rooted at `at` in a bottom-up node slice.
+pub open spec fn tree_at(nodes: Seq<ValueNode<'_>>, at: int) -> Tree<Shown>
+    decreases at,
+{
+    if 0 <= at < nodes.len() {
+        let node = nodes[at];
+        Tree {
+            head: shown(node.head),
+            members: Seq::new(node.members@.len(), |i: int|
+                if 0 <= i < node.members@.len() && (node.members@[i] as int) < at {
+                    tree_at(nodes, node.members@[i] as int)
+                } else {
+                    arbitrary()
+                }
+            ),
+        }
+    } else {
+        arbitrary()
+    }
 }
 
 /// The heads of a tree: a head, then those of each member.
@@ -145,88 +182,112 @@ proof fn codes_join(a: Seq<Shown>, b: Seq<Shown>)
 
 } // verus!
 
-/// A node that shows its head as [`Held`], and counts its members there.
-// `in_place.json` leaves this form out: it stands in the plain build for the one below, whose bound is ghost, and hides no
-// body and no contract.
-#[cfg(not(verus_keep_ghost))]
-pub trait HeldNode: Node {
-    fn held(&self) -> Held<'_>;
-}
-
-#[cfg(verus_keep_ghost)]
-#[verus_verify]
-pub trait HeldNode: Node + Shape<Head = Shown> {
-    #[verus_spec(out => ensures shown(out) == self.tree().head, whole(self.tree()))]
-    fn held(&self) -> Held<'_>;
-}
-
 /// Whether two values are the same, members included.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (left.tree() == right.tree()),
-    decreases left.tree(),
+    requires
+        well_formed(left@), well_formed(right@),
+        left_at < left@.len(), right_at < right@.len(),
+    ensures out == (tree_at(left@, left_at as int) == tree_at(right@, right_at as int)),
+    decreases left_at,
 ))]
-pub fn same<T: HeldNode>(left: &T, right: &T) -> bool {
-    if !identity::same(left.held(), right.held()) { return false; }
+pub fn same(left: &[ValueNode<'_>], left_at: usize, right: &[ValueNode<'_>], right_at: usize) -> bool {
+    let a = &left[left_at];
+    let b = &right[right_at];
+    if !identity::same(a.head, b.head) { return false; }
     // The same head counts the same members, so no walk ends before the other one.
-    let many = left.count();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(left@[left_at as int] == *a);
+        assert(right@[right_at as int] == *b);
+    }
+    let many = a.members.len();
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            many == left.tree().members.len() == right.tree().members.len(),
-            left.tree().head == right.tree().head,
+            well_formed(left@), well_formed(right@),
+            left_at < left@.len(), right_at < right@.len(),
+            *a == left@[left_at as int], *b == right@[right_at as int],
+            many == a.members@.len(), many == b.members@.len(),
+            tree_at(left@, left_at as int).head == tree_at(right@, right_at as int).head,
+            tree_at(left@, left_at as int).members.len() == many,
+            tree_at(right@, right_at as int).members.len() == many,
             at <= many,
-            forall|i: int| 0 <= i < at ==> #[trigger] left.tree().members[i] == right.tree().members[i],
+            forall|i: int| 0 <= i < at ==>
+                #[trigger] tree_at(left@, left_at as int).members[i] == tree_at(right@, right_at as int).members[i],
         decreases many - at,
     ))]
     while at < many {
-        let (one, other) = (left.member(at), right.member(at));
+        let one = a.members[at];
+        let other = b.members[at];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(left.tree() => left.tree().members[at as int])); }
-        if !same(&one, &other) { return false; }
+        proof! {
+            assert((one as int) < (left_at as int));
+            assert((other as int) < (right_at as int));
+            assert(tree_at(left@, left_at as int).members[at as int] == tree_at(left@, one as int));
+            assert(tree_at(right@, right_at as int).members[at as int] == tree_at(right@, other as int));
+        }
+        if !same(left, one, right, other) { return false; }
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(left.tree().members =~= right.tree().members); }
+    proof! {
+        assert(tree_at(left@, left_at as int).members =~= tree_at(right@, right_at as int).members);
+        assert(tree_at(left@, left_at as int) == tree_at(right@, right_at as int));
+    }
     true
 }
 
 /// Appends the bytes that identify a value: its head, then its members in their order.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures final(out)@ == old(out)@ + codes(heads(value.tree())),
-    decreases value.tree(),
+    requires well_formed(nodes@), at < nodes@.len(),
+    ensures final(out)@ == old(out)@ + codes(heads(tree_at(nodes@, at as int))),
+    decreases at,
 ))]
-pub fn identify<T: HeldNode>(value: &T, out: &mut Identity) {
-    out.head(value.held());
-    let many = value.count();
-    let mut at = 0;
+pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
+    let node = &nodes[at];
+    out.head(node.head);
+    let many = node.members.len();
+    let mut i = 0;
     #[cfg(verus_keep_ghost)]
     proof! {
-        let (head, rest) = (value.tree().head, heads_from(value.tree().members, 0));
+        assert(nodes@[at as int] == *node);
+        let tree = tree_at(nodes@, at as int);
+        let (head, rest) = (tree.head, heads_from(tree.members, 0));
         codes_join(seq![head], rest);
         assert(seq![head].drop_first() =~= Seq::<Shown>::empty());
         assert(codes(seq![head]) =~= code(head));
-        assert(out@ + codes(rest) =~= old(out)@ + codes(heads(value.tree())));
+        assert(out@ + codes(rest) =~= old(out)@ + codes(heads(tree)));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            many == value.tree().members.len(), at <= many,
-            out@ + codes(heads_from(value.tree().members, at as int)) == old(out)@ + codes(heads(value.tree())),
-        decreases many - at,
+            well_formed(nodes@), at < nodes@.len(),
+            *node == nodes@[at as int],
+            many == node.members@.len(),
+            many == tree_at(nodes@, at as int).members.len(),
+            i <= many,
+            out@ + codes(heads_from(tree_at(nodes@, at as int).members, i as int))
+                == old(out)@ + codes(heads(tree_at(nodes@, at as int))),
+        decreases many - i,
     ))]
-    while at < many {
-        let one = value.member(at);
+    while i < many {
+        let one = node.members[i];
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = out@; }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(value.tree() => value.tree().members[at as int])); }
-        identify(&one, out);
+        proof! {
+            assert((one as int) < (at as int));
+            assert(tree_at(nodes@, at as int).members[i as int] == tree_at(nodes@, one as int));
+        }
+        identify(nodes, one, out);
         #[cfg(verus_keep_ghost)]
         proof! {
-            let (first, rest) = (heads(one.tree()), heads_from(value.tree().members, at + 1));
+            let tree = tree_at(nodes@, at as int);
+            let (first, rest) = (heads(tree_at(nodes@, one as int)), heads_from(tree.members, i + 1));
             codes_join(first, rest);
+            assert(heads_from(tree.members, i as int) =~= first + rest);
             assert(before + (codes(first) + codes(rest)) =~= out@ + codes(rest));
         }
-        at += 1;
+        i += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(out@ + codes(Seq::<Shown>::empty()) =~= out@); }

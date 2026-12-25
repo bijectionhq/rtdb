@@ -75,9 +75,12 @@ impl Export {
         let uri: Uri = settings.url.parse().map_err(|_| {
             Anomaly::from_code(OUTBOUND_TLS, "Exporter endpoint requires an absolute HTTP or HTTPS URI")
         })?;
-        if settings.url.contains('#') || uri.authority().is_none()
-            || (uri.scheme() != Some(&Scheme::HTTP) && uri.scheme() != Some(&Scheme::HTTPS))
-        {
+        let is_http_or_https = uri.scheme() == Some(&Scheme::HTTP) || uri.scheme() == Some(&Scheme::HTTPS);
+        if !crate::outbound_step::export_uri_valid(
+            settings.url.contains('#'),
+            uri.authority().is_some(),
+            is_http_or_https,
+        ) {
             return Err(Anomaly::from_code(OUTBOUND_TLS, "Exporter endpoint requires an absolute HTTP or HTTPS URI"));
         }
         let endpoint = InfrastructureEndpoint::new(&settings.url, settings.anchors)?;

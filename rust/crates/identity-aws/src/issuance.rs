@@ -32,6 +32,38 @@ struct KeeperAttestation {
     placement: Arc<dyn KeeperPlacement>,
 }
 
+fn parse_pool_role(kind: &str) -> Result<PoolRole> {
+    match kind {
+        "node" | "worker" => Ok(PoolRole::Member),
+        "follower" => Ok(PoolRole::Follower),
+        "analytical" => Ok(PoolRole::AnalyticalReader),
+        _ => Err(forbidden("The caller's role is not an RTDB task role")),
+    }
+}
+
+fn parse_task_role(home: bool, role_name: &str) -> Result<(&str, &str, PoolRole)> {
+    let parts: Vec<&str> = role_name.split('.').collect();
+    match parts.as_slice() {
+        ["rtdb", cell, "control"] if home => Ok((*cell, CONTROL_POOL, PoolRole::Control)),
+        ["rtdb", cell, "ingress"] if home => Ok((*cell, INGRESS_POOL, PoolRole::Ingress)),
+        ["rtdb", cell, pool, kind] if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) => {
+            Ok((*cell, *pool, parse_pool_role(kind)?))
+        }
+        _ => Err(forbidden("The caller's role is not an RTDB task role")),
+    }
+}
+
+fn check_pool_owner(home: bool, account: &str, pool: &str) -> Result<()> {
+    let cell_account = pool.strip_prefix("m-")
+        .and_then(|name| name.split_once('-'))
+        .filter(|(owner, name)| owner.len() == 12 && owner.bytes().all(|byte| byte.is_ascii_digit()) && !name.is_empty())
+        .map(|(owner, _)| owner);
+    if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {
+        return Err(forbidden("The caller's account does not own the pool namespace"));
+    }
+    Ok(())
+}
+
 impl AwsAttestation {
     pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl rtdb_value::error::Wording) -> Self {
         Self { account, members, cell: cell.worded(), keepers: None }
@@ -44,33 +76,11 @@ impl AwsAttestation {
 
     async fn subject(&self, account: &str, role_name: &str, session: &str) -> Result<NodeSubject> {
         let home = account == self.account.as_str();
-        let parts: Vec<&str> = role_name.split('.').collect();
-        let (cell, pool, role) = match parts.as_slice() {
-            ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Control),
-            ["rtdb", cell, "ingress"] if home => (*cell, INGRESS_POOL, PoolRole::Ingress),
-            ["rtdb", cell, pool, kind]
-                if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) =>
-            {
-                let role = match *kind {
-                    "node" | "worker" => PoolRole::Member,
-                    "follower" => PoolRole::Follower,
-                    "analytical" => PoolRole::AnalyticalReader,
-                    _ => return Err(forbidden("The caller's role is not an RTDB task role")),
-                };
-                (*cell, *pool, role)
-            }
-            _ => return Err(forbidden("The caller's role is not an RTDB task role")),
-        };
+        let (cell, pool, role) = parse_task_role(home, role_name)?;
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
         }
-        let cell_account = pool.strip_prefix("m-")
-            .and_then(|name| name.split_once('-'))
-            .filter(|(owner, name)| owner.len() == 12 && owner.bytes().all(|byte| byte.is_ascii_digit()) && !name.is_empty())
-            .map(|(owner, _)| owner);
-        if (home && cell_account.is_some()) || (!home && cell_account != Some(account)) {
-            return Err(forbidden("The caller's account does not own the pool namespace"));
-        }
+        check_pool_owner(home, account, pool)?;
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         let node = NodeId::new(task_node(session)?)?;
         if !home {
@@ -81,6 +91,25 @@ impl AwsAttestation {
             }
         }
         NodeSubject::of_role(node, scope, role)
+    }
+
+    fn try_attest_operator(&self, account: &str, role: &str, session: &str) -> Result<Option<IssuableSubject>> {
+        let Some(name) = role.strip_prefix(&format!("rtdb.{}.operator.", self.cell)) else {
+            return Ok(None);
+        };
+        if matches!(name, "node" | "worker" | "follower" | "analytical") {
+            return Ok(None);
+        }
+        if !crate::aws_step::operator_caller_admitted(
+            account == self.account.as_str(),
+            !session.is_empty(),
+            session.contains('/'),
+        ) {
+            return Err(forbidden("Only a home-account operator role can administer this cell"));
+        }
+        let operator = rtdb_identity::OperatorSubject::new(&self.cell, name)
+            .map_err(|_| forbidden("Malformed operator role"))?;
+        Ok(Some(IssuableSubject::operator(operator)))
     }
 }
 
@@ -94,28 +123,33 @@ impl PlatformAttestation for AwsAttestation {
             && account == self.account.as_str()
             && role == keepers.role
         {
-            let zone = requested_zone.ok_or_else(|| forbidden("A keeper must request exactly one zone URI"))?;
-            let instance = instance_id(session)?;
-            let attested = keepers.placement.zone(instance).await?
-                .filter(|actual| actual == zone)
-                .ok_or_else(|| forbidden("The requested zone does not match the caller instance's placement"))?;
-            let node = keeper_node(account, &keepers.region, instance)?;
-            return IssuableSubject::keeper(node, &self.cell, attested);
+            return self.attest_keeper(keepers, account, session, requested_zone).await;
         }
         if requested_zone.is_some() {
             return Err(forbidden("Only the keeper role can request a zone URI"));
         }
-        if let Some(name) = role.strip_prefix(&format!("rtdb.{}.operator.", self.cell))
-            && !matches!(name, "node" | "worker" | "follower" | "analytical")
-        {
-            if account != self.account.as_str() || session.is_empty() || session.contains('/') {
-                return Err(forbidden("Only a home-account operator role can administer this cell"));
-            }
-            let operator = rtdb_identity::OperatorSubject::new(&self.cell, name)
-                .map_err(|_| forbidden("Malformed operator role"))?;
-            return Ok(IssuableSubject::operator(operator));
+        if let Some(operator) = self.try_attest_operator(account, role, session)? {
+            return Ok(operator);
         }
         IssuableSubject::task(self.subject(account, role, session).await?)
+    }
+}
+
+impl AwsAttestation {
+    async fn attest_keeper(
+        &self,
+        keepers: &KeeperAttestation,
+        account: &str,
+        session: &str,
+        requested_zone: Option<&AvailabilityZoneId>,
+    ) -> Result<IssuableSubject> {
+        let zone = requested_zone.ok_or_else(|| forbidden("A keeper must request exactly one zone URI"))?;
+        let instance = instance_id(session)?;
+        let attested = keepers.placement.zone(instance).await?
+            .filter(|actual| actual == zone)
+            .ok_or_else(|| forbidden("The requested zone does not match the caller instance's placement"))?;
+        let node = keeper_node(account, &keepers.region, instance)?;
+        IssuableSubject::keeper(node, &self.cell, attested)
     }
 }
 
@@ -129,7 +163,7 @@ fn caller_parts(arn: &str) -> Result<(&str, &str, &str)> {
 
 pub(crate) fn instance_id(session: &str) -> Result<&str> {
     let suffix = session.strip_prefix("i-").ok_or_else(|| forbidden("The keeper's session is not an EC2 instance ID"))?;
-    if !matches!(suffix.len(), 8 | 17) || !suffix.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+    if !crate::aws_step::instance_id_len_valid(suffix.len()) || !suffix.bytes().all(crate::aws_step::lower_hex_byte) {
         return Err(forbidden("The keeper's session is not an EC2 instance ID"));
     }
     Ok(session)
@@ -169,9 +203,9 @@ pub async fn handle(
             .map_err(|_| super::unavailable(crate::errors::ISSUANCE, "Could not encode the issued certificate"))
     }.await;
     let (status, body) = match outcome {
-        Ok(body) => (200, body),
+        Ok(body) => (crate::aws_step::issuance_http_status(true, false), body),
         Err(error) => {
-            let status = if error.category() == AnomalyCategory::Forbidden { 403 } else { 503 };
+            let status = crate::aws_step::issuance_http_status(false, error.category() == AnomalyCategory::Forbidden);
             (status, serde_json::json!({ "code": error.code.name }).to_string())
         }
     };
@@ -180,13 +214,13 @@ pub async fn handle(
 
 /// ECS task ids are 32 hex digits; the node id is that UUID.
 fn task_node(session: &str) -> Result<Uuid> {
-    if session.len() != 32 || !session.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !crate::aws_step::task_node_len_valid(session.len()) || !session.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(forbidden("The caller's session is not an ECS task"));
     }
-    Uuid::parse_str(session)
-        .ok()
-        .filter(|id| !id.is_nil())
-        .ok_or_else(|| forbidden("The caller's session is not an ECS task"))
+    match Uuid::parse_str(session) {
+        Ok(id) if !id.is_nil() => Ok(id),
+        Ok(_) | Err(_) => Err(forbidden("The caller's session is not an ECS task")),
+    }
 }
 
 /// The request body: the CSR, base64 DER.

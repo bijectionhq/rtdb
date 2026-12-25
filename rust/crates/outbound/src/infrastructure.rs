@@ -21,15 +21,20 @@ impl InfrastructureEndpoint {
     pub fn new(url: &str, anchors: Option<TrustAnchors>) -> Result<Self> {
         let origin = Destination::parse_http(url)?;
         check_host(&origin)?;
-        let security = match (origin.scheme(), anchors) {
-            (DestinationScheme::Https, Some(anchors)) => {
+        if !crate::outbound_step::infrastructure_security_admitted(
+            origin.scheme() == DestinationScheme::Https,
+            anchors.is_some(),
+        ) {
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS,
+                "Infrastructure HTTPS requires explicit trust anchors and HTTP requires explicit plaintext"));
+        }
+        let security = match anchors {
+            Some(anchors) => {
                 let security = TransportSecurity::VerifiedTls { anchors, server_name: None, client_identity: None };
                 security.build_rustls_config(origin.host())?;
                 security
             }
-            (DestinationScheme::Http, None) => TransportSecurity::Plaintext,
-            _ => return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS,
-                "Infrastructure HTTPS requires explicit trust anchors and HTTP requires explicit plaintext")),
+            None => TransportSecurity::Plaintext,
         };
         Ok(Self { origin, security })
     }
@@ -110,7 +115,7 @@ impl Infrastructure {
 
     pub(crate) fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
         let service = self.metadata.ok_or_else(|| egress_denied("No instance metadata service is configured"))?;
-        if !path.path().starts_with('/') || path.path().starts_with("//") {
+        if !crate::outbound_step::metadata_path_valid(path.path().starts_with('/'), path.path().starts_with("//")) {
             return Err(egress_denied("Metadata requires an origin-form request path"));
         }
         let host = service.address().ip().to_string();

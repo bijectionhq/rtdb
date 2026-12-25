@@ -114,83 +114,124 @@ async fn head_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Re
 }
 
 async fn run(arguments: Vec<String>) -> Result<()> {
-    let Some((command, arguments)) = arguments.split_first() else { return Err(usage("A command is required".into())) };
-    if command == "--build-info" {
-        #[derive(serde::Serialize)]
-        struct BuildInfo {
-            #[serde(flatten)]
-            provenance: provenance::BuildInfo,
-            local_process_protocol: u32,
-        }
-        return print(&BuildInfo {
-            provenance: provenance::compiled_build_info(),
-            local_process_protocol: LOCAL_PROCESS_PROTOCOL,
-        });
+    let Some((command, arguments)) = arguments.split_first() else {
+        return Err(usage("A command is required".into()));
+    };
+    if let Some(handled) = run_special(command, arguments).await {
+        return handled;
     }
-    if command == "iam-policy" {
-        let root = match arguments {
-            [root] => rtdb_deploy::iam::Root::parse(root),
-            _ => None,
-        };
-        let Some(root) = root else { return Err(usage("iam-policy takes one root, cell or pool".into())) };
-        print!("{}", rtdb_deploy::iam::terraform_template(root));
-        return Ok(());
+    let parsed = Arguments::parse(command, arguments)?;
+    run_parsed(command, &parsed, rtdb_effects::system::effects()).await
+}
+
+async fn run_special(command: &str, arguments: &[String]) -> Option<Result<()>> {
+    match command {
+        "--build-info" => Some(print_build_info()),
+        "iam-policy" => Some(run_iam_policy(arguments)),
+        "grant-root" => Some(run_grant_root_subcommand(arguments).await),
+        "store-admission" => Some(run_store_admission_subcommand(arguments).await),
+        _ => None,
     }
-    if command == "grant-root" {
-        let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| grant_root::ACTIONS.contains(&action.as_str())) else {
-            return Err(usage(format!("grant-root takes one of {}", grant_root::ACTIONS.join(", "))));
-        };
-        let parsed = Arguments::parse(&format!("grant-root {action}"), arguments)?;
-        return grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await;
+}
+
+fn print_build_info() -> Result<()> {
+    #[derive(serde::Serialize)]
+    struct BuildInfo {
+        #[serde(flatten)]
+        provenance: provenance::BuildInfo,
+        local_process_protocol: u32,
     }
-    if command == "store-admission" {
-        let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| store_admission::ACTIONS.contains(&action.as_str())) else {
-            return Err(usage(format!("store-admission takes one of {}", store_admission::ACTIONS.join(", "))));
-        };
-        let parsed = Arguments::parse(&format!("store-admission {action}"), arguments)?;
-        return store_admission::store_admission(action, &parsed, &rtdb_effects::system::effects()).await;
-    }
-    let arguments = Arguments::parse(command, arguments)?;
-    let effects = rtdb_effects::system::effects();
-    match command.as_str() {
+    print(&BuildInfo {
+        provenance: provenance::compiled_build_info(),
+        local_process_protocol: LOCAL_PROCESS_PROTOCOL,
+    })
+}
+
+fn run_iam_policy(arguments: &[String]) -> Result<()> {
+    let root = match arguments {
+        [root] => rtdb_deploy::iam::Root::parse(root),
+        _ => None,
+    };
+    let Some(root) = root else { return Err(usage("iam-policy takes one root, cell or pool".into())) };
+    print!("{}", rtdb_deploy::iam::terraform_template(root));
+    Ok(())
+}
+
+async fn run_grant_root_subcommand(arguments: &[String]) -> Result<()> {
+    let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| grant_root::ACTIONS.contains(&action.as_str())) else {
+        return Err(usage(format!("grant-root takes one of {}", grant_root::ACTIONS.join(", "))));
+    };
+    let parsed = Arguments::parse(&format!("grant-root {action}"), arguments)?;
+    grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await
+}
+
+async fn run_store_admission_subcommand(arguments: &[String]) -> Result<()> {
+    let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| store_admission::ACTIONS.contains(&action.as_str())) else {
+        return Err(usage(format!("store-admission takes one of {}", store_admission::ACTIONS.join(", "))));
+    };
+    let parsed = Arguments::parse(&format!("store-admission {action}"), arguments)?;
+    store_admission::store_admission(action, &parsed, &rtdb_effects::system::effects()).await
+}
+
+async fn run_parsed(command: &str, arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
+    match command {
         "help" | "--help" | "-h" => { print!("{}", help()); Ok(()) }
-        "run" => run_process(&arguments, effects).await,
+        "run" => run_process(arguments, effects).await,
+        "admin" | "members" | "move" | "drain" | "destroyed-region" | "release-import" => {
+            run_operator_command(command, arguments, &effects).await
+        }
+        "due-signing-key" | "destroyed-keeper-store" | "ended-node-logs"
+        | "bind-pool-domain" | "move-domain-media" | "pool-domains" => {
+            run_storage_command(command, arguments, &effects).await
+        }
+        _ => Err(usage(format!("Unknown command {command}"))),
+    }
+}
+
+async fn run_operator_command(command: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    match command {
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
-            let reply = operator_dialer(&arguments, &effects).await?
+            let reply = operator_dialer(arguments, effects).await?
                 .request_admin(arguments.required("control")?, request).await?;
             print(&reply)
         }
         "members" => {
-            let dialer = operator_dialer(&arguments, &effects).await?;
+            let dialer = operator_dialer(arguments, effects).await?;
             print(&members::read(&dialer, arguments.required("control")?).await?)
         }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;
-            operator_dialer(&arguments, &effects).await?
+            operator_dialer(arguments, effects).await?
                 .move_database(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?, db_id, to).await
         }
         "drain" => {
-            operator_dialer(&arguments, &effects).await?
+            operator_dialer(arguments, effects).await?
                 .drain(arguments.required("control")?, arguments.required("pool")?, arguments.required("node")?).await
         }
-        "due-signing-key" => due_signing_key(&arguments, &effects).await,
-        "destroyed-keeper-store" => destroyed_keeper_store(&arguments, &effects).await,
-        "ended-node-logs" => ended_node_logs(&arguments, &effects).await,
-        "destroyed-region" => destroyed_region(&arguments, &effects).await,
-        "release-import" => release_import(&arguments, &effects).await,
+        "destroyed-region" => destroyed_region(arguments, effects).await,
+        "release-import" => release_import(arguments, effects).await,
+        _ => Err(usage(format!("Unknown command {command}"))),
+    }
+}
+
+async fn run_storage_command(command: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    match command {
+        "due-signing-key" => due_signing_key(arguments, effects).await,
+        "destroyed-keeper-store" => destroyed_keeper_store(arguments, effects).await,
+        "ended-node-logs" => ended_node_logs(arguments, effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
-            &arguments.config()?.deployment, arguments.required("pool")?, &effects,
+            &arguments.config()?.deployment, arguments.required("pool")?, effects,
         ).await,
         "move-domain-media" => {
             let from = arguments.document("from")?;
-            providers::move_domain_media(&from.deployment, &arguments.config()?.deployment, &effects).await
+            providers::move_domain_media(&from.deployment, &arguments.config()?.deployment, effects).await
         }
         "pool-domains" => {
             let bindings = providers::pool_domains(
-                &arguments.config()?.deployment, arguments.required("pools")?.split(','), &effects,
+                &arguments.config()?.deployment, arguments.required("pools")?.split(','), effects,
             ).await?;
             print(&serde_json::json!({"node_pools": bindings}))
         }
@@ -317,9 +358,13 @@ fn driver_result(finished: std::result::Result<Result<()>, tokio::task::JoinErro
 /// Every role logs through one `tracing` subscriber: a local cell's processes write to stderr, beside the
 /// supervisor's ready-file handshake, and a cloud process writes to stdout for its log collector.
 fn install_process_logging(config: &Config) -> Result<()> {
+    use rtdb_cli::cli_step::{LogDestination, process_log_destination};
     use rtdb_host::host_effects::{install_logging, process_environment};
     use rtdb_host::logging::{LogConfig, LogOutput};
-    let output = if config.is_local() { LogOutput::Stderr } else { LogOutput::Stdout };
+    let output = match process_log_destination(config.is_local()) {
+        LogDestination::Stderr => LogOutput::Stderr,
+        LogDestination::Stdout => LogOutput::Stdout,
+    };
     install_logging(LogConfig::from_environment(process_environment())?, output)
 }
 
@@ -451,18 +496,30 @@ async fn release_import(arguments: &Arguments, effects: &rtdb_effects::Effects) 
 
 /// `--ready-file`, an absolute path, for a local cell's process only.
 fn local_ready_file<'a>(arguments: &'a Arguments, config: &Config) -> Result<Option<&'a Path>> {
-    if (arguments.present("ready-file") || arguments.present("parent-stdin")) && !config.is_local() {
-        return Err(usage("--ready-file and --parent-stdin are for a local cell's processes".into()));
+    use rtdb_cli::cli_step::{LocalReadyDecision, local_ready_decision};
+    let ready_raw = arguments.optional("ready-file");
+    let ready_is_absolute = match ready_raw {
+        Some(path) => Path::new(path).is_absolute(),
+        None => false,
+    };
+    match local_ready_decision(
+        arguments.present("ready-file"),
+        arguments.present("parent-stdin"),
+        arguments.optional("parent-stdin").is_some(),
+        config.is_local(),
+        ready_is_absolute,
+    ) {
+        LocalReadyDecision::RejectNonLocal => {
+            Err(usage("--ready-file and --parent-stdin are for a local cell's processes".into()))
+        }
+        LocalReadyDecision::RejectParentStdinValue => Err(usage("--parent-stdin takes no value".into())),
+        LocalReadyDecision::None => Ok(None),
+        LocalReadyDecision::RejectRelativePath => {
+            let _path = arguments.required("ready-file")?;
+            Err(usage("--ready-file requires an absolute path".into()))
+        }
+        LocalReadyDecision::UsePath => Ok(Some(Path::new(arguments.required("ready-file")?))),
     }
-    if arguments.optional("parent-stdin").is_some() {
-        return Err(usage("--parent-stdin takes no value".into()));
-    }
-    if !arguments.present("ready-file") { return Ok(None); }
-    let ready = Path::new(arguments.required("ready-file")?);
-    if !ready.is_absolute() {
-        return Err(usage("--ready-file requires an absolute path".into()));
-    }
-    Ok(Some(ready))
 }
 
 /// The CLI supplies a private session directory and accepts the receipt only

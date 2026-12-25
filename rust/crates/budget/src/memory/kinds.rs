@@ -4,7 +4,7 @@ use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, MutexGuard, OnceLock, Weak
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{MemoryBudget, MemoryReservation, levels::Leased};
+use super::{MemoryBudget, MemoryReservation};
 
 /// What a budget counts.
 #[derive(Debug, Default)]
@@ -87,16 +87,15 @@ impl Opened<'_> {
             Self::Settling(funding) => funding.bytes = bytes,
         }
     }
-}
-
-impl Leased for Opened<'_> {
-    fn settled(&self) -> bool {
+    pub(super) fn settled(&self) -> bool {
         match self { Self::Fixed(_) => false, Self::Settling(funding) => funding.settled }
     }
-    fn bytes(&self) -> usize {
+
+    pub(super) fn bytes(&self) -> usize {
         match self { Self::Fixed(bytes) => *bytes, Self::Settling(funding) => funding.bytes }
     }
-    fn settle(&mut self) -> bool {
+
+    pub(super) fn settle(&mut self) -> bool {
         match self {
             Self::Fixed(_) => false,
             Self::Settling(funding) => {

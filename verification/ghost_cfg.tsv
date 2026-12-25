@@ -31,5 +31,4 @@ rust/crates/reclaim-ledger/src/collection/codec.rs	word	import	b49008583b28	Both
 rust/crates/reclaim-ledger/src/collection/validation.rs	word	import	b49008583b28	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
 rust/crates/value/src/budget.rs	count_admits	unshipped	025b5d876340	The standalone unit restates the Logkeeper rule. Every Cargo build, that of Cargo Verus too, calls the pinned one, which Logkeeper proves.
 rust/crates/value/src/budget.rs	count_admits_one	unshipped	ffae4a3004f0	The standalone unit restates the Logkeeper rule. Every Cargo build, that of Cargo Verus too, calls the pinned one, which Logkeeper proves.
-rust/crates/value/src/value/opened.rs	crate::tree::Shape for Opened<'_>::tree	unshipped	5446f4955719	Stands for a specification of a type that Verus does not read. Its body panics, and nothing calls it or proves with it.
 rust/crates/value/src/zone/yearly.rs	is_calm	unshipped	a350199e74fb	A reference decision: the test over every zone that ships runs this text, and its contract says that the premise of the zone laws holds then. No answer uses it.

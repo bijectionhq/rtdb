@@ -29,10 +29,6 @@ impl<T, S> Contained<T> for S {}
 pub trait Ordered {}
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<K> Ordered for K {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-pub trait Meant<K, V> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl<K, V, C> Meant<K, V> for C {}
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -46,11 +42,6 @@ verus! {
 
     pub trait Ordered {
         spec fn below(&self, other: &Self) -> bool;
-    }
-
-    /// What a walk over all entries makes of one of them. None drops it.
-    pub trait Meant<K, V> {
-        spec fn made(&self, key: K, value: V) -> Option<V>;
     }
 
     pub open spec fn owned<V>(held: Option<&V>) -> Option<V> {
@@ -95,26 +86,6 @@ pub trait Rows<K, V>: Tables<K, V> {
         forall|other: K| #[trigger] final(self).held(other) == if other == *key { None } else { old(self).held(other) },
     ))]
     fn take(&mut self, key: &K) -> Option<V>;
-
-    /// Puts what `change` makes of each entry in its place, or drops it.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
-        forall|key: K| #[trigger] final(self).held(key) == match old(self).held(key) {
-            Some(value) => change.made(key, value),
-            None => None,
-        },
-    ))]
-    fn restate<C: Restates<K, V>>(&mut self, change: &C);
-}
-
-/// A change that a walk makes of every entry.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub trait Restates<K, V>: Meant<K, V> {
-    /// Changes `value`, and answers whether the entry stays.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out ==> self.made(*key, *old(value)) == Some(*final(value)),
-        !out ==> self.made(*key, *old(value)) is None,
-    ))]
-    fn change(&self, key: &K, value: &mut V) -> bool;
 }
 
 /// Entries that are searched in the order of their keys.
@@ -170,11 +141,36 @@ pub trait Grouped<T>: Members<T> + Sized {
     fn is_none(&self) -> bool;
 }
 
+/// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+pub trait KeyOf<S> {
+    fn with_ref<R>(&self, f: impl FnOnce(&S) -> R) -> R;
+    fn into_stored(self) -> S;
+}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl<T> KeyOf<T> for T {
+    fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(self) }
+    fn into_stored(self) -> T { self }
+}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl<T: Clone> KeyOf<T> for &T {
+    fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(*self) }
+    fn into_stored(self) -> T { T::clone(self) }
+}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
+    fn with_ref<R>(&self, f: impl FnOnce(&(A, T)) -> R) -> R { f(&(self.0, T::clone(self.1))) }
+    fn into_stored(self) -> (A, T) { (self.0, T::clone(self.1)) }
+}
+
 /// Believed of `imbl` and of the standard library, whose code no proof here reads. For the maps of `imbl` it holds of this map
 /// alone and not of the maps that share its nodes.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, Members, Restates, Rows, Tables};
+    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Rows, Tables};
 
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
@@ -189,88 +185,44 @@ mod believed {
         fn set(&mut self, key: K, made: V) { self.insert(key, made); }
     }
 
-    impl<K: Ord, V> Rows<K, V> for BTreeMap<K, V> {
-        fn take(&mut self, key: &K) -> Option<V> { self.remove(key) }
-        fn restate<C: Restates<K, V>>(&mut self, change: &C) { self.retain(|key, value| change.change(key, value)); }
-    }
-
     impl<K: Ord, V> Ascending<K, V> for BTreeMap<K, V> {
         fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {
             self.range::<K, _>(bounds(after, through)?).find(|(key, value)| test(key, value))
         }
     }
 
-    impl<K: Ord + Clone, V: Clone> Tables<K, V> for imbl::OrdMap<K, V> {
-        fn get(&self, key: &K) -> Option<&V> { imbl::OrdMap::get(self, key) }
-        fn set(&mut self, key: K, made: V) { self.insert(key, made); }
-    }
-
-    impl<'k, K: Ord + Clone, V: Clone> Tables<&'k K, V> for imbl::OrdMap<K, V> {
-        fn get(&self, key: &&'k K) -> Option<&V> { imbl::OrdMap::get(self, *key) }
-        fn set(&mut self, key: &'k K, made: V) { self.insert(key.clone(), made); }
+    impl<S, K, V> Tables<K, V> for imbl::OrdMap<S, V>
+    where S: Ord + Clone, K: KeyOf<S>, V: Clone {
+        fn get(&self, key: &K) -> Option<&V> { key.with_ref(|k| imbl::OrdMap::get(self, k)) }
+        fn set(&mut self, key: K, made: V) { self.insert(key.into_stored(), made); }
     }
 
     impl<K: Ord + Clone, V: Clone> Rows<K, V> for imbl::OrdMap<K, V> {
         fn take(&mut self, key: &K) -> Option<V> { self.remove(key) }
-        fn restate<C: Restates<K, V>>(&mut self, change: &C) {
-            *self = std::mem::take(self).into_iter()
-                .filter_map(|(key, mut value)| change.change(&key, &mut value).then_some((key, value))).collect();
-        }
     }
 
-    impl<K: Ord + Clone, V: Clone> Ascending<K, V> for imbl::OrdMap<K, V> {
-        fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {
-            self.range::<_, K>(bounds(after, through)?).find(|(key, value)| test(key, value))
-        }
+    impl<S, T> Members<T> for BTreeSet<S>
+    where S: Ord, T: KeyOf<S> {
+        fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
+        fn enter(&mut self, item: T) -> bool { self.insert(item.into_stored()) }
+        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)) }
     }
 
-    impl<T: Ord> Members<T> for BTreeSet<T> {
-        fn holds(&self, item: &T) -> bool { self.contains(item) }
-        fn enter(&mut self, item: T) -> bool { self.insert(item) }
-        fn leave(&mut self, item: &T) -> bool { self.remove(item) }
+    impl<S, T> Members<T> for imbl::OrdSet<S>
+    where S: Ord + Clone, T: KeyOf<S> {
+        fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
+        fn enter(&mut self, item: T) -> bool { self.insert(item.into_stored()).is_none() }
+        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)).is_some() }
     }
 
-    impl<T: Ord + Clone> Members<T> for imbl::OrdSet<T> {
-        fn holds(&self, item: &T) -> bool { self.contains(item) }
-        fn enter(&mut self, item: T) -> bool { self.insert(item).is_none() }
-        fn leave(&mut self, item: &T) -> bool { self.remove(item).is_some() }
-    }
-
-    impl<'t, T: Ord + Clone> Members<&'t T> for BTreeSet<T> {
-        fn holds(&self, item: &&'t T) -> bool { self.contains(*item) }
-        fn enter(&mut self, item: &'t T) -> bool { self.insert(item.clone()) }
-        fn leave(&mut self, item: &&'t T) -> bool { self.remove(*item) }
-    }
-
-    impl<'t, T: Ord + Clone> Members<&'t T> for imbl::OrdSet<T> {
-        fn holds(&self, item: &&'t T) -> bool { self.contains(*item) }
-        fn enter(&mut self, item: &'t T) -> bool { self.insert(item.clone()).is_none() }
-        fn leave(&mut self, item: &&'t T) -> bool { self.remove(*item).is_some() }
-    }
-
-    impl<'t, A: Ord + Copy, T: Ord + Clone> Members<(A, &'t T)> for BTreeSet<(A, T)> {
-        fn holds(&self, item: &(A, &'t T)) -> bool { self.contains(&(item.0, item.1.clone())) }
-        fn enter(&mut self, item: (A, &'t T)) -> bool { self.insert((item.0, item.1.clone())) }
-        fn leave(&mut self, item: &(A, &'t T)) -> bool { self.remove(&(item.0, item.1.clone())) }
-    }
-
-    impl<'t, A: Ord + Copy, T: Ord + Clone> Members<(A, &'t T)> for imbl::OrdSet<(A, T)> {
-        fn holds(&self, item: &(A, &'t T)) -> bool { self.contains(&(item.0, item.1.clone())) }
-        fn enter(&mut self, item: (A, &'t T)) -> bool { self.insert((item.0, item.1.clone())).is_none() }
-        fn leave(&mut self, item: &(A, &'t T)) -> bool { self.remove(&(item.0, item.1.clone())).is_some() }
-    }
-
-    impl<T: Ord> Grouped<T> for BTreeSet<T> {
+    impl<S, T> Grouped<T> for BTreeSet<S>
+    where S: Ord, T: KeyOf<S> {
         fn none() -> Self { BTreeSet::new() }
         fn is_none(&self) -> bool { self.is_empty() }
     }
 
-    impl<'t, T: Ord + Clone> Grouped<&'t T> for BTreeSet<T> {
-        fn none() -> Self { BTreeSet::new() }
-        fn is_none(&self) -> bool { self.is_empty() }
-    }
-
-    impl<'t, T: Ord + Clone> Grouped<&'t T> for imbl::OrdSet<T> {
+    impl<S, T> Grouped<T> for imbl::OrdSet<S>
+    where S: Ord + Clone, T: KeyOf<S> {
         fn none() -> Self { imbl::OrdSet::new() }
         fn is_none(&self) -> bool { self.is_empty() }
     }
@@ -314,16 +266,6 @@ pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &
 mod tests {
     use super::*;
 
-    /// Drops the entries of keys that three divides, and doubles the others.
-    struct Doubles;
-
-    impl Restates<u32, u32> for Doubles {
-        fn change(&self, key: &u32, value: &mut u32) -> bool {
-            *value *= 2;
-            key % 3 != 0
-        }
-    }
-
     /// The model: a list of entries, searched from end to end.
     #[derive(Clone, Default)]
     struct Plain(Vec<(u32, u32)>);
@@ -343,8 +285,12 @@ mod tests {
         }
     }
 
-    fn agrees<M: Ascending<u32, u32>>(map: &M, plain: &Plain) {
+    fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &Plain) {
         for key in 0..24 { assert_eq!(Tables::get(map, &key).copied(), plain.get(key), "{key}"); }
+    }
+
+    fn agrees_ascending<M: Ascending<u32, u32>>(map: &M, plain: &Plain) {
+        agrees_table(map, plain);
         let edges: Vec<_> = std::iter::once(None).chain([0, 1, 7, 12, 23, 40].map(Some)).collect();
         for &after in &edges {
             for &through in &edges {
@@ -357,10 +303,11 @@ mod tests {
         }
     }
 
-    fn a_map_is_a_list<M: Ascending<u32, u32> + Rows<u32, u32> + Default + Clone>() {
-        let (mut map, mut plain) = (M::default(), Plain::default());
+    #[test]
+    fn a_shared_map_is_a_map() {
+        let (mut map, mut plain) = (imbl::OrdMap::<u32, u32>::default(), Plain::default());
         let mut before = Vec::new();
-        agrees(&map, &plain);
+        agrees_table(&map, &plain);
         for step in 0..96_u32 {
             if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
             let key = step * 7 % 24;
@@ -374,21 +321,25 @@ mod tests {
                 }
                 _ => { alter(&mut map, key, |held| held.filter(|value| value % 2 == 0)); plain.put(key, plain.get(key).filter(|value| value % 2 == 0)); }
             }
-            agrees(&map, &plain);
-            if step % 32 == 31 {
-                map.restate(&Doubles);
-                plain.0 = plain.0.iter().filter(|entry| entry.0 % 3 != 0).map(|&(key, value)| (key, value * 2)).collect();
-                agrees(&map, &plain);
-            }
+            agrees_table(&map, &plain);
         }
-        for (map, plain) in &before { agrees(map, plain); }
+        for (map, plain) in &before { agrees_table(map, plain); }
     }
 
     #[test]
-    fn a_shared_map_is_a_map() { a_map_is_a_list::<imbl::OrdMap<u32, u32>>(); }
-
-    #[test]
-    fn a_standard_map_is_a_map() { a_map_is_a_list::<BTreeMap<u32, u32>>(); }
+    fn a_standard_map_is_a_map() {
+        let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Plain::default());
+        let mut before = Vec::new();
+        agrees_ascending(&map, &plain);
+        for step in 0..96_u32 {
+            if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
+            let key = step * 7 % 24;
+            map.set(key, step);
+            plain.put(key, Some(step));
+            agrees_ascending(&map, &plain);
+        }
+        for (map, plain) in &before { agrees_ascending(map, plain); }
+    }
 
     #[test]
     fn a_borrowed_key_is_the_key() {

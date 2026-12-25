@@ -104,66 +104,80 @@ impl<C> HttpClient<C> {
     }
 }
 
+fn validate_external_security(request: &HttpRequest) -> Result<()> {
+    let is_https = request.destination.scheme() == DestinationScheme::Https;
+    if !crate::outbound_step::scheme_matches_security(is_https, request.security.is_verified_tls()) {
+        let message = if is_https {
+            "HTTPS destination requires VerifiedTls"
+        } else {
+            "VerifiedTls requires an HTTPS destination"
+        };
+        return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, message));
+    }
+    let has_secret = !matches!(request.auth, HttpAuth::None) || request.headers.iter().any(|(name, _)| {
+        name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("proxy-authorization")
+    });
+    request.security.require_tls_for_password(has_secret)
+}
+
+fn build_external_headers(headers: &[(String, String)], auth: &HttpAuth, destination: &Destination) -> Result<HeaderMap> {
+    let mut header_map = HeaderMap::new();
+    for (name, val) in headers {
+        let hn = HeaderName::from_bytes(name.as_bytes()).map_err(|e| {
+            Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header name {name:?}: {e}"))
+        })?;
+        let hv = HeaderValue::from_str(val).map_err(|e| {
+            Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header value for {name:?}: {e}"))
+        })?;
+        header_map.append(hn, hv);
+    }
+    apply_http_auth(&mut header_map, auth)?;
+    set_authority(&mut header_map, destination)?;
+    Ok(header_map)
+}
+
+fn apply_http_auth(header_map: &mut HeaderMap, auth: &HttpAuth) -> Result<()> {
+    match auth {
+        HttpAuth::None => Ok(()),
+        HttpAuth::Basic { username, password } => {
+            let raw = Zeroizing::new(format!("{username}:{}", password.as_str()));
+            let encoded = Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(raw.as_bytes()));
+            let hv = HeaderValue::from_str(&format!("Basic {}", encoded.as_str())).map_err(|e| {
+                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Basic auth header: {e}"))
+            })?;
+            header_map.insert(http::header::AUTHORIZATION, hv);
+            Ok(())
+        }
+        HttpAuth::Bearer(token) => {
+            let hv = HeaderValue::from_str(&format!("Bearer {}", token.as_str())).map_err(|e| {
+                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Bearer auth header: {e}"))
+            })?;
+            header_map.insert(http::header::AUTHORIZATION, hv);
+            Ok(())
+        }
+    }
+}
+
 #[async_trait]
 impl HttpExchange for HttpClient {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        match (&request.destination.scheme(), &request.security) {
-            (DestinationScheme::Https, TransportSecurity::VerifiedTls { .. })
-            | (DestinationScheme::Http, TransportSecurity::Plaintext) => {}
-            (DestinationScheme::Https, TransportSecurity::Plaintext) => {
-                return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "HTTPS destination requires VerifiedTls"));
-            }
-            (DestinationScheme::Http, TransportSecurity::VerifiedTls { .. }) => {
-                return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires an HTTPS destination"));
-            }
-        }
-        let has_secret = !matches!(request.auth, HttpAuth::None) || request.headers.iter().any(|(name, _)| {
-            name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("proxy-authorization")
-        });
-        request.security.require_tls_for_password(has_secret)?;
-
+        validate_external_security(&request)?;
         let method = match request.method {
             HttpMethod::Get => Method::GET,
             HttpMethod::Post => Method::POST,
         };
-        let uri = request.destination.path_and_query().unwrap_or("/");
+        let uri = match request.destination.path_and_query() {
+            Some(path) => path,
+            None => "/",
+        };
+        let header_map = build_external_headers(&request.headers, &request.auth, &request.destination)?;
         let mut builder = Request::builder().method(method).uri(uri);
-
-        let mut header_map = HeaderMap::new();
-        for (name, val) in &request.headers {
-            let hn = HeaderName::from_bytes(name.as_bytes()).map_err(|e| {
-                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header name {name:?}: {e}"))
-            })?;
-            let hv = HeaderValue::from_str(val).map_err(|e| {
-                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header value for {name:?}: {e}"))
-            })?;
-            header_map.append(hn, hv);
-        }
-        match &request.auth {
-            HttpAuth::None => {}
-            HttpAuth::Basic { username, password } => {
-                let raw = Zeroizing::new(format!("{username}:{}", password.as_str()));
-                let encoded = Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(raw.as_bytes()));
-                let hv = HeaderValue::from_str(&format!("Basic {}", encoded.as_str())).map_err(|e| {
-                    Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Basic auth header: {e}"))
-                })?;
-                header_map.insert(http::header::AUTHORIZATION, hv);
-            }
-            HttpAuth::Bearer(token) => {
-                let hv = HeaderValue::from_str(&format!("Bearer {}", token.as_str())).map_err(|e| {
-                    Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Bearer auth header: {e}"))
-                })?;
-                header_map.insert(http::header::AUTHORIZATION, hv);
-            }
-        }
         if let Some(headers) = builder.headers_mut() {
             headers.extend(header_map);
-            set_authority(headers, &request.destination)?;
         }
         let req = builder
             .body(box_body(Full::new(request.body)))
             .map_err(|e| Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Failed to build HTTP request: {e}")))?;
-
         let stream = self.connector.connect(&request.destination, &request.security, request.timeout);
         let response = self.start(&request.destination, &request.security, req,
             self.connector.network(), stream, Limits::of(request.timeout), request.maximum_response_bytes).await?;

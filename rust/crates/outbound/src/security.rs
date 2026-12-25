@@ -25,7 +25,7 @@ impl TrustAnchors {
     }
 
     pub fn new(certificates_der: Vec<Vec<u8>>) -> Result<Self> {
-        if certificates_der.is_empty() {
+        if !crate::outbound_step::trust_anchors_non_empty(certificates_der.len()) {
             return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires at least one pinned trust anchor certificate"));
         }
         Ok(Self { certificates_der })
@@ -78,7 +78,7 @@ impl TransportSecurity {
     /// Structural invariant (Pass F §3.4, §5): clear-text password / client secret auth is
     /// permitted ONLY over `VerifiedTls`.
     pub fn require_tls_for_password(&self, has_password: bool) -> Result<()> {
-        if has_password && !self.is_verified_tls() {
+        if !crate::outbound_step::secret_requires_tls(has_password, self.is_verified_tls()) {
             return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Password or secret authentication in clear requires VerifiedTls"));
         }
         Ok(())
@@ -111,36 +111,43 @@ impl TransportSecurity {
                 verifier.verify_server(leaf, intermediates, now, Some(name))
             }),
         );
-
         let builder = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| Anomaly::from_code(crate::errors::TLS_CONFIG, format!("TLS protocol config failed: {e}")))?
             .dangerous()
             .with_custom_certificate_verifier(server_verifier);
-
-        let config = match client_identity {
-            Some(id) => {
-                let chain: Vec<CertificateDer<'static>> = id
-                    .certificate_chain_der
-                    .iter()
-                    .cloned()
-                    .map(CertificateDer::from)
-                    .collect();
-                let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
-                    id.private_key_pkcs8_der.as_slice().to_vec(),
-                ));
-                builder.with_client_auth_cert(chain, key).map_err(|e| {
-                    Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS client identity: {e}"))
-                })?
-            }
-            None => builder.with_no_client_auth(),
+        let config = apply_client_identity(builder, client_identity.as_ref())?;
+        let sni = match server_name.as_deref() {
+            Some(name) => name.to_owned(),
+            None => default_host.to_owned(),
         };
-
-        let sni = server_name.as_deref().unwrap_or(default_host).to_owned();
         let parsed_name = ServerName::try_from(sni.clone()).map_err(|e| {
             Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS server name {sni:?}: {e}"))
         })?;
         Ok((Arc::new(config), parsed_name))
+    }
+}
+
+fn apply_client_identity(
+    builder: rustls::ConfigBuilder<ClientConfig, rustls::client::WantsClientCert>,
+    client_identity: Option<&ClientIdentity>,
+) -> Result<ClientConfig> {
+    match client_identity {
+        Some(id) => {
+            let chain: Vec<CertificateDer<'static>> = id
+                .certificate_chain_der
+                .iter()
+                .cloned()
+                .map(CertificateDer::from)
+                .collect();
+            let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+                id.private_key_pkcs8_der.as_slice().to_vec(),
+            ));
+            builder.with_client_auth_cert(chain, key).map_err(|e| {
+                Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS client identity: {e}"))
+            })
+        }
+        None => Ok(builder.with_no_client_auth()),
     }
 }
 

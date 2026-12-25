@@ -21,6 +21,8 @@ use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, Valid
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod instants;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod filter_step;
 mod cells;
 mod kernels;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -70,23 +72,46 @@ impl Column {
     }
 
     fn read<'a>(&self, row: &'a Row) -> Cow<'a, Value> {
-        Cow::Owned(match self {
+        match self {
+            Self::Field(name) => match row.columns.get(name) {
+                Some(value) => Cow::Borrowed(value),
+                None => Cow::Owned(Value::Null),
+            },
+            _ => Cow::Owned(self.read_system(row)),
+        }
+    }
+
+    fn read_system(&self, row: &Row) -> Value {
+        match self {
             Self::Id => Value::Id(row.id.clone()),
             Self::Units => Value::List(row.units.iter().map(|unit| Value::Binary(unit.clone())).collect()),
             Self::ValidFrom => Value::Timestamp(row.valid.from),
             Self::ValidTo => row.valid.to.map_or(Value::Null, Value::Timestamp),
             Self::Expires => row.expires.map_or(Value::Null, Value::Timestamp),
-            Self::Field(name) => return Cow::Borrowed(row.columns.get(name).unwrap_or(&Value::Null)),
-        })
+            Self::Field(_) => Value::Null,
+        }
+    }
+
+    fn kind(&self) -> filter_step::ColumnKind {
+        match self {
+            Self::Field(_) => filter_step::ColumnKind::Field,
+            Self::ValidFrom | Self::ValidTo => filter_step::ColumnKind::ValidTime,
+            Self::Expires => filter_step::ColumnKind::Expires,
+            Self::Id | Self::Units => filter_step::ColumnKind::Other,
+        }
     }
 
     fn check<'a>(&self, def: &'a TableDef) -> Result<Option<&'a ColumnType>, String> {
-        match self {
-            Self::Field(name) => def.readable_type(name).map(Some).ok_or_else(|| format!("Table {} has no column {name}", def.table)),
-            Self::ValidFrom | Self::ValidTo if !def.valid_time() => Err(format!("Table {} has no valid time", def.table)),
-            // A sample keeps its own deadline, whatever its table declares.
-            Self::Expires if !def.expires && !def.instant_series() => Err(format!("Table {} has no lifetime", def.table)),
-            _ => Ok(None),
+        let field = match self {
+            Self::Field(name) => def.readable_type(name).map(Some),
+            _ => None,
+        };
+        match filter_step::column_check_verdict(self.kind(), field.is_some(), def.valid_time(), def.expires, def.instant_series()) {
+            filter_step::ColumnCheckVerdict::OkField => Ok(field.flatten()),
+            filter_step::ColumnCheckVerdict::OkSystem => Ok(None),
+            filter_step::ColumnCheckVerdict::MissingField => Err(format!("Table {} has no column {:?}", def.table, self)),
+            filter_step::ColumnCheckVerdict::NoValidTime => Err(format!("Table {} has no valid time", def.table)),
+            filter_step::ColumnCheckVerdict::NoLifetime => Err(format!("Table {} has no lifetime", def.table)),
         }
     }
 }
@@ -155,7 +180,7 @@ impl Keyset {
     #[allow(clippy::indexing_slicing, reason = "The length is checked first, and `compare_values` reads only below it.")]
     pub fn precedes_position(&self, order: &[OrderKey], position: &Self) -> bool {
         let len = self.0.len();
-        self.ties(order).is_some() && len <= position.0.len()
+        filter_step::precedes_position_len_ok(self.ties(order).is_some(), len, position.0.len())
             && Self::compare_values(order, len, |i| &position.0[i], self).is_gt()
     }
 
@@ -234,6 +259,18 @@ pub enum Filter {
     PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
 }
 
+fn collect_column_field(column: &Column, out: &mut BTreeSet<String>) {
+    if let Column::Field(name) = column {
+        out.insert(name.clone());
+    }
+}
+
+fn collect_filter_terms(terms: &[Filter], out: &mut BTreeSet<String>) {
+    for term in terms {
+        collect_filter_fields(term, out);
+    }
+}
+
 /// The fields every reader decodes to evaluate `filter`, including its keyset and place-set residual.
 /// A reader that narrows its decoded columns keeps these, so an absent cell never reads as null.
 pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
@@ -242,23 +279,9 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
         | Filter::In { column, .. }
         | Filter::Prefix { column, .. }
         | Filter::IsNull(column)
-        | Filter::Contains { column, .. } => {
-            if let Column::Field(name) = column {
-                out.insert(name.clone());
-            }
-        }
-        Filter::Keyset { order, .. } => {
-            for key in order {
-                if let Column::Field(name) = &key.column {
-                    out.insert(name.clone());
-                }
-            }
-        }
-        Filter::And(terms) | Filter::Or(terms) => {
-            for term in terms {
-                collect_filter_fields(term, out);
-            }
-        }
+        | Filter::Contains { column, .. } => collect_column_field(column, out),
+        Filter::Keyset { order, .. } => order.iter().for_each(|key| collect_column_field(&key.column, out)),
+        Filter::And(terms) | Filter::Or(terms) => collect_filter_terms(terms, out),
         Filter::Not(inner) => collect_filter_fields(inner, out),
         Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
             if let Some(residual) = residual {
@@ -346,9 +369,11 @@ impl MembershipIntervalSet {
     pub fn new(intervals: Vec<MembershipInterval>) -> Option<Self> {
         let mut previous_upper = None;
         for interval in &intervals {
-            if interval.family.is_empty() || interval.lower.as_ref().is_some_and(Vec::is_empty)
-                || interval.upper.as_ref().is_some_and(Vec::is_empty)
-            {
+            if !filter_step::interval_bounds_valid(
+                interval.family.len(),
+                interval.lower.as_ref().map(Vec::len),
+                interval.upper.as_ref().map(Vec::len),
+            ) {
                 return None;
             }
             let (lower, upper) = interval.selector().key_range(&[]).ok()?;
@@ -455,35 +480,39 @@ impl Filter {
     }
 
     fn check_within(&self, def: &TableDef, terms: &mut usize) -> Result<(), String> {
-        *terms += 1;
-        if *terms > MAX_FILTER_TERMS {
-            return Err(format!("A predicate holds more than {MAX_FILTER_TERMS} terms"));
-        }
+        *terms = filter_step::term_budget_step(*terms, MAX_FILTER_TERMS)
+            .ok_or_else(|| format!("A predicate holds more than {MAX_FILTER_TERMS} terms"))?;
         match self {
             Self::Compare { column, .. } | Self::Prefix { column, .. } | Self::IsNull(column) | Self::Contains { column, .. } => {
                 column.check(def).map(drop)
             }
-            Self::In { column, values } => {
-                if values.is_empty() || values.len() > MAX_FILTER_TERMS {
-                    return Err("A membership test names between one and 1024 values".to_owned());
-                }
-                column.check(def).map(drop)
-            }
-            Self::Keyset { order, key, .. } => {
-                if key.0.len() != order.len() + 1 {
-                    return Err("A keyset position holds one value per order key, then the id".to_owned());
-                }
-                check_order(order, def)
-            }
-            Self::And(nested) | Self::Or(nested) => {
-                if nested.is_empty() {
-                    return Err("A conjunction or disjunction holds at least one term".to_owned());
-                }
-                nested.iter().try_for_each(|term| term.check_within(def, terms))
-            }
+            Self::In { column, values } => Self::check_in(column, values.len(), def),
+            Self::Keyset { order, key, .. } => Self::check_keyset(order, key.0.len(), def),
+            Self::And(nested) | Self::Or(nested) => Self::check_compound(nested, def, terms),
             Self::Not(term) => term.check_within(def, terms),
             Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
         }
+    }
+
+    fn check_in(column: &Column, len: usize, def: &TableDef) -> Result<(), String> {
+        if !filter_step::in_values_len_valid(len, MAX_FILTER_TERMS) {
+            return Err("A membership test names between one and 1024 values".to_owned());
+        }
+        column.check(def).map(drop)
+    }
+
+    fn check_keyset(order: &[OrderKey], key_len: usize, def: &TableDef) -> Result<(), String> {
+        if !filter_step::keyset_len_matches(key_len, order.len()) {
+            return Err("A keyset position holds one value per order key, then the id".to_owned());
+        }
+        check_order(order, def)
+    }
+
+    fn check_compound(nested: &[Self], def: &TableDef, terms: &mut usize) -> Result<(), String> {
+        if !filter_step::compound_terms_valid(nested.len()) {
+            return Err("A conjunction or disjunction holds at least one term".to_owned());
+        }
+        nested.iter().try_for_each(|term| term.check_within(def, terms))
     }
 
     pub fn contains_place_set(&self) -> bool {
@@ -527,22 +556,23 @@ pub(crate) fn check_places(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u
     if !places.iter().all(|place| is_place(place)) {
         return Err("A selection names a place that is empty or longer than a key".to_owned());
     }
-    if families.iter().any(|family| family.len() > super::model::MAX_KEY_BYTES || family.contains(&0)) {
+    if !families.iter().all(|family| filter_step::family_valid(family.len(), super::model::MAX_KEY_BYTES, family.contains(&0))) {
         return Err("A place family is named without its member separator, a zero byte, and is no longer than a key".to_owned());
     }
     Ok(())
 }
 
-fn is_place(place: &[u8]) -> bool { (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) }
+fn is_place(place: &[u8]) -> bool { filter_step::place_len_valid(place.len(), super::model::MAX_KEY_BYTES) }
 
 /// Checks an order: every key names an orderable column once.
 pub fn check_order(order: &[OrderKey], def: &TableDef) -> Result<(), String> {
     for (index, key) in order.iter().enumerate() {
-        if order.iter().take(index).any(|prior| prior.column == key.column) {
-            return Err("An order names a column twice".to_owned());
-        }
-        if key.column == Column::Units || key.column.check(def)?.is_some_and(|ty| !ty.ordered()) {
-            return Err("An order names a column the store cannot order".to_owned());
+        let dup = order.iter().take(index).any(|prior| prior.column == key.column);
+        let ordered = key.column.check(def)?.is_none_or(|ty| ty.ordered());
+        match filter_step::order_column_admitted(dup, key.column == Column::Units, ordered) {
+            filter_step::OrderColumnVerdict::Admit => {}
+            filter_step::OrderColumnVerdict::Duplicate => return Err("An order names a column twice".to_owned()),
+            filter_step::OrderColumnVerdict::Unorderable => return Err("An order names a column the store cannot order".to_owned()),
         }
     }
     Ok(())
@@ -578,8 +608,11 @@ impl Predicate {
     pub fn matches_columns<V: Borrow<Value>>(
         &self, place: &[u8], valid: &ValidTime, read: &impl Fn(&Column) -> V,
     ) -> bool {
-        self.admits_place(place) && self.valid.admits(valid)
-            && self.row_filter().is_none_or(|filter| filter.matches_columns(read))
+        filter_step::row_matches_predicate(
+            self.admits_place(place),
+            self.valid.admits(valid),
+            self.row_filter().is_none_or(|filter| filter.matches_columns(read)),
+        )
     }
 
     /// All tables this selection depends on, including registry reads.
@@ -667,7 +700,7 @@ impl Predicate {
     /// The instant at which a read at a cut with the clock `cut` judges the expiry of its rows.
     /// Only a condition on the whole answer moves it ([`Predicate::live_instant`]).
     pub fn expiry_instant(&self, cut: Timestamp) -> Timestamp {
-        self.live_instant().map_or(cut, |instant| cut.max(Timestamp(instant)))
+        Timestamp(filter_step::expiry_instant_at(cut.0, self.live_instant()))
     }
 
     /// Whether the predicate selects every place of its table.
@@ -693,7 +726,7 @@ impl Predicate {
         })
     }
 
-    pub fn spans_places(&self) -> bool { self.places.len() != 1 || !self.families.is_empty() }
+    pub fn spans_places(&self) -> bool { filter_step::predicate_spans_places(self.places.len(), self.families.len()) }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.
@@ -765,17 +798,16 @@ impl Predicate {
         self.check_filter(def, self.filter.as_ref())
     }
 
-    pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
+    fn outer_filter_kind(&self) -> filter_step::OuterFilterKind {
         match &self.filter {
-            Some(Filter::PlaceSet { .. }) if !self.places.is_empty() || self.families.len() != 1 => {
-                return Err("An indexed place set selects one named family".to_owned());
-            }
-            Some(Filter::PlaceSetUnion { .. }) if !self.places.is_empty() || !self.families.is_empty() => {
-                return Err("A place-set union names its destinations and families within the selectors".to_owned());
-            }
-            _ => {}
+            Some(Filter::PlaceSet { .. }) => filter_step::OuterFilterKind::PlaceSet,
+            Some(Filter::PlaceSetUnion { .. }) => filter_step::OuterFilterKind::PlaceSetUnion,
+            _ => filter_step::OuterFilterKind::Other,
         }
-        if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.registry.table) {
+    }
+
+    fn check_read_places(&self) -> Result<(), String> {
+        if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), self.table == membership.registry.table)) {
             return Err("An indexed selector resolves a named family through a different typed table".to_owned());
         }
         if !self.exact_destinations().all(|place| is_place(place))
@@ -783,17 +815,36 @@ impl Predicate {
         {
             return Err("A place-set destination or registry place is empty or longer than a key".to_owned());
         }
+        Ok(())
+    }
+
+    pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
+        match filter_step::read_outer_shape(self.outer_filter_kind(), self.places.len(), self.families.len()) {
+            filter_step::ReadShapeVerdict::Valid => {}
+            filter_step::ReadShapeVerdict::PlaceSetNeedsOneFamily => {
+                return Err("An indexed place set selects one named family".to_owned());
+            }
+            filter_step::ReadShapeVerdict::UnionDisallowsOuterPlaces => {
+                return Err("A place-set union names its destinations and families within the selectors".to_owned());
+            }
+        }
+        self.check_read_places()?;
         self.check_filter(def, self.row_filter())
     }
 
     fn check_filter(&self, def: &TableDef, filter: Option<&Filter>) -> Result<(), String> {
-        if def.table != self.table {
-            return Err("A predicate is checked against another table".to_owned());
+        match filter_step::check_filter_precheck(
+            def.table == self.table,
+            def.valid_time(),
+            self.valid == ValidSelect::All,
+            def.instant_series(),
+            false,
+        ) {
+            filter_step::FilterPrecheckVerdict::WrongTable => return Err("A predicate is checked against another table".to_owned()),
+            filter_step::FilterPrecheckVerdict::NoValidTime => return Err(format!("Table {} has no valid time", def.table)),
+            filter_step::FilterPrecheckVerdict::Ok | filter_step::FilterPrecheckVerdict::ZeroWidthOpenWindow => {}
         }
         check_places(&self.places, &self.families)?;
-        if !def.valid_time() && self.valid != ValidSelect::All {
-            return Err(format!("Table {} has no valid time", def.table));
-        }
         // An index stores an open end as the greatest instant, so a window that starts there would skip every open row.
         // An instant series keeps a sample at that instant and reads it through its own ranges.
         if !def.instant_series() && self.valid.section_window().width() == 0 {
@@ -827,7 +878,7 @@ impl ErasedAddresses<'_> {
     /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
         let address = rtdb_value::place::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(place, id));
-        let keyed = !matches!(self.pinned, Pinned::Any) && self.predicate.closed_places().is_some();
+        let keyed = filter_step::erased_address_keyed(matches!(self.pinned, Pinned::Any), self.predicate.closed_places().is_some());
         may_hold(self.predicate.valid.admits(valid), address, keyed)
     }
 

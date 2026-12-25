@@ -217,6 +217,7 @@ pub mod retry_identity;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rows;
 #[cfg(feature = "arrow")]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod same_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

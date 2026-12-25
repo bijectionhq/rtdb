@@ -1,0 +1,1577 @@
+{
+  "summary": "Pure Verus-verified decision steps carved out of publish_record, registry, membership, writer/pipeline/erasure, and row-deadlines: publication/cold-archive/backfill validation, catalog registry id/placement/definition/sketch rules, pool membership summary/liveness/dispatch/compaction/gossip gates, writer erasure closure/overdue/collection/authority decisions, and row-deadline slot/fired/expiry/CoW-tree transitions.",
+  "caller_sources": [
+    "rust/crates/catalog/src/publish_record.rs",
+    "rust/crates/catalog/src/registry.rs",
+    "rust/crates/cell-membership/src/membership.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/row-deadlines/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::publish_record_step::cold_compartment_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::unit_set_cardinality_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::seal_shape_verdict": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::file_class_of": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::expected_source_count": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::rewrite_bounds_gate": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::derivation_shape_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::backfill_yields": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::backfill_outcome_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_asked_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_entry_eligible": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_replacement_shape_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_successor_mode": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_erase_advance_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_successor_fresh": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_change_mode": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::derived_publication_gate": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::pruning_horizon_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::tail_bounds_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::publish_record_step::cold_budget_valid": "rust/crates/catalog/src/publish_record_step.rs",
+    "proof::registry_step::sketch_changed": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::sketch_cleared": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::sketch_cleared_since": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::fold_row_delta": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::schema_id_allowed": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::recorded_id_gate": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::recorded_placement_gate": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::hold_placement_action": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::definition_end_applies": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::definition_lacks_step": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::placement_lacks": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::next_oid_advance": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::allocations_changed": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::registry_step::unnamed_sketch_needs_drop": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::membership_step::summary_log_consistent": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::coverage_complete": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::member_record_live": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::follower_live": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::cache_peer_eligible": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::cache_entry_newer": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::delta_follows": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::pool_view_incomplete": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::log_floor_drop": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::neighbor_window_start": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::neighbor_window_count": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::subject_in_scope": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::replace_matches_expected": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::dispatch_settlement_outcome": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::refresh_role_action": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::should_skip_publish": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::compaction_plan": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::next_refresh_deadline": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::membership_step::gossip_parent_slot": "rust/crates/cell-membership/src/membership/membership_step.rs",
+    "proof::erasure_step::standing_tenure_matches": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::finish_pause_select": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::unmasked_erase_version": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::fast_closure_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::family_erase_wrap_cause": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::publish_unmasked_due": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::resolution_part_matches": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::should_resolve_after_burst": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::inherited_erase_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::ancestry_probe_needed": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::followed_pipeline_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::lost_mark_is_silent": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::overdue_unsettled_action": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::floor_collection_pending": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::unmarked_already_covered": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::report_still_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+    "proof::deadline_step::target_is_unsharded": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::removals_empty": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::row_is_removed": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::should_rearm_timer": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::page_is_complete": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::slot_change_action": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::create_page_outcome": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::fired_slot_transition": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::moved_expiry_action": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::fired_visit_action": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::expiry_stage_noop": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::expiry_edit_action": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::apply_noop": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::empty_root_valid": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::deadline_step::named_slot_matches": "rust/crates/row-deadlines/src/deadline_step.rs",
+    "proof::laws::backfill_yields_is_strict_order": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::cold_modes_partition": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::sketch_clear_dominates_prior_changes": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::placement_immutability_law": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::compaction_preserves_monotonic_floor": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::gossip_parent_strictly_descends": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::floor_collection_fails_closed": "verification/verus/coord_engine_steps/laws.rs",
+    "proof::laws::fired_transition_partitions_outcomes": "verification/verus/coord_engine_steps/laws.rs"
+  },
+  "controls": {
+    "cold_compartment_skips_unit_count": {
+      "defect": "Cold compartment accepts non-singleton unit count.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        && !has_run_index\n        && matches!(unit_count, Some(1))",
+          "replace": "        && !has_run_index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_compartment_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unit_set_accepts_zero_count": {
+      "defect": "Unit set accepts a zero unit count.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        (true, Some(count)) => count > 0,",
+          "replace": "        (true, Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "unit_set_cardinality_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_shape_ignores_overlay": {
+      "defect": "Published object seal accepts a reader page overlay.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if has_overlay {\n        SealShapeVerdict::HasOverlay",
+          "replace": "    } else if has_overlay {\n        SealShapeVerdict::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "seal_shape_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_class_treats_l0_as_current": {
+      "defect": "Level 0 trie key is misclassified as Current instead of L0.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    if level == 0 {\n        FileClassTag::L0",
+          "replace": "    if level == 0 {\n        FileClassTag::Current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "file_class_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expected_source_count_drops_tail": {
+      "defect": "Expected source count ignores a flush tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if has_tail {\n        inputs + 1",
+          "replace": "    } else if has_tail {\n        inputs"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "expected_source_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewrite_bounds_allows_retry_floor_on_move": {
+      "defect": "Retry floor is allowed on a non-rewrite publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    if has_retry_floor && (moves || !has_inputs) {\n        RewriteBoundsGate::RetryFloorNotRewrite",
+          "replace": "    if has_retry_floor && (moves || !has_inputs) {\n        RewriteBoundsGate::Allowed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "rewrite_bounds_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "derivation_shape_allows_empty": {
+      "defect": "Derivation accepts neither artefacts nor an index backfill.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    artefacts_empty == has_index_backfill\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "derivation_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "backfill_yields_allows_runs_downgrade": {
+      "defect": "Backfill yields allows a row failure to supersede a row failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        (BackfillOutcomeKind::TransientFailure, BackfillOutcomeKind::RowFailure) => true,",
+          "replace": "        (BackfillOutcomeKind::TransientFailure, BackfillOutcomeKind::RowFailure) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "backfill_yields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "backfill_outcome_allows_empty_runs": {
+      "defect": "Index backfill accepts an empty runs list.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        BackfillOutcomeKind::Runs => non_empty_runs,",
+          "replace": "        BackfillOutcomeKind::Runs => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "backfill_outcome_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_asked_allows_line_at_oldest": {
+      "defect": "Cold erase settlement accepts a line at or before oldest admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        Some(pos) => pos > oldest_admission,",
+          "replace": "        Some(pos) => pos >= oldest_admission,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_asked_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_entry_allows_level_zero": {
+      "defect": "Cold manifest entry accepts a level-0 ungraduated run.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if has_run_index || has_view || level == 0 {\n        ColdEntryGate::NotGraduatedHistorical",
+          "replace": "    } else if has_run_index || has_view {\n        ColdEntryGate::NotGraduatedHistorical"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_entry_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_replacement_ignores_self_ref": {
+      "defect": "Cold replacement allows manifest self-reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        && !manifest_self_ref\n        && keys_match",
+          "replace": "        && keys_match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_replacement_shape_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_successor_mode_allows_both": {
+      "defect": "Cold successor accepts carrying both sections and erase settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        (false, false) => ColdSuccessorMode::Sections,\n        (true, true) => ColdSuccessorMode::EraseSettled,",
+          "replace": "        (false, _) => ColdSuccessorMode::Sections,\n        (true, true) => ColdSuccessorMode::EraseSettled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_successor_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_erase_advance_allows_unmoved": {
+      "defect": "Cold erase settlement accepts not advancing past predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    if settled_through <= pred_settled {\n        return false;\n    }",
+          "replace": "    if settled_through < pred_settled {\n        return false;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_erase_advance_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_successor_fresh_ignores_same_key": {
+      "defect": "Cold successor reuses predecessor manifest object key.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !same_key && !in_pred && !in_succ\n}",
+          "replace": "    !in_pred && !in_succ\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_successor_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_change_mode_hides_conflict": {
+      "defect": "Publication carrying both offload and successor is not flagged as conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "        (true, true) => ColdChangeMode::Conflict,",
+          "replace": "        (true, true) => ColdChangeMode::Offload,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_change_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "derived_pub_gate_allows_mixed_data": {
+      "defect": "Derived publication allows mixing data-rewrite fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    } else if (derivation_count > 0 || retirement_count > 0) && has_data_fields {\n        DerivedPubGate::MixedWithDataFields",
+          "replace": "    } else if (derivation_count > 0 || retirement_count > 0) && has_data_fields {\n        DerivedPubGate::Allowed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "derived_publication_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pruning_horizon_allows_with_tail": {
+      "defect": "Pruning horizon allows a flush tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !has_pruning || (!has_horizon && !has_tail && has_inputs)\n}",
+          "replace": "    !has_pruning || (!has_horizon && has_inputs)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "pruning_horizon_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tail_bounds_allows_empty_interval": {
+      "defect": "Flush tail accepts equal lower and upper bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    lower < upper\n}",
+          "replace": "    lower <= upper\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "tail_bounds_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_budget_ignores_limit": {
+      "defect": "Cold publication ignores single-record byte budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "find": "    !has_cold || encoded_len <= max_bytes\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish_record_step.rs",
+          "function": "cold_budget_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sketch_changed_skips_increment": {
+      "defect": "Sketch change fails to advance change count.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    SketchGen {\n        changes: changes + 1,\n        cleared,\n    }",
+          "replace": "    SketchGen {\n        changes,\n        cleared,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "sketch_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sketch_cleared_leaves_cleared_behind": {
+      "defect": "Sketch clear fails to advance cleared count to match changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    SketchGen {\n        changes: next,\n        cleared: next,\n    }",
+          "replace": "    SketchGen {\n        changes: next,\n        cleared: changes,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "sketch_cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sketch_cleared_since_allows_equal": {
+      "defect": "Sketch clear check accepts equality with prior changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    cleared > before_changes\n}",
+          "replace": "    cleared >= before_changes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "sketch_cleared_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_row_delta_allows_negative": {
+      "defect": "Row-count fold accepts negative delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    if delta < 0 {\n        RowDeltaOutcome::NegativeDelta",
+          "replace": "    if delta < -1 {\n        RowDeltaOutcome::NegativeDelta"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "fold_row_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "schema_id_allows_built_in": {
+      "defect": "Built-in schema is permitted to take a dynamic oid.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !is_built_in && oid >= first_table_oid\n}",
+          "replace": "    oid >= first_table_oid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "schema_id_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_id_allows_at_high_water": {
+      "defect": "Recorded schema/definition id equal to next_oid is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    if id >= next_oid {\n        RecordedIdGate::NotBelowHighWater",
+          "replace": "    if id > next_oid {\n        RecordedIdGate::NotBelowHighWater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "recorded_id_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_placement_allows_home": {
+      "defect": "Schema page allows recording a home placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    } else if is_home {\n        PlacementRecordGate::HomeRecorded",
+          "replace": "    } else if is_home {\n        PlacementRecordGate::Accept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "recorded_placement_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_placement_overwrites_existing": {
+      "defect": "Hold placement overwrites an immutable placed class.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    } else if already_placed {\n        HoldPlacementAction::ImmutableConflict",
+          "replace": "    } else if already_placed {\n        HoldPlacementAction::Insert"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "hold_placement_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definition_end_ends_self": {
+      "defect": "Onward definition put ends the very version it puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    onward && same_scope && same_row && !already_ended && !is_same_key\n}",
+          "replace": "    onward && same_scope && same_row && !already_ended\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "definition_end_applies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "definition_lacks_hides_row_conflict": {
+      "defect": "Definition diff silently skips a row conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    } else if !same_row {\n        DefLacksStep::RowConflict",
+          "replace": "    } else if !same_row {\n        DefLacksStep::Skip"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "definition_lacks_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placement_lacks_takes_home": {
+      "defect": "Placement diff adopts a home placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !is_home && !same_as_held\n}",
+          "replace": "    !same_as_held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "placement_lacks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_oid_advance_accepts_equal": {
+      "defect": "Next-oid advance fires even when other equals mine.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    if other > mine {\n        Some(other)",
+          "replace": "    if other >= mine {\n        Some(other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "next_oid_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allocations_changed_ignores_indexes": {
+      "defect": "Adopt check ignores changed index declarations.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "    !lacks_empty || !indexes_equal\n}",
+          "replace": "    !lacks_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "allocations_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnamed_sketch_ignores_restore_survival": {
+      "defect": "Unnamed-sketch drop includes tables that survive restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "        !survives_restore\n            && (carries_units || is_units)",
+          "replace": "        (carries_units || is_units)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "unnamed_sketch_needs_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "summary_log_ignores_checkpoint_order": {
+      "defect": "Summary validation ignores log_floor <= checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    log_through == summary_through && log_floor <= checkpoint && checkpoint <= summary_through\n}",
+          "replace": "    log_through == summary_through && checkpoint <= summary_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "summary_log_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_complete_ignores_missing_leases": {
+      "defect": "Coverage reports complete even when leases failed to join.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    joined_len == lease_len && summary_complete\n}",
+          "replace": "    summary_complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "coverage_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_record_live_accepts_expired_boundary": {
+      "defect": "Member record counts as live at exact expiry timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    view_fresh && expires_at > now\n}",
+          "replace": "    view_fresh && expires_at >= now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "member_record_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "follower_live_includes_draining": {
+      "defect": "Draining follower counts as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    view_fresh && expires_at > now && !draining\n}",
+          "replace": "    view_fresh && expires_at > now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "follower_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_peer_allows_draining": {
+      "defect": "Draining cache node enters zone cache table.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    !draining && serves_cache\n}",
+          "replace": "    serves_cache\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "cache_peer_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_entry_newer_accepts_equal": {
+      "defect": "Equal expiry overwrites existing cache route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    held_expires < next_expires\n}",
+          "replace": "    held_expires <= next_expires\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "cache_entry_newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delta_follows_accepts_gap": {
+      "defect": "Membership log accepts a non-consecutive delta version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    current_through < u64::MAX && delta_version == current_through + 1\n}",
+          "replace": "    current_through < u64::MAX && delta_version > current_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "delta_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_view_incomplete_includes_control": {
+      "defect": "Control pool is reported as having an incomplete membership view.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    !is_control && (!has_view || !coverage_complete)\n}",
+          "replace": "    !has_view || !coverage_complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "pool_view_incomplete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_floor_drop_returns_zero": {
+      "defect": "Retained log never drains entries when floor advances.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        if diff <= max_drop {\n            diff as usize\n        } else {\n            entry_len\n        }",
+          "replace": "        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "log_floor_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neighbor_window_start_skips_wrap": {
+      "defect": "Ring neighbor window start ignores step offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if mine >= step {\n        mine - step",
+          "replace": "    if mine >= step {\n        mine"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "neighbor_window_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neighbor_window_count_exceeds_len": {
+      "defect": "Neighbor window count drops clamping to ring length.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if two_k < len { two_k } else { len }\n}",
+          "replace": "    two_k\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "neighbor_window_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "subject_in_scope_ignores_cell": {
+      "defect": "Exact writer standing ignores cell mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    same_pool && same_cell\n}",
+          "replace": "    same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "subject_in_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_matches_expected_accepts_mismatch": {
+      "defect": "View replace succeeds despite mismatched held version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        (Some(a), Some(b)) => a == b,",
+          "replace": "        (Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "replace_matches_expected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dispatch_settlement_ignores_budget_expiry": {
+      "defect": "Expired caller budget still reports NoEligibleMember.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !budget_expired && (probe_complete || complete_pub_empty) {\n        DispatchStepOutcome::NoEligibleMember",
+          "replace": "    if probe_complete || complete_pub_empty {\n        DispatchStepOutcome::NoEligibleMember"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "dispatch_settlement_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refresh_role_publishes_when_draining": {
+      "defect": "Draining node attempts recovery instead of following.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if draining {\n        RefreshAction::Follow",
+          "replace": "    if draining {\n        RefreshAction::RefreshThenRecover"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "refresh_role_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "should_skip_publish_skips_incomplete": {
+      "defect": "Refresher skips publishing even when coverage is incomplete.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if !view_fresh || !coverage_complete {\n        return false;\n    }",
+          "replace": "    if !view_fresh {\n        return false;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "should_skip_publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compaction_plan_never_compacts": {
+      "defect": "Membership summary never triggers compaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if through - checkpoint >= compact_every {\n        CompactionPlan {\n            compacts: true,",
+          "replace": "    if through - checkpoint > compact_every {\n        CompactionPlan {\n            compacts: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "compaction_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_refresh_deadline_ignores_prior": {
+      "defect": "Next refresh deadline can move backward below prior.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if base >= floor { base } else { floor }\n}",
+          "replace": "    base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "next_refresh_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gossip_parent_routes_root_refresher": {
+      "defect": "Root refresher slot routes to a parent instead of None.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "    if slot < refreshers {\n        None",
+          "replace": "    if slot == 0 && refreshers == 0 {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "gossip_parent_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standing_tenure_ignores_db": {
+      "defect": "Hot tenure standing ignores database match.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    same_db && observed_matches\n}",
+          "replace": "    observed_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "standing_tenure_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finish_pause_reuses_different_erase": {
+      "defect": "Finish pause reuses prior backoff for a different erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    if has_failed && same_erase {\n        PauseSelect::UseFailedNext",
+          "replace": "    if has_failed {\n        PauseSelect::UseFailedNext"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "finish_pause_select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unmasked_erase_hides_unheld_writer": {
+      "defect": "Unmasked erase returns None even when writer does not hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    if holds { None } else { Some(at) }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "unmasked_erase_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fast_closure_ignores_unresolved": {
+      "defect": "Fast closure skips resolution when unresolved erases exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_reading && all_own && !has_unresolved\n}",
+          "replace": "    has_reading && all_own\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "fast_closure_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_erase_wraps_flush_unsettled": {
+      "defect": "Family erase wraps FLUSH_UNSETTLED instead of preserving it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_unresolved && !is_flush_unsettled && has_authority\n}",
+          "replace": "    has_unresolved && has_authority\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "family_erase_wrap_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_unmasked_fires_early": {
+      "defect": "Unmasked erase retries before its pause elapses.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    remaining_nanos == 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "publish_unmasked_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resolution_part_accepts_wrong_part": {
+      "defect": "Family erase resolution accepts mismatched part count.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "        Some(e) => actual == e,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "resolution_part_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resolve_after_burst_runs_unsettled": {
+      "defect": "Post-burst resolution runs over an unsettled prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_unresolved && prefix_settled\n}",
+          "replace": "    has_unresolved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "should_resolve_after_burst",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inherited_erase_runs_while_unresolved": {
+      "defect": "Inherited erase records while a family erase is unresolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !has_unresolved && prefix_settled && remaining_nanos == 0\n}",
+          "replace": "    prefix_settled && remaining_nanos == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "inherited_erase_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ancestry_probe_runs_on_non_erase": {
+      "defect": "Ancestry probe runs even when write does not erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !ancestors_empty && submits_erase\n}",
+          "replace": "    !ancestors_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "ancestry_probe_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "followed_pipeline_ignores_witness": {
+      "defect": "Followed pipeline accepts losing witness coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    forward && covers_witness\n}",
+          "replace": "    forward\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "followed_pipeline_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_mark_silent_ignores_proved": {
+      "defect": "Proved lost mark is still flagged as silent ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    !has_proved && reads_as_never_erased\n}",
+          "replace": "    reads_as_never_erased\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "lost_mark_is_silent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overdue_unsettled_hides_missing_entry": {
+      "defect": "Missing ledger entry for own closed erase returns None instead of error.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "            if born_below_closed {\n                OverdueAction::MissingLedgerEntry",
+          "replace": "            if born_below_closed {\n                OverdueAction::None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "overdue_unsettled_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_collection_drops_root_moved": {
+      "defect": "Floor collection ignores root_moved when no floor is raised.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    if root_moved {\n        true\n    } else if !has_raised {",
+          "replace": "    if false && root_moved {\n        true\n    } else if !has_raised {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "floor_collection_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unmarked_covered_accepts_below": {
+      "defect": "Masking mark below owed erase position counts as covering it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "        Some(at) => at >= position,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "unmarked_already_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_authority_allows_fenced": {
+      "defect": "Fenced writer passes pre-report authority check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    has_authority && !fence_seen\n}",
+          "replace": "    has_authority\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "report_authority_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_still_valid_ignores_head_version": {
+      "defect": "Post-await report check ignores position_head_version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "        Some(live) => live == expected_epoch && position_head_version == expected_epoch && !fence_seen,",
+          "replace": "        Some(live) => live == expected_epoch && !fence_seen,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "report_still_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ledger_growth_alerts_without_growth": {
+      "defect": "Ledger growth incident fires even when held did not grow.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "    held > before && (!charged || !room_free)\n}",
+          "replace": "    !charged || !room_free\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "ledger_growth_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "target_is_unsharded_accepts_shard": {
+      "defect": "Sharded due target is misclassified as unsharded.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    matches!(target, TargetKind::Unsharded)\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "target_is_unsharded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removals_empty_ignores_slots": {
+      "defect": "RowRemovals reports empty while single-slot removals remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    rows_empty && tables_empty && slots_empty\n}",
+          "replace": "    rows_empty && tables_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "removals_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_is_removed_ignores_table_drop": {
+      "defect": "Row removal check ignores dropped table membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    in_rows || table_removed\n}",
+          "replace": "    in_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "row_is_removed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "should_rearm_timer_skips_event_check": {
+      "defect": "Rearm timer omits a restored timer with a different event id.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    !(in_held && same_role && same_event && same_at)\n}",
+          "replace": "    !(in_held && same_role && same_at)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "should_rearm_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_is_complete_stops_on_full_page": {
+      "defect": "Paged slot scan stops early on a full page.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    row_count < page_size\n}",
+          "replace": "    row_count <= page_size\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "page_is_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slot_change_stores_empty": {
+      "defect": "Empty next slots are stored instead of deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    } else if next_empty {\n        SlotChangeAction::Delete",
+          "replace": "    } else if next_empty {\n        SlotChangeAction::Store"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "slot_change_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "create_page_hides_mismatch": {
+      "defect": "Stored page byte mismatch is treated as Created.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    } else if bytes_equal {\n        CreatePageOutcome::Created\n    } else {\n        CreatePageOutcome::Mismatch",
+          "replace": "    } else if bytes_equal {\n        CreatePageOutcome::Created\n    } else {\n        CreatePageOutcome::Created"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "create_page_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fired_transition_hides_replacement": {
+      "defect": "Replaced fired slot is treated as Unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "            if same_firing {\n                FiredTransition::Unchanged\n            } else {\n                FiredTransition::Replaced",
+          "replace": "            if same_firing {\n                FiredTransition::Unchanged\n            } else {\n                FiredTransition::Unchanged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "fired_slot_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moved_expiry_hides_key_mismatch": {
+      "defect": "Corrupted expiry row key is skipped instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    if !same_key {\n        MovedExpiryAction::KeyMismatch",
+          "replace": "    if !same_key {\n        MovedExpiryAction::Skip"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "moved_expiry_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fired_visit_hides_key_mismatch": {
+      "defect": "Corrupted fired-row key is skipped instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    if !same_key {\n        FiredVisitAction::KeyMismatch",
+          "replace": "    if !same_key {\n        FiredVisitAction::Skip"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "fired_visit_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_stage_noop_ignores_entries": {
+      "defect": "Expiry staging short-circuits when entries remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    removals_empty && entries_empty\n}",
+          "replace": "    removals_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "expiry_stage_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_edit_skips_delete_when_unarmed": {
+      "defect": "Unarmed expiry with existing entry skips deleting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    } else if has_existing {\n        ExpiryEditAction::WriteDelete",
+          "replace": "    } else if has_existing {\n        ExpiryEditAction::RemovePendingEdit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "expiry_edit_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "apply_noop_ignores_inline_cut": {
+      "defect": "CoW tree apply treats an inline rewind cut as a no-op.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    edits_empty && !has_inline_cut\n}",
+          "replace": "    edits_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "apply_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_root_valid_allows_inline_cut": {
+      "defect": "Empty slot tree is accepted even with an inline rewind cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    !has_inline_cut\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "empty_root_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "named_slot_matches_ignores_id": {
+      "defect": "Named slot lookup ignores timer id verification.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "find": "    has_slot && same_id\n}",
+          "replace": "    has_slot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/deadline_step.rs",
+          "function": "named_slot_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

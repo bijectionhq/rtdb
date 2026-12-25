@@ -27,6 +27,9 @@ use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp:
 use crate::{ancestry::Ancestor, each_step::each_entry};
 use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, first_left}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}, named_walk::{all_named, any, first_named}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mask_step;
+
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
 /// `(t_e, version, ordinal)` is erased; each exact version, named by its own system time and event ordinal, is erased alone.
@@ -41,7 +44,7 @@ pub struct ErasedSubjects {
 impl ErasedSubjects {
     /// Restricts exact source names to the version prefix shared with the issuer.
     pub fn within_source_prefix(&self, through: u64) -> Cow<'_, Self> {
-        if self.versions.values().flat_map(BTreeMap::values).flatten().all(|mark| mark.version <= through) {
+        if self.versions.values().flat_map(BTreeMap::values).flatten().all(|mark| mask_step::source_prefix_covers(mark.version, through)) {
             return Cow::Borrowed(self);
         }
         let mut subjects = self.clone();
@@ -322,7 +325,7 @@ impl ErasedIids {
     /// version, so one that never stood there counts too.
     pub fn erased_since(&self, iid: Iid, cut: u64) -> bool {
         self.erased.get(&iid).is_some_and(|mark| mark.is_since(cut))
-            || first_named(&self.versions, iid, None, |source, admitted| source.version <= cut && admitted > cut).is_some()
+            || first_named(&self.versions, iid, None, |source, admitted| mask_step::erased_since_exact(source.version, admitted, cut)).is_some()
     }
 
     /// The exactly erased versions of `iid`, each with the version of the erase that named it.
@@ -345,12 +348,14 @@ impl ErasedIids {
     /// them may be unmasked.
     fn explain(&self, page: &MissingPage) -> bool {
         let (iid, upper) = page.iids;
-        if iid != upper { return false; }
         let (_, newest) = page.system_from;
         // The erase that took the posting destroyed its key. That happens only after each living member resolved it (Verus area
         // `resolved_posting`), so such a page is met by a member that reads below its own resolution.
-        self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX))
-            || self.taken.get(&iid).is_some_and(|t_e| newest <= *t_e)
+        mask_step::missing_page_explained(
+            iid == upper,
+            self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX)),
+            self.taken.get(&iid).is_some_and(|t_e| newest <= *t_e),
+        )
     }
 }
 
@@ -420,7 +425,8 @@ impl LineageErasures {
 
     /// The entries that name rows of `tables`, or of any table, which these masks do not hold, by issuer and position.
     pub fn left_out(&self, tables: Option<&BTreeSet<TableRef>>) -> BTreeSet<([u8; 16], u64)> {
-        all_left(&self.left_out).into_iter().filter(|(table, _)| tables.is_none_or(|tables| tables.contains(*table)))
+        all_left(&self.left_out).into_iter()
+            .filter(|(table, _)| mask_step::left_out_table_selected(tables.is_some(), tables.is_some_and(|tables| tables.contains(*table))))
             .map(|(_, left)| (left.issuer, left.position)).collect()
     }
 
@@ -428,7 +434,7 @@ impl LineageErasures {
     /// to its history again ([`Self::on_history`]).
     pub fn with_left_rows(&self, tables: Option<&BTreeSet<TableRef>>, rows: &Self) -> Self {
         let mut whole = self.clone();
-        whole.left_out.retain(|(_, table), _| tables.is_some_and(|tables| !tables.contains(table)));
+        whole.left_out.retain(|(_, table), _| mask_step::left_out_retained_after_fill(tables.is_some(), tables.is_some_and(|tables| tables.contains(table))));
         whole.merge(rows);
         whole
     }
@@ -455,12 +461,15 @@ impl LineageErasures {
 
     /// Whether an erase named a row of `table`, whether these masks hold it or left it in the ledger.
     pub fn names_rows_of(&self, table: &TableRef) -> bool {
-        self.table(table).is_some() || first_left(&self.left_out, |of, _| of == table).is_some()
+        mask_step::has_erased_rows_in_table(self.table(table).is_some(), first_left(&self.left_out, |of, _| of == table).is_some())
     }
 
     /// Whether an erase may have named a version of `iid` exactly. Rows of `table` that were left in the ledger may be `iid`.
     pub fn may_name_version_of(&self, table: &TableRef, iid: Iid) -> bool {
-        self.table(table).is_some_and(|rows| rows.names_version_of(iid)) || first_left(&self.left_out, |of, _| of == table).is_some()
+        mask_step::has_erased_rows_in_table(
+            self.table(table).is_some_and(|rows| rows.names_version_of(iid)),
+            first_left(&self.left_out, |of, _| of == table).is_some(),
+        )
     }
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
@@ -480,24 +489,43 @@ impl LineageErasures {
     /// none. What another erase names stays masked, and a closed unit stays closed. The caller binds the masks to its
     /// history again ([`Self::on_history`]).
     pub fn without_rows_erased_above(&self, issuer: [u8; 16], through: u64) -> Option<(Self, BTreeMap<TableRef, BTreeSet<Iid>>)> {
-        let later = |boundary: &LedgerBoundary| boundary.issuer == issuer && boundary.version.0 > through;
-        let mut named = BTreeMap::<TableRef, BTreeSet<Iid>>::new();
-        for (table, rows) in &self.boundaries {
-            let iids: BTreeSet<Iid> = rows.iter().filter(|(_, boundaries)| boundaries.iter().any(later)).map(|(iid, _)| *iid).collect();
-            if !iids.is_empty() { named.insert(table.clone(), iids); }
-        }
+        let later = |boundary: &LedgerBoundary| mask_step::boundary_erased_above(boundary.issuer == issuer, boundary.version.0, through);
+        let named = Self::collect_rows_erased_above(&self.boundaries, later);
         if named.is_empty() { return None; }
         let mut others = self.clone();
         others.projected = None;
         others.projected_entries = None;
-        for table in named.keys() {
-            let Some(rows) = others.boundaries.get_mut(table) else { continue };
-            rows.retain(|_, boundaries| match boundaries.without(later) {
-                Some(kept) => { *boundaries = kept; true }
-                None => false,
-            });
-        }
+        others.prune_boundaries_above(&named, later);
         Some((others, named))
+    }
+
+    fn collect_rows_erased_above(
+        boundaries: &BTreeMap<TableRef, BTreeMap<Iid, RowBoundaries>>,
+        later: impl Fn(&LedgerBoundary) -> bool + Copy,
+    ) -> BTreeMap<TableRef, BTreeSet<Iid>> {
+        let mut named = BTreeMap::<TableRef, BTreeSet<Iid>>::new();
+        for (table, rows) in boundaries {
+            let iids: BTreeSet<Iid> = rows.iter().filter(|(_, boundaries)| boundaries.iter().any(later)).map(|(iid, _)| *iid).collect();
+            if !iids.is_empty() { named.insert(table.clone(), iids); }
+        }
+        named
+    }
+
+    fn prune_boundaries_above(
+        &mut self,
+        named: &BTreeMap<TableRef, BTreeSet<Iid>>,
+        later: impl Fn(&LedgerBoundary) -> bool + Copy,
+    ) {
+        for table in named.keys() {
+            if let Some(rows) = self.boundaries.get_mut(table) {
+                rows.retain(|_, boundaries| {
+                    let kept = boundaries.without(later);
+                    let retain = mask_step::row_boundary_retention(kept.as_ref().map_or(0, |b| b.len()));
+                    if let Some(kept) = kept { *boundaries = kept; }
+                    retain == mask_step::RowRetention::Keep
+                });
+            }
+        }
     }
 
     /// Projects the issuer's source marks into one receiving history, including its whole-row tie boundary.
@@ -507,13 +535,17 @@ impl LineageErasures {
         reflection: impl Fn([u8; 16], u64) -> Option<Version>,
     ) -> Cow<'_, Self> {
         let has_foreign = self.issuers.iter().any(|issuer| *issuer != receiving);
-        if !has_foreign && self.projected.is_none() { return Cow::Borrowed(self); }
-        let mut next = self.clone();
-        if !has_foreign {
-            next.projected = None;
-            next.projected_entries = None;
-            return Cow::Owned(next);
+        match mask_step::history_projection_mode(has_foreign, self.projected.is_some()) {
+            mask_step::ProjectionMode::BorrowAsIs => return Cow::Borrowed(self),
+            mask_step::ProjectionMode::ClearProjected => {
+                let mut next = self.clone();
+                next.projected = None;
+                next.projected_entries = None;
+                return Cow::Owned(next);
+            }
+            mask_step::ProjectionMode::BindForeign => {}
         }
+        let mut next = self.clone();
         let binding = Binding { receiving, shared: shared_prefix, seen: reflection };
         let Ok(tables) = each_entry(&self.boundaries, self.local.clone(), |mut tables: BTreeMap<TableRef, ErasedIids>, (table, rows)| {
             binding.bind_table(tables.entry(table.clone()).or_default(), rows, self.found_postings.contains(table));
@@ -699,8 +731,9 @@ impl LineageErasures {
 
     fn join_parts(&mut self, erase: ([u8; 16], u64), more: ResolutionParts) {
         self.parts.entry(erase).and_modify(|parts| {
-            parts.entries += more.entries;
-            parts.erase_by = parts.erase_by.min(more.erase_by);
+            let (entries, due) = mask_step::resolution_parts_join(parts.entries, parts.erase_by.0, more.entries, more.erase_by.0);
+            parts.entries = entries;
+            parts.erase_by = Timestamp(due);
         }).or_insert(more);
     }
 
@@ -743,8 +776,9 @@ impl LineageErasures {
     pub fn read_fingerprint(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new_with_prefix(b"rtdb.read/erasure-admission/v1\0");
-        digest.update([u8::from(self.own_read_through.is_some())]);
-        digest.update(self.own_read_through.unwrap_or_default().to_be_bytes());
+        let (present, own_pos) = mask_step::own_read_header(self.own_read_through);
+        digest.update([present]);
+        digest.update(own_pos.to_be_bytes());
         digest.update((self.read_through.len() as u64).to_be_bytes());
         for (database, position) in &self.read_through {
             digest.update(database);
@@ -757,15 +791,20 @@ impl LineageErasures {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
-        if !self.custody_edeps.is_empty() {
-            digest.update(b"rtdb.read/custody-edep/v1\0");
-            for ((database, version), dependency) in &self.custody_edeps {
-                digest.update(database);
-                digest.update(version.to_be_bytes());
-                digest.update(dependency.to_be_bytes());
-            }
+        if mask_step::custody_edep_section(self.custody_edeps.len()) {
+            self.hash_custody_edeps(&mut digest);
         }
         digest.finalize().into()
+    }
+
+    fn hash_custody_edeps(&self, digest: &mut sha2::Sha256) {
+        use sha2::Digest;
+        digest.update(b"rtdb.read/custody-edep/v1\0");
+        for ((database, version), dependency) in &self.custody_edeps {
+            digest.update(database);
+            digest.update(version.to_be_bytes());
+            digest.update(dependency.to_be_bytes());
+        }
     }
 
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
@@ -803,7 +842,7 @@ impl LineageErasures {
         }
         let (family, resolved) = (&mut self.family, &self.resolved);
         self.rows_owed.retain(|erase| {
-            let owed = !resolved.contains_key(erase);
+            let owed = mask_step::family_owed_retained(resolved.contains_key(erase));
             if !owed { family.remove(erase); }
             owed
         });
@@ -826,7 +865,7 @@ impl LineageErasures {
     /// Gives the masks the open runs of `issuer`. The ones that reach further stay.
     pub fn open_runs(&mut self, issuer: [u8; 16], runs: Arc<dyn RunsOfUnits>) {
         let held = self.runs.entry(issuer).or_insert_with(|| Asked(Arc::clone(&runs)));
-        if held.0.through() < runs.through() { *held = Asked(runs); }
+        if mask_step::open_runs_replaces(held.0.through(), runs.through()) { *held = Asked(runs); }
     }
 
     /// The newest retired entry of each ledger that retired one.
@@ -916,9 +955,9 @@ impl LineageErasures {
 
     /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
     pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
-        match newest {
-            Some(newest) => { self.read_through.insert(database, newest); }
-            None => { self.read_through.remove(&database); }
+        match mask_step::read_through_action(newest) {
+            mask_step::ReadThroughAction::Set(newest) => { self.read_through.insert(database, newest); }
+            mask_step::ReadThroughAction::Remove => { self.read_through.remove(&database); }
         }
     }
 
@@ -970,7 +1009,7 @@ impl LineageErasures {
     /// Whether these masks hold the erase that the ledger of `issuer` names at `position`: its entry was read, or the ledger
     /// retired it, and then no file holds a row it erased.
     pub fn holds_erase_of(&self, issuer: [u8; 16], position: Version) -> bool {
-        self.entries.contains(&(issuer, position)) || self.retired.get(&issuer).is_some_and(|through| *through >= position.0)
+        mask_step::holds_erase_verdict(self.entries.contains(&(issuer, position)), self.retired.get(&issuer).copied(), position.0)
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
@@ -985,7 +1024,7 @@ impl LineageErasures {
 
     /// Whether all loaded ancestor ledgers were folded into a durable derivative.
     pub fn inherited_through(&self, mut applied: impl FnMut([u8; 16]) -> Option<u64>) -> bool {
-        self.read_through.iter().all(|(ancestor, version)| applied(*ancestor).is_some_and(|at| at >= *version))
+        self.read_through.iter().all(|(ancestor, version)| mask_step::inherited_applied_covers(applied(*ancestor), *version))
     }
 
     /// Whether an erase another database issued names `table`, so that its column sketches may hold an erased value.
@@ -1026,7 +1065,7 @@ impl LineageErasures {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tables.values().all(ErasedIids::is_empty) && !self.has_closed_units() && self.left_out.is_empty()
+        mask_step::mask_is_empty(self.tables.values().all(ErasedIids::is_empty), self.has_closed_units(), self.left_out.is_empty())
     }
 
     /// What the ledger view holds, by kind. The tables, the ledgers of the chain and how far each was read or retired are not

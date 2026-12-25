@@ -138,6 +138,65 @@ async fn main() -> ExitCode {
     }
 }
 
+fn env_presence(value: &Result<String, std::env::VarError>) -> rtdb_identity_issuer::issuer_step::EnvPresence {
+    use rtdb_identity_issuer::issuer_step::EnvPresence;
+    match value {
+        Ok(text) => EnvPresence::Present { empty: text.is_empty() },
+        Err(std::env::VarError::NotPresent) => EnvPresence::Missing,
+        Err(std::env::VarError::NotUnicode(_)) => EnvPresence::Invalid,
+    }
+}
+
+fn env_optional(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent | std::env::VarError::NotUnicode(_)) => None,
+    }
+}
+
+fn configure_client_domain() -> Result<Option<rtdb_identity::ClientDomain>, String> {
+    use rtdb_identity_issuer::issuer_step::{ClientDomainChoice, client_domain_choice};
+    let raw = std::env::var("RTDB_ISSUER_CLIENT_DOMAIN");
+    match client_domain_choice(env_presence(&raw)) {
+        ClientDomainChoice::UseValue => {
+            let domain = raw.map_err(|_| "RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".to_owned())?;
+            rtdb_identity::ClientDomain::new(domain)
+                .map(Some)
+                .map_err(|error| format!("RTDB_ISSUER_CLIENT_DOMAIN: {error}"))
+        }
+        ClientDomainChoice::Absent => Ok(None),
+        ClientDomainChoice::RejectInvalid => Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
+    }
+}
+
+fn configure_keepers(
+    aws: &Aws,
+    region: &str,
+    account: AccountId,
+    wall: Arc<dyn WallClock>,
+    attestation: AwsAttestation,
+) -> Result<AwsAttestation, String> {
+    use rtdb_identity_issuer::issuer_step::{KeepersConfigChoice, keepers_config_choice};
+    let role = std::env::var("RTDB_ISSUER_KEEPER_ROLE");
+    let endpoint = std::env::var("RTDB_ISSUER_EC2_ENDPOINT");
+    match keepers_config_choice(env_presence(&role), env_presence(&endpoint)) {
+        KeepersConfigChoice::Enabled => {
+            let role = role.map_err(|_| "RTDB_ISSUER_KEEPER_ROLE is not set".to_owned())?;
+            let endpoint = endpoint.map_err(|_| "RTDB_ISSUER_EC2_ENDPOINT is not set".to_owned())?;
+            let ec2 = aws.scope(AwsService::Ec2, region).map_err(|error| error.to_string())?;
+            let placement = Ec2KeeperPlacement::new(
+                ec2.http().infrastructure_client(), ec2.credentials().clone(),
+                region.to_owned(), account, endpoint, wall,
+            );
+            Ok(attestation.with_keepers(role, region.to_owned(), Arc::new(placement)))
+        }
+        KeepersConfigChoice::Disabled => Ok(attestation),
+        KeepersConfigChoice::RejectPartial => {
+            Err("Set both RTDB_ISSUER_KEEPER_ROLE and RTDB_ISSUER_EC2_ENDPOINT to admit keepers".into())
+        }
+    }
+}
+
 async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let account = AccountId::parse(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
@@ -146,41 +205,23 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     let authority = variable("RTDB_ISSUER_CA_ARN")?;
     let domain = DomainName::try_from(variable("RTDB_ISSUER_STORAGE_DOMAIN")?)
         .map_err(|error| format!("RTDB_ISSUER_STORAGE_DOMAIN: {error}"))?;
-    if PoolAddress::control(&cell).is_err() {
+    if !rtdb_identity_issuer::issuer_step::cell_name_valid(PoolAddress::control(&cell).is_ok()) {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
-    use rtdb_identity::UrnSubjectCodec;
-    use std::env::VarError;
-
     let network: Arc<dyn rtdb_net::Network> = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
-    let settings = AwsSettings::decode(|name| std::env::var(name).ok()).map_err(|error| error.to_string())?;
+    let settings = AwsSettings::decode(env_optional).map_err(|error| error.to_string())?;
     let aws = Aws::bind(&settings, network, memory).await.map_err(|error| error.to_string())?;
     let region = aws.region().map_err(|error| error.to_string())?.to_owned();
     let config = |service| aws.sdk_config(service, &region).map_err(|error| error.to_string());
-
-    let codec = Arc::new(UrnSubjectCodec::logkeeper());
-    let clients = match std::env::var("RTDB_ISSUER_CLIENT_DOMAIN") {
-        Ok(domain) => Some(rtdb_identity::ClientDomain::new(domain).map_err(|error| format!("RTDB_ISSUER_CLIENT_DOMAIN: {error}"))?),
-        Err(VarError::NotPresent) => None,
-        Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
-    };
+    let codec = Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper());
+    let clients = configure_client_domain()?;
     let registers = Arc::new(S3IssuerRegisters::new(
         aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.clone(),
     ));
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings);
-    let mut attestation = AwsAttestation::new(account.clone(), members, cell);
-    match (std::env::var("RTDB_ISSUER_KEEPER_ROLE"), std::env::var("RTDB_ISSUER_EC2_ENDPOINT")) {
-        (Ok(role), Ok(endpoint)) if !role.is_empty() && !endpoint.is_empty() => {
-            let ec2 = aws.scope(AwsService::Ec2, &region).map_err(|error| error.to_string())?;
-            let placement = Ec2KeeperPlacement::new(ec2.http().infrastructure_client(), ec2.credentials().clone(),
-                region.clone(), account, endpoint, wall);
-            attestation = attestation.with_keepers(role, region, Arc::new(placement));
-        }
-        (Err(VarError::NotPresent), Err(VarError::NotPresent)) => {}
-        _ => return Err("Set both RTDB_ISSUER_KEEPER_ROLE and RTDB_ISSUER_EC2_ENDPOINT to admit keepers".into()),
-    }
+    let attestation = configure_keepers(&aws, &region, account.clone(), wall, AwsAttestation::new(account, members, cell))?;
     Ok((Issuance::new(attestation), ca))
 }

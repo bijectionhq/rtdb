@@ -10,6 +10,10 @@ use crate::account::{self, Grants, KeptRows, Tally};
 use crate::named::{DroppedBelow, RetryFloor};
 use crate::publication_fields::{self as fields, Bounds, ColdPlanFields, ColdPlanRow, ReplacementFields, SuccessorFields};
 use crate::publish::{LiveFile, Publication};
+use crate::publish_record_step::{
+    self as step, BackfillOutcomeKind, ColdChangeMode, ColdEntryGate, ColdSuccessorMode,
+    DerivedPubGate, FileClassTag, RewriteBoundsGate, SealShapeVerdict,
+};
 use crate::proto::{self, publication};
 use rtdb_format::table_keys::TrieKey;
 
@@ -33,8 +37,10 @@ impl publication::File {
         let expected = compartment_keyring_id(seal.lineage, cold_object_scope(unit, &key));
         let metadata = self.metadata.as_ref().and_then(|object| object.sealed.as_ref()).and_then(|s| s.seal())
             .ok_or_else(|| missing("compartment metadata seal"))?;
-        if metadata.ring() != expected || metadata.object != 1
-            || seal.keyring != expected.keyring || seal.object != 0 || self.run_index.is_some() || self.unit_count != Some(1) {
+        if !step::cold_compartment_valid(
+            metadata.ring() == expected, metadata.object, seal.keyring == expected.keyring,
+            seal.object, self.run_index.is_some(), self.unit_count,
+        ) {
             return Err(invalid_publication("Cold owner disagrees with data seal or unit evidence"));
         }
         Ok(Some(unit))
@@ -124,6 +130,12 @@ impl publication::File {
 
     fn check(&self) -> Result<()> {
         self.cold_compartment()?;
+        self.check_objects_and_sections()?;
+        self.check_unit_set()?;
+        self.check_backfills_and_summary()
+    }
+
+    fn check_objects_and_sections(&self) -> Result<()> {
         for object in self.objects() {
             object.check_seal()?;
             // An unnamed object would be missing from the claims that keep it, and from what a root is known to reach.
@@ -135,20 +147,25 @@ impl publication::File {
             digest(section.identity.clone(), "index section projection identity")?;
             section.generation.ok_or_else(|| missing("index section table generation"))?;
         }
-        match (&self.unit_set, self.unit_count) {
-            (Some(object), Some(count)) if count > 0 => { object.checked_name("unit set")?; }
-            (None, None) => {}
-            _ => return Err(invalid_publication("A unit set requires an object and a positive unit count")),
+        Ok(())
+    }
+
+    fn check_unit_set(&self) -> Result<()> {
+        if !step::unit_set_cardinality_valid(self.unit_set.is_some(), self.unit_count) {
+            return Err(invalid_publication("A unit set requires an object and a positive unit count"));
         }
+        if let Some(object) = &self.unit_set { object.checked_name("unit set")?; }
+        Ok(())
+    }
+
+    fn check_backfills_and_summary(&self) -> Result<()> {
         let mut keys = std::collections::BTreeSet::new();
         for backfill in &self.index_backfills {
             if !keys.insert(backfill.check()?) {
                 return Err(invalid_publication("A file records two backfills of one projection and generation"));
             }
         }
-        if let Some(summary) = &self.summary {
-            summary.iid_prefixes()?;
-        }
+        if let Some(summary) = &self.summary { summary.iid_prefixes()?; }
         Ok(())
     }
 }
@@ -189,24 +206,18 @@ impl publication::PhysicalObject {
 
     fn check_seal(&self) -> Result<()> {
         let Some(sealed) = &self.sealed else { return Ok(()); };
-        for (field, bytes) in [("lineage", &sealed.lineage), ("keyring", &sealed.keyring)] {
-            let bytes = bytes.as_deref().ok_or_else(|| missing(&format!("sealed {field}")))?;
-            if bytes.len() != 16 {
-                return Err(invalid_publication(&format!("Publication sealed {field} is not 16 bytes")));
-            }
-        }
+        let lineage = sealed.lineage.as_deref().ok_or_else(|| missing("sealed lineage"))?;
+        let keyring = sealed.keyring.as_deref().ok_or_else(|| missing("sealed keyring"))?;
         let object = sealed.object.ok_or_else(|| missing("sealed object"))?;
-        if object > u32::from(u16::MAX) {
-            return Err(invalid_publication("Publication sealed object is past a keyring's objects"));
-        }
         let pages = sealed.pages.ok_or_else(|| missing("sealed pages"))?;
-        if pages == 0 || pages > 1 << 16 {
-            return Err(invalid_publication("Publication sealed pages are not within a keyring object's pages"));
+        match step::seal_shape_verdict(lineage.len(), keyring.len(), object, pages, sealed.overlay.is_some()) {
+            SealShapeVerdict::Valid => Ok(()),
+            SealShapeVerdict::BadLineage => Err(invalid_publication("Publication sealed lineage is not 16 bytes")),
+            SealShapeVerdict::BadKeyring => Err(invalid_publication("Publication sealed keyring is not 16 bytes")),
+            SealShapeVerdict::BadObject => Err(invalid_publication("Publication sealed object is past a keyring's objects")),
+            SealShapeVerdict::BadPages => Err(invalid_publication("Publication sealed pages are not within a keyring object's pages")),
+            SealShapeVerdict::HasOverlay => Err(invalid_publication("A published object carries no page overlay: only a reader's view of one does")),
         }
-        if sealed.overlay.is_some() {
-            return Err(invalid_publication("A published object carries no page overlay: only a reader's view of one does"));
-        }
-        Ok(())
     }
 }
 
@@ -282,10 +293,10 @@ pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
 pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, TrieKey)> {
     file.check()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
-    let class = match (key.level(), key.recency()) {
-        (0, _) => FileClass::L0,
-        (_, None) => FileClass::Current,
-        (_, Some(_)) => FileClass::Historical,
+    let class = match step::file_class_of(key.level(), key.recency().is_some()) {
+        FileClassTag::L0 => FileClass::L0,
+        FileClassTag::Current => FileClass::Current,
+        FileClassTag::Historical => FileClass::Historical,
     };
     let level = u32::try_from(key.level()).map_err(|_| invalid_publication("Publication output level exceeds the catalog's range"))?;
     Ok((FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class }, key.position()))
@@ -366,7 +377,7 @@ impl From<Tally> for publication::RowAccount {
 /// whose counts do not close is not a record. One that `moves` files as they are, or only adds or drops derived files,
 /// reads no row and says so by carrying no count.
 fn accounts(wire: &proto::Publication, publication: &Publication, moves: bool) -> Result<Vec<Tally>> {
-    let sources = if moves { 0 } else { publication.inputs.len() + usize::from(publication.tail.is_some()) };
+    let sources = step::expected_source_count(moves, publication.inputs.len(), publication.tail.is_some());
     if wire.rows.len() != sources {
         return Err(invalid_publication(format!("A publication of {sources} counted sources carries {} counts", wire.rows.len())));
     }
@@ -380,13 +391,16 @@ fn accounts(wire: &proto::Publication, publication: &Publication, moves: bool) -
     if publication.tail.is_some() && !rows.last().is_none_or(|tail| account::agrees(tail, &Grants::none(), None)) {
         return Err(invalid_publication("A flush leaves out a row of its tail"));
     }
-    if wire.retry_floor.is_some() && (moves || publication.inputs.is_empty()) {
-        return Err(invalid_publication("Only a rewrite reclaims receipts"));
-    }
-    if wire.dropped_below.is_some() && (moves || publication.inputs.is_empty()) {
-        return Err(invalid_publication("Only a rewrite leaves out the rows of a dropped table"));
-    }
+    check_rewrite_bounds(wire, moves, !publication.inputs.is_empty())?;
     Ok(rows)
+}
+
+fn check_rewrite_bounds(wire: &proto::Publication, moves: bool, has_inputs: bool) -> Result<()> {
+    match step::rewrite_bounds_gate(wire.retry_floor.is_some(), wire.dropped_below.is_some(), moves, has_inputs) {
+        RewriteBoundsGate::Allowed => Ok(()),
+        RewriteBoundsGate::RetryFloorNotRewrite => Err(invalid_publication("Only a rewrite reclaims receipts")),
+        RewriteBoundsGate::DroppedBelowNotRewrite => Err(invalid_publication("Only a rewrite leaves out the rows of a dropped table")),
+    }
 }
 
 /// One live trie a derived publication extends, and the derived files it adds, each with the name of its object.
@@ -417,7 +431,7 @@ impl Derivation {
             .collect::<Result<Vec<_>>>()?;
         let index_backfill = wire.index_backfill.as_ref().map(|backfill| -> Result<_> { Ok((backfill.check()?, backfill.clone())) })
             .transpose()?;
-        if artefacts.is_empty() == index_backfill.is_none() {
+        if !step::derivation_shape_valid(artefacts.is_empty(), index_backfill.is_some()) {
             return Err(invalid_publication("A derivation requires intrinsic files or one index backfill"));
         }
         Ok(Self { trie, artefacts, index_backfill })
@@ -517,15 +531,19 @@ impl publication::IndexBackfill {
         self.identity == other.identity && self.generation == other.generation
     }
 
+    fn outcome_kind(&self) -> BackfillOutcomeKind {
+        use publication::index_backfill::Outcome;
+        match &self.outcome {
+            Some(Outcome::Runs(_)) => BackfillOutcomeKind::Runs,
+            Some(Outcome::Failure(failure)) => if failure.row.is_some() { BackfillOutcomeKind::RowFailure } else { BackfillOutcomeKind::TransientFailure },
+            None => BackfillOutcomeKind::Missing,
+        }
+    }
+
     /// Whether `later`, of the same section, takes the place of this outcome: runs that of a failure, and a failure that names a row
     /// that of one that can pass. So a record that is replayed never takes back what followed it.
     pub(super) fn yields_to(&self, later: &Self) -> bool {
-        use publication::index_backfill::Outcome;
-        match (&self.outcome, &later.outcome) {
-            (Some(Outcome::Failure(_)), Some(Outcome::Runs(_))) => true,
-            (Some(Outcome::Failure(held)), Some(Outcome::Failure(later))) => held.row.is_none() && later.row.is_some(),
-            _ => false,
-        }
+        step::backfill_yields(self.outcome_kind(), later.outcome_kind())
     }
 
     pub(crate) fn key(&self) -> Result<([u8; 32], u64)> {
@@ -547,13 +565,7 @@ impl publication::IndexBackfill {
     }
 
     fn check(&self) -> Result<([u8; 32], u64)> {
-        use publication::index_backfill::Outcome;
-        match &self.outcome {
-            Some(Outcome::Runs(runs)) if !runs.objects.is_empty() => {}
-            Some(Outcome::Failure(failure)) if failure.marker.is_some() && !failure.error_code().is_empty()
-                && failure.row.as_ref().is_none_or(|row| row.len() == 16) => {}
-            _ => return Err(invalid_publication("An index backfill needs runs or a failure marker with a code and at most one row")),
-        }
+        self.check_outcome()?;
         let mut names = std::collections::BTreeSet::new();
         for object in self.objects() {
             if !names.insert(object.checked_name("index backfill")?) {
@@ -561,6 +573,19 @@ impl publication::IndexBackfill {
             }
         }
         self.key()
+    }
+
+    fn check_outcome(&self) -> Result<()> {
+        use publication::index_backfill::Outcome;
+        let (non_empty_runs, has_marker, non_empty_code, row_len_ok) = match &self.outcome {
+            Some(Outcome::Runs(runs)) => (!runs.objects.is_empty(), false, false, false),
+            Some(Outcome::Failure(f)) => (false, f.marker.is_some(), !f.error_code().is_empty(), f.row.as_ref().is_none_or(|r| r.len() == 16)),
+            None => (false, false, false, false),
+        };
+        if !step::backfill_outcome_valid(self.outcome_kind(), non_empty_runs, has_marker, non_empty_code, row_len_ok) {
+            return Err(invalid_publication("An index backfill needs runs or a failure marker with a code and at most one row"));
+        }
+        Ok(())
     }
 }
 
@@ -647,7 +672,8 @@ impl ColdReplacement {
     /// oldest admission among the runs: it was not made for these runs.
     fn check_asked(asked: &ColdEraseSettlement, manifest: &crate::ColdManifest, settled: Version) -> Result<()> {
         let oldest = manifest.oldest_admission().ok_or_else(|| missing("cold input admission"))?;
-        if asked.through != settled || asked.lines.first().is_none_or(|(position, _)| Version(*position) <= oldest) {
+        let first = asked.lines.first().map(|(position, _)| *position);
+        if !step::cold_asked_valid(asked.through.0, settled.0, first, oldest.0) {
             return Err(invalid_publication("A cold replacement's erases are those after its oldest input, through its settlement"));
         }
         Ok(())
@@ -657,18 +683,16 @@ impl ColdReplacement {
         let source = run.source.as_ref().ok_or_else(|| missing("cold input descriptor"))?;
         let descriptor = publication::File::decode_descriptor_body(&source.descriptor)?;
         let trie = crate::CatalogTrie::published(&descriptor)?.with_first(run.first.ok_or_else(|| missing("cold first version"))?);
-        if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
-            return Err(missing("cold metadata identity and length"));
+        match step::cold_entry_eligible(
+            trie.metadata_object().is_some(), trie.metadata_file_size.is_some(),
+            trie.run_index.is_some(), trie.metadata_file.view.is_some(), trie.key.level(),
+        ) {
+            ColdEntryGate::Eligible => {}
+            ColdEntryGate::MissingMetadata => return Err(missing("cold metadata identity and length")),
+            ColdEntryGate::NotGraduatedHistorical => return Err(invalid_publication("Cold input is not a graduated historical run")),
         }
-        if trie.run_index.is_some() || trie.metadata_file.view.is_some() || trie.key.level() <= 0 {
-            return Err(invalid_publication("Cold input is not a graduated historical run"));
-        }
-        let ceiling = trie.key.recency().filter(|date| date.year() >= 0)
-            .and_then(|date| date.epoch_day().checked_mul(86_400_000_000)).map(Timestamp)
-            .ok_or_else(|| missing("cold recency partition"))?;
-        let (lo, hi) = trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
-            .and_then(|tm| tm.min_system_from.zip(tm.max_system_from)).filter(|(lo, hi)| lo <= hi)
-            .map_or((Timestamp(0), ceiling), |(lo, hi)| (Timestamp(lo), Timestamp(hi)));
+        let ceiling = cold_entry_ceiling(&trie)?;
+        let (lo, hi) = cold_entry_system_bounds(&trie, ceiling);
         let mut expected = crate::ColdRunEntry::from_catalog_trie(
             &trie, lo, hi, lo.min(ceiling), ceiling, descriptor.cold_compartment()?, run.erase_settled_through,
         )?;
@@ -677,10 +701,7 @@ impl ColdReplacement {
         Ok(())
     }
 
-    fn decode(cold: &publication::ColdReplacement, p: &Publication) -> Result<Self> {
-        let ReplacementFields { plan, planned, asked } = fields::replacement(cold);
-        let (database, table, root) = planned_at(&plan)?;
-        let planned = planned.as_ref().ok_or_else(|| missing("cold erase basis"))?;
+    fn check_ledgers(planned: &publication::PlannedMark, database: [u8; 16]) -> Result<()> {
         let mut previous: Option<&[u8]> = None;
         let mut own = false;
         for ledger in &planned.ledgers {
@@ -692,25 +713,34 @@ impl ColdReplacement {
             previous = Some(issuer);
         }
         if !own { return Err(missing("database erase ledger")); }
-        let bytes = plan.manifest.as_deref().ok_or_else(|| missing("cold manifest"))?;
-        let manifest = crate::ColdManifest::decode(bytes)?;
-        for run in &manifest.entries { Self::check_entry(run)?; }
-        let key = rtdb_blob::key::ObjectKey::new(plan.manifest_key.clone().ok_or_else(|| missing("cold manifest key"))?)?;
-        key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
-            .map_err(|_| invalid_publication("Cold manifest must name a publication object"))?;
-        let summary = manifest.summary(key)?;
+        Ok(())
+    }
+
+    fn check_retirement_shape(manifest: &crate::ColdManifest, summary: &crate::ColdManifestSummary, p: &Publication) -> Result<()> {
         let inputs = p.inputs.iter().copied().map(rtdb_value::object::published_object_key)
             .collect::<Result<std::collections::BTreeSet<_>>>()?;
-        if p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
-            || inputs.len() != p.inputs.len()
-            || manifest.entries.len() != inputs.len()
-            || manifest.referenced_objects()?.contains(&summary.manifest_key)
-            || manifest.entries.iter().map(|run| run.data_key.as_str().to_owned()).collect::<std::collections::BTreeSet<_>>() != inputs
-            || manifest.entries.iter().any(|run| run.erase_settled_through != summary.erase_settled_through
-                || run.erase_settled_through.0 > p.base.0)
-        {
+        let keys_match = manifest.entries.iter().map(|run| run.data_key.as_str().to_owned()).collect::<std::collections::BTreeSet<_>>() == inputs;
+        let erases_consistent = manifest.entries.iter().all(|run| run.erase_settled_through == summary.erase_settled_through
+            && run.erase_settled_through.0 <= p.base.0);
+        if !step::cold_replacement_shape_valid(
+            p.tail.is_some(), p.outputs.is_empty(), p.horizon.is_some(), p.absorbs_erase.is_some(),
+            inputs.len(), p.inputs.len(), manifest.entries.len(),
+            manifest.referenced_objects()?.contains(&summary.manifest_key), keys_match, erases_consistent,
+        ) {
             return Err(invalid_publication("Cold replacement is not an exact retirement of its manifest inputs"));
         }
+        Ok(())
+    }
+
+    fn decode(cold: &publication::ColdReplacement, p: &Publication) -> Result<Self> {
+        let ReplacementFields { plan, planned, asked } = fields::replacement(cold);
+        let (database, table, root) = planned_at(&plan)?;
+        Self::check_ledgers(planned.as_ref().ok_or_else(|| missing("cold erase basis"))?, database)?;
+        let manifest = crate::ColdManifest::decode(plan.manifest.as_deref().ok_or_else(|| missing("cold manifest"))?)?;
+        for run in &manifest.entries { Self::check_entry(run)?; }
+        let key = publication_object_key(plan.manifest_key, "cold manifest key")?;
+        let summary = manifest.summary(key)?;
+        Self::check_retirement_shape(&manifest, &summary, p)?;
         let asked = asked.as_ref().map(ColdEraseSettlement::decode).transpose()?;
         if let Some(asked) = &asked { Self::check_asked(asked, &manifest, summary.erase_settled_through)?; }
         Ok(Self { database, table, root, manifest, summary, asked })
@@ -840,46 +870,67 @@ impl ColdSuccessor {
     fn decode(cold: &publication::ColdSuccessor, wire: &proto::Publication, p: &Publication) -> Result<Self> {
         let SuccessorFields { plan, successor_key, runs, settled } = fields::successor(cold);
         let (database, table, root) = planned_at(&plan)?;
-        if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
-            || !wire.derivations.is_empty() || !wire.retirements.is_empty()
-        {
-            return Err(invalid_publication("A cold manifest's successor carries no other catalog change"));
-        }
-        let publication_key = |field: &Option<String>, what: &str| -> Result<rtdb_blob::key::ObjectKey> {
-            let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
-            key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
-                .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
-            Ok(key)
-        };
-        let manifest_key = publication_key(plan.manifest_key, "cold successor manifest key")?;
-        let successor_key = publication_key(successor_key, "cold successor key")?;
+        Self::check_no_other_changes(wire, p)?;
+        let manifest_key = publication_object_key(plan.manifest_key, "cold successor manifest key")?;
+        let successor_key = publication_object_key(successor_key, "cold successor key")?;
         let manifest = crate::ColdManifest::decode(plan.manifest.as_deref().ok_or_else(|| missing("cold successor manifest"))?)?;
         let summary = manifest.summary(manifest_key.clone())?;
-        let (successor, change) = match (runs.is_empty(), settled) {
-            (false, None) => Self::decode_sections(runs, &manifest, &table)?,
-            (true, Some(settled)) => {
-                let settled = ColdEraseSettlement::decode(settled)?;
-                if settled.through <= summary.erase_settled_through
-                    || settled.lines.first().is_some_and(|(position, _)| Version(*position) <= summary.erase_settled_through)
-                {
+        let (successor, change) = Self::decode_change(runs, settled, &manifest, &summary, &table)?;
+        let successor_summary = successor.summary(successor_key.clone())?;
+        Self::check_successor_post(&manifest, &manifest_key, &successor, &successor_key, &successor_summary, &change)?;
+        Ok(Self { database, table, root, manifest, summary, successor, successor_summary, change })
+    }
+
+    fn check_no_other_changes(wire: &proto::Publication, p: &Publication) -> Result<()> {
+        if has_data_fields(p) || !wire.derivations.is_empty() || !wire.retirements.is_empty() {
+            return Err(invalid_publication("A cold manifest's successor carries no other catalog change"));
+        }
+        Ok(())
+    }
+
+    fn decode_change(
+        runs: &[publication::ColdRunBackfill],
+        settled: Option<&publication::ColdEraseSettlement>,
+        manifest: &crate::ColdManifest,
+        summary: &crate::ColdManifestSummary,
+        table: &rtdb_value::id::TableRef,
+    ) -> Result<(crate::ColdManifest, ColdSuccession)> {
+        match step::cold_successor_mode(runs.is_empty(), settled.is_some()) {
+            ColdSuccessorMode::Sections => Self::decode_sections(runs, manifest, table),
+            ColdSuccessorMode::EraseSettled => {
+                let wire = settled.ok_or_else(|| missing("cold erase settlement"))?;
+                let settled = ColdEraseSettlement::decode(wire)?;
+                let first = settled.lines.first().map(|(position, _)| *position);
+                if !step::cold_erase_advance_valid(settled.through.0, summary.erase_settled_through.0, first) {
                     return Err(invalid_publication("A cold erase settlement advances past the predecessor's, by the erases after it"));
                 }
-                (manifest.with_erase_settled_through(settled.through), ColdSuccession::EraseSettled(settled))
+                Ok((manifest.with_erase_settled_through(settled.through), ColdSuccession::EraseSettled(settled)))
             }
-            _ => return Err(invalid_publication("A cold manifest's successor carries exactly one of sections and an erase settlement")),
-        };
-        let successor_summary = successor.summary(successor_key.clone())?;
-        if let ColdSuccession::EraseSettled(settled) = &change
+            ColdSuccessorMode::Invalid => Err(invalid_publication("A cold manifest's successor carries exactly one of sections and an erase settlement")),
+        }
+    }
+
+    fn check_successor_post(
+        manifest: &crate::ColdManifest,
+        manifest_key: &rtdb_blob::key::ObjectKey,
+        successor: &crate::ColdManifest,
+        successor_key: &rtdb_blob::key::ObjectKey,
+        successor_summary: &crate::ColdManifestSummary,
+        change: &ColdSuccession,
+    ) -> Result<()> {
+        if let ColdSuccession::EraseSettled(settled) = change
             && successor_summary.erase_settled_through != settled.through
         {
             return Err(invalid_publication("A cold erase settlement settles every run through its erase"));
         }
-        if successor_key == manifest_key || manifest.referenced_objects()?.contains(&successor_key)
-            || successor.referenced_objects()?.contains(&successor_key)
-        {
+        if !step::cold_successor_fresh(
+            successor_key == manifest_key,
+            manifest.referenced_objects()?.contains(successor_key),
+            successor.referenced_objects()?.contains(successor_key),
+        ) {
             return Err(invalid_publication("A cold manifest's successor must be a fresh object"));
         }
-        Ok(Self { database, table, root, manifest, summary, successor, successor_summary, change })
+        Ok(())
     }
 
     fn decode_sections(
@@ -889,32 +940,13 @@ impl ColdSuccessor {
         let mut runs = Vec::with_capacity(sections.len());
         let mut names = std::collections::BTreeSet::new();
         for run in sections {
-            let trie_key: rtdb_format::table_keys::TrieKey =
-                run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
-            let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
-            let view = rtdb_blob::key::ObjectKey::new(run.view.clone().ok_or_else(|| missing("cold sections run view"))?)?;
-            let held = backfill.check()?;
-            if key.is_some_and(|key| key != held) {
+            let (trie_key, backfill, view, held) = Self::decode_section_run(run, manifest, table, &mut names)?;
+            if key.is_some_and(|k| k != held) {
                 return Err(invalid_publication("A cold manifest's sections carry one projection and generation"));
             }
             key = Some(held);
             if runs.iter().any(|(named, _, _)| named == &trie_key) {
                 return Err(invalid_publication("A cold manifest's sections name one run twice"));
-            }
-            let entry = manifest.entries.iter().find(|entry| entry.trie_key == trie_key)
-                .ok_or_else(|| invalid_publication("A cold manifest's sections name a run the manifest does not hold"))?;
-            let source = entry.source.as_ref().ok_or_else(|| missing("cold run source descriptor"))?;
-            let file = source.file()?;
-            let advertised = crate::CatalogTrie::published(&file)?.index_sections().runs(&rtdb_index::section::SectionKey {
-                table: table.clone(), identity: held.0, generation: held.1,
-            }).next().is_some();
-            if advertised {
-                return Err(invalid_publication("A cold manifest's sections add a section a run already carries"));
-            }
-            if backfill.objects().filter_map(object_name).any(|name| !names.insert(name)
-                || file.object_names().any(|held| held == name))
-            {
-                return Err(invalid_publication("A cold manifest's sections name an object twice"));
             }
             runs.push((trie_key, backfill, view));
         }
@@ -922,6 +954,41 @@ impl ColdSuccessor {
         let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill, view)| (trie_key, backfill, view)))?;
         let backfills = runs.into_iter().map(|(_, backfill, _)| backfill).collect();
         Ok((successor, ColdSuccession::Sections { key, backfills }))
+    }
+
+    fn decode_section_run(
+        run: &publication::ColdRunBackfill,
+        manifest: &crate::ColdManifest,
+        table: &rtdb_value::id::TableRef,
+        names: &mut std::collections::BTreeSet<ObjectName>,
+    ) -> Result<(rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey, ([u8; 32], u64))> {
+        let trie_key: rtdb_format::table_keys::TrieKey =
+            run.trie_key.as_deref().ok_or_else(|| missing("cold sections run trie key"))?.parse()?;
+        let backfill = run.backfill.clone().ok_or_else(|| missing("cold sections run backfill"))?;
+        let view = rtdb_blob::key::ObjectKey::new(run.view.clone().ok_or_else(|| missing("cold sections run view"))?)?;
+        let held = backfill.check()?;
+        let entry = manifest.entries.iter().find(|entry| entry.trie_key == trie_key)
+            .ok_or_else(|| invalid_publication("A cold manifest's sections name a run the manifest does not hold"))?;
+        let file = entry.source.as_ref().ok_or_else(|| missing("cold run source descriptor"))?.file()?;
+        Self::check_section_fresh(&file, &backfill, table, held, names)?;
+        Ok((trie_key, backfill, view, held))
+    }
+
+    fn check_section_fresh(
+        file: &publication::File,
+        backfill: &publication::IndexBackfill,
+        table: &rtdb_value::id::TableRef,
+        held: ([u8; 32], u64),
+        names: &mut std::collections::BTreeSet<ObjectName>,
+    ) -> Result<()> {
+        let section = rtdb_index::section::SectionKey { table: table.clone(), identity: held.0, generation: held.1 };
+        if crate::CatalogTrie::published(file)?.index_sections().runs(&section).next().is_some() {
+            return Err(invalid_publication("A cold manifest's sections add a section a run already carries"));
+        }
+        if backfill.objects().filter_map(object_name).any(|name| !names.insert(name) || file.object_names().any(|h| h == name)) {
+            return Err(invalid_publication("A cold manifest's sections name an object twice"));
+        }
+        Ok(())
     }
 }
 
@@ -1145,15 +1212,7 @@ impl PublishRecord {
             ledgers: ledgers.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
         };
         let mut wire = self.wire;
-        if let Some(cold) = &wire.cold_replacement && cold.planned.as_ref() != Some(&planned) {
-            return Err(invalid_publication("Cold offload was built under another ledger mark"));
-        }
-        // A cold manifest's successor is stored before it is published, so its backfills carry their mark already.
-        if let Some(cold) = &wire.cold_successor
-            && cold.runs.iter().any(|run| run.backfill.as_ref().and_then(|backfill| backfill.planned.as_ref()) != Some(&planned))
-        {
-            return Err(invalid_publication("A cold manifest's successor was built under another ledger mark"));
-        }
+        check_cold_planned_mark(&wire, &planned)?;
         for derivation in &mut wire.derivations {
             for artefact in &mut derivation.artefacts {
                 artefact.planned = Some(planned.clone());
@@ -1169,15 +1228,11 @@ impl PublishRecord {
     /// Every object added to a live file records the erase ledgers its build read.
     pub fn check_planned(&self) -> Result<()> {
         for derivation in &self.derivations {
-            if derivation.artefacts().iter().any(|(_, file)| file.planned.is_none())
-                || derivation.backfill().is_some_and(|(_, backfill)| backfill.planned.is_none())
-            {
+            if derivation_missing_planned(derivation) {
                 return Err(invalid_publication(format!("Derivation of {:?} has no planned ledger mark", derivation.trie())));
             }
         }
-        if self.cold_successor().is_some_and(|cold| matches!(&cold.change, ColdSuccession::Sections { backfills, .. }
-            if backfills.iter().any(|backfill| backfill.planned.is_none())))
-        {
+        if self.cold_successor().is_some_and(cold_successor_missing_planned) {
             return Err(invalid_publication("A cold manifest's successor has a section with no planned ledger mark"));
         }
         Ok(())
@@ -1220,44 +1275,107 @@ impl TryFrom<proto::Publication> for PublishRecord {
         let publication = Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
-        if derivations.iter().any(|derivation| derivation.backfill().is_some())
-            && (derivations.len() != 1 || !retirements.is_empty())
-        {
-            return Err(invalid_publication("An index backfill must cover exactly one file and projection"));
-        }
-        if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
-            && publication.horizon.is_none())
-        {
-            return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
-        }
-        let mut tries = std::collections::BTreeSet::new();
-        if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
-            return Err(invalid_publication(format!("A derived publication extends {:?} twice", derivation.trie)));
-        }
-        let mut names = std::collections::BTreeSet::new();
-        if derivations.iter().flat_map(Derivation::object_names).any(|name| !names.insert(name)) {
-            return Err(invalid_publication("A publication names a new derived object more than once"));
-        }
-        let mut retired = std::collections::BTreeSet::new();
-        if retirements.iter().any(|retirement| !retired.insert(retirement)) {
-            return Err(invalid_publication("A derived publication retires one definition version or file twice"));
-        }
-        if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
-            return Err(invalid_publication("A derived publication adds a derived file it retires"));
-        }
-        if (wire.cold_replacement.is_some() || wire.cold_successor.is_some()) && wire.encoded_len() > 1024 * 1024 {
-            return Err(invalid_publication("Cold publication exceeds the single-record budget"));
-        }
-        let cold = match (&wire.cold_replacement, &wire.cold_successor) {
-            (None, None) => None,
-            (Some(cold), None) => Some(ColdChange::Offload(ColdReplacement::decode(cold, &publication)?)),
-            (None, Some(cold)) => Some(ColdChange::Successor(ColdSuccessor::decode(cold, &wire, &publication)?)),
-            (Some(_), Some(_)) => return Err(invalid_publication("A publication both offloads and succeeds a cold manifest")),
-        };
+        check_derived_publication(&derivations, &retirements, &publication)?;
+        let cold = decode_cold_change(&wire, &publication)?;
         let rows = accounts(&wire, &publication, cold.is_some() || !(derivations.is_empty() && retirements.is_empty()))?;
         let masked = wire.masked.as_ref().map(ledger_mark).transpose()?;
         Ok(Self { wire, cold, publication, files, rows, derivations, retirements, masked })
     }
+}
+
+fn check_derived_publication(derivations: &[Derivation], retirements: &[Retirement], publication: &Publication) -> Result<()> {
+    let has_backfill = derivations.iter().any(|d| d.backfill().is_some());
+    match step::derived_publication_gate(has_backfill, derivations.len(), retirements.len(), has_data_fields_ignoring_erase(publication)) {
+        DerivedPubGate::Allowed => {}
+        DerivedPubGate::InvalidBackfillCardinality => return Err(invalid_publication("An index backfill must cover exactly one file and projection")),
+        DerivedPubGate::MixedWithDataFields => return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field")),
+    }
+    check_derived_uniqueness(derivations, retirements)
+}
+
+fn check_derived_uniqueness(derivations: &[Derivation], retirements: &[Retirement]) -> Result<()> {
+    let mut tries = std::collections::BTreeSet::new();
+    if let Some(derivation) = derivations.iter().find(|d| !tries.insert(d.trie)) {
+        return Err(invalid_publication(format!("A derived publication extends {:?} twice", derivation.trie)));
+    }
+    let mut names = std::collections::BTreeSet::new();
+    if derivations.iter().flat_map(Derivation::object_names).any(|name| !names.insert(name)) {
+        return Err(invalid_publication("A publication names a new derived object more than once"));
+    }
+    check_retirement_conflicts(derivations, retirements)
+}
+
+fn check_retirement_conflicts(derivations: &[Derivation], retirements: &[Retirement]) -> Result<()> {
+    let mut retired = std::collections::BTreeSet::new();
+    if retirements.iter().any(|r| !retired.insert(r)) {
+        return Err(invalid_publication("A derived publication retires one definition version or file twice"));
+    }
+    if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|r| r.matches(file))) {
+        return Err(invalid_publication("A derived publication adds a derived file it retires"));
+    }
+    Ok(())
+}
+
+fn decode_cold_change(wire: &proto::Publication, publication: &Publication) -> Result<Option<ColdChange>> {
+    let mode = step::cold_change_mode(wire.cold_replacement.is_some(), wire.cold_successor.is_some());
+    if !step::cold_budget_valid(!matches!(mode, ColdChangeMode::None), wire.encoded_len(), 1024 * 1024) {
+        return Err(invalid_publication("Cold publication exceeds the single-record budget"));
+    }
+    match mode {
+        ColdChangeMode::None => Ok(None),
+        ColdChangeMode::Offload => Ok(Some(ColdChange::Offload(ColdReplacement::decode(wire.cold_replacement.as_ref().ok_or_else(|| missing("cold replacement"))?, publication)?))),
+        ColdChangeMode::Successor => Ok(Some(ColdChange::Successor(ColdSuccessor::decode(wire.cold_successor.as_ref().ok_or_else(|| missing("cold successor"))?, wire, publication)?))),
+        ColdChangeMode::Conflict => Err(invalid_publication("A publication both offloads and succeeds a cold manifest")),
+    }
+}
+
+fn check_cold_planned_mark(wire: &proto::Publication, planned: &publication::PlannedMark) -> Result<()> {
+    if let Some(cold) = &wire.cold_replacement && cold.planned.as_ref() != Some(planned) {
+        return Err(invalid_publication("Cold offload was built under another ledger mark"));
+    }
+    // A cold manifest's successor is stored before it is published, so its backfills carry their mark already.
+    if let Some(cold) = &wire.cold_successor
+        && cold.runs.iter().any(|run| run.backfill.as_ref().and_then(|backfill| backfill.planned.as_ref()) != Some(planned))
+    {
+        return Err(invalid_publication("A cold manifest's successor was built under another ledger mark"));
+    }
+    Ok(())
+}
+
+fn derivation_missing_planned(derivation: &Derivation) -> bool {
+    derivation.artefacts().iter().any(|(_, file)| file.planned.is_none())
+        || derivation.backfill().is_some_and(|(_, backfill)| backfill.planned.is_none())
+}
+
+fn cold_successor_missing_planned(cold: &ColdSuccessor) -> bool {
+    matches!(&cold.change, ColdSuccession::Sections { backfills, .. } if backfills.iter().any(|b| b.planned.is_none()))
+}
+
+fn has_data_fields_ignoring_erase(p: &Publication) -> bool {
+    !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some()
+}
+
+fn has_data_fields(p: &Publication) -> bool {
+    has_data_fields_ignoring_erase(p) || p.absorbs_erase.is_some()
+}
+
+fn publication_object_key(field: &Option<String>, what: &str) -> Result<rtdb_blob::key::ObjectKey> {
+    let key = rtdb_blob::key::ObjectKey::new(field.clone().ok_or_else(|| missing(what))?)?;
+    key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
+        .map_err(|_| invalid_publication("A cold manifest must name a publication object"))?;
+    Ok(key)
+}
+
+fn cold_entry_ceiling(trie: &crate::CatalogTrie) -> Result<Timestamp> {
+    trie.key.recency().filter(|date| date.year() >= 0)
+        .and_then(|date| date.epoch_day().checked_mul(86_400_000_000)).map(Timestamp)
+        .ok_or_else(|| missing("cold recency partition"))
+}
+
+fn cold_entry_system_bounds(trie: &crate::CatalogTrie, ceiling: Timestamp) -> (Timestamp, Timestamp) {
+    trie.metadata.as_ref().and_then(|meta| meta.temporal_metadata.as_ref())
+        .and_then(|tm| tm.min_system_from.zip(tm.max_system_from)).filter(|(lo, hi)| lo <= hi)
+        .map_or((Timestamp(0), ceiling), |(lo, hi)| (Timestamp(lo), Timestamp(hi)))
 }
 
 /// The mark that a record states: each issuer once, in ascending order.
@@ -1278,14 +1396,14 @@ impl TryFrom<&proto::Publication> for Publication {
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
         let Bounds { base, absorbs_erase, horizon, pruning_horizon, dropped_below: _, retry_floor: _ } = fields::bounds(wire);
-        if pruning_horizon.is_some() && (horizon.is_some() || wire.tail.is_some() || wire.inputs.is_empty()) {
+        if !step::pruning_horizon_valid(pruning_horizon.is_some(), horizon.is_some(), wire.tail.is_some(), !wire.inputs.is_empty()) {
             return Err(invalid_publication("A pruning horizon requires a nonempty rewrite with no second horizon or flush tail"));
         }
         let table_oid = wire.table_oid.filter(|oid| *oid > 0).ok_or_else(|| missing("publication table oid"))?;
         let tail = wire.tail.as_ref().map(|tail| -> Result<_> {
             let lower = Version(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
             let upper = Version(tail.upper.ok_or_else(|| missing("publication tail upper bound"))?);
-            if lower >= upper {
+            if !step::tail_bounds_valid(lower.0, upper.0) {
                 return Err(invalid_publication("Publication tail is empty or reversed"));
             }
             Ok((lower, upper))

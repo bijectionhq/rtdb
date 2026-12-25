@@ -1,17 +1,20 @@
 //! Page and chunk descriptors for stored plaintext.
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #![forbid(unsafe_code)]
 
 pub mod errors;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod layout_step;
 
 use std::io::{Cursor, Read, Seek};
 
 use rtdb_value::error::{Anomaly, Result};
 
 /// The page length of an object that is not a columnar file.
-pub const FIXED_PAGE_BYTES: u64 = 64 * 1024;
+pub use layout_step::FIXED_PAGE_BYTES;
 
 /// What a chunk holds: the bytes of its page outside any column, or top-level column `ordinal`'s buffers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,17 +42,21 @@ impl PageLayout {
         let mut pages = Vec::new();
         let mut at = 0;
         while at < length {
-            let page = (length - at).min(FIXED_PAGE_BYTES);
+            let page = layout_step::next_fixed_page_len(length - at);
             pages.push(vec![Chunk { length: page as u32, of: ChunkOf::Page }]);
             at += page;
         }
-        if pages.is_empty() { pages.push(vec![Chunk { length: 0, of: ChunkOf::Page }]); }
+        if layout_step::fixed_needs_empty_page(pages.len()) {
+            pages.push(vec![Chunk { length: 0, of: ChunkOf::Page }]);
+        }
         Self { pages }
     }
 
     /// A layout of the given pages, refusing an empty one or an empty page.
     pub fn new(pages: Vec<Vec<Chunk>>) -> Result<Self> {
-        if pages.is_empty() || pages.iter().any(Vec::is_empty) { return Err(Anomaly::from_code(crate::errors::PAGE_LAYOUT, "A page layout has an empty page")); }
+        if !layout_step::layout_pages_valid(pages.len(), pages.iter().any(Vec::is_empty)) {
+            return Err(Anomaly::from_code(crate::errors::PAGE_LAYOUT, "A page layout has an empty page"));
+        }
         Ok(Self { pages })
     }
 

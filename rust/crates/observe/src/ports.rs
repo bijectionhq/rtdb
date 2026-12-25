@@ -26,20 +26,11 @@ impl MetricName {
     pub fn parse(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
         let mut segments = name.split('.');
-        let first = segments.next();
-        let owner = segments.next();
+        let is_rtdb = segments.next() == Some("rtdb");
+        let owner_valid = segments.next().is_some_and(valid_metric_segment);
         let rest: Vec<&str> = segments.collect();
-        let valid_segment = |seg: &str| {
-            seg.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                && seg
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-        };
-        if first != Some("rtdb")
-            || !owner.is_some_and(valid_segment)
-            || rest.is_empty()
-            || !rest.iter().copied().all(valid_segment)
-        {
+        let rest_valid = rest.iter().copied().all(valid_metric_segment);
+        if !crate::observe_step::metric_name_parts_valid(is_rtdb, owner_valid, rest.len(), rest_valid) {
             return Err(Anomaly::from_code(crate::errors::INVALID_METRIC_NAME, format!("Metric name must follow rtdb.<owner>.<metric>: {name}")));
         }
         Ok(Self(name))
@@ -48,6 +39,11 @@ impl MetricName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+fn valid_metric_segment(seg: &str) -> bool {
+    seg.as_bytes().first().copied().is_some_and(crate::observe_step::metric_segment_first_byte_valid)
+        && seg.bytes().all(crate::observe_step::metric_segment_byte_valid)
 }
 
 /// Descriptor for registering a typed instrument with a [`MeterProvider`].
@@ -216,12 +212,17 @@ pub fn parse_traceparent(header: &str) -> Option<SpanContext> {
     let trace_hex = parts.next()?;
     let span_hex = parts.next()?;
     let flags = parts.next()?;
-    if parts.next().is_some() || version.len() != 2 || version == "ff" || flags.len() != 2 {
+    if !crate::observe_step::traceparent_header_valid(
+        version.len(),
+        version == "ff",
+        flags.len(),
+        parts.next().is_some(),
+    ) {
         return None;
     }
     let trace_id = decode_hex::<16>(trace_hex)?;
     let span_id = decode_hex::<8>(span_hex)?;
-    if trace_id == [0; 16] || span_id == [0; 8] {
+    if !crate::observe_step::traceparent_ids_nonzero(trace_id != [0; 16], span_id != [0; 8]) {
         return None;
     }
     Some(SpanContext { trace_id, span_id })
@@ -234,18 +235,9 @@ fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     }
     let mut out = [0u8; N];
     for (byte, [hi, lo]) in out.iter_mut().zip(pairs) {
-        *byte = (hex_nibble(*hi)? << 4) | hex_nibble(*lo)?;
+        *byte = (crate::observe_step::hex_nibble(*hi)? << 4) | crate::observe_step::hex_nibble(*lo)?;
     }
     Some(out)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// Per-family replica observation set registered at construction from the host's closed family list

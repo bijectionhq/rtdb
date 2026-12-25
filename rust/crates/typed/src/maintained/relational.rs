@@ -46,6 +46,9 @@ use super::counts::{HeldRows, RowsMoved};
 use super::shown::Shown;
 use super::{BatchAnswer, Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relational_step;
+
 static NULL: Value = Value::Null;
 
 /// Maximum nesting depth of maintained intermediate relations (`base_input` / `right_input`).
@@ -396,6 +399,28 @@ fn checked_written_value_bytes(value: &WrittenValue) -> Result<u64, Refusal> {
     u64::try_from(value.as_value().held_bytes()).map_err(|_| Refusal::Overflow)
 }
 
+fn index_key_bytes(
+    index: &BTreeMap<JoinKey, BTreeMap<ComposedTuple, i64>>,
+    key: &JoinKey,
+) -> Result<u64, Refusal> {
+    let Some((stored, rows)) = index.get_key_value(key) else {
+        return Ok(0);
+    };
+    let mut bytes = checked_add_u64(64, checked_join_key_bytes(stored)?)?;
+    for row in rows.keys() {
+        bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
+    }
+    Ok(bytes)
+}
+
+fn unkeyed_rows_bytes(unkeyed: &BTreeMap<ComposedTuple, i64>) -> Result<u64, Refusal> {
+    let mut bytes = 0;
+    for row in unkeyed.keys() {
+        bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
+    }
+    Ok(bytes)
+}
+
 // A side changes membership only under its own input keys. Right-side
 // edits can change left match counts, but cannot resize those fixed i64s.
 fn changed_join_bytes(
@@ -406,17 +431,12 @@ fn changed_join_bytes(
     let sides = join.unkeyed().into_iter().zip(join.indexes()).zip([Some(&join.left_matched), None]);
     for (keys, ((unkeyed, rows), matches)) in touched.iter().zip(sides) {
         for key in keys {
-            let Some(key) = key else {
-                for row in unkeyed.keys() {
-                    bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
-                }
-                continue;
-            };
-            for index in std::iter::once(rows).chain(matches) {
-                if let Some((stored, rows)) = index.get_key_value(key) {
-                    bytes = checked_add_u64(bytes, checked_add_u64(64, checked_join_key_bytes(stored)?)?)?;
-                    for row in rows.keys() {
-                        bytes = checked_add_u64(bytes, checked_add_u64(72, checked_composed_tuple_bytes(row)?)?)?;
+            match key {
+                None => bytes = checked_add_u64(bytes, unkeyed_rows_bytes(unkeyed)?)?,
+                Some(key) => {
+                    bytes = checked_add_u64(bytes, index_key_bytes(rows, key)?)?;
+                    if let Some(matched) = matches {
+                        bytes = checked_add_u64(bytes, index_key_bytes(matched, key)?)?;
                     }
                 }
             }
@@ -443,11 +463,12 @@ fn stage_predicates(
 }
 
 fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
-    if relation == 0 {
-        return Ok(());
-    }
-    let step = steps.get(relation - 1).ok_or(Refusal::InvalidPlan)?;
-    if !matches!(step.mode, Mode::Inner | Mode::Left) {
+    let is_inner_or_left = if relation == 0 {
+        true
+    } else {
+        matches!(steps.get(relation - 1).ok_or(Refusal::InvalidPlan)?.mode, Mode::Inner | Mode::Left)
+    };
+    if !relational_step::emitted_relation_valid(relation, is_inner_or_left) {
         return Err(Refusal::InvalidPlan);
     }
     Ok(())
@@ -484,49 +505,75 @@ fn cell_to_value(cell: &Cell<WrittenValue>) -> Value {
     }
 }
 
-fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<WrittenValue>, Refusal> {
+fn measure_numeric_value(value: Value) -> Result<Cell<WrittenValue>, Refusal> {
+    match value {
+        Value::Null => Ok(Cell::Null),
+        Value::Int64(n) => Ok(Cell::Integer(n)),
+        Value::Float64(f) => Ok(Cell::Float(f)),
+        Value::Decimal { scale, unscaled } => Ok(Cell::Decimal { scale, unscaled }),
+        _ => Err(Refusal::InvalidMeasure),
+    }
+}
+
+fn measure_float_value(value: Value) -> Result<Cell<WrittenValue>, Refusal> {
+    match value {
+        Value::Null => Ok(Cell::Null),
+        Value::Float64(f) => Ok(Cell::Float(f)),
+        _ => Err(Refusal::InvalidMeasure),
+    }
+}
+
+fn measure_decimal_value(value: Value, target_scale: u8) -> Result<Cell<WrittenValue>, Refusal> {
+    match value {
+        Value::Null => Ok(Cell::Null),
+        Value::Decimal { scale, unscaled } if relational_step::decimal_measure_fits(scale, target_scale) => {
+            Ok(Cell::Decimal { scale, unscaled })
+        }
+        _ => Err(Refusal::InvalidMeasure),
+    }
+}
+
+fn measure_extrema_value(value: Value) -> Result<Cell<WrittenValue>, Refusal> {
+    // `check_types` refuses the view where the type is known. A fresh read of the same rows says which type it is.
+    let held = WrittenValue::of(value.canonical()).map_err(|_| Refusal::InvalidMeasure)?;
+    if held.as_value().is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(held)) }
+}
+
+fn measure_count_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<WrittenValue>, Refusal> {
     let read = |col: &TupleColumn| tuple.value(col);
     match measure {
         RelationMeasure::Count => Ok(Cell::Integer(1)),
         RelationMeasure::CountField(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
             if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Integer(1)) }
-        },
+        }
         RelationMeasure::CountDistinct(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
             if value.is_null() { return Ok(Cell::Null); }
             WrittenValue::distinct(&value).map(Cell::Ordered).ok_or(Refusal::Overflow)
-        },
-        RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
-            Value::Null => Ok(Cell::Null),
-            Value::Int64(n) => Ok(Cell::Integer(n)),
-            Value::Float64(f) => Ok(Cell::Float(f)),
-            Value::Decimal { scale, unscaled } => Ok(Cell::Decimal { scale, unscaled }),
-            _ => Err(Refusal::InvalidMeasure),
-        },
-        RelationMeasure::FloatSum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
-            Value::Null => Ok(Cell::Null),
-            Value::Float64(f) => Ok(Cell::Float(f)),
-            _ => Err(Refusal::InvalidMeasure),
-        },
-        RelationMeasure::DecimalSum { expr, scale } => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
-            Value::Null => Ok(Cell::Null),
-            Value::Decimal { scale: s, unscaled } if s <= *scale => Ok(Cell::Decimal { scale: s, unscaled }),
-            _ => Err(Refusal::InvalidMeasure),
-        },
-        RelationMeasure::Average(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
-            Value::Null => Ok(Cell::Null),
-            Value::Int64(n) => Ok(Cell::Integer(n)),
-            Value::Float64(f) => Ok(Cell::Float(f)),
-            Value::Decimal { scale, unscaled } => Ok(Cell::Decimal { scale, unscaled }),
-            _ => Err(Refusal::InvalidMeasure),
-        },
+        }
+        _ => Err(Refusal::InvalidMeasure),
+    }
+}
+
+fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<WrittenValue>, Refusal> {
+    let read = |col: &TupleColumn| tuple.value(col);
+    match measure {
+        RelationMeasure::Count | RelationMeasure::CountField(_) | RelationMeasure::CountDistinct(_) => {
+            measure_count_cell(tuple, measure)
+        }
+        RelationMeasure::Sum(expr) | RelationMeasure::Average(expr) => {
+            measure_numeric_value(expr.eval(&read).map_err(scalar_error_to_refusal)?)
+        }
+        RelationMeasure::FloatSum(expr) => {
+            measure_float_value(expr.eval(&read).map_err(scalar_error_to_refusal)?)
+        }
+        RelationMeasure::DecimalSum { expr, scale } => {
+            measure_decimal_value(expr.eval(&read).map_err(scalar_error_to_refusal)?, *scale)
+        }
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
-            let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            // `check_types` refuses the view where the type is known. A fresh read of the same rows says which type it is.
-            let held = WrittenValue::of(value.canonical()).map_err(|_| Refusal::InvalidMeasure)?;
-            if held.as_value().is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(held)) }
-        },
+            measure_extrema_value(expr.eval(&read).map_err(scalar_error_to_refusal)?)
+        }
     }
 }
 
@@ -559,74 +606,91 @@ pub struct MaintainedRelation {
     poisoned: bool,
 }
 
+fn validate_join_step_keys(step_idx: usize, step: &JoinStepSpec, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
+    for pair in &step.keys {
+        pair.left.check().map_err(scalar_error_to_refusal)?;
+        for col in pair.left.columns() {
+            if !relational_step::join_col_relation_valid(col.relation, step_idx, false) {
+                return Err(Refusal::InvalidPlan);
+            }
+            validate_emitted_relation(col.relation, steps)?;
+        }
+        pair.right.check().map_err(scalar_error_to_refusal)?;
+    }
+    Ok(())
+}
+
+fn validate_join_step_predicate(step_idx: usize, step: &JoinStepSpec, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
+    let Some(on_pred) = &step.on_predicate else { return Ok(()); };
+    on_pred.check().map_err(|_| Refusal::InvalidPlan)?;
+    for col in on_pred.columns() {
+        if !relational_step::join_col_relation_valid(col.relation, step_idx, true) {
+            return Err(Refusal::InvalidPlan);
+        }
+        if col.relation <= step_idx {
+            validate_emitted_relation(col.relation, steps)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_join_step(step_idx: usize, step: &JoinStepSpec, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
+    if !relational_step::join_step_keys_valid(step.non_equi, step.keys.len(), MAX_JOIN_KEYS) {
+        return Err(Refusal::InvalidPlan);
+    }
+    if let Some(req) = step.require_present {
+        if !relational_step::join_col_relation_valid(req, step_idx, false) {
+            return Err(Refusal::InvalidPlan);
+        }
+        validate_emitted_relation(req, steps)?;
+    }
+    validate_join_step_keys(step_idx, step, steps)?;
+    validate_join_step_predicate(step_idx, step, steps)
+}
+
+fn validate_group_by(spec: &RelationSpec) -> Result<(), Refusal> {
+    for expr in &spec.group_by {
+        expr.check().map_err(scalar_error_to_refusal)?;
+        for col in expr.columns() {
+            validate_emitted_relation(col.relation, &spec.steps)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_group_and_measures(spec: &RelationSpec) -> Result<(), Refusal> {
+    validate_group_by(spec)?;
+    for measure in &spec.measures {
+        if let RelationMeasure::DecimalSum { scale, .. } = measure
+            && !relational_step::decimal_scale_valid(*scale, MAX_DECIMAL_PRECISION)
+        {
+            return Err(Refusal::InvalidPlan);
+        }
+        if let Some(expr) = measure.expr() {
+            expr.check().map_err(scalar_error_to_refusal)?;
+            for col in expr.columns() {
+                validate_emitted_relation(col.relation, &spec.steps)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl MaintainedRelation {
     /// A relation of whose columns nothing is known, so every comparison counts as one that can fail.
     pub fn new(spec: RelationSpec) -> Result<Self, Refusal> { Self::with_kinds(spec, &|_| Kind::Open) }
 
     /// `kinds` says what each column can hold. A condition that can't fail runs as early as its columns are there.
     pub fn with_kinds(spec: RelationSpec, kinds: &impl Fn(&TupleColumn) -> Kind) -> Result<Self, Refusal> {
-        if spec.steps.len() > MAX_RELATIONSHIPS
-            || spec.measures.is_empty()
-            || spec.group_limit == 0
-            || spec.distinct_limit == 0
-        {
+        if !relational_step::spec_limits_valid(
+            spec.steps.len(), MAX_RELATIONSHIPS, spec.measures.len(), spec.group_limit, spec.distinct_limit,
+        ) {
             return Err(Refusal::InvalidPlan);
         }
         for (step_idx, step) in spec.steps.iter().enumerate() {
-            if step.non_equi {
-                if !step.keys.is_empty() {
-                    return Err(Refusal::InvalidPlan);
-                }
-            } else if !(1..=MAX_JOIN_KEYS).contains(&step.keys.len()) {
-                return Err(Refusal::InvalidPlan);
-            }
-            if let Some(req) = step.require_present {
-                if req > step_idx {
-                    return Err(Refusal::InvalidPlan);
-                }
-                validate_emitted_relation(req, &spec.steps)?;
-            }
-            for pair in &step.keys {
-                pair.left.check().map_err(scalar_error_to_refusal)?;
-                for col in pair.left.columns() {
-                    if col.relation > step_idx {
-                        return Err(Refusal::InvalidPlan);
-                    }
-                    validate_emitted_relation(col.relation, &spec.steps)?;
-                }
-                pair.right.check().map_err(scalar_error_to_refusal)?;
-            }
-            if let Some(on_pred) = &step.on_predicate {
-                on_pred.check().map_err(|_| Refusal::InvalidPlan)?;
-                for col in on_pred.columns() {
-                    if col.relation > step_idx + 1 {
-                        return Err(Refusal::InvalidPlan);
-                    }
-                    if col.relation <= step_idx {
-                        validate_emitted_relation(col.relation, &spec.steps)?;
-                    }
-                }
-            }
+            validate_join_step(step_idx, step, &spec.steps)?;
         }
-        for expr in &spec.group_by {
-            expr.check().map_err(scalar_error_to_refusal)?;
-            for col in expr.columns() {
-                validate_emitted_relation(col.relation, &spec.steps)?;
-            }
-        }
-        for measure in &spec.measures {
-            if let RelationMeasure::DecimalSum { scale, .. } = measure
-                && *scale > MAX_DECIMAL_PRECISION
-            {
-                return Err(Refusal::InvalidPlan);
-            }
-            if let Some(expr) = measure.expr() {
-                expr.check().map_err(scalar_error_to_refusal)?;
-                for col in expr.columns() {
-                    validate_emitted_relation(col.relation, &spec.steps)?;
-                }
-            }
-        }
+        validate_group_and_measures(&spec)?;
         let stages = stage_predicates(spec.matching.clone(), &spec.steps, kinds)?;
         let failing_stages = stages.iter().map(|stage| stage.can_fail(kinds)).collect();
         let joins = spec.steps.iter().map(|step| DeltaJoin::new(Join::of_mode(step.mode))).collect();
@@ -637,7 +701,7 @@ impl MaintainedRelation {
         let reductions = spec.measures.iter().map(RelationMeasure::reduction)
             .chain(tied_keys.iter().map(|_| Reduction::Min)).collect();
         let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;
-        if spec.group_by.is_empty() && spec.empty_global {
+        if relational_step::emits_empty_global(spec.group_by.is_empty(), spec.empty_global) {
             groups.finish(Some(whole_key()), |_, _, _| ())?.readable()?;
         }
         let mut relation = Self { spec, stages, failing_stages, joins, partner_scopes, groups, tied_keys, retained: 0, poisoned: false };
@@ -648,11 +712,12 @@ impl MaintainedRelation {
     /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for join `step`.
     pub fn set_partner_scope(&mut self, step: usize, scope: PartnerScope) -> Result<(), Refusal> {
         let step_spec = self.spec.steps.get(step).ok_or(Refusal::InvalidPlan)?;
-        if matches!(scope, PartnerScope::ProbedKeys(_))
-            && (step_spec.non_equi
-                || step_spec.on_predicate.is_some()
-                || !step_spec.keys.iter().all(|pair| pair.right_column().is_some()))
-        {
+        if !relational_step::probed_scope_admitted(
+            matches!(scope, PartnerScope::ProbedKeys(_)),
+            step_spec.non_equi,
+            step_spec.on_predicate.is_some(),
+            step_spec.keys.iter().all(|pair| pair.right_column().is_some()),
+        ) {
             return Err(Refusal::InvalidPlan);
         }
         let slot = self.partner_scopes.get_mut(step).ok_or(Refusal::InvalidPlan)?;
@@ -688,17 +753,8 @@ impl MaintainedRelation {
         self.poisoned
     }
 
-    /// Total retained state bytes across all join indexes, tracked partner
-    /// scopes, and group accumulators.
-    pub fn retained_bytes(&self) -> u64 {
-        if !self.poisoned { return self.retained; }
-        let mut bytes = std::mem::size_of_val(self) as u64;
-        for join in &self.joins {
-            bytes = bytes.saturating_add(join.retained_bytes(
-                |key| key.held_bytes() as u64,
-                composed_tuple_bytes,
-            ));
-        }
+    fn partner_scopes_retained_bytes(&self) -> u64 {
+        let mut bytes = 0u64;
         for scope in &self.partner_scopes {
             if let PartnerScope::ProbedKeys(keys) = scope {
                 for key in keys {
@@ -706,11 +762,24 @@ impl MaintainedRelation {
                 }
             }
         }
-        bytes = bytes.saturating_add(self.groups.retained_bytes(
-            |key| checked_group_key_bytes(key).unwrap_or(u64::MAX),
-            |value| value.as_value().held_bytes() as u64,
-        ));
         bytes
+    }
+
+    /// Total retained state bytes across all join indexes, tracked partner
+    /// scopes, and group accumulators.
+    pub fn retained_bytes(&self) -> u64 {
+        if !self.poisoned { return self.retained; }
+        let mut bytes = (std::mem::size_of_val(self) as u64).saturating_add(self.partner_scopes_retained_bytes());
+        for join in &self.joins {
+            bytes = bytes.saturating_add(join.retained_bytes(
+                |key| key.held_bytes() as u64,
+                composed_tuple_bytes,
+            ));
+        }
+        bytes.saturating_add(self.groups.retained_bytes(
+            |key| match checked_group_key_bytes(key) { Ok(b) => b, Err(_) => u64::MAX },
+            |value| value.as_value().held_bytes() as u64,
+        ))
     }
 
     /// Checked total retained state bytes across all join indexes, partner
@@ -778,239 +847,228 @@ impl MaintainedRelation {
     /// [`Self::snapshot_groups`] and [`Self::snapshot_groups_bytes`] refuse [`Refusal::Overflow`]. Every other refusal
     /// poisons the operator.
     pub fn apply_batch(&mut self, batch: RelationBatch) -> BatchAnswer<Vec<(Group, i64)>> {
-        let answer = if self.poisoned {
-            BatchAnswer::Failed(Refusal::Poisoned)
-        } else {
-            self.apply_batch_inner(batch).unwrap_or_else(BatchAnswer::Failed)
+        let answer = match relational_step::apply_batch_gate(self.poisoned) {
+            relational_step::BatchGate::Poisoned => BatchAnswer::Failed(Refusal::Poisoned),
+            relational_step::BatchGate::Run => match self.apply_batch_inner(batch) {
+                Ok(answer) => answer,
+                Err(refusal) => BatchAnswer::Failed(refusal),
+            },
         };
-        self.poisoned = answer.is_failed();
+        self.poisoned = relational_step::next_poisoned(answer.is_failed());
         answer
     }
 
-    fn apply_batch_inner(&mut self, mut batch: RelationBatch) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
-        let relation_count = self.relation_count();
-        if batch.relations.keys().any(|&rel| rel >= relation_count) {
-            return Err(Refusal::InvalidPlan);
-        }
-
-        // Stage 0: base relation 0 delta filtered by predicates naming only relation 0.
-        // When stage 0 itself is fallible (only possible on zero-join specs where stage 0
-        // is the final stage), consolidate base rows first so cancelling +1/-1 entries in
-        // one commit never raise a spurious scalar error before net-zero elimination.
-        let mut current_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-        let stage0 = self.stages.first().ok_or(Refusal::InvalidPlan)?;
-        let defer_stage0 = *self.failing_stages.first().ok_or(Refusal::InvalidPlan)?;
-        if let Some(base_rows) = batch.relations.remove(&0) {
-            for (row, weight) in base_rows {
-                if weight == 0 {
-                    continue;
-                }
-                let tuple = ComposedTuple::base(row);
-                if defer_stage0
-                    || stage0.is_trivial()
-                    || stage0
-                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
-                        .map_err(scalar_error_to_refusal)?
-                {
-                    consolidate_entry(&mut current_delta, tuple, weight)?;
-                }
-            }
-            if defer_stage0 {
-                let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-                for (tuple, weight) in current_delta {
-                    if weight == 0 {
-                        continue;
-                    }
-                    if stage0
-                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
-                        .map_err(scalar_error_to_refusal)?
-                    {
-                        filtered_delta.insert(tuple, weight);
-                    }
-                }
-                current_delta = filtered_delta;
-            }
-        }
-
-        // Stages 1..=steps.len(): propagate composed left deltas and relation `s + 1`
-        // deltas through each bidirectional DeltaJoin and its staged TuplePredicate.
-        for s in 0..self.spec.steps.len() {
-            let right_rel = s + 1;
-            let right_rows = batch.relations.remove(&right_rel).unwrap_or_default();
-            if current_delta.is_empty() && right_rows.is_empty() {
+    fn filter_deferred_delta(
+        stage: &TuplePredicate<TupleColumn>,
+        delta: BTreeMap<ComposedTuple, i64>,
+    ) -> Result<BTreeMap<ComposedTuple, i64>, Refusal> {
+        let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
+        for (tuple, weight) in delta {
+            if weight == 0 {
                 continue;
             }
-            let retained = self.checked_retained_bytes()?;
-            let mut fanout_remaining = self.spec.max_bytes.checked_sub(retained).ok_or(Refusal::MemoryBound)?;
-            let step = self.spec.steps.get(s).ok_or(Refusal::InvalidPlan)?;
-            let post_filter = self.stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
-            let defer_post_filter = *self.failing_stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
-            let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
-
-            let mut left_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(current_delta.len());
-            for (tuple, weight) in current_delta {
-                let key = tuple.left_key(step)?;
-                left_items.push((key, tuple, weight));
-            }
-
-            // Under Tier-2 partial right indexing (`PartnerScope::ProbedKeys`), reject any
-            // incoming left key outside the tracked set BEFORE mutating join or group state
-            // so a partial right index can never emit a false unmatched/missing-match delta.
-            if let PartnerScope::ProbedKeys(known) = self.partner_scopes.get(s).ok_or(Refusal::InvalidPlan)? {
-                for (key, _, weight) in &left_items {
-                    if *weight != 0 && let Some(key) = key && !known.contains(key) {
-                        return Err(Refusal::KeyOutOfScope);
-                    }
-                }
-            }
-
-            // Wrap each right row in a 1-slot ComposedTuple so DeltaJoin<JoinKey, ComposedTuple>
-            // holds both sides symmetrically without extra type plumbing. `right_rows` is already
-            // consolidated per row by `RelationBatch`.
-            let mut right_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(right_rows.len());
-            for (row, weight) in right_rows {
-                if weight == 0 {
-                    continue;
-                }
-                let key = right_key(row.held(), step)?;
-                right_items.push((key, ComposedTuple::base(row), weight));
-            }
-
-            let join = self.joins.get_mut(s).ok_or(Refusal::InvalidPlan)?;
-            let mut touched = [BTreeSet::new(), BTreeSet::new()];
-            for (keys, items) in touched.iter_mut().zip([&left_items, &right_items]) {
-                for (key, _, _) in items {
-                    if !keys.contains(key) {
-                        let bytes = key.as_ref().map(checked_join_key_bytes).transpose()?.unwrap_or(0);
-                        fanout_remaining = fanout_remaining.checked_sub(checked_add_u64(64, bytes)?)
-                            .ok_or(Refusal::MemoryBound)?;
-                        keys.insert(key.clone());
-                    }
-                }
-            }
-            let unchanged = retained.checked_sub(changed_join_bytes(join, &touched)?)
-                .ok_or(Refusal::MemoryBound)?;
-            let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-            let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
-                let left_tuple = left.ok_or(Refusal::InvalidPlan)?;
-                let next_tuple = left_tuple.extend(right, emits_right);
-                if !defer_post_filter
-                    && !post_filter.is_trivial()
-                    && !post_filter
-                        .holds_checked(&|col: &TupleColumn| next_tuple.value(col))
-                        .map_err(scalar_error_to_refusal)?
-                {
-                    return Ok(());
-                }
-                let entry_cost = checked_add_u64(checked_composed_tuple_bytes(&next_tuple)?, 72)?
-                    .checked_mul(weight.unsigned_abs().max(1))
-                    .ok_or(Refusal::MemoryBound)?;
-                fanout_remaining = fanout_remaining.checked_sub(entry_cost).ok_or(Refusal::Fanout)?;
-                consolidate_entry(&mut next_delta, next_tuple, weight)?;
-                Ok(())
-            };
-
-            if let Some(on_pred) = step.on_predicate.as_ref().filter(|pred| !pred.is_trivial()) {
-                join.apply_batch_where(
-                    left_items,
-                    right_items,
-                    |left_tuple, right_wrapped| {
-                        let right_row = right_wrapped.held().first().and_then(Option::as_ref);
-                        let read = |col: &TupleColumn| {
-                            if col.relation == right_rel {
-                                right_row.and_then(|r| r.get(&col.field)).unwrap_or(&NULL)
-                            } else {
-                                left_tuple.value(col)
-                            }
-                        };
-                        on_pred.holds_checked(&read).map_err(scalar_error_to_refusal)
-                    },
-                    &mut emit_joined,
-                )?;
-            } else {
-                join.apply_batch(left_items, right_items, &mut emit_joined)?;
-            }
-            self.retained = checked_add_u64(unchanged, changed_join_bytes(join, &touched)?)?;
-            if defer_post_filter {
-                let mut filtered_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
-                for (tuple, weight) in next_delta {
-                    if weight == 0 {
-                        continue;
-                    }
-                    if post_filter
-                        .holds_checked(&|col: &TupleColumn| tuple.value(col))
-                        .map_err(scalar_error_to_refusal)?
-                    {
-                        filtered_delta.insert(tuple, weight);
-                    }
-                }
-                current_delta = filtered_delta;
-            } else {
-                current_delta = next_delta;
+            if stage.holds_checked(&|col: &TupleColumn| tuple.value(col)).map_err(scalar_error_to_refusal)? {
+                filtered_delta.insert(tuple, weight);
             }
         }
+        Ok(filtered_delta)
+    }
 
-        // Feed surviving joined tuple deltas into exact Groups accumulators under
-        // checked reserve-before-alloc byte and distinct-entry bounds. Apply
-        // consolidated retractions (`weight < 0`) before insertions (`weight > 0`)
-        // so replacements and group moves free distinct/byte slots before charging.
+    fn apply_stage0(&self, base_rows: BTreeMap<Shown<JoinedRow>, i64>) -> Result<BTreeMap<ComposedTuple, i64>, Refusal> {
+        let stage0 = self.stages.first().ok_or(Refusal::InvalidPlan)?;
+        let defer_stage0 = *self.failing_stages.first().ok_or(Refusal::InvalidPlan)?;
+        let mut current_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
+        for (row, weight) in base_rows {
+            if weight == 0 { continue; }
+            let tuple = ComposedTuple::base(row);
+            let keep = defer_stage0 || stage0.is_trivial()
+                || stage0.holds_checked(&|col: &TupleColumn| tuple.value(col)).map_err(scalar_error_to_refusal)?;
+            if keep {
+                consolidate_entry(&mut current_delta, tuple, weight)?;
+            }
+        }
+        if defer_stage0 { Self::filter_deferred_delta(stage0, current_delta) } else { Ok(current_delta) }
+    }
+
+    fn check_probed_scope(
+        scope: &PartnerScope,
+        left_items: &[(Option<JoinKey>, ComposedTuple, i64)],
+    ) -> Result<(), Refusal> {
+        let PartnerScope::ProbedKeys(known) = scope else { return Ok(()); };
+        for (key, _, weight) in left_items {
+            let in_scope = match key { Some(k) => known.contains(k), None => false };
+            if !relational_step::probed_key_admitted(*weight, key.is_some(), in_scope) {
+                return Err(Refusal::KeyOutOfScope);
+            }
+        }
+        Ok(())
+    }
+
+    fn prepare_join_items(
+        step: &JoinStepSpec,
+        current_delta: BTreeMap<ComposedTuple, i64>,
+        right_rows: BTreeMap<Shown<JoinedRow>, i64>,
+    ) -> Result<(Vec<(Option<JoinKey>, ComposedTuple, i64)>, Vec<(Option<JoinKey>, ComposedTuple, i64)>), Refusal> {
+        let mut left_items = Vec::with_capacity(current_delta.len());
+        for (tuple, weight) in current_delta {
+            left_items.push((tuple.left_key(step)?, tuple, weight));
+        }
+        let mut right_items = Vec::with_capacity(right_rows.len());
+        for (row, weight) in right_rows {
+            if weight == 0 { continue; }
+            right_items.push((right_key(row.held(), step)?, ComposedTuple::base(row), weight));
+        }
+        Ok((left_items, right_items))
+    }
+
+    fn record_touched_keys(
+        items: [&[(Option<JoinKey>, ComposedTuple, i64)]; 2],
+        fanout_remaining: &mut u64,
+    ) -> Result<[BTreeSet<Option<JoinKey>>; 2], Refusal> {
+        let mut touched = [BTreeSet::new(), BTreeSet::new()];
+        for (keys, side) in touched.iter_mut().zip(items) {
+            for (key, _, _) in side {
+                if !keys.contains(key) {
+                    let bytes = match key { Some(k) => checked_join_key_bytes(k)?, None => 0 };
+                    let cost = relational_step::checked_add_budget(64, bytes).ok_or(Refusal::Overflow)?;
+                    *fanout_remaining = relational_step::budget_deduct(*fanout_remaining, cost).ok_or(Refusal::MemoryBound)?;
+                    keys.insert(key.clone());
+                }
+            }
+        }
+        Ok(touched)
+    }
+
+    fn eval_on_predicate(
+        on_pred: &TuplePredicate<TupleColumn>,
+        right_rel: usize,
+        left_tuple: &ComposedTuple,
+        right_wrapped: &ComposedTuple,
+    ) -> Result<bool, Refusal> {
+        let right_row = right_wrapped.held().first().and_then(Option::as_ref);
+        let read = |col: &TupleColumn| {
+            if col.relation == right_rel {
+                right_row.and_then(|r| r.get(&col.field)).unwrap_or(&NULL)
+            } else {
+                left_tuple.value(col)
+            }
+        };
+        on_pred.holds_checked(&read).map_err(scalar_error_to_refusal)
+    }
+
+    fn emit_joined_tuple(
+        next_tuple: ComposedTuple,
+        weight: i64,
+        defer_post_filter: bool,
+        post_filter: &TuplePredicate<TupleColumn>,
+        fanout_remaining: &mut u64,
+        next_delta: &mut BTreeMap<ComposedTuple, i64>,
+    ) -> Result<(), Refusal> {
+        let passes = defer_post_filter || post_filter.is_trivial()
+            || post_filter.holds_checked(&|col: &TupleColumn| next_tuple.value(col)).map_err(scalar_error_to_refusal)?;
+        if !passes { return Ok(()); }
+        let base_cost = relational_step::checked_add_budget(checked_composed_tuple_bytes(&next_tuple)?, 72)
+            .ok_or(Refusal::Overflow)?;
+        let entry_cost = base_cost.checked_mul(relational_step::fanout_weight_factor(weight)).ok_or(Refusal::MemoryBound)?;
+        *fanout_remaining = relational_step::budget_deduct(*fanout_remaining, entry_cost).ok_or(Refusal::Fanout)?;
+        consolidate_entry(next_delta, next_tuple, weight)
+    }
+
+    fn apply_join_stage(
+        &mut self,
+        s: usize,
+        current_delta: BTreeMap<ComposedTuple, i64>,
+        right_rows: BTreeMap<Shown<JoinedRow>, i64>,
+    ) -> Result<BTreeMap<ComposedTuple, i64>, Refusal> {
+        if relational_step::skip_join_stage(current_delta.is_empty(), right_rows.is_empty()) {
+            return Ok(current_delta);
+        }
+        let right_rel = s + 1;
+        let retained = self.checked_retained_bytes()?;
+        let mut fanout_remaining = relational_step::budget_deduct(self.spec.max_bytes, retained).ok_or(Refusal::MemoryBound)?;
+        let step = self.spec.steps.get(s).ok_or(Refusal::InvalidPlan)?;
+        let post_filter = self.stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
+        let defer_post_filter = *self.failing_stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
+        let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
+        let (left_items, right_items) = Self::prepare_join_items(step, current_delta, right_rows)?;
+        Self::check_probed_scope(self.partner_scopes.get(s).ok_or(Refusal::InvalidPlan)?, &left_items)?;
+        let join = self.joins.get_mut(s).ok_or(Refusal::InvalidPlan)?;
+        let touched = Self::record_touched_keys([&left_items, &right_items], &mut fanout_remaining)?;
+        let unchanged = relational_step::budget_deduct(retained, changed_join_bytes(join, &touched)?).ok_or(Refusal::MemoryBound)?;
+        let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
+        let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
+            let next_tuple = left.ok_or(Refusal::InvalidPlan)?.extend(right, emits_right);
+            Self::emit_joined_tuple(next_tuple, weight, defer_post_filter, post_filter, &mut fanout_remaining, &mut next_delta)
+        };
+        if let Some(on_pred) = step.on_predicate.as_ref().filter(|pred| !pred.is_trivial()) {
+            join.apply_batch_where(left_items, right_items, |l, r| Self::eval_on_predicate(on_pred, right_rel, l, r), &mut emit_joined)?;
+        } else {
+            join.apply_batch(left_items, right_items, &mut emit_joined)?;
+        }
+        self.retained = relational_step::checked_add_budget(unchanged, changed_join_bytes(join, &touched)?).ok_or(Refusal::Overflow)?;
+        if defer_post_filter { Self::filter_deferred_delta(post_filter, next_delta) } else { Ok(next_delta) }
+    }
+
+    fn build_group_cells(
+        spec: &RelationSpec,
+        tied_keys: &[usize],
+        tuple: &ComposedTuple,
+        key: &GroupKey,
+        cells: &mut Vec<Cell<WrittenValue>>,
+    ) -> Result<(), Refusal> {
+        cells.clear();
+        for measure in &spec.measures {
+            cells.push(measure_cell(tuple, measure)?);
+        }
+        for column in tied_keys {
+            let held = key.held().get(*column).ok_or(Refusal::InvalidPlan)?;
+            // Only a number has several forms, and a group that holds one holds no value of another kind.
+            let cell = match held {
+                Value::Int64(_) | Value::Decimal { .. } => {
+                    Cell::Ordered(WrittenValue::of(held.clone()).map_err(|_| Refusal::InvalidPlan)?)
+                }
+                _ => Cell::Null,
+            };
+            cells.push(cell);
+        }
+        Ok(())
+    }
+
+    fn apply_groups_stage(
+        &mut self,
+        current_delta: &BTreeMap<ComposedTuple, i64>,
+    ) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
         let mut used_bytes = self.checked_retained_bytes()?;
-        if used_bytes > self.spec.max_bytes {
+        if !relational_step::memory_within_bound(used_bytes, self.spec.max_bytes) {
             return Err(Refusal::MemoryBound);
         }
         let mut cells = Vec::with_capacity(self.spec.measures.len().saturating_add(self.tied_keys.len()));
         for negative_pass in [true, false] {
-            for (tuple, &weight) in &current_delta {
-                if weight == 0 || (weight < 0) != negative_pass {
-                    continue;
-                }
-                let key_values: Vec<Value> = self
-                    .spec
-                    .group_by
-                    .iter()
-                    .map(|expr| {
-                        expr.eval(&|col: &TupleColumn| tuple.value(col))
-                            .map_err(scalar_error_to_refusal)
-                    })
+            for (tuple, &weight) in current_delta {
+                if !relational_step::group_pass_matches(weight, negative_pass) { continue; }
+                let key_values: Vec<Value> = self.spec.group_by.iter()
+                    .map(|expr| expr.eval(&|col: &TupleColumn| tuple.value(col)).map_err(scalar_error_to_refusal))
                     .collect::<Result<_, _>>()?;
                 let key = group_key(key_values).ok_or(Refusal::Overflow)?;
-                cells.clear();
-                for measure in &self.spec.measures {
-                    cells.push(measure_cell(tuple, measure)?);
-                }
-                for column in &self.tied_keys {
-                    let held = key.held().get(*column).ok_or(Refusal::InvalidPlan)?;
-                    // Only a number has several forms, and a group that holds one holds no value of another kind.
-                    let number = matches!(held, Value::Int64(_) | Value::Decimal { .. });
-                    cells.push(if number {
-                        Cell::Ordered(WrittenValue::of(held.clone()).map_err(|_| Refusal::InvalidPlan)?)
-                    } else {
-                        Cell::Null
-                    });
-                }
+                Self::build_group_cells(&self.spec, &self.tied_keys, tuple, &key, &mut cells)?;
                 self.groups.change_with_budget(
-                    key,
-                    &cells,
-                    weight,
-                    &mut used_bytes,
-                    self.spec.max_bytes,
-                    checked_group_key_bytes,
-                    checked_written_value_bytes,
+                    key, &cells, weight, &mut used_bytes, self.spec.max_bytes,
+                    checked_group_key_bytes, checked_written_value_bytes,
                 )?;
             }
         }
+        self.publish_groups_stage(used_bytes)
+    }
 
-        let global = (self.spec.group_by.is_empty() && self.spec.empty_global).then(whole_key);
+    fn publish_groups_stage(&mut self, mut used_bytes: u64) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
+        let global = relational_step::emits_empty_global(self.spec.group_by.is_empty(), self.spec.empty_global)
+            .then(whole_key);
         let published = self.groups.finish_with_budget(
-            global,
-            &mut used_bytes,
-            self.spec.max_bytes,
-            checked_group_key_bytes,
-            checked_written_value_bytes,
+            global, &mut used_bytes, self.spec.max_bytes, checked_group_key_bytes, checked_written_value_bytes,
             |key, cells, weight| (shown_group(key, cells, self.spec.measures.len(), &self.tied_keys), weight),
         )?;
         self.retained = used_bytes;
-        if used_bytes > self.spec.max_bytes {
+        if !relational_step::memory_within_bound(used_bytes, self.spec.max_bytes) {
             return Err(Refusal::MemoryBound);
         }
         // The groups are found by the bytes of their keys, and a publication lists them as a fresh read does.
@@ -1020,6 +1078,24 @@ impl MaintainedRelation {
             BatchAnswer::Restored(told) => BatchAnswer::Restored(listed(told)),
             answer => answer,
         })
+    }
+
+    fn apply_batch_inner(&mut self, mut batch: RelationBatch) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
+        if !relational_step::batch_relations_in_range(batch.relations.keys().next_back().copied(), self.relation_count()) {
+            return Err(Refusal::InvalidPlan);
+        }
+        let mut current_delta = match batch.relations.remove(&0) {
+            Some(base_rows) => self.apply_stage0(base_rows)?,
+            None => BTreeMap::new(),
+        };
+        for s in 0..self.spec.steps.len() {
+            let right_rows = match batch.relations.remove(&(s + 1)) {
+                Some(rows) => rows,
+                None => BTreeMap::new(),
+            };
+            current_delta = self.apply_join_stage(s, current_delta, right_rows)?;
+        }
+        self.apply_groups_stage(&current_delta)
     }
 
     /// Current live groups in key order, identical to a fresh `JoinReduction::finish()`.
@@ -1139,6 +1215,16 @@ impl RelationInputSpec {
 }
 
 impl IntermediateSpec {
+    fn kind_of_measure(measure: &RelationMeasure, given: &impl Fn(&ScalarExpr<TupleColumn>) -> Kind) -> Kind {
+        match measure {
+            RelationMeasure::Count | RelationMeasure::CountField(_) | RelationMeasure::CountDistinct(_)
+            | RelationMeasure::DecimalSum { .. } => Kind::Exact,
+            RelationMeasure::FloatSum(_) => Kind::Float,
+            RelationMeasure::Sum(expr) | RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => given(expr),
+            RelationMeasure::Average(_) => Kind::Open,
+        }
+    }
+
     /// What `field` of an output row can hold.
     fn kind_of(&self, field: &str, types: &SourceTypes<'_>) -> Kind {
         match self {
@@ -1148,11 +1234,7 @@ impl IntermediateSpec {
                     return given(expr);
                 }
                 match measure_names.iter().zip(&node.spec.measures).find(|(name, _)| *name == field) {
-                    Some((_, RelationMeasure::Count | RelationMeasure::CountField(_) | RelationMeasure::CountDistinct(_)
-                        | RelationMeasure::DecimalSum { .. })) => Kind::Exact,
-                    Some((_, RelationMeasure::FloatSum(_))) => Kind::Float,
-                    Some((_, RelationMeasure::Sum(expr) | RelationMeasure::Min(expr) | RelationMeasure::Max(expr))) => given(expr),
-                    Some((_, RelationMeasure::Average(_))) => Kind::Open,
+                    Some((_, measure)) => Self::kind_of_measure(measure, &given),
                     None => extend.get(field).map_or(Kind::Open, Kind::of_value),
                 }
             },
@@ -1161,22 +1243,33 @@ impl IntermediateSpec {
         }
     }
 
+    fn query_without_order(
+        node: &RelationNodeSpec,
+        dimension_names: &[String],
+        measure_names: &[String],
+        extend: &BTreeMap<String, Value>,
+        field: &str,
+        types: &SourceTypes<'_>,
+    ) -> Option<KeyWithoutOrder> {
+        let dimensions = dimension_names.iter().zip(&node.spec.group_by);
+        let extrema = measure_names.iter().zip(&node.spec.measures).filter_map(|(name, measure)| match measure {
+            RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => Some((name, expr)),
+            _ => None,
+        });
+        let constant = extend.get(field).cloned().map(ScalarExpr::Literal);
+        match dimensions.chain(extrema).find(|(name, _)| name.as_str() == field).map(|(_, expr)| expr).or(constant.as_ref()) {
+            Some(expr) => node.key_without_order(expr, types).map(|key| KeyWithoutOrder { column: field.to_owned(), ..key }),
+            // Every other measure is a number.
+            None if measure_names.iter().any(|name| name == field) => None,
+            None => Some(KeyWithoutOrder::untyped(field)),
+        }
+    }
+
     fn without_order(&self, field: &str, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
         match self {
             Self::Query { node, dimension_names, measure_names, extend, .. } => {
-                let dimensions = dimension_names.iter().zip(&node.spec.group_by);
-                let extrema = measure_names.iter().zip(&node.spec.measures).filter_map(|(name, measure)| match measure {
-                    RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => Some((name, expr)),
-                    _ => None,
-                });
-                let constant = extend.get(field).cloned().map(ScalarExpr::Literal);
-                match dimensions.chain(extrema).find(|(name, _)| name.as_str() == field).map(|(_, expr)| expr).or(constant.as_ref()) {
-                    Some(expr) => node.key_without_order(expr, types).map(|key| KeyWithoutOrder { column: field.to_owned(), ..key }),
-                    // Every other measure is a number.
-                    None if measure_names.iter().any(|name| name == field) => None,
-                    None => Some(KeyWithoutOrder::untyped(field)),
-                }
-            },
+                Self::query_without_order(node, dimension_names, measure_names, extend, field, types)
+            }
             Self::UnionAll { branches, .. } => branches.iter().find_map(|branch| branch.without_order(field, types)),
         }
     }
@@ -1186,7 +1279,9 @@ impl IntermediateSpec {
             Self::Query { node, .. } => node.check_types(types, depth),
             Self::UnionAll { branches, .. } => {
                 let depth = depth.saturating_add(1);
-                if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH { return Err(Refusal::InvalidPlan.into()); }
+                if !relational_step::intermediate_depth_valid(depth, MAX_MAINTAINED_INTERMEDIATE_DEPTH) {
+                    return Err(Refusal::InvalidPlan.into());
+                }
                 branches.iter().try_for_each(|branch| branch.check_types(types, depth))
             },
         }
@@ -1209,27 +1304,40 @@ impl RelationNodeSpec {
         })
     }
 
+    fn check_step_key_types(&self, types: &SourceTypes<'_>) -> Result<(), Undefined> {
+        for (step, joined) in self.spec.steps.iter().zip(self.inputs.iter().skip(1)) {
+            for pair in &step.keys {
+                let right = |name: &String| joined.without_order(name, types);
+                if let Some(key) = self.key_without_order(&pair.left, types).or_else(|| KeyWithoutOrder::of_expr(&pair.right, &right)) {
+                    return Err(Undefined::Key(key));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_measure_types(&self, types: &SourceTypes<'_>) -> Result<(), Undefined> {
+        for measure in &self.spec.measures {
+            let (RelationMeasure::Min(expr) | RelationMeasure::Max(expr)) = measure else { continue };
+            if let Some(measured) = self.key_without_order(expr, types).filter(KeyWithoutOrder::is_of_known_type) {
+                return Err(Undefined::Measure(measured));
+            }
+        }
+        Ok(())
+    }
+
     /// Refuses a join key, and a MIN or MAX, whose type has no order, here and in every intermediate, inner ones first. A
     /// measure of an unknown type passes, and its values are judged row by row.
     fn check_types(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
         let below = depth.saturating_add(1);
-        if below > MAX_MAINTAINED_INTERMEDIATE_DEPTH.saturating_add(1) { return Err(Refusal::InvalidPlan.into()); }
+        if !relational_step::intermediate_depth_valid(below, MAX_MAINTAINED_INTERMEDIATE_DEPTH.saturating_add(1)) {
+            return Err(Refusal::InvalidPlan.into());
+        }
         for input in &self.inputs {
             if let RelationInputSpec::Intermediate(inter) = input { inter.check_types(types, below)?; }
         }
-        for (step, joined) in self.spec.steps.iter().zip(self.inputs.iter().skip(1)) {
-            for pair in &step.keys {
-                let right = |name: &String| joined.without_order(name, types);
-                let refused = self.key_without_order(&pair.left, types).or_else(|| KeyWithoutOrder::of_expr(&pair.right, &right));
-                if let Some(key) = refused { return Err(Undefined::Key(key)); }
-            }
-        }
-        for measure in &self.spec.measures {
-            let (RelationMeasure::Min(expr) | RelationMeasure::Max(expr)) = measure else { continue };
-            let refused = self.key_without_order(expr, types).filter(KeyWithoutOrder::is_of_known_type);
-            if let Some(measured) = refused { return Err(Undefined::Measure(measured)); }
-        }
-        Ok(())
+        self.check_step_key_types(types)?;
+        self.check_measure_types(types)
     }
 }
 
@@ -1258,6 +1366,36 @@ struct RelationNode {
     inputs: Vec<RelationInputNode>,
 }
 
+fn parse_counted_copies(val: &Value) -> Result<i64, Refusal> {
+    let (is_int64, n) = match val {
+        Value::Int64(n) => (true, *n),
+        _ => (false, 0),
+    };
+    match relational_step::counted_multiplicity(true, is_int64, n) {
+        relational_step::MultiplicityVerdict::Copies(c) => Ok(c),
+        relational_step::MultiplicityVerdict::FixedOne | relational_step::MultiplicityVerdict::Invalid => {
+            Err(Refusal::InvalidMultiplicity)
+        }
+    }
+}
+
+fn project_intermediate_measures(
+    row: &mut JoinedRow,
+    measure_names: &[String],
+    measures: Vec<Value>,
+    counted: bool,
+) -> Result<i64, Refusal> {
+    let mut copies: Option<i64> = None;
+    for (name, val) in measure_names.iter().zip(measures) {
+        if counted && name == "copies" {
+            copies = Some(parse_counted_copies(&val)?);
+        } else {
+            row.insert(name.clone(), val);
+        }
+    }
+    if counted { copies.ok_or(Refusal::InvalidPlan) } else { Ok(1) }
+}
+
 fn project_intermediate_group(
     group: Group,
     dimension_names: &[String],
@@ -1265,36 +1403,34 @@ fn project_intermediate_group(
     counted: bool,
     extend: &BTreeMap<String, Value>,
 ) -> Result<(Shown<JoinedRow>, i64), Refusal> {
-    if group.key.len() != dimension_names.len() || group.measures.len() != measure_names.len() {
+    if !relational_step::project_group_arities_match(
+        group.key.len(), dimension_names.len(), group.measures.len(), measure_names.len(),
+    ) {
         return Err(Refusal::InvalidPlan);
     }
     let mut row = JoinedRow::new();
     for (name, val) in dimension_names.iter().zip(group.key) {
         row.insert(name.clone(), val);
     }
-    let mut copies: Option<i64> = None;
-    for (name, val) in measure_names.iter().zip(group.measures) {
-        if counted && name == "copies" {
-            let Value::Int64(n) = val else {
-                return Err(Refusal::InvalidMultiplicity);
-            };
-            if n < 1 {
-                return Err(Refusal::InvalidMultiplicity);
-            }
-            copies = Some(n);
-        } else {
-            row.insert(name.clone(), val);
-        }
-    }
+    let mult = project_intermediate_measures(&mut row, measure_names, group.measures, counted)?;
     for (name, val) in extend {
         row.insert(name.clone(), val.clone());
     }
-    let mult = if counted {
-        copies.ok_or(Refusal::InvalidPlan)?
-    } else {
-        1
-    };
     Ok((shown_row(row)?, mult))
+}
+
+fn check_unique_field_names(
+    dimension_names: &[String],
+    measure_names: &[String],
+    extend: &BTreeMap<String, Value>,
+) -> Result<(), Refusal> {
+    let mut names = BTreeSet::new();
+    for name in dimension_names.iter().chain(measure_names).chain(extend.keys()) {
+        if name.is_empty() || !names.insert(name.as_str()) {
+            return Err(Refusal::InvalidPlan);
+        }
+    }
+    Ok(())
 }
 
 impl IntermediateNode {
@@ -1304,82 +1440,73 @@ impl IntermediateNode {
         seen_sources: &mut BTreeSet<usize>,
         types: &SourceTypes<'_>,
     ) -> Result<(Self, BTreeMap<Shown<JoinedRow>, i64>), Refusal> {
-        if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH {
+        if !relational_step::intermediate_depth_valid(depth, MAX_MAINTAINED_INTERMEDIATE_DEPTH) {
             return Err(Refusal::InvalidPlan);
         }
         match spec {
-            IntermediateSpec::Query {
-                node: node_spec,
-                dimension_names,
-                measure_names,
-                counted,
-                extend,
-                max_rows,
-            } => {
-                if max_rows == 0
-                    || dimension_names.len() != node_spec.spec.group_by.len()
-                    || measure_names.len() != node_spec.spec.measures.len()
-                {
-                    return Err(Refusal::InvalidPlan);
-                }
-                if counted && node_spec.spec.group_by.is_empty() && node_spec.spec.empty_global {
-                    return Err(Refusal::InvalidPlan);
-                }
-                let mut names = BTreeSet::new();
-                for name in dimension_names.iter().chain(&measure_names).chain(extend.keys()) {
-                    if name.is_empty() || !names.insert(name.as_str()) {
-                        return Err(Refusal::InvalidPlan);
-                    }
-                }
-                if counted && !measure_names.iter().any(|n| n == "copies") {
-                    return Err(Refusal::InvalidPlan);
-                }
-                let built = RelationNode::build(*node_spec, depth, seen_sources, types)?;
-                // Propagate any initial live groups (e.g. an empty global aggregate)
-                // into the enclosing parent so empty-table seeds match fresh snapshots.
-                let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
-                let mut live_rows = HeldRows::within(max_rows);
-                for group in built.relation.snapshot_groups()? {
-                    let (row, mult) = project_intermediate_group(
-                        group,
-                        &dimension_names,
-                        &measure_names,
-                        counted,
-                        &extend,
-                    )?;
-                    live_rows.take_row(mult)?;
-                    consolidate_entry(&mut initial_rows, row, mult)?;
-                }
-                Ok((
-                    Self::Query {
-                        node: Box::new(built),
-                        dimension_names,
-                        measure_names,
-                        counted,
-                        extend,
-                        live_rows,
-                    },
-                    initial_rows,
-                ))
-            },
+            IntermediateSpec::Query { node, dimension_names, measure_names, counted, extend, max_rows } => {
+                Self::build_query(*node, dimension_names, measure_names, counted, extend, max_rows, depth, seen_sources, types)
+            }
             IntermediateSpec::UnionAll { branches, max_rows } => {
-                if max_rows == 0 || !(2..=MAX_MAINTAINED_UNION_BRANCHES).contains(&branches.len()) {
-                    return Err(Refusal::InvalidPlan);
-                }
-                let mut built_branches = Vec::with_capacity(branches.len());
-                let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
-                let mut live_rows = HeldRows::within(max_rows);
-                for branch in branches {
-                    let (node, init) = Self::build(branch, depth + 1, seen_sources, types)?;
-                    for (row, weight) in init {
-                        live_rows.take_row(weight)?;
-                        consolidate_entry(&mut initial_rows, row, weight)?;
-                    }
-                    built_branches.push(node);
-                }
-                Ok((Self::UnionAll { branches: built_branches, live_rows }, initial_rows))
-            },
+                Self::build_union_all(branches, max_rows, depth, seen_sources, types)
+            }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_query(
+        node_spec: RelationNodeSpec,
+        dimension_names: Vec<String>,
+        measure_names: Vec<String>,
+        counted: bool,
+        extend: BTreeMap<String, Value>,
+        max_rows: usize,
+        depth: usize,
+        seen_sources: &mut BTreeSet<usize>,
+        types: &SourceTypes<'_>,
+    ) -> Result<(Self, BTreeMap<Shown<JoinedRow>, i64>), Refusal> {
+        let has_copies = measure_names.iter().any(|n| n == "copies");
+        if !relational_step::query_intermediate_valid(
+            max_rows, dimension_names.len(), node_spec.spec.group_by.len(),
+            measure_names.len(), node_spec.spec.measures.len(),
+            counted, node_spec.spec.empty_global, has_copies,
+        ) {
+            return Err(Refusal::InvalidPlan);
+        }
+        check_unique_field_names(&dimension_names, &measure_names, &extend)?;
+        let built = RelationNode::build(node_spec, depth, seen_sources, types)?;
+        let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
+        let mut live_rows = HeldRows::within(max_rows);
+        for group in built.relation.snapshot_groups()? {
+            let (row, mult) = project_intermediate_group(group, &dimension_names, &measure_names, counted, &extend)?;
+            live_rows.take_row(mult)?;
+            consolidate_entry(&mut initial_rows, row, mult)?;
+        }
+        Ok((Self::Query { node: Box::new(built), dimension_names, measure_names, counted, extend, live_rows }, initial_rows))
+    }
+
+    fn build_union_all(
+        branches: Vec<IntermediateSpec>,
+        max_rows: usize,
+        depth: usize,
+        seen_sources: &mut BTreeSet<usize>,
+        types: &SourceTypes<'_>,
+    ) -> Result<(Self, BTreeMap<Shown<JoinedRow>, i64>), Refusal> {
+        if !relational_step::union_intermediate_valid(max_rows, branches.len(), MAX_MAINTAINED_UNION_BRANCHES) {
+            return Err(Refusal::InvalidPlan);
+        }
+        let mut built_branches = Vec::with_capacity(branches.len());
+        let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
+        let mut live_rows = HeldRows::within(max_rows);
+        for branch in branches {
+            let (node, init) = Self::build(branch, depth + 1, seen_sources, types)?;
+            for (row, weight) in init {
+                live_rows.take_row(weight)?;
+                consolidate_entry(&mut initial_rows, row, weight)?;
+            }
+            built_branches.push(node);
+        }
+        Ok((Self::UnionAll { branches: built_branches, live_rows }, initial_rows))
     }
 
     fn set_source_partner_scope(&mut self, source_id: usize, scope: &PartnerScope) -> Result<bool, Refusal> {
@@ -1431,52 +1558,53 @@ impl IntermediateNode {
         }
     }
 
+    fn apply_query(
+        node: &mut RelationNode,
+        dimension_names: &[String],
+        measure_names: &[String],
+        counted: bool,
+        extend: &BTreeMap<String, Value>,
+        live_rows: &mut HeldRows,
+        batch: &mut RelationBatch,
+    ) -> Result<BTreeMap<Shown<JoinedRow>, i64>, Refusal> {
+        let group_deltas = node.apply_strict(batch)?;
+        let mut row_deltas: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
+        let mut moved = RowsMoved::none();
+        for (group, weight) in group_deltas {
+            if weight == 0 { continue; }
+            let (row, mult) = project_intermediate_group(group, dimension_names, measure_names, counted, extend)?;
+            let effective = weight.checked_mul(mult).ok_or(Refusal::Overflow)?;
+            moved.add(effective)?;
+            consolidate_entry(&mut row_deltas, row, effective)?;
+        }
+        live_rows.take(moved)?;
+        Ok(row_deltas)
+    }
+
+    fn apply_union_all(
+        branches: &mut [IntermediateNode],
+        live_rows: &mut HeldRows,
+        batch: &mut RelationBatch,
+    ) -> Result<BTreeMap<Shown<JoinedRow>, i64>, Refusal> {
+        let mut combined: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
+        let mut moved = RowsMoved::none();
+        for branch in branches {
+            for (row, weight) in branch.apply(batch)? {
+                if weight == 0 { continue; }
+                moved.add(weight)?;
+                consolidate_entry(&mut combined, row, weight)?;
+            }
+        }
+        live_rows.take(moved)?;
+        Ok(combined)
+    }
+
     fn apply(&mut self, batch: &mut RelationBatch) -> Result<BTreeMap<Shown<JoinedRow>, i64>, Refusal> {
         match self {
-            Self::Query {
-                node,
-                dimension_names,
-                measure_names,
-                counted,
-                extend,
-                live_rows,
-            } => {
-                let group_deltas = node.apply_strict(batch)?;
-                let mut row_deltas: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
-                let mut moved = RowsMoved::none();
-                for (group, weight) in group_deltas {
-                    if weight == 0 {
-                        continue;
-                    }
-                    let (row, mult) = project_intermediate_group(
-                        group,
-                        dimension_names,
-                        measure_names,
-                        *counted,
-                        extend,
-                    )?;
-                    let effective = weight.checked_mul(mult).ok_or(Refusal::Overflow)?;
-                    moved.add(effective)?;
-                    consolidate_entry(&mut row_deltas, row, effective)?;
-                }
-                live_rows.take(moved)?;
-                Ok(row_deltas)
-            },
-            Self::UnionAll { branches, live_rows } => {
-                let mut combined: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
-                let mut moved = RowsMoved::none();
-                for branch in branches {
-                    for (row, weight) in branch.apply(batch)? {
-                        if weight == 0 {
-                            continue;
-                        }
-                        moved.add(weight)?;
-                        consolidate_entry(&mut combined, row, weight)?;
-                    }
-                }
-                live_rows.take(moved)?;
-                Ok(combined)
-            },
+            Self::Query { node, dimension_names, measure_names, counted, extend, live_rows } => {
+                Self::apply_query(node, dimension_names, measure_names, *counted, extend, live_rows, batch)
+            }
+            Self::UnionAll { branches, live_rows } => Self::apply_union_all(branches, live_rows, batch),
         }
     }
 }
@@ -1616,13 +1744,12 @@ impl MaintainedTree {
         let mut seen_sources = BTreeSet::new();
         let root = RelationNode::build(root_spec, 0, &mut seen_sources, types)?;
         let source_count = seen_sources.len();
-        if source_count == 0
-            || seen_sources.iter().enumerate().any(|(expected, &actual)| expected != actual)
-        {
+        let contiguous = seen_sources.iter().enumerate().all(|(expected, &actual)| expected == actual);
+        if !relational_step::tree_sources_contiguous(source_count, contiguous) {
             return Err(Refusal::InvalidPlan.into());
         }
         let tree = Self { root, source_count, max_bytes, poisoned: false };
-        if tree.checked_retained_bytes()? > max_bytes {
+        if !relational_step::memory_within_bound(tree.checked_retained_bytes()?, max_bytes) {
             return Err(Refusal::MemoryBound.into());
         }
         Ok(tree)
@@ -1696,22 +1823,24 @@ impl MaintainedTree {
     /// [`Refusal::Overflow`] until a later batch restores the answer. An overflow inside an intermediate, like every other
     /// refusal, poisons the tree and is [`BatchAnswer::Failed`].
     pub fn apply_batch(&mut self, batch: RelationBatch) -> BatchAnswer<Vec<(Group, i64)>> {
-        let answer = if self.poisoned {
-            BatchAnswer::Failed(Refusal::Poisoned)
-        } else {
-            self.apply_within_bounds(batch).unwrap_or_else(BatchAnswer::Failed)
+        let answer = match relational_step::apply_batch_gate(self.poisoned) {
+            relational_step::BatchGate::Poisoned => BatchAnswer::Failed(Refusal::Poisoned),
+            relational_step::BatchGate::Run => match self.apply_within_bounds(batch) {
+                Ok(answer) => answer,
+                Err(refusal) => BatchAnswer::Failed(refusal),
+            },
         };
-        self.poisoned = answer.is_failed();
+        self.poisoned = relational_step::next_poisoned(answer.is_failed());
         answer
     }
 
     fn apply_within_bounds(&mut self, mut batch: RelationBatch) -> Result<BatchAnswer<Vec<(Group, i64)>>, Refusal> {
-        if batch.relations.keys().any(|&src| src >= self.source_count) {
+        if !relational_step::batch_relations_in_range(batch.relations.keys().next_back().copied(), self.source_count) {
             return Err(Refusal::InvalidPlan);
         }
         let local = self.root.gather(&mut batch)?;
         let answer = self.root.relation.apply_batch(local);
-        if !answer.is_failed() && self.checked_retained_bytes()? > self.max_bytes {
+        if !answer.is_failed() && !relational_step::memory_within_bound(self.checked_retained_bytes()?, self.max_bytes) {
             return Err(Refusal::MemoryBound);
         }
         Ok(answer)

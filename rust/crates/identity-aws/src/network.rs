@@ -76,6 +76,53 @@ pub enum InstanceEndpoint {
     Ipv6,
 }
 
+fn value_or_default(value: &impl Fn(&str) -> Option<String>, name: &str, default: &str) -> String {
+    match value(name) {
+        Some(found) => found,
+        None => default.to_owned(),
+    }
+}
+
+fn decode_ecs_source(
+    value: &impl Fn(&str) -> Option<String>,
+    required: &impl Fn(&str) -> Result<String>,
+) -> Result<CredentialSource> {
+    if !crate::aws_step::ecs_source_admitted(value("AWS_CONTAINER_CREDENTIALS_FULL_URI").is_some()) {
+        return Err(credentials_error(
+            "ECS credentials use only AWS_CONTAINER_CREDENTIALS_RELATIVE_URI on the typed metadata target",
+        ));
+    }
+    Ok(CredentialSource::Container { relative_uri: required("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")? })
+}
+
+fn decode_credential_source(
+    selected: &str,
+    value: &impl Fn(&str) -> Option<String>,
+    required: &impl Fn(&str) -> Result<String>,
+) -> Result<CredentialSource> {
+    match selected {
+        "supplied" => Ok(CredentialSource::Supplied {
+            access_key_id: required("AWS_ACCESS_KEY_ID")?,
+            secret_access_key: required("AWS_SECRET_ACCESS_KEY")?,
+            session_token: value("AWS_SESSION_TOKEN"),
+        }),
+        "ecs" => decode_ecs_source(value, required),
+        "ec2-ipv4" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv4)),
+        "ec2-ipv6" => Ok(CredentialSource::Instance(InstanceEndpoint::Ipv6)),
+        "web-identity" => Ok(CredentialSource::WebIdentity {
+            role_arn: required("AWS_ROLE_ARN")?,
+            token_file: PathBuf::from(required("AWS_WEB_IDENTITY_TOKEN_FILE")?),
+            session_name: value_or_default(value, "AWS_ROLE_SESSION_NAME", "rtdb"),
+        }),
+        "profile" => Ok(CredentialSource::Profile {
+            name: value_or_default(value, "AWS_PROFILE", "default"),
+        }),
+        other => Err(credentials_error(format!(
+            "{CREDENTIALS} must be supplied, ecs, ec2-ipv4, ec2-ipv6, web-identity or profile, not {other:?}",
+        ))),
+    }
+}
+
 impl AwsSettings {
     /// Reads the AWS settings from the process root's environment snapshot.
     /// An absent selection is kept and refused by [`Aws::bind`]; an invalid one is refused here.
@@ -86,32 +133,7 @@ impl AwsSettings {
         });
         let source = match value(CREDENTIALS).as_deref() {
             None => None,
-            Some("supplied") => Some(CredentialSource::Supplied {
-                access_key_id: required("AWS_ACCESS_KEY_ID")?,
-                secret_access_key: required("AWS_SECRET_ACCESS_KEY")?,
-                session_token: value("AWS_SESSION_TOKEN"),
-            }),
-            Some("ecs") => {
-                if value("AWS_CONTAINER_CREDENTIALS_FULL_URI").is_some() {
-                    return Err(credentials_error(
-                        "ECS credentials use only AWS_CONTAINER_CREDENTIALS_RELATIVE_URI on the typed metadata target",
-                    ));
-                }
-                Some(CredentialSource::Container { relative_uri: required("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")? })
-            }
-            Some("ec2-ipv4") => Some(CredentialSource::Instance(InstanceEndpoint::Ipv4)),
-            Some("ec2-ipv6") => Some(CredentialSource::Instance(InstanceEndpoint::Ipv6)),
-            Some("web-identity") => Some(CredentialSource::WebIdentity {
-                role_arn: required("AWS_ROLE_ARN")?,
-                token_file: PathBuf::from(required("AWS_WEB_IDENTITY_TOKEN_FILE")?),
-                session_name: value("AWS_ROLE_SESSION_NAME").unwrap_or_else(|| "rtdb".to_owned()),
-            }),
-            Some("profile") => Some(CredentialSource::Profile {
-                name: value("AWS_PROFILE").unwrap_or_else(|| "default".to_owned()),
-            }),
-            Some(other) => return Err(credentials_error(format!(
-                "{CREDENTIALS} must be supplied, ecs, ec2-ipv4, ec2-ipv6, web-identity or profile, not {other:?}",
-            ))),
+            Some(selected) => Some(decode_credential_source(selected, &value, &required)?),
         };
         Ok(Self {
             region: value("AWS_REGION").or_else(|| value("AWS_DEFAULT_REGION")),
@@ -160,16 +182,26 @@ pub enum AwsService<'a> {
 }
 
 impl AwsService<'_> {
-    fn admits(&self, host: &str, region: &str) -> bool {
-        let under = |prefix: String| host.len() > prefix.len() && host.starts_with(&prefix);
+    fn label(&self) -> &'static str {
         match self {
-            Self::S3 { bucket } => under(format!("s3.{region}.")) || under(format!("{bucket}.s3.{region}.")),
-            Self::Kms => under(format!("kms.{region}.")),
-            Self::CloudWatch => under(format!("monitoring.{region}.")),
-            Self::AcmPca => under(format!("acm-pca.{region}.")),
-            Self::Ec2 => under(format!("ec2.{region}.")),
-            Self::DynamoDb => under(format!("dynamodb.{region}.")),
-            Self::Sts => under(format!("sts.{region}.")),
+            Self::S3 { .. } => "s3",
+            Self::Kms => "kms",
+            Self::CloudWatch => "monitoring",
+            Self::AcmPca => "acm-pca",
+            Self::Ec2 => "ec2",
+            Self::DynamoDb => "dynamodb",
+            Self::Sts => "sts",
+        }
+    }
+
+    fn admits(&self, host: &str, region: &str) -> bool {
+        let under = |prefix: String| {
+            crate::aws_step::host_under_prefix(host.len(), prefix.len(), host.starts_with(&prefix))
+        };
+        let primary = under(format!("{}.{region}.", self.label()));
+        match self {
+            Self::S3 { bucket } => primary || under(format!("{bucket}.s3.{region}.")),
+            _ => primary,
         }
     }
 }
@@ -280,19 +312,32 @@ struct Ceiling {
     origins: Vec<(String, String)>,
 }
 
+fn parse_https_origin(origin: &str) -> Result<(String, String)> {
+    let uri = origin.parse::<http::Uri>().map_err(|_| egress_error("Invalid AWS HTTPS origin"))?;
+    let host = uri.host();
+    let valid = crate::aws_step::https_origin_valid(
+        uri.scheme() == Some(&http::uri::Scheme::HTTPS),
+        host.is_some(),
+        matches!(uri.path(), "" | "/"),
+        uri.query().is_some(),
+        origin.contains(['@', '#']),
+    );
+    match (valid, host) {
+        (true, Some(host)) => Ok((origin.to_owned(), host.to_ascii_lowercase())),
+        _ => Err(egress_error("AWS HTTPS grants require exact origins without paths or queries")),
+    }
+}
+
 impl Ceiling {
     fn new(settings: &AwsSettings, network: Arc<dyn Network>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let pem = settings.anchors.as_deref()
             .ok_or_else(|| egress_error(format!("{HTTPS_CA_PEM} must name the AWS HTTPS trust anchors")))?;
         let anchors = TrustAnchors::from_pem(pem.as_bytes())?;
-        let origins = settings.origins.as_deref().unwrap_or_default().split_ascii_whitespace().map(|origin| {
-            let uri = origin.parse::<http::Uri>().map_err(|_| egress_error("Invalid AWS HTTPS origin"))?;
-            let host = uri.host().filter(|_| {
-                uri.scheme() == Some(&http::uri::Scheme::HTTPS) && matches!(uri.path(), "" | "/")
-                    && uri.query().is_none() && !origin.contains(['@', '#'])
-            }).ok_or_else(|| egress_error("AWS HTTPS grants require exact origins without paths or queries"))?;
-            Ok((origin.to_owned(), host.to_ascii_lowercase()))
-        }).collect::<Result<Vec<_>>>()?;
+        let raw_origins = match settings.origins.as_deref() {
+            Some(origins) => origins,
+            None => "",
+        };
+        let origins = raw_origins.split_ascii_whitespace().map(parse_https_origin).collect::<Result<Vec<_>>>()?;
         if origins.is_empty() {
             return Err(egress_error(format!("{HTTPS_ORIGINS} must name at least one pinned HTTPS origin")));
         }
@@ -341,9 +386,11 @@ enum MetadataExchange {
 
 impl MetadataCredentials {
     fn container(ceiling: &Ceiling, relative_uri: &str) -> Result<Self> {
-        let path = PathAndQuery::try_from(relative_uri).ok()
-            .filter(|path| path.path().starts_with('/') && !path.path().starts_with("//"))
-            .ok_or_else(|| credentials_error("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI must be an origin-form path"))?;
+        let path = PathAndQuery::try_from(relative_uri)
+            .map_err(|_| credentials_error("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI must be an origin-form path"))?;
+        if !crate::aws_step::container_uri_valid(path.path().starts_with('/'), path.path().starts_with("//")) {
+            return Err(credentials_error("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI must be an origin-form path"));
+        }
         let client = ceiling.metadata(MetadataService::Ecs)?;
         Ok(Self { client, exchange: MetadataExchange::Container(path) })
     }
@@ -367,32 +414,38 @@ impl MetadataCredentials {
         Ok(response.body.to_vec())
     }
 
-    async fn acquire(&self) -> Result<Credentials> {
-        let body = match &self.exchange {
-            MetadataExchange::Container(path) => self.send(path.clone(), Method::GET, HeaderMap::new()).await?,
-            MetadataExchange::Instance => {
-                let mut ttl = HeaderMap::new();
-                ttl.insert("x-aws-ec2-metadata-token-ttl-seconds", HeaderValue::from_static(IMDS_TOKEN_TTL_SECONDS));
-                let token = self.send(PathAndQuery::from_static("/latest/api/token"), Method::PUT, ttl).await?;
-                let mut session = HeaderMap::new();
-                session.insert("x-aws-ec2-metadata-token", HeaderValue::from_bytes(&token)
-                    .map_err(|_| credentials_error("IMDSv2 returned an invalid session token"))?);
-                let roles = PathAndQuery::from_static("/latest/meta-data/iam/security-credentials/");
-                let listing = self.send(roles, Method::GET, session.clone()).await?;
-                let role = std::str::from_utf8(&listing).ok()
-                    .and_then(|listing| listing.lines().map(str::trim).find(|line| !line.is_empty()))
-                    .filter(|role| role.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+=,.@_-".contains(&byte)))
-                    .ok_or_else(|| credentials_error("IMDSv2 names no valid instance-profile role"))?;
-                let path = PathAndQuery::try_from(format!("/latest/meta-data/iam/security-credentials/{role}"))
-                    .map_err(|_| credentials_error("IMDSv2 role path is invalid"))?;
-                self.send(path, Method::GET, session).await?
-            }
-        };
-        metadata_credentials(&body, match self.exchange {
-            MetadataExchange::Container(_) => "rtdb-ecs",
-            MetadataExchange::Instance => "rtdb-imds",
-        })
+    async fn acquire_imds(&self) -> Result<Vec<u8>> {
+        let mut ttl = HeaderMap::new();
+        ttl.insert("x-aws-ec2-metadata-token-ttl-seconds", HeaderValue::from_static(IMDS_TOKEN_TTL_SECONDS));
+        let token = self.send(PathAndQuery::from_static("/latest/api/token"), Method::PUT, ttl).await?;
+        let mut session = HeaderMap::new();
+        session.insert("x-aws-ec2-metadata-token", HeaderValue::from_bytes(&token)
+            .map_err(|_| credentials_error("IMDSv2 returned an invalid session token"))?);
+        let roles = PathAndQuery::from_static("/latest/meta-data/iam/security-credentials/");
+        let listing = self.send(roles, Method::GET, session.clone()).await?;
+        let role = parse_imds_role(&listing)?;
+        let path = PathAndQuery::try_from(format!("/latest/meta-data/iam/security-credentials/{role}"))
+            .map_err(|_| credentials_error("IMDSv2 role path is invalid"))?;
+        self.send(path, Method::GET, session).await
     }
+
+    async fn acquire(&self) -> Result<Credentials> {
+        let (body, provider) = match &self.exchange {
+            MetadataExchange::Container(path) => (self.send(path.clone(), Method::GET, HeaderMap::new()).await?, "rtdb-ecs"),
+            MetadataExchange::Instance => (self.acquire_imds().await?, "rtdb-imds"),
+        };
+        metadata_credentials(&body, provider)
+    }
+}
+
+fn parse_imds_role(listing: &[u8]) -> Result<&str> {
+    let text = std::str::from_utf8(listing)
+        .map_err(|_| credentials_error("IMDSv2 names no valid instance-profile role"))?;
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .filter(|role| role.bytes().all(crate::aws_step::imds_role_char_valid))
+        .ok_or_else(|| credentials_error("IMDSv2 names no valid instance-profile role"))
 }
 
 impl fmt::Debug for MetadataCredentials {
@@ -426,15 +479,22 @@ struct MetadataDocument {
 fn metadata_credentials(body: &[u8], provider: &'static str) -> Result<Credentials> {
     let document: MetadataDocument = serde_json::from_slice(body)
         .map_err(|error| credentials_error(format!("AWS credential metadata is not a credential document: {error}")))?;
-    if document.code.as_deref().is_some_and(|code| code != "Success") {
-        return Err(credentials_error("AWS credential metadata reported a failed credential"));
+    let code_ok = match document.code.as_deref() {
+        Some(code) => code == "Success",
+        None => true,
+    };
+    if !crate::aws_step::metadata_document_valid(
+        code_ok,
+        !document.access_key_id.is_empty(),
+        !document.secret_access_key.is_empty(),
+        !document.token.is_empty(),
+    ) {
+        return Err(credentials_error("AWS credential metadata reported a failed or incomplete credential"));
     }
-    if document.access_key_id.is_empty() || document.secret_access_key.is_empty() || document.token.is_empty() {
-        return Err(credentials_error("AWS credential metadata omitted credential material"));
-    }
-    let expiry = DateTime::from_str(&document.expiration, DateTimeFormat::DateTime).ok()
-        .and_then(|expiry| SystemTime::try_from(expiry).ok())
-        .ok_or_else(|| credentials_error("AWS credential metadata has no valid expiration"))?;
+    let parsed = DateTime::from_str(&document.expiration, DateTimeFormat::DateTime)
+        .map_err(|_| credentials_error("AWS credential metadata has no valid expiration"))?;
+    let expiry = SystemTime::try_from(parsed)
+        .map_err(|_| credentials_error("AWS credential metadata has no valid expiration"))?;
     Ok(Credentials::new(
         document.access_key_id, document.secret_access_key, Some(document.token), Some(expiry), provider,
     ))

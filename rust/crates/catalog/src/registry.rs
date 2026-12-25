@@ -11,7 +11,11 @@ use id_rule::Adoption;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id_rule;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod registry_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sketch_drop;
+
+use registry_step::{DefLacksStep, HoldPlacementAction, PlacementRecordGate, RecordedIdGate, RowDeltaOutcome};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableMeta {
@@ -35,10 +39,16 @@ pub struct SketchGeneration {
 }
 
 impl SketchGeneration {
-    fn changed(self) -> Self { Self { changes: self.changes + 1, cleared: self.cleared } }
-    fn cleared(self) -> Self { Self { changes: self.changes + 1, cleared: self.changes + 1 } }
+    fn changed(self) -> Self {
+        let next = registry_step::sketch_changed(self.changes, self.cleared);
+        Self { changes: next.changes, cleared: next.cleared }
+    }
+    fn cleared(self) -> Self {
+        let next = registry_step::sketch_cleared(self.changes);
+        Self { changes: next.changes, cleared: next.cleared }
+    }
     /// Whether the sketches were cleared since `before`: every sketch held now was taken after that clear.
-    pub fn cleared_since(self, before: Self) -> bool { self.cleared > before.changes }
+    pub fn cleared_since(self, before: Self) -> bool { registry_step::sketch_cleared_since(self.cleared, before.changes) }
 }
 
 /// Where a table's column sketches were last dropped for erases another database of its lineage issued: the position
@@ -63,7 +73,11 @@ impl TableMeta {
     }
 
     pub fn fold(&self, delta: &Self) -> Result<Self> {
-        if delta.row_count < 0 { return Err(invalid("Negative block row delta")); }
+        let row_count = match registry_step::fold_row_delta(self.row_count, delta.row_count) {
+            RowDeltaOutcome::NegativeDelta => return Err(invalid("Negative block row delta")),
+            RowDeltaOutcome::Overflow => return Err(invalid("Table row count overflow")),
+            RowDeltaOutcome::Total(total) => total,
+        };
         let mut hlls = self.hlls.clone();
         for (name, bytes) in &delta.hlls {
             hlls.insert(name.clone(), match hlls.get(name) {
@@ -73,8 +87,7 @@ impl TableMeta {
         let mut declared_columns = self.declared_columns.clone();
         add_declarations(&mut declared_columns, &delta.declared_columns);
         Ok(Self { column_types: merge_column_types(&self.column_types, &delta.column_types), declared_columns,
-            row_count: self.row_count.checked_add(delta.row_count).ok_or_else(|| invalid("Table row count overflow"))?, hlls,
-            sketches_dropped: self.sketches_dropped, sketched: self.sketched })
+            row_count, hlls, sketches_dropped: self.sketches_dropped, sketched: self.sketched })
     }
     pub fn contributed_type(&self, name: &str) -> LogicalType {
         self.column_types.get(name).cloned().unwrap_or_else(|| absent_type(&self.column_types))
@@ -222,7 +235,7 @@ impl TableCatalog {
         self.takes(format_args!("Table {table}"), mine, entry.oid, true, |held| matches!(held, IdHolder::Table(held) if held == table))
     }
     fn schema_takes(&self, schema: &str, oid: u32) -> Result<bool> {
-        if built_in_schema(schema).is_some() || oid < FIRST_TABLE_OID {
+        if !registry_step::schema_id_allowed(built_in_schema(schema).is_some(), oid, FIRST_TABLE_OID) {
             return Err(invalid(format!("Schema {schema} would take or replace the id of a built-in schema")));
         }
         let mine = self.schemas.get(schema).copied();
@@ -256,9 +269,11 @@ impl TableCatalog {
     pub fn with_recorded_schemas(mut self, schemas: impl IntoIterator<Item = (String, u32)>) -> Result<Self> {
         let next = self.next_oid()?;
         for (schema, oid) in schemas {
-            if oid >= next { return Err(invalid("A schema id is not below the oid allocator's high-water mark")); }
-            if self.schemas.contains_key(&schema) { return Err(invalid("A schema page records one schema twice")); }
-            self.hold_schema(&schema, oid)?;
+            match registry_step::recorded_id_gate(oid, next, self.schemas.contains_key(&schema)) {
+                RecordedIdGate::NotBelowHighWater => return Err(invalid("A schema id is not below the oid allocator's high-water mark")),
+                RecordedIdGate::Duplicate => return Err(invalid("A schema page records one schema twice")),
+                RecordedIdGate::Accept => self.hold_schema(&schema, oid)?,
+            }
         }
         if let Some(table) = self.entries.keys().find(|table| self.schema_oid(&table.schema).is_none()) {
             return Err(invalid(format!("A schema page gives no id to the schema of table {table}")));
@@ -268,9 +283,14 @@ impl TableCatalog {
     /// This registry holding the placement classes a schema page recorded, by table oid.
     pub fn with_recorded_placements(mut self, placements: impl IntoIterator<Item = (u32, PlacementClass)>) -> Result<Self> {
         for (oid, class) in placements {
-            let table = self.table_of(oid).cloned().ok_or_else(|| invalid(format!("A placement names table oid {oid}, which the registry does not hold")))?;
-            if class.is_home() { return Err(invalid("A schema page records a home placement")); }
-            if self.placements.insert(table, class).is_some() { return Err(invalid("A schema page places one table twice")); }
+            let table = self.table_of(oid).cloned();
+            let already = table.as_ref().is_some_and(|t| self.placements.contains_key(t));
+            match registry_step::recorded_placement_gate(table.is_some(), class.is_home(), already) {
+                PlacementRecordGate::UnknownTable => return Err(invalid(format!("A placement names table oid {oid}, which the registry does not hold"))),
+                PlacementRecordGate::HomeRecorded => return Err(invalid("A schema page records a home placement")),
+                PlacementRecordGate::Duplicate => return Err(invalid("A schema page places one table twice")),
+                PlacementRecordGate::Accept => { if let Some(table) = table { self.placements.insert(table, class); } }
+            }
         }
         Ok(self)
     }
@@ -294,12 +314,15 @@ impl TableCatalog {
 
     /// Records `table`'s placement class in place. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table already holds another class.
     pub fn hold_placement(&mut self, table: &TableRef, class: &PlacementClass) -> Result<()> {
-        if class.is_home() || self.placements.get(table) == Some(class) { return Ok(()); }
-        if self.placements.contains_key(table) {
-            return Err(Anomaly::from_code(crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class")));
+        match registry_step::hold_placement_action(
+            class.is_home(), self.placements.get(table) == Some(class), self.placements.contains_key(table),
+        ) {
+            HoldPlacementAction::Noop => Ok(()),
+            HoldPlacementAction::ImmutableConflict => Err(Anomaly::from_code(
+                crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class"),
+            )),
+            HoldPlacementAction::Insert => { self.placements.insert(table.clone(), class.clone()); Ok(()) }
         }
-        self.placements.insert(table.clone(), class.clone());
-        Ok(())
     }
 
     /// This registry with `table` placed by `class`. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
@@ -361,9 +384,11 @@ impl TableCatalog {
     /// This registry holding the definitions a schema page recorded.
     pub fn with_definitions(mut self, definitions: impl IntoIterator<Item = (DefinitionKey, HeldDefinition)>) -> Result<Self> {
         for (key, held) in definitions {
-            if held.ordinal >= self.next_oid()? { return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")); }
-            if self.definitions.contains_key(&key) { return Err(invalid("A definition is recorded twice")); }
-            self.hold_definition(key, held)?;
+            match registry_step::recorded_id_gate(held.ordinal, self.next_oid()?, self.definitions.contains_key(&key)) {
+                RecordedIdGate::NotBelowHighWater => return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")),
+                RecordedIdGate::Duplicate => return Err(invalid("A definition is recorded twice")),
+                RecordedIdGate::Accept => self.hold_definition(key, held)?,
+            }
         }
         Ok(self)
     }
@@ -394,22 +419,28 @@ impl TableCatalog {
     pub fn with_definition_events<'a>(&self, events: impl IntoIterator<Item = &'a DefinitionEvent>) -> Result<Self> {
         let mut next = self.clone();
         for event in events {
-            let (scope, row, at, onward, put) = match event {
-                DefinitionEvent::Put { key, row, at, onward } => (&key.scope, row, *at, *onward, Some(key)),
-                DefinitionEvent::End { scope, row, at, onward } => (scope, row, *at, *onward, None),
-            };
-            if onward {
-                for (key, held) in next.definitions.iter_mut() {
-                    if key.scope == *scope && held.row == *row && held.ended.is_none() && put != Some(key) { held.ended = Some(at); }
-                }
-            }
-            if let Some(key) = put && !next.definitions.contains_key(key) {
-                let ordinal = next.next_oid()?;
-                next.next_oid = oid_after(ordinal)?;
-                next.hold_definition(key.clone(), HeldDefinition { ordinal, row: row.clone(), ended: None })?;
-            }
+            next.apply_definition_event(event)?;
         }
         Ok(next)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn apply_definition_event(&mut self, event: &DefinitionEvent) -> Result<()> {
+        let (scope, row, at, onward, put) = match event {
+            DefinitionEvent::Put { key, row, at, onward } => (&key.scope, row, *at, *onward, Some(key)),
+            DefinitionEvent::End { scope, row, at, onward } => (scope, row, *at, *onward, None),
+        };
+        for (key, held) in self.definitions.iter_mut() {
+            if registry_step::definition_end_applies(onward, key.scope == *scope, held.row == *row, held.ended.is_some(), put == Some(key)) {
+                held.ended = Some(at);
+            }
+        }
+        if let Some(key) = put && !self.definitions.contains_key(key) {
+            let ordinal = self.next_oid()?;
+            self.next_oid = oid_after(ordinal)?;
+            self.hold_definition(key.clone(), HeldDefinition { ordinal, row: row.clone(), ended: None })?;
+        }
+        Ok(())
     }
 
     /// This registry without the definition versions ended strictly before `floor`, the history floor, or `None` where it
@@ -451,25 +482,34 @@ impl TableCatalog {
     /// What `allocated` gave that this registry lacks. Refuses an id that another holds here, an older oid of a table, a
     /// second id of a schema or a definition, and a definition that another row put.
     fn lacks_of<'a>(&self, allocated: &'a TableCatalog) -> Result<Allocated<'a>> {
-        let mut lacks = Allocated { next_oid: (allocated.next_oid > self.next_oid).then_some(allocated.next_oid), ..Allocated::default() };
+        let mut lacks = Allocated { next_oid: registry_step::next_oid_advance(self.next_oid, allocated.next_oid), ..Allocated::default() };
         for entry in allocated.entries.values() {
             if self.table_takes(entry)? { lacks.entries.push(entry); }
         }
         for (schema, oid) in &allocated.schemas {
             if self.schema_takes(schema, *oid)? { lacks.schemas.push((schema.as_str(), *oid)); }
         }
-        for (key, held) in &allocated.definitions {
-            if self.definition_takes(key, held.ordinal)? {
-                lacks.definitions.push((key, held));
-                continue;
-            }
-            let Some(mine) = self.definitions.get(key) else { continue };
-            if mine.row != held.row { return Err(invalid("A definition version would be put by a second row")); }
-            // `allocated` may predate an end this registry folded, so an end either holds stays.
-            if let (None, Some(ended)) = (mine.ended, held.ended) { lacks.ended.push((key, ended)); }
-        }
-        lacks.placements.extend(allocated.placements.iter().filter(|(table, class)| !class.is_home() && self.placements.get(*table) != Some(*class)));
+        self.collect_lacked_definitions(allocated, &mut lacks)?;
+        lacks.placements.extend(allocated.placements.iter()
+            .filter(|(table, class)| registry_step::placement_lacks(class.is_home(), self.placements.get(*table) == Some(*class))));
         Ok(lacks)
+    }
+
+    fn collect_lacked_definitions<'a>(&self, allocated: &'a TableCatalog, lacks: &mut Allocated<'a>) -> Result<()> {
+        for (key, held) in &allocated.definitions {
+            let takes = self.definition_takes(key, held.ordinal)?;
+            let mine = self.definitions.get(key);
+            match registry_step::definition_lacks_step(
+                takes, mine.is_some(), mine.is_some_and(|m| m.row == held.row),
+                mine.is_some_and(|m| m.ended.is_some()), held.ended.is_some(),
+            ) {
+                DefLacksStep::TakeDefinition => lacks.definitions.push((key, held)),
+                DefLacksStep::RowConflict => return Err(invalid("A definition version would be put by a second row")),
+                DefLacksStep::RecordEnd => { if let Some(ended) = held.ended { lacks.ended.push((key, ended)); } }
+                DefLacksStep::Skip => {}
+            }
+        }
+        Ok(())
     }
 
     fn taking(&self, lacks: Allocated<'_>) -> Result<Self> {
@@ -497,7 +537,7 @@ impl TableCatalog {
     /// or `None` where neither changes it.
     pub fn adopt_allocations_and_indexes_if_changed(&self, allocated: &TableCatalog) -> Result<Option<Self>> {
         let lacks = self.lacks_of(allocated)?;
-        if lacks.is_empty() && self.index_declarations == allocated.index_declarations { return Ok(None); }
+        if !registry_step::allocations_changed(lacks.is_empty(), self.index_declarations == allocated.index_declarations) { return Ok(None); }
         Ok(Some(self.taking(lacks)?.with_index_declarations_at_staged_cut(allocated)))
     }
 
@@ -603,10 +643,15 @@ impl TableCatalog {
         &'a self, t_e: rtdb_value::timestamp::Timestamp, undone: Option<rtdb_value::coord::Version>, earlier: impl Fn(&TableRef) -> bool + 'a,
     ) -> impl Iterator<Item = &'a TableEntry> + 'a {
         self.entries.values().filter(move |entry| self.tables.get(&entry.table).is_some_and(|meta| {
-            let carries = meta.column_types.contains_key(UNITS);
-            if untyped_may_write(&entry.table) { return carries && meta.sketches_predate(t_e); }
-            !survives_restore(&entry.table) && (carries || is_units(&entry.table))
-                && (meta.sketches_hold_undone(undone) || meta.sketches_predate(t_e) && earlier(&entry.table))
+            registry_step::unnamed_sketch_needs_drop(
+                untyped_may_write(&entry.table),
+                meta.column_types.contains_key(UNITS),
+                is_units(&entry.table),
+                survives_restore(&entry.table),
+                meta.sketches_predate(t_e),
+                meta.sketches_hold_undone(undone),
+                earlier(&entry.table),
+            )
         }))
     }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores

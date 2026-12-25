@@ -116,7 +116,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "if !books.hold(level, excess, bytes) { return Err(books.lent(level, bytes)); }",
+          "find": "if !books.hold(level, excess, bytes) { return Err(Denied::Lent { level, bytes }); }",
           "replace": "let _ = books.hold(level, excess, bytes);"
         }
       ],
@@ -155,7 +155,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            shrink(level, payer, books, &mut paid, before);\n",
+          "find": "            shrink(level, payer, books, &mut paid, after, before);\n",
           "replace": ""
         }
       ],
@@ -223,8 +223,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "if shown < paid.bytes() {",
-          "replace": "if shown != paid.bytes() {"
+          "find": "if shown < paid_bytes {",
+          "replace": "if shown != paid_bytes {"
         }
       ],
       "expect": [
@@ -240,8 +240,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "books.work_for(level, bytes);",
-          "replace": "books.work_for(level, 0);"
+          "find": "let others: Ghost<int> = verus_exec_expr!(Ghost(books.sheet().held[level.depth as int] - bytes));",
+          "replace": "let others: Ghost<int> = verus_exec_expr!(Ghost(books.sheet().held[level.depth as int]));"
         }
       ],
       "expect": [
@@ -331,7 +331,7 @@
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
           "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }",
-          "replace": "            let out: Result<(), R> = Ok(());\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
+          "replace": "            let out: Result<(), Denied<'a, C, T, E, L>> = Ok(());\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
         }
       ],
       "expect": [
@@ -364,7 +364,7 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "{ shrink(level, &**payer, books, &mut paid, shown); }",
+          "find": "{ shrink(level, &**payer, books, &mut paid, paid_bytes, shown); }",
           "replace": "{ books.set_lease(level, &mut paid, shown); }"
         }
       ],

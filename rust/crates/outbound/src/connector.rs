@@ -50,7 +50,10 @@ impl External {
         security: &TransportSecurity,
         connect_timeout: NonZeroTimeout,
     ) -> Result<NetStream> {
-        if matches!(security, TransportSecurity::Plaintext) && !self.policy.allow_plaintext {
+        if !crate::outbound_step::plaintext_connection_admitted(
+            matches!(security, TransportSecurity::Plaintext),
+            self.policy.allow_plaintext,
+        ) {
             return Err(crate::egress::egress_denied("Plaintext outbound connection is forbidden"));
         }
         let stream = self.connect_tcp(destination, connect_timeout).await?;
@@ -74,26 +77,29 @@ impl External {
     }
 }
 
-pub(crate) async fn dial_resolved(
-    network: &dyn Network,
-    destination: &Destination,
-    timeout: NonZeroTimeout,
+fn validate_resolved_addresses(
+    addresses: &[rtdb_net::NetAddress],
+    expected_port: u16,
     check: impl Fn(std::net::SocketAddr) -> Result<()>,
-) -> Result<NetStream> {
-    let authority = destination.authority();
-    let within = timeout.as_duration();
-    let clock = network.monotonic();
-    let deadline = clock.now().saturating_add(within);
-    let addresses = network.resolve(destination.host(), destination.port(), within).await
-        .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
-    for address in &addresses {
+) -> Result<()> {
+    for address in addresses {
         if let Some(socket) = address.as_tcp() {
-            if socket.port() != destination.port() {
+            if !crate::outbound_step::resolved_port_matches(socket.port(), expected_port) {
                 return Err(crate::egress::egress_denied("Resolved address changed the admitted port"));
             }
             check(socket)?;
         }
     }
+    Ok(())
+}
+
+async fn dial_addresses(
+    network: &dyn Network,
+    addresses: Vec<rtdb_net::NetAddress>,
+    deadline: logkeeper_contract::effects::Tick,
+    authority: &str,
+) -> Result<NetStream> {
+    let clock = network.monotonic();
     let mut last_error = transport_error(format!("No reachable address for {authority}"));
     for address in addresses {
         let remaining = deadline - clock.now();
@@ -106,6 +112,21 @@ pub(crate) async fn dial_resolved(
         }
     }
     Err(last_error)
+}
+
+pub(crate) async fn dial_resolved(
+    network: &dyn Network,
+    destination: &Destination,
+    timeout: NonZeroTimeout,
+    check: impl Fn(std::net::SocketAddr) -> Result<()>,
+) -> Result<NetStream> {
+    let authority = destination.authority();
+    let within = timeout.as_duration();
+    let deadline = network.monotonic().now().saturating_add(within);
+    let addresses = network.resolve(destination.host(), destination.port(), within).await
+        .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
+    validate_resolved_addresses(&addresses, destination.port(), check)?;
+    dial_addresses(network, addresses, deadline, &authority).await
 }
 
 pub(crate) async fn secure(

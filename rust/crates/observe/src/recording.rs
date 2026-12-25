@@ -48,7 +48,7 @@ struct Shared {
 
 impl Shared {
     fn next_id(&self) -> u64 {
-        self.sequence.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1)
+        crate::observe_step::next_nonzero_sequence(self.sequence.fetch_add(1, Ordering::Relaxed))
     }
 }
 
@@ -66,7 +66,7 @@ pub struct SpanReceiver {
 }
 
 pub fn trace_recording(capacity: usize, query: bool, transaction: bool) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
-    if capacity == 0 {
+    if !crate::observe_step::trace_capacity_valid(capacity) {
         return Err(Anomaly::from_code(crate::errors::CAPACITY, "Trace capacity must be positive"));
     }
     let shared = Arc::new(Shared {
@@ -145,7 +145,7 @@ impl TraceSpan for OpenSpan {
         let value = match value {
             TraceValue::Text(value) => value.to_owned(),
             TraceValue::Integer(value) => value.to_string(),
-            TraceValue::Unsigned(value) => value.min(i64::MAX as u64).to_string(),
+            TraceValue::Unsigned(value) => crate::observe_step::unsigned_attr_clamped(value).to_string(),
             TraceValue::Boolean(value) => value.to_string(),
         };
         match self.span.attributes.iter_mut().find(|(existing, _)| existing == name) {
@@ -165,7 +165,7 @@ impl Drop for OpenSpan {
         };
         let waker = {
             let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if queue.closed || queue.spans.len() == self.shared.capacity {
+            if !crate::observe_step::span_queue_accepts(queue.closed, queue.spans.len(), self.shared.capacity) {
                 return;
             }
             queue.spans.push_back(span);

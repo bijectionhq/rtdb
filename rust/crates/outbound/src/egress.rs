@@ -31,7 +31,7 @@ impl HostRule {
             Self::Suffix(suffix) => {
                 let norm = suffix.to_ascii_lowercase();
                 let dot_suffix = if norm.starts_with('.') { norm } else { format!(".{norm}") };
-                lower.ends_with(&dot_suffix) && lower.len() > dot_suffix.len()
+                crate::outbound_step::suffix_rule_matches(lower.len(), dot_suffix.len(), lower.ends_with(&dot_suffix))
             }
             Self::Any => true,
         }
@@ -104,28 +104,40 @@ impl EgressPolicy {
     }
 
     pub(crate) fn check_destination(&self, destination: &Destination) -> Result<()> {
-        if destination.scheme == DestinationScheme::Http && !self.allow_plaintext {
+        if !crate::outbound_step::plaintext_connection_admitted(
+            destination.scheme == DestinationScheme::Http,
+            self.allow_plaintext,
+        ) {
             return Err(egress_denied("Plaintext outbound HTTP is forbidden"));
         }
         self.check_host_and_port(destination.host(), destination.port())
     }
 
     fn check_host_and_port(&self, host: &str, port: u16) -> Result<()> {
-        if host.is_empty() || port == 0 {
-            return Err(egress_denied("Outbound destination requires non-empty host and non-zero port"));
-        }
-        if !self.allowed_hosts.iter().any(|rule| rule.matches(host)) {
-            return Err(egress_denied(format!(
-                "Outbound host {host:?} is not permitted by egress policy"
-            )));
-        }
-        if !self.allowed_ports.is_empty() && !self.allowed_ports.contains(&port) {
-            return Err(egress_denied(format!(
-                "Outbound port {port} is not permitted by egress policy"
-            )));
-        }
-        if is_metadata_host(host) {
-            return Err(egress_denied("Instance metadata requires an infrastructure metadata grant"));
+        use crate::outbound_step::{HostPortVerdict, host_port_policy_check};
+        let host_matched = self.allowed_hosts.iter().any(|rule| rule.matches(host));
+        let port_matched = self.allowed_ports.contains(&port);
+        match host_port_policy_check(
+            !host.is_empty(),
+            port,
+            host_matched,
+            self.allowed_ports.is_empty(),
+            port_matched,
+            is_metadata_host(host),
+        ) {
+            HostPortVerdict::MissingHostOrPort => {
+                return Err(egress_denied("Outbound destination requires non-empty host and non-zero port"));
+            }
+            HostPortVerdict::HostDenied => {
+                return Err(egress_denied(format!("Outbound host {host:?} is not permitted by egress policy")));
+            }
+            HostPortVerdict::PortDenied => {
+                return Err(egress_denied(format!("Outbound port {port} is not permitted by egress policy")));
+            }
+            HostPortVerdict::MetadataDenied => {
+                return Err(egress_denied("Instance metadata requires an infrastructure metadata grant"));
+            }
+            HostPortVerdict::Admit => {}
         }
         if let Ok(ip) = host.parse::<IpAddr>() {
             self.check_ip(ip)?;
@@ -134,23 +146,31 @@ impl EgressPolicy {
     }
 
     fn check_ip(&self, ip: IpAddr) -> Result<()> {
+        use crate::outbound_step::{IpVerdict, ip_policy_check};
         let ip = ip.to_canonical();
-        if is_reserved_ip(ip) || matches!(ip, IpAddr::V4(ip) if is_cgnat(ip)) {
-            return Err(egress_denied(format!(
+        let cgnat = match ip {
+            IpAddr::V4(v4) => is_cgnat(v4),
+            IpAddr::V6(_) => false,
+        };
+        match ip_policy_check(
+            is_reserved_ip(ip),
+            cgnat,
+            ip.is_loopback(),
+            self.allow_loopback,
+            is_private_ip(ip),
+            self.allow_private,
+        ) {
+            IpVerdict::BlockedReserved => Err(egress_denied(format!(
                 "Outbound address {ip} is in a blocked link-local, multicast, or unspecified range"
-            )));
-        }
-        if ip.is_loopback() && !self.allow_loopback {
-            return Err(egress_denied(format!(
+            ))),
+            IpVerdict::BlockedLoopback => Err(egress_denied(format!(
                 "Loopback address {ip} is forbidden by egress policy"
-            )));
-        }
-        if is_private_ip(ip) && !self.allow_private {
-            return Err(egress_denied(format!(
+            ))),
+            IpVerdict::BlockedPrivate => Err(egress_denied(format!(
                 "Private address {ip} is forbidden by egress policy"
-            )));
+            ))),
+            IpVerdict::Admit => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -180,18 +200,18 @@ fn is_private_ip(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return mapped.is_private();
             }
-            (v6.segments()[0] & 0xfe00) == 0xfc00
+            crate::outbound_step::is_ipv6_unique_local(v6.segments()[0])
         }
     }
 }
 
 fn is_cgnat(v4: Ipv4Addr) -> bool {
     let octets = v4.octets();
-    octets[0] == 100 && (octets[1] & 0xc0) == 64
+    crate::outbound_step::is_ipv4_cgnat(octets[0], octets[1])
 }
 
 fn is_v6_link_local(v6: Ipv6Addr) -> bool {
-    (v6.segments()[0] & 0xffc0) == 0xfe80
+    crate::outbound_step::is_ipv6_link_local(v6.segments()[0])
 }
 
 pub(crate) fn egress_denied(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -216,7 +236,7 @@ impl Destination {
             "http" => DestinationScheme::Http,
             _ => return Err(egress_denied("Unsupported outbound URL scheme")),
         };
-        if !url.username().is_empty() || url.password().is_some() {
+        if !crate::outbound_step::url_credentials_absent(url.username().is_empty(), url.password().is_some()) {
             return Err(egress_denied("Outbound URL must not embed credentials in userinfo"));
         }
         let host = url.host_str().ok_or_else(|| egress_denied("Outbound URL is missing host"))?
@@ -235,11 +255,10 @@ impl Destination {
     }
 
     pub(crate) fn http_authority(&self) -> String {
-        match (self.scheme, self.port) {
-            (DestinationScheme::Http, 80) | (DestinationScheme::Https, 443) => {
-                if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() }
-            }
-            _ => self.authority(),
+        if crate::outbound_step::is_default_http_port(self.scheme == DestinationScheme::Https, self.port) {
+            if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() }
+        } else {
+            self.authority()
         }
     }
 

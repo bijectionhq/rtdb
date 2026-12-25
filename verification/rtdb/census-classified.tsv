@@ -501,8 +501,170 @@ rust/crates/catalog/src/io/input.rs	read_page	shell	reserves the bound of the pa
 rust/crates/catalog/src/pressure.rs	throttled	shell	throttled of the inner state decides; open callees: throttled (catalog/src/erasure_behind.rs)
 rust/crates/catalog/src/publication.rs	prepare	shell	planned_under decides; open callees: planned_under (catalog/src/publish_record.rs)
 rust/crates/catalog/src/publication.rs	witnessing_erase	shell	witnessing_erase of the record decides; open callees: witnessing_erase (catalog/src/publish_record.rs)
+rust/crates/catalog/src/publish_record.rs	absorbing	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	absorbs_erase_rewrite	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	accounts	shell	publish_record_step::expected_source_count decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	added_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	auxiliary_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	certify_pruning	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_asked	shell	publish_record_step::cold_asked_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_backfills_and_summary	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_cold_planned_mark	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_derived_publication	shell	publish_record_step::derived_publication_gate decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_derived_uniqueness	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_entry	shell	publish_record_step::cold_entry_eligible decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_ledgers	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_no_other_changes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_objects_and_sections	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_outcome	shell	publish_record_step::backfill_outcome_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_planned	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_retirement_conflicts	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_retirement_shape	shell	publish_record_step::cold_replacement_shape_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_rewrite_bounds	shell	publish_record_step::rewrite_bounds_gate decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_seal	shell	publish_record_step::seal_shape_verdict decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_section_fresh	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_successor_post	shell	publish_record_step::cold_successor_fresh decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	check_unit_set	shell	publish_record_step::unit_set_cardinality_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	checked_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_compartment	shell	publish_record_step::cold_compartment_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_entry_ceiling	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_entry_system_bounds	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_erase_settlement_of	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_replacement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_sections_of	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_successor	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_successor_missing_planned	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	cold_successor_of	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode_change	shell	publish_record_step::cold_erase_advance_valid, publish_record_step::cold_successor_mode decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode_cold_change	shell	publish_record_step::cold_budget_valid, publish_record_step::cold_change_mode decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode_descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode_section_run	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	decode_sections	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	derivation_missing_planned	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	derived_publication	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	derived_retirement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	descriptor_digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	encode	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	erase_settlement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	file_identity	shell	publish_record_step::file_class_of decides; thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
+rust/crates/catalog/src/publish_record.rs	fixture	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	flush	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	from	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	has_data_fields	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	has_data_fields_ignoring_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	held_rows	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	index_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	index_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	installed_manifest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	invalid_descriptor	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	invalid_publication	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	is_derived	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	ledger_mark	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	matches	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	matches_object	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	matches_section	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	missing	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	object_name	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	object_names	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	offload	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	outcome_kind	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	page_count	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	physical_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	physical_keys	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	planned_at	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	planned_before	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	planned_under	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	publication_object_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	record_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	recorded	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	recorded_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	recorded_rows	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	records_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	rewrite	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	rewritten	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	row	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	same_section	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	seal	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	sealed_under	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	section_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	settle	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	successor_object	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	try_from	shell	publish_record_step::pruning_horizon_valid, publish_record_step::tail_bounds_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	try_from_wire	shell	publish_record_step::derivation_shape_valid decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	with_iid_prefixes	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	witnessing_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	yields_to	shell	publish_record_step::backfill_yields decides; thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/registry.rs	adopt_allocations_and_indexes_if_changed	shell	registry_step::allocations_changed decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	apply_definition_event	shell	registry_step::definition_end_applies decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	built_in_schema	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	collect_lacked_definitions	shell	registry_step::definition_lacks_step decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	contributed_type	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	definition_of	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	definition_ordinal	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	definition_takes	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	entries	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	entry	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	fold	shell	registry_step::fold_row_delta decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	for_filtered_fork	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	from_schema	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	hold_definition	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	hold_entry	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	hold_placement	shell	registry_step::hold_placement_action decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	hold_schema	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	ids_exhausted	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	index_declaration	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	index_declarations	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	invalid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	is_empty	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	lacks_of	shell	registry_step::next_oid_advance, registry_step::placement_lacks decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	metadata	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	next_oid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	oid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	oid_after	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	placement	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	placements_by_oid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	require_entry	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	schema_oid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	schema_takes	shell	registry_step::schema_id_allowed decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	set_hlls	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	sketch_drops	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	table_index_declarations	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	table_of	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	table_takes	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	takes	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	taking	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	unnamed_sketches	shell	registry_step::unnamed_sketch_needs_drop decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_allocations_of	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_declarations	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_definition_events	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_definitions	shell	registry_step::recorded_id_gate decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_entries_for	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_fork_row_count	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_index_declaration	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_index_declarations_at_staged_cut	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_next_oid	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
 rust/crates/catalog/src/registry.rs	with_placement	shell	hold_placement decides; open callees: hold_placement (this file)
+rust/crates/catalog/src/registry.rs	with_recorded_index_declarations	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_recorded_placements	shell	registry_step::recorded_placement_gate decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_recorded_schemas	shell	registry_step::recorded_id_gate decides; thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_renewed_oids	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_seeded_table	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_sketches_changed	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_sketches_dropped	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_sketches_joined	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_statistics_of	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	with_system_tables	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	without_definitions_ended_before	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	without_index_declaration	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
+rust/crates/catalog/src/registry.rs	without_sketches	shell	thin table catalog registry shell delegating id/placement/sketch decisions to registry_step
 rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
 rust/crates/cell-due/src/due_queue.rs	advance	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell-due/src/due_queue.rs	after	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
@@ -651,6 +813,111 @@ rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm	shell	names the timer a
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_timer	shell	names the due through row_due and arms it; open callees: arm_database_dues (cell-due/src/database_dues.rs)
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	list	shell	reads the two lists of the database; open callees: listed_row_deadlines (cell-due/src/due_queue.rs), listed_of (cell-due/src/fired_dues.rs)
 rust/crates/cell-due/src/fired_dues.rs	entry	shell	one tagged read; decode_envelope decides what the bytes hold
+rust/crates/cell-membership/src/membership.rs	SummaryCoverage	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_advertised	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_control	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_data_peer	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_member	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_published_peer	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	admits_reader	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	advanced	shell	membership_step::delta_follows decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	applied	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	authenticates	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	background_owner	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	bound	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	build_cache_zones	shell	membership_step::cache_entry_newer, membership_step::cache_peer_eligible decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	build_census_request	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	by_node	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	by_writer_key	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	cache_peers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	cache_route	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	certificate	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	certified_control	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	changes	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	changes_to	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	check_observed_peers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	check_probe_live	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	checkpointed	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	clockwise	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	clockwise_from	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	control_lease	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	coverage	shell	membership_step::coverage_complete decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	default	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	discover	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	drop	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	empty	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	exact_writer_standing	shell	membership_step::exact_negative, membership_step::subject_in_scope decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	first_live	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	first_live_from	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	fold_pending_deltas	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	follow	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	followers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	get	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	gossip_targets	shell	membership_step::gossip_parent_slot decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	gossip_with	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	handoff_successor	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	handoff_successors	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	held_entry_admits	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	home_writer_of	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	install_fixture	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	interval	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	is_incomplete	shell	membership_step::pool_view_incomplete decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	iter	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	join_records	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	judge_probe_settlement	shell	membership_step::dispatch_settlement_outcome decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	live_at	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	live_dispatch_peers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	live_follower_count	shell	membership_step::follower_live decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	live_nodes	shell	membership_step::member_record_live decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	load	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	lookup_members	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	names	shell	membership_step::covers decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	needs_bootstrap	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	new	shell	membership_step::summary_log_consistent decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	node_uuid	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	observed	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	of	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	partition_roles	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	place	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	pool	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	pool_views	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	pools	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	publish	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	publish_summary	shell	membership_step::compaction_plan, membership_step::next_refresh_deadline decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	published	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	published_writer_peer	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	push	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	raise_floor	shell	membership_step::log_floor_drop decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	rank	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	ranked_writer_peers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	ranks_first	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	receipt_probe_window	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	recorded	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	recovery_owner_present	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	refresh_and_maybe_publish	shell	membership_step::should_skip_publish decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	refresh_authority	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	refresh_node	shell	membership_step::refresh_role_action decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	refresh_then_recover	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	refreshers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	reopen_writer_address	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	replace	shell	membership_step::replace_matches_expected decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	resolve_followers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	resolve_local_writer	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	resolve_named_writer	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	resolve_workers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	ring_start	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	run_pool	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	schema_eligible	shell	membership_step::member_record_live decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	seat_candidates	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	since	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	step_dispatch_probe	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	still_routes_worker	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	through	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	trace_nomination	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	unexpired_neighbour_schemas	shell	membership_step::neighbor_window_count, membership_step::neighbor_window_start decides; thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	writer_peers	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	writer_standing	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
+rust/crates/cell-membership/src/membership.rs	zone_cache	shell	thin pool membership orchestration shell delegating view/refresh/compaction decisions to membership_step
 rust/crates/cell-membership/src/membership/agent.rs	renew_once	shell	takes the first answer of renew; open callees: renew (this file)
 rust/crates/cell-membership/src/membership/agent.rs	set_draining	shell	mark_draining decides over the role; open callees: mark_draining (this file)
 rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	settle_ended of the standing decides; open callees: of (this file), wall_millis (cell-records/src/timing.rs)
@@ -1098,14 +1365,53 @@ rust/crates/cell/src/store_admission.rs	admitted	shell	subscribes once to the ch
 rust/crates/cell/src/store_admission.rs	coverage	shell	takes the coverage of the enrollment, if there is one
 rust/crates/cell/src/store_admission.rs	region	shell	takes the region of the enrollment, if there is one
 rust/crates/cell/src/zone_peers.rs	route	shell	cache_route decides at the time of the wall clock; open callees: cache_route (cell-membership/src/membership.rs), wall_millis (cell-records/src/timing.rs)
+rust/crates/cli/src/arguments.rs	command_spec	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
 rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
+rust/crates/cli/src/arguments.rs	help	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	io	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	operator	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	optional	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	parse	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	present	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	required	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	required_number	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/arguments.rs	usage	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/grant_root.rs	grant_root	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/grant_root.rs	json_file	shell	reads the named file and has serde_json check that it is JSON; open callees: required (cli/src/arguments.rs)
+rust/crates/cli/src/grant_root.rs	published	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	asked_head	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	birth_look	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	destroyed_keeper_store	shell	parses the arguments and passes the statement to record_destroyed_keeper_store; open callees: required (cli/src/arguments.rs), parse (cli/src/arguments.rs), register_store (deploy/src/providers.rs), record_destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
 rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes one operator call and prints its answer; open callees: required (cli/src/arguments.rs)
+rust/crates/cli/src/main.rs	driver_result	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
+rust/crates/cli/src/main.rs	ended_node_logs	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	execute	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	head_look	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	install_process_logging	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	local_ready_file	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	main	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	node_ready_payload	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	now	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
+rust/crates/cli/src/main.rs	print_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	publish_ready	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	region_holds	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	release_import	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_grant_root_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_iam_policy	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_operator_command	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_parsed	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_special	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_storage_command	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/main.rs	run_store_admission_subcommand	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/members.rs	read	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/members.rs	unexpected	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/provenance.rs	compiled_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/cli/src/store_admission.rs	store_admission	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/columnar/src/batch.rs	accumulate_array_copy_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	admit_cell_read	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	all_columns_filter_sliceable	shell	batch_step decides
@@ -2194,6 +2500,94 @@ rust/crates/flight-sql/src/service.rs	retire_session	shell	fences the session an
 rust/crates/flight-sql/src/service.rs	sweep	shell	sweeps the three tables and publishes; open callees: publish (this file)
 rust/crates/flight-sql/src/sessions.rs	close	shell	passes the call to close_resources; open callees: close_resources (this file)
 rust/crates/flight-sql/src/sessions.rs	drop	shell	passes the call to close_resources; open callees: close_resources (this file)
+rust/crates/fold-core/src/erasure/mask.rs	add	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	admitted_custody_edeps	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	affected_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	ancestor_read_through_entry	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	applied_ledger_mark	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	asks	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	before_resolution	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	clone	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	close_generations	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	close_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closed_dependencies	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closed_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closes	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closes_dependency	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closes_in_memory	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closes_on_member	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	closings	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	collect_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	contains	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	custody_edep	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	dependents	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	due_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	earliest_missed	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	earliest_unheld_deadline	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	eq	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	erase_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	erase_version	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	erased_since	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	erased_tables	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	erases	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	explain	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	explains	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	extend	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	extend_inherited	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	family_advanced_since	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	family_due	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	first_resolution	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	for_family_resolution_reads	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	has_closed_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	has_inherited_unit_masks	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	hash_custody_edeps	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	held	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	hides	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	hold_erase_at	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	holds_erase_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	inherited_t_e	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	inherited_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	inherits_erase_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	insert	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	is_empty	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	issue_family	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	join	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	join_parts	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	lasting	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	latest_inherited	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	leave_out	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	left_out	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	mark	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	may_name_version_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	name_row	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	named_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	names_rows_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	newest_erase	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	none	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	on_history	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	open_runs	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	prune_boundaries_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	purged_generation	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	reach	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	read_fingerprint	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	read_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	record_boundaries	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	record_part	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	resolution_parts	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	runs_to_ask	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	slot	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	subjects	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	t_e	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	table	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	table_refs	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	tombstoned_at	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	unresolved	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	versions_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	with_left_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	within_source_prefix	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	without	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	without_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/temporal/basis.rs	from_floor	shell	basis_step::from_floor decides
 rust/crates/fold-persisted/src/catalog/decision.rs	from	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages.rs	corrupt	shell	puts one fixed error code and its text together; its caller has already refused
@@ -3969,10 +4363,76 @@ rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the 
 rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
 rust/crates/host/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
 rust/crates/identity-aws/src/accounts.rs	current	shell	one read; decode_account decides what the bytes hold
+rust/crates/identity-aws/src/ec2.rs	placed_zone	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/ec2.rs	zone	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	attest	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	attest_keeper	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	caller_parts	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	certificate	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	check_pool_owner	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	decode	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	forbidden	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	from	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	handle	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	instance_id	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	keeper_node	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	new	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	parse_pool_role	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	parse_task_role	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	subject	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	task_node	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/issuance.rs	try_attest_operator	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	alternative_names	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	await_issued_certificate	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	build_ca_extensions	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	certificate_from_parts	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	issue	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	new	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	obtain	shell	passes the key to request; open callees: request (this file)
 rust/crates/identity-aws/src/lib.rs	renew	shell	passes the key to request; open callees: request (this file)
+rust/crates/identity-aws/src/lib.rs	request	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	signed_post	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	signing_time	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/lib.rs	unavailable	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/lib.rs	verify	shell	Trust::verify decides
+rust/crates/identity-aws/src/network.rs	acquire	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	acquire_imds	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	admits	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	bind	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	client	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	container	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	credentials_error	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	decode	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	decode_credential_source	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	decode_ecs_source	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	egress_error	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	exchange_config	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	fmt	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	instance	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	metadata	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	metadata_credentials	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	new	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	parse_https_origin	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	parse_imds_role	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	profile_exchange	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	provide_credentials	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	region	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	scope	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	scoped	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	sdk_config	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	send	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/network.rs	value_or_default	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/registers.rs	read	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/registers.rs	unavailable	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/registers.rs	unread	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-issuer/src/main.rs	configure	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	configure_client_domain	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	configure_keepers	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	env_optional	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	env_presence	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
+rust/crates/identity-issuer/src/main.rs	runtime_client	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/pool_domains.rs	current	shell	one read; decode_domain decides what the bytes hold
+rust/crates/identity-issuer/src/pool_domains.rs	decode_domain	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity/src/certificate.rs	new	shell	parse_certificate decides whether the leaf is a certificate; open callees: parse_certificate (this file), leaf (this file)
 rust/crates/identity/src/issuer_records/accounts.rs	current	shell	one read of the account
 rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity/src/subject.rs)
@@ -4359,6 +4819,12 @@ rust/crates/keys/src/service.rs	for_service	shell	passes the service and its des
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/lang/src/context.rs	check_cancelled	shell	the cancellation's check decides; open callees: check (this file)
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
+rust/crates/layout/src/lib.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/layout/src/lib.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/layout/src/lib.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/layout/src/lib.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/layout/src/lib.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/layout/src/lib.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/lineage/src/lineage.rs	acquire_filtered_copy	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	add_underway_recorded_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/lineage/src/lineage.rs	admit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -5184,13 +5650,141 @@ rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through toki
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
+rust/crates/observe/src/catalog.rs	database_tag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	name	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	roll_step	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	sample	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	sample_step	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	tags	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	connection_event	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	index	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	new	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	record_durable_commit_lag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	record_query_warning	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	record_staged_commit_lag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/observer.rs	start_timer	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	add	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	decode_hex	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	deregister	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	format_traceparent	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	increment	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	new	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	noop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	parse	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	parse_traceparent	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	query_enabled	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	record	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	register	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	register_counter	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	register_gauge	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	register_timer	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	set	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	start	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	transaction_enabled	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	valid_metric_segment	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/ports.rs	with_label	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	attribute	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	close	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	count	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	drop	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	next_id	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	record	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	start	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	take	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/recording.rs	trace_recording	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/outbound/src/aws.rs	answer_limit	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/aws.rs	call	shell	passes the request to exchange; open callees: exchange (this file)
+rust/crates/outbound/src/aws.rs	connector	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/aws.rs	exchange	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/aws.rs	http_connector	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/aws.rs	response_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/aws.rs	user_error	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/binding.rs	bind	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/binding.rs	issue	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/binding.rs	post	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connection_pool.rs	drive	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connection_pool.rs	release	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connection_pool.rs	send	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connection_pool.rs	take	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connector.rs	connect	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/connector.rs	connect_tcp	shell	check_destination decides the name and admit_socket_addr each address; open callees: check_destination (outbound/src/egress.rs), dial_resolved (this file), admit_socket_addr (outbound/src/egress.rs)
+rust/crates/outbound/src/connector.rs	dial_addresses	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connector.rs	dial_resolved	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connector.rs	secure	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/connector.rs	transport_error	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/connector.rs	upgrade_tls	shell	passes the call to secure; open callees: secure (this file)
+rust/crates/outbound/src/connector.rs	validate_resolved_addresses	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	admit_socket_addr	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/egress.rs	admit_url	shell	Destination::parse_http and check_destination decide; open callees: parse_http (this file), check_destination (this file)
+rust/crates/outbound/src/egress.rs	authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	check_destination	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	check_host_and_port	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	check_ip	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	default	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	egress_denied	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	http_authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	is_cgnat	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	is_metadata_host	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	is_private_ip	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	is_reserved_ip	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	is_v6_link_local	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	matches	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	parse_http	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/egress.rs	same_origin	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/http_client.rs	admit_origin	shell	admit_url decides; open callees: admit_url (outbound/src/infrastructure.rs)
+rust/crates/outbound/src/http_client.rs	apply_http_auth	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	box_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	build_external_headers	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	collect	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	execute	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	fmt	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	json	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	request_uri	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	send	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	send_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	set_authority	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	stream	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	stream_aws	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	stream_body	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	stream_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	stream_origin	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_client.rs	validate_external_security	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	as_ref	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	bytes	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/outbound/src/http_stream.rs	charge	shell	the budget decides; a refusal ends the stream through fail
 rust/crates/outbound/src/http_stream.rs	chunk	shell	reads one chunk and passes it to charge; open callees: read_data (this file), charge (this file)
+rust/crates/outbound/src/http_stream.rs	frame	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	json	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	read_data	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	release_if_complete	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	response_too_large	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/http_stream.rs	text	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	address	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	admit_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	admit_url	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	check_host	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	check_ip	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	connect	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	connect_metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	metadata	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/infrastructure.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	apply_client_identity	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	build_rustls_config	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	eq	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	fmt	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	from_pem	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	is_verified_tls	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/security.rs	require_tls_for_password	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	from	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	from_millis	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	from_secs	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	new	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	of_secs	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
+rust/crates/outbound/src/timeout.rs	try_from	shell	thin network/TLS/HTTP shell delegating egress, timeout, pooling, and budget rules to verified outbound_step
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
 rust/crates/pool-feed/src/lib.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order
@@ -5491,11 +6085,98 @@ rust/crates/resolve/src/resolver/transaction_writes.rs	declare_table	shell	check
 rust/crates/row-deadlines/src/enrollments.rs	reaction_enrollment	shell	opens the root and passes it to enrollment_at; open callees: enrollment_at (this file)
 rust/crates/row-deadlines/src/enrollments.rs	stage_reaction_enroll	shell	passes the enrollment to stage_admitted_reaction; open callees: stage_admitted_reaction (this file)
 rust/crates/row-deadlines/src/lanes.rs	reaction_lane_for_firing	shell	require_pending decides over the slot; open callees: reaction_firing_lane (this file)
+rust/crates/row-deadlines/src/lib.rs	all_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	apply	shell	deadline_step::apply_noop, deadline_step::empty_root_valid decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	apply_reaction_rewind	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	apply_slots	shell	deadline_step::apply_noop decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	armed_timers	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	automatic_expiry_coverage	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	automatic_expiry_page	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	automatic_expiry_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	automatic_prefix	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	birth	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	clear_removed_expiries	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	collect_dropped_table_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	collect_ended_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	collect_nonempty_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	collect_removed_armed	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	commit_deadline_edits	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	cover_automatic_expiry	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	create	shell	deadline_step::create_page_outcome decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	decode	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	decode_folded_row_deadline	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	diff_fired_slots	shell	deadline_step::fired_slot_transition decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	diff_named_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	drop_masked_armings	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	edit_rows	shell	deadline_step::slot_change_action decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	emit_armed_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	encode	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	encode_fired_row	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	encode_slot_action	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	fired_automatic_expiries	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	folded_cells	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	folded_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	folded_row_ranges	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	folded_slot_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	folded_table_range	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	get	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	get_page	shell	one read; the subkeys open the page; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	inherited	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	invalid	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	is_unsharded	shell	deadline_step::target_is_unsharded decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	masked_arming_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	masked_armings	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	moved_automatic_expiries	shell	deadline_step::moved_expiry_action decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	named_slot	shell	deadline_step::named_slot_matches decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	named_slot_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	names	shell	takes the subkeys of the pages; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	new	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	next_automatic_expiry	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	open_root	shell	opens the sealed bytes; RootRef::decode decides what they hold; open callees: subkeys (this file)
+rust/crates/row-deadlines/src/lib.rs	page_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	page_missing	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	pending_timers	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	probe_expiry_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	progress_place	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	put_allocated	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	put_root	shell	seals the root and creates its object; open callees: create (this file)
 rust/crates/row-deadlines/src/lib.rs	read	shell	one tagged read
+rust/crates/row-deadlines/src/lib.rs	read_before_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	read_slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	read_table_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	rearmed_timers	shell	deadline_step::should_rearm_timer decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	record_mask_armings	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	refired_timers	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	removable_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	removed	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	removes	shell	deadline_step::row_is_removed decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	root	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	root_at	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_deadline_armed_cells	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_deadline_cleared_cells	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_deadline_slot_id	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_deadline_table_cleared_cells	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_deadlines_table	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	row_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	scan_slot_page	shell	deadline_step::page_is_complete decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	secrets	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	slot_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	slots	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_automatic_expiry	shell	deadline_step::expiry_stage_noop decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_birth	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_branch_birth	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_continued_birth	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_expiry_entry	shell	deadline_step::expiry_edit_action decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_fire	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_rewind	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	stage_rows_ending	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	subkeys	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	table_rows	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	time_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	visit_armed	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	visit_fired	shell	deadline_step::fired_visit_action decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	written_names	shell	takes the written subkeys of the pages
 rust/crates/row-deadlines/src/lib.rs	written_subkeys	shell	passes the call to ensure of the secrets; open callees: secrets (this file)
 rust/crates/row-deadlines/src/reaction_cuts.rs	edit_reaction_rewind	shell	rewinds the registry, the member progress and the lanes, in that order; open callees: edit_reaction_registry (row-deadlines/src/enrollments.rs), edit_reaction_lanes (row-deadlines/src/lanes.rs)
@@ -5515,9 +6196,48 @@ rust/crates/s3/src/key_bucket.rs	context	shell	copies the encryption context int
 rust/crates/s3/src/lib.rs	open	shell	passes the call to blob_store::open_provider
 rust/crates/s3/src/lib.rs	open_retirement	shell	passes the call to blob_store::open_retirement
 rust/crates/s3/src/witness_registers.rs	get	shell	one consistent GetItem; decode_item decides what the item holds; open callees: decode_item (this file)
+rust/crates/scratch/src/lib.rs	build	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	check_capacity	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	check_extent	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	check_growth	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	check_live	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	create	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	draw_u64	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	drop	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	fill_bytes	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	finish	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	flush	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	flush_block	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	in_directory	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	is_empty	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	live_file	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	load_block	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	new	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	open	shell	opens the file; check_extent decides; open callees: path (this file), check_extent (this file)
+rust/crates/scratch/src/lib.rs	open_clean	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	path	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	peak_bytes	shell	one atomic load
+rust/crates/scratch/src/lib.rs	quota_exceeded	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	read	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	read_all	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	read_block	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	release_sealed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	reserve_sealed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	retained_bytes	shell	one atomic load
+rust/crates/scratch/src/lib.rs	retire	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	retire_file	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	seal_bytes	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	seek	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	write	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/lib.rs	writer_failed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	abandoned	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	create	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	create_in	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	drop	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	lock_failed	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	open_marked_owner	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	remove	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
+rust/crates/scratch/src/local.rs	sweep	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/seal/src/frames.rs	build	shell	validates layout via verified frame_step::layout_counts_valid and constructs FrameHeader
 rust/crates/seal/src/frames.rs	chunk_aad	shell	delegates chunk AAD construction to verified place::chunk_place
 rust/crates/seal/src/frames.rs	chunk_key	shell	HKDF-SHA256 frame chunk key derivation for KeyMaterial
@@ -6744,6 +7464,182 @@ rust/crates/typed/src/changes.rs	select_valid	shell	calls select_valid_with with
 rust/crates/typed/src/changes.rs	shared_selection	shell	calls select_valid_with with one map of images; open callees: select_valid_with (this file)
 rust/crates/typed/src/client_write.rs	posts_units	shell	asks gate::posts_units about the owner of the table; open callees: owner (this file)
 rust/crates/typed/src/fence/authority.rs	issuer	shell	reads the issuer that each variant holds
+rust/crates/typed/src/filter.rs	address	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	admits	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	admits_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	admits_row	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	and	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	at	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_compound	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_filter	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_in	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_keyset	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_order	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_read	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_read_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	check_within	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	closed_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	collect_column_field	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	collect_filter_fields	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	collect_filter_terms	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	compare	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	compare_pair	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	compare_prefix	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	compare_values	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	contains_place_set	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	erased_addresses	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	every_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	exact_destinations	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	expiry_instant	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	from	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	from_columns	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	grows	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	has_membership	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	index_shape	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	instant	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	is_page_position	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	key_range	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	kind	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	literal_union	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	live_instant	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	matches	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	matches_columns	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	memberships	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	named_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	naming	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	new	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	of	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	of_page	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	operand	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	outer_filter_kind	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	pinned_ids	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	pinned_keys	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	plans_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	point_id	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	precedes_position	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	precedes_row	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	read	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	read_system	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	references_only	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	row_filter	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	selected_tables	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	selectors	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	stands	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	tests_id	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	ties	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	try_from	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	valid_start	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	value	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	with_ties	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/filter.rs	with_valid	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed/src/judge.rs	adds	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	admit_removal	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	admitted	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	adoption_witness	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	any_visible	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	append	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	at_log_position	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	authorizes_write	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	binding_table_named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	builds	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	carrying	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	changed_by_tuple	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	check_one_scoped_holder	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	check_scoped_holders	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	check_scoped_tuple	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	check_unique	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	checked_add	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	classify_guard_result	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	classify_write	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	clear	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	clear_point	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	collect_put_expiries	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	collect_scoped_additions	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	conditional_assertions	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	counter_value	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	covers	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	deadline_event	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	defined	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	definition	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	end_attachment	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	free_span	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	from	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	guard_matcher	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	guard_reaction_keys	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	has_invalid_unit_len	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	held_by	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	held_copy	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	held_copy_columns	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	held_on	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	held_tuple_keys	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	int64_column	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	judge_at	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	judge_at_reporting	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	kept_copy	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	label_column	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	labelled	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	live_row	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	of	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	of_tuple	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	precheck_scoped_unique	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	put_attachment	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	put_live	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	reach	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	reads_by_place	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	rebind_binding_puts	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	rebind_deadline_events	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	rebind_outcome_position	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	record	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	record_define	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	record_drop	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	removes	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	renew_staged_index	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	replace	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_arm_observations	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_change	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_counter_write	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_edit	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_ended_writes	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_guards	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_label	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_observed_arm	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_place_write	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_replaced_writes	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_row_write	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_visible	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	require_write_label	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	resolve_put	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	resolve_unique_index	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	retired	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	row	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	scoped_unique_fits	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	searchable	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	select_maintenance_writes	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	selected	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	slice	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	slices	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stage	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stage_begun_records	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stage_stop_refusal	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stated_label	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stated_unique_label	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stored	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	stored_row	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	sweep_expired	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	sweep_expired_group	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	table	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	take_ends	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	unclosed	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	unerased	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	unique_schema_ops	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	unjudged	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	writes_label	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/maintained.rs	finish	shell	calls finish_checked without a budget; open callees: finish_checked (this file)
 rust/crates/typed/src/maintained.rs	finish_with_budget	shell	calls finish_checked with the budget; open callees: finish_checked (this file)
 rust/crates/typed/src/maintained/fused_top_k.rs	is_complete	shell	asks the held leg
@@ -6842,6 +7738,94 @@ rust/crates/typed/src/maintained/ranked_state.rs	value_bytes	shell	thin projecti
 rust/crates/typed/src/maintained/ranked_state.rs	vector_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed/src/maintained/ranked_state.rs	watches_table	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/maintained/ranked_state.rs	within_bound	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed/src/maintained/relational.rs	apply	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_batch	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_batch_inner	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_groups_stage	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_join_stage	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_query	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_stage0	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_strict	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_union_all	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	apply_within_bounds	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	build	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	build_group_cells	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	build_query	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	build_union_all	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	cell_to_value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	change	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	changed_join_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	check_measure_types	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	check_probed_scope	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	check_step_key_types	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	check_types	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	check_unique_field_names	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	checked_composed_tuple_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	checked_group_key_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	checked_join_key_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	checked_retained_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	checked_written_value_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	column	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	composed_tuple_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	delete	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	distinct_entries	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	emit_joined_tuple	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	eval_on_predicate	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	expr	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	extend	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	filter_deferred_delta	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	fmt	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	from	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	gather	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	index_key_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	key_of_row	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	key_without_order	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	kind_of	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	kind_of_measure	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	left_key	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_cell	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_count_cell	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_decimal_value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_extrema_value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_float_value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_numeric_value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	measure_retained_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	new	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	page	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	parse_counted_copies	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	partner_scopes_retained_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	prepare_join_items	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	project_intermediate_group	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	project_intermediate_measures	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	publish_groups_stage	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	put	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	query_without_order	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	record_touched_keys	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	reduction	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	relation_count	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	retained_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	right_column	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	right_key	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	scalar_error_to_refusal	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	set_partner_scope	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	set_source_partner_scope	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	shown_group	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	shown_key	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	shown_row	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	snapshot_groups	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	snapshot_groups_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	stage_predicates	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	take	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	unkeyed_rows_bytes	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_emitted_relation	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_group_and_measures	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_group_by	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_join_step	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_join_step_keys	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	validate_join_step_predicate	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	value	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	with_kinds	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed/src/maintained/relational.rs	without_order	shell	thin maintained-relation shell over verified relational_step and join/group steps
 rust/crates/typed/src/maintained/text_top_k.rs	top_entries	shell	lists what the operator holds; open callees: top_entries (typed/src/maintained/top_k.rs)
 rust/crates/typed/src/query/ranked.rs	required_hits	shell	recall_hits decides; open callees: recall_hits (index/src/router.rs)
 rust/crates/typed/src/read.rs	admits_row	shell	thin variant projection or dispatch shell over typed enum variants
@@ -7366,12 +8350,112 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	read_parked_cut_opening	shell	pa
 rust/crates/writer/src/pipeline/cut_evidence.rs	run	shell	passes the call on with its own arguments; open callees: keep_packs (this file)
 rust/crates/writer/src/pipeline/cut_evidence.rs	trim_basis	shell	trim_decision decides; open callees: trim_decision (this file)
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	idle_time_checkpoint	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/erasure.rs	admit_erase_ancestry	shell	erasure_step::ancestry_probe_needed decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	all_ancestors_ended	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_after_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_chain	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_dropped_sketches	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_owed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	arm_unfinished_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	authority_epoch	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	born_at	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	cover	shell	erasure_step::is_settled, erasure_step::job_of, erasure_step::needs_a_person decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	cover_unrooted	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	cover_while_nobody_waits	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	done	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	due	shell	erasure_step::PauseSelect, erasure_step::finish_pause_select decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	due_report	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	earliest_overdue	shell	erasure_step::overdue_unsettled_action decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	earliest_owed_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	ensure_owed_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	entered_after	shell	the verified entered_after decides
+rust/crates/writer/src/pipeline/erasure.rs	erasure_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	every_append_decided	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	failed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_ended_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_erases	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_first_failure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	finish_mark_publication	shell	passes the call on with its own arguments; open callees: release_published (lineage/src/lineage/hold_fence.rs)
+rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_owed_erasure_once	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	finish_sealed_erasure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	floor_history_flags	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	follow_successors	shell	erasure_step::followed_pipeline_valid decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_keeping	shell	erasure_step::fast_closure_ready decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_slow	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	into_settled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	erasure_step::floor_collection_pending decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	leave_settled_rows	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	load_lost_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	lost_mark_incident	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	lost_mark_outcome	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	marks	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	mask_applied_head	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	mask_own_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	masked	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/erasure.rs	masked_under	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	masking_current	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	newest_read_entry	shell	asks the held reading for this database's newest entry; open callees: reading, mark (erase-ledger/src/erase_ledger.rs)
+rust/crates/writer/src/pipeline/erasure.rs	no_erase_is_left	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	owe_root	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	owed_at	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	publish_mask	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	publish_owed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	publish_unmasked_erase	shell	erasure_step::publish_unmasked_due decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	put_mark_back	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	put_own_mark_back	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	put_silent_mark_back	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	read_masks	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	reclaim_keys	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	record_first_failure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	record_inherited_erases	shell	erasure_step::inherited_erase_ready decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	recorded_deadline	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	refresh_ledgers	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	refresh_ledgers_as	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	refresh_ledgers_now	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	refresh_ledgers_reading	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	refresh_stream_masks	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	remembered_own_erases	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	repeated	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	replace_damaged_root	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/erasure.rs	report_due	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	report_ledger_growth	shell	erasure_step::ledger_growth_incident decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	report_owed	shell	erasure_step::report_authority_valid, erasure_step::report_still_valid decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	report_parts_stalled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	report_refused	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	report_unfinished	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_acknowledgeable	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_family_resolved	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	require_ledger_room	shell	require_room_for decides; open callees: require_room_for (this file), ledger_subjects (tx/src/transact.rs)
+rust/crates/writer/src/pipeline/erasure.rs	require_predecessor_told	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_room_for	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_standing	shell	erasure_step::standing_tenure_matches decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	require_told	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	resolve_after_burst	shell	erasure_step::should_resolve_after_burst decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	resolve_family_erase	shell	erasure_step::resolution_part_matches decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	resolve_family_erasures	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	restore_proved_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	run_here	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	seat_fenced	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	seated_epoch	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	settle_publication	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	silent_mark_erase	shell	erasure_step::lost_mark_is_silent decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	stopped_by_family_erase	shell	erasure_step::family_erase_wrap_cause decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	tell_silent_ledger	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	tell_unarmed	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	told_by_the_log	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	told_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	told_mark	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	told_through	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	unfinished_erase_due	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	unmarked_erasure	shell	erasure_step::unmarked_already_covered decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	unmasked_erase	shell	erasure_step::unmasked_erase_version decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	unread_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	untold	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	write_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
+rust/crates/writer/src/pipeline/erasure.rs	write_owed_ledger_entry	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_ancestors	shell	builds the value from its own arguments; open callees: durable_transactions (writer/src/pipeline.rs)

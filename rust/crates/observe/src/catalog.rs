@@ -55,7 +55,8 @@ pub trait CatalogMetrics: Send + Sync {
     /// Providers with cumulative meters implement their own rollover; the default accepts gauges only.
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> {
         let rows = self.sample().await?;
-        if rows.rows().iter().any(|row| !matches!(row, CatalogMetric::Gauge { .. })) {
+        let any_non_gauge = rows.rows().iter().any(|row| !matches!(row, CatalogMetric::Gauge { .. }));
+        if !crate::observe_step::sample_step_allows(any_non_gauge) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MISSING_STEP_PROVIDER, "Cumulative metric provider has no step accumulation implementation"));
         }
         Ok(rows)

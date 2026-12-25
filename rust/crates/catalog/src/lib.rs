@@ -28,6 +28,8 @@ mod page_view;
 mod pressure;
 pub mod publish;
 mod publish_record;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publish_record_step;
 mod registry;
 mod successors;
 mod taint;

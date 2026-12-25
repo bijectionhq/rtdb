@@ -11,7 +11,7 @@ pub struct NonZeroTimeout(Duration);
 
 impl NonZeroTimeout {
     pub fn new(duration: Duration) -> Result<Self> {
-        if duration.is_zero() {
+        if !crate::outbound_step::timeout_duration_valid(duration.as_secs(), duration.subsec_nanos()) {
             return Err(Anomaly::from_code(crate::errors::OUTBOUND_TIMEOUT, "Outbound timeout must be non-zero"));
         }
         Ok(Self(duration))
