@@ -254,7 +254,7 @@ pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
             S::Timestamp { unit: unit(arg(0)?)?, timezone: Some(timezone.clone()) }
         }
         "duration" => S::Duration(unit(arg(0)?)?),
-        "time-local" => { let unit = unit(arg(0)?)?; S::Time { unit, bit_width: xtql_step::time_local_bit_width(unit >= TimeUnit::Microsecond) } }
+        "time-local" => { let unit = unit(arg(0)?)?; S::Time { unit, bit_width: xtql_step::time_local_bit_width(unit >= TimeUnit::Microsecond) as u8 } }
         "interval" => match arg(0)?.keyword() {
             Some("year-month") => S::Interval(IntervalUnit::YearMonth), Some("day-time") => S::Interval(IntervalUnit::DayTime),
             Some("month-day-nano") => S::Interval(IntervalUnit::MonthDayNano), Some("month-day-micro") => S::IntervalMonthDayMicro,
