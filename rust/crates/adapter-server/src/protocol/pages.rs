@@ -388,15 +388,16 @@ async fn project_change_window<A>(
             let group = encoded.groups.last().ok_or_else(incomplete)?;
             let event = group.events.last().ok_or_else(incomplete)?;
             let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
-            last = group.at;
+            last = group.at.ok_or_else(incomplete)?;
             through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest.ok_or_else(incomplete)? });
         }
         if coalesced {
             // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
             // always has a successor in this same page, including when the page stopped inside a commit.
             let mut covered = encoded.groups.iter().map(|group| {
-                let events = groups.get(&group.at).and_then(|events| events.get(..group.events.len())).ok_or_else(incomplete)?;
-                Ok(ChangeGroup { at: Version(group.at), events: events.to_vec() })
+                let at = group.at.ok_or_else(incomplete)?;
+                let events = groups.get(&at).and_then(|events| events.get(..group.events.len())).ok_or_else(incomplete)?;
+                Ok(ChangeGroup { at: Version(at), events: events.to_vec() })
             }).collect::<Outcome<Vec<_>>>()?;
             retain_latest_rows(&mut covered, |event| match (&mut event.change, read.interests.target(event.interest)) {
                 (HostedChange::Row(row), Some(Target::LatestRows(_))) => {
@@ -1796,7 +1797,7 @@ mod tests {
         let database = DatabaseId([1; 16]);
         let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
             else { panic!("first page") };
-        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest.unwrap()))).collect();
+        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at.unwrap(), event.interest.unwrap()))).collect();
         assert_eq!(delivered, [(1, 1), (2, 2), (3, 1), (3, 2)]);
         assert!(page.through_event.is_none());
         let through = page.through.unwrap().position.unwrap();

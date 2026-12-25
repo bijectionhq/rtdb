@@ -201,22 +201,23 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
     let mut last_position = None;
     let mut deliveries = 0;
     for group in &page.groups {
-        if previous.is_some_and(|at| group.at <= at) || group.at > through || group.events.is_empty() {
+        let at = group.at.ok_or_else(invalid)?;
+        if previous.is_some_and(|previous| at <= previous) || at > through || group.events.is_empty() {
             return Err(invalid());
         }
-        previous = Some(group.at);
+        previous = Some(at);
         last_position = None;
         for event in &group.events {
             let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
             if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-                cut.database_id != *database || cut.position != Some(group.at)
+                cut.database_id != *database || cut.position != Some(at)
             }) {
                 return Err(invalid());
             }
             let interest = event.interest.ok_or_else(invalid)?;
             let position = (receipt.event_key.as_ref(), interest);
             let past = page.after_event.as_ref().map(|after| position > (after.event_key.as_ref(), after.interest));
-            if !rtdb_typed::changes::owed(group.at, page.after, past)
+            if !rtdb_typed::changes::owed(at, page.after, past)
                 || event_pages && last_position.is_some_and(|last| position < last)
             {
                 return Err(invalid());
@@ -227,7 +228,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
             last_position = Some(position);
             let selection = interests.get(interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
-            let partial = page.after_event.is_some() && group.at == page.after || page.through_event.is_some() && group.at == through;
+            let partial = page.after_event.is_some() && at == page.after || page.through_event.is_some() && at == through;
             if table != Some(true) || event.event.is_none()
                 || !typed_wire::changes::transition_shape(event, partial)
                 || !typed_wire::changes::replaced_shape(event)

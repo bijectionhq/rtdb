@@ -1502,8 +1502,8 @@ class ProtocolsShellTests(ShellCase):
     def test_change_receipts_name_the_page_database_and_event_commit(self):
         self.check_rejected_replacements(
             "change-feed", "a hosted change receipt agrees with its page database and event commit",
-            "cut.database_id != *database || cut.position != Some(group.at)",
-            ("cut.position != Some(group.at)", "cut.database_id != *database"),
+            "cut.database_id != *database || cut.position != Some(at)",
+            ("cut.position != Some(at)", "cut.database_id != *database"),
         )
 
     def test_ordered_cursor_acknowledgement_is_bounded_and_can_settle_without_a_write(self):

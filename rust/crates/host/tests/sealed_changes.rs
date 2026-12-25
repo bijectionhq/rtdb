@@ -170,7 +170,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::InstantSeries(_)) => "instant_series",
             None => "none",
         };
-        (group.at, event.id.to_vec(), kind)
+        (group.at.unwrap(), event.id.to_vec(), kind)
     })).collect()
 }
 
@@ -543,7 +543,7 @@ async fn a_commit_that_writes_a_row_twice_or_ends_it_again_lists_each_write_with
     };
     let told = page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
         let put = match &event.event { Some(Event::Put(index)) => Some(value(index)), Some(Event::Delete(_)) => None, other => panic!("{other:?}") };
-        (group.at, event.id.to_vec(), put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
+        (group.at.unwrap(), event.id.to_vec(), put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
     })).collect::<Vec<_>>();
     let (nothing, shown, unsaid) = (i32::from(proto::Replaced::Nothing), i32::from(proto::Replaced::Shown), i32::from(proto::Replaced::Unspecified));
     assert_eq!(told, [

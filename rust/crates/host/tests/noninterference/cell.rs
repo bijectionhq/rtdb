@@ -269,7 +269,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         matches!(
             &visible.outcome,
             Some(data::sealed_changes_reply::Outcome::Page(page))
-                if page.groups.iter().any(|group| group.at == row_cut && !group.events.is_empty())
+                if page.groups.iter().any(|group| group.at == Some(row_cut) && !group.events.is_empty())
         ),
         "{visible:?}"
     );

@@ -1412,7 +1412,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             }),
         }).collect::<Vec<_>>();
         let groups = if head > read.after && !events.is_empty() {
-            vec![proto::RowChangeGroup { at: head, events }]
+            vec![proto::RowChangeGroup { at: Some(head), events }]
         } else {
             vec![]
         };
@@ -1624,7 +1624,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     };
     let mut page = proto::RowChangePage {
         through: Some(cut(1)),
-        groups: vec![proto::RowChangeGroup { at: 1, events: vec![event.clone(), event] }],
+        groups: vec![proto::RowChangeGroup { at: Some(1), events: vec![event.clone(), event] }],
         rows: vec![proto::ChangeImages { table: Some(items()), arrow_ipc: rows::encode(&definition, &[row], None).unwrap(), projected: false }],
         ..Default::default()
     };
@@ -2376,11 +2376,12 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         before: Vec::new(),
         writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
     };
-    let group = |events| proto::RowChangeGroup { at: 7, events };
+    let group = |events| proto::RowChangeGroup { at: Some(7), events };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
     assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     for invalid in [
         group(vec![]),
+        proto::RowChangeGroup { at: None, ..group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))]) },
         group(vec![event(8, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
         group(vec![event(7, "foreign", proto::row_event::Event::Touched(proto::Empty {}))]),
         group(vec![event(7, "items", proto::row_event::Event::Put(0))]),
@@ -4177,7 +4178,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 1,
         through: Some(cut(3)),
         groups: vec![proto::RowChangeGroup {
-            at: 3,
+            at: Some(3),
             events: vec![proto::RowEvent {
                 interest: Some(9),
                 table: Some(table.clone()),

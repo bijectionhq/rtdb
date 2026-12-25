@@ -240,7 +240,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
             if !transition_shape(&delivery, false) || !replaced_shape(&delivery) { return Err(invalid()); }
             events.push(delivery);
         }
-        Ok(proto::RowChangeGroup { at: at.0, events })
+        Ok(proto::RowChangeGroup { at: Some(at.0), events })
     }).collect::<Result<_, Status>>()?;
     // Intern within each projection first. Only the concatenated per-table positions go on the wire.
     let mut offsets = BTreeMap::new();
@@ -385,8 +385,9 @@ pub fn from_wire<'p>(
 ) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
     left_out(page)?;
     for group in &page.groups {
-        let partial = page.after_event.is_some() && group.at == page.after
-            || page.through_event.is_some() && page.through.as_ref().and_then(|cut| cut.position).is_none_or(|through| through == group.at);
+        let at = group.at.ok_or_else(invalid)?;
+        let partial = page.after_event.is_some() && at == page.after
+            || page.through_event.is_some() && page.through.as_ref().and_then(|cut| cut.position).is_none_or(|through| through == at);
         if group.events.iter().any(|event| !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event)) {
             return Err(invalid());
         }
@@ -415,10 +416,11 @@ fn decode_group<'p>(
 ) -> Result<ChangeGroup<InterestChange>, Status> {
     use proto::row_event::Event;
 
+    let at = group.at.ok_or_else(invalid)?;
     let events = group.events.iter().map(|event| {
         if event.writer_receipt.as_ref().is_some_and(|receipt| {
             receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-                cut.told().map_or(true, |cut| cut.position != group.at)
+                cut.told().map_or(true, |cut| cut.position != at)
             })
         }) {
             return Err(invalid());
@@ -488,7 +490,7 @@ fn decode_group<'p>(
             writer_receipt: event.writer_receipt.clone(),
         })
     }).collect::<Result<_, Status>>()?;
-    Ok(ChangeGroup { at: Version(group.at), events })
+    Ok(ChangeGroup { at: Version(at), events })
 }
 
 #[cfg(test)]

@@ -431,7 +431,8 @@ message ChangeWriterReceipt {
 message RowChangeGroup {
   reserved 3;
   reserved "rows";
-  uint64 at = 1;
+  // Required.
+  optional uint64 at = 1;
   repeated RowEvent events = 2;
 }
 
