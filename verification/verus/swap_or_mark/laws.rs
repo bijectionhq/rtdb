@@ -6,7 +6,11 @@
 //! intent, so a job that starts again takes a new number. A closed intent is one whose keyrings all refuse its swaps.
 //! No attempt can swap for an intent that is closed: the keyring decides that, and it is no part of this model.
 //!
-//! That no relative comes back once none was found is read too. The disposal closes the database to children before it asks.
+//! That no relative comes back once none was found is a premise, `reader` never rises again. It is read for a child: the disposal
+//! closes the database to children before it asks. It does not hold for a fork that stands beside a declared loss. A swap of an
+//! attempt that was left over can land in a file of such a fork after the first look and before the mark. No file is lost,
+//! because the disposal asks for the readers of each patch again after the mark and keeps the patch. But the mark then stands
+//! while that fork reads, and a later write to this ledger for a new fork of it is refused.
 
 use crate::{contract::Next, end_run, end_run::EndRun, send_run, send_run::SendRun};
 use vstd::prelude::*;

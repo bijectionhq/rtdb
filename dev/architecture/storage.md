@@ -442,7 +442,7 @@ Not built, and it blocks the activation of regional recovery:
   So the order of the gates decides. Proposed: `RecoveryActivation` opens only after the E4 seal runs for every erase before its acknowledgement, and after the family head holds each older erase that a descendant still owes. The owner decides this.
 - The family head holds only erases by unit. An erase of whole rows has no family effect, so an image with one above its base root, or with an open one anywhere, is always refused. A newer base root does not help. The next image after its receipt does.
   Each such image raises `rtdb_recovery_image_not_covered_total` when it is made, so an operator knows before a loss that the database would not come back. It is shipped all the same: the image before it lacks the erase and would show its rows. The certificate names the erase, so `recovery_coverage` is absent and the metrics of the covered cut show no coverage until the receipt. An image that names one is never kept for the next pass, and a parked database gets a new image once the erase has its receipt, so the database is covered again after that pass. The log line says by when the erase has to end, unless a hold keeps it. An image with an open erase by unit that is not sealed yet raises nothing.
-  Either such an erase gets a family effect, or a database that has descendants refuses it once recovery runs. This is a stored form and also the owner's.
+  Such an erase gets a family effect, which is designed below and not built.
 
 ### What has to be built before recovery opens
 
@@ -453,6 +453,30 @@ Each of these is a condition of `RecoveryActivation`, besides the ones that this
 | **The keys of a lost Cell's buckets** | After a declared loss nobody destroys the keys of the lost Cell's images, because only that Cell itself does. The surviving copies stay, and the images stay readable for whoever holds them, with rows that people asked to erase. The replacement Cell that the settled loss names has to destroy them: each bucket that is live in the witness and past its expiry for certain, with a role that can neither read nor decrypt a key. The deed is idempotent, so it does no harm if the lost region comes back. | The keys have a path of their own (`keys/<domain>/recovery/`), so a grant can name them alone. Until then an operator destroys what the lost Cell held and states it (`DestroyedRegion`). |
 | **Held databases of a lost Cell** | A legal hold does not keep an image: it ends with its bucket. After a declared loss each database whose cut says anything but `HeldRows::None` has to raise an incident at once, with its id and its deadline, and has to be imported by itself, the nearest deadline first. The export has to read the hold table at the cut for that. | The certificate and the manifest have the word (`HeldRows`). It says `NotKnown` for every database until the export reads the holds. |
 | **A held database that cannot be imported in time** | The owner decides whether its held rows are lost then, or whether its image stays readable longer, together with rows of the same database that people asked to erase after the image was made. | Nothing. The held rows go. |
+
+#### Proposed: a family effect for an erase of whole rows
+
+**Not built. It closes the last case in which the loss of a region brings nothing of a database back.**
+
+The family head names each erase by unit and none of whole rows, since `FamilyEraseEffect` holds units only. So the import refuses every image from such an erase to its receipt.
+
+- **The effect names the rows by digest.** It becomes a choice of two forms. The form by unit stays. The form by rows holds the times of the erase, the number of its pages and one digest over them. The pages are those of the ledger entry in the same encoding: for each table the row ids and the exact versions, without a key or a value. The head stays small, however many rows an erase names.
+- **The pages lie in both regions before the head names them.** The seal copies them under the key of the family, reads each back in both regions, and only then prepares the revision. The erase is acknowledged after the revision is committed, as an erase by unit is. A stop before that leaves pages that no revision names, and a retry writes the same bytes.
+- **No member owes a resolution.** An erase by unit needs one in each member, because the unit can stand on rows that the issuer never had. An erase of whole rows takes versions of the issuer's own history. A fork shares those up to its fork point, and `within_source_prefix` already cuts the masks there. So a replacement applies the rows as masks at its birth, and nothing about them stays open in its root.
+- **The import reads the pages before it writes anything.** It checks the digest, forms the masks and leaves the rows out of the projection. A page that is missing or differs refuses this one database, as a head without the erase does now. `ImageErases::answered` accepts an open erase of whole rows whose closure has the same digest as the list of the image.
+- **`open_erase` keeps one meaning: an open erase that the family head lacks.** The next image after the seal covers the database, so the coverage is absent for minutes and no longer until the receipt.
+- **The pages end with the erase.** They go once a revision has retired the effect and no live image can still ask for it. They hold row ids, which are derived from keys, so they must not outlive the images.
+
+What it costs: one copy of the pages in each region, and one round to the family witness before the acknowledgement of each such erase. Today only an erase by unit pays that.
+
+What has to be decided or proved with it:
+
+1. The domain of the stored effect gets a new version, and so does the list of open erases in an image. An old head is refused.
+2. The law to prove: a replacement shows no version that a closure of its image names, and hides none that no closure and no erase in its own history names. The second half matters here, because a wrong digest would hide rows that nobody erased.
+3. It runs behind the two gates that are closed today (`EraseActivation`, `RecoveryActivation`) and changes nothing before they open.
+4. It doesn't help an erase above the certified cut, or one that was not acknowledged when the image was made.
+
+The other way is that a database with descendants refuses such an erase once recovery runs. It is simpler, and it refuses a lawful erase request. So it isn't proposed.
 
 ### Where the way back can stop
 
