@@ -293,7 +293,7 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
 /// the holder has held it for the longest time there is.
 pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
     let held = logkeeper_law::held_ns(ticks.as_nanos(), counted_from.map(|at| at.as_nanos()), counted.map(|at| at.as_nanos()));
-    u64::try_from(held).map_or(Duration::MAX, Duration::from_nanos)
+    u64::try_from(held.as_ns()).map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded

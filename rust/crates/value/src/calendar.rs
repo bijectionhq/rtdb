@@ -101,7 +101,7 @@ impl CivilDate {
         }
         let Some(target) = (year as i64 * 12 + month as i64 - 1).checked_add(months) else { return Err(overflow()); };
         let Some(to_year) = target.checked_div_euclid(12) else { return Err(overflow()); };
-        if to_year < i32::MIN as i64 || i32::MAX as i64 < to_year { return Err(overflow()); }
+        if to_year < i32::MIN as i64 || to_year > i32::MAX as i64 { return Err(overflow()); }
         let to_month = (target - to_year * 12) as u32 + 1;
         let last = Self::month_length(to_year as i32, to_month);
         Self::from_ymd(to_year as i32, to_month, if day <= last { day } else { last })
