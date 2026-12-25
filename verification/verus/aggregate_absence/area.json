@@ -1,0 +1,99 @@
+{
+  "summary": "The type of an aggregate says that it can be NULL exactly where some rows make it answer NULL: never for a count, always for an aggregate over values, for ARRAY_AGG without groups or with a filter, and for VEC_AGG with a filter. Read, not proved: that each aggregate has the answer over nothing that aggregate.rs names for it, and that its reducer answers so.",
+  "caller_sources": [
+    "rust/crates/lang/src/aggregate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::aggregate_absence::may_be_null": "rust/crates/lang/src/aggregate_absence.rs"
+  },
+  "controls": {
+    "a_count_can_be_null": {
+      "defect": "COUNT has a nullable type.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "find": "        Leaves::Zero => false,\n        Leaves::Null => true,",
+          "replace": "        Leaves::Zero => true,\n        Leaves::Null => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_has_a_sum": {
+      "defect": "SUM over a group of nulls is NULL under a type that has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "find": "        Leaves::Null => true,",
+          "replace": "        Leaves::Null => !grouped || filtered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_keeps_a_row_of_each_group": {
+      "defect": "ARRAY_AGG of a group whose rows the filter leaves out is NULL under a type that has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "find": "Leaves::NullWithoutRows => !grouped || filtered,",
+          "replace": "Leaves::NullWithoutRows => !grouped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_without_groups_has_a_row": {
+      "defect": "ARRAY_AGG over no row is NULL under a type that has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "find": "Leaves::NullWithoutRows => !grouped || filtered,",
+          "replace": "Leaves::NullWithoutRows => filtered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_vector_is_null": {
+      "defect": "VEC_AGG over no row has a nullable type.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "find": "        Leaves::EmptyWithoutRows => filtered,",
+          "replace": "        Leaves::EmptyWithoutRows => !grouped || filtered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/aggregate_absence.rs",
+          "function": "may_be_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

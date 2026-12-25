@@ -8,6 +8,7 @@ use rtdb_value::{
     logical::{LogicalType, ScalarType},
 };
 
+use crate::aggregate_absence::{Leaves, may_be_null};
 use crate::catalog::{AggregateId, Nameable};
 use crate::types::{is_numeric_scalar, least_upper_bound};
 
@@ -16,7 +17,10 @@ use crate::types::{is_numeric_scalar, least_upper_bound};
 pub struct AggregateDef {
     pub id: AggregateId,
     pub names: Nameable,
-    pub output_type: fn(&LogicalType, bool, bool) -> Result<LogicalType>,
+    /// The type of an answer that is not NULL.
+    pub output_type: fn(&LogicalType) -> Result<LogicalType>,
+    /// What it answers where no row is left for it.
+    pub leaves: Leaves,
 }
 
 impl std::fmt::Debug for AggregateDef {
@@ -32,7 +36,7 @@ impl std::fmt::Debug for AggregateDef {
 // Output type rules (called once at bind and stored on the plan)
 // ---------------------------------------------------------------------------
 
-fn count_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn count_output(_input: &LogicalType) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::I64))
 }
 
@@ -59,39 +63,39 @@ fn mixes_clocks(input: &LogicalType) -> bool {
     day && (local || zoned) || local && zoned
 }
 
-fn sum_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn sum_output(input: &LogicalType) -> Result<LogicalType> {
     if matches!(input, LogicalType::Nothing | LogicalType::Null) {
         return Ok(LogicalType::Null);
     }
     if let Some(promoted) = common_leg(input) {
-        return Ok(promoted.maybe());
+        return Ok(promoted);
     }
     Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in SUM aggregate: {input:?}")))
 }
 
-fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn avg_output(input: &LogicalType) -> Result<LogicalType> {
     if matches!(input, LogicalType::Nothing | LogicalType::Null) {
-        return Ok(LogicalType::Scalar(ScalarType::F64).maybe());
+        return Ok(LogicalType::Scalar(ScalarType::F64));
     }
     let promoted = common_leg(input).ok_or_else(|| {
         Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in AVG aggregate: {input:?}"))
     })?;
     match promoted {
-        ty @ LogicalType::Scalar(ScalarType::Duration(_)) => Ok(ty.maybe()),
-        LogicalType::Nothing | LogicalType::Null => Ok(LogicalType::Scalar(ScalarType::F64).maybe()),
+        ty @ LogicalType::Scalar(ScalarType::Duration(_)) => Ok(ty),
+        LogicalType::Nothing | LogicalType::Null => Ok(LogicalType::Scalar(ScalarType::F64)),
         LogicalType::Scalar(s) if is_numeric_scalar(&s) => {
-            Ok(LogicalType::Scalar(ScalarType::F64).maybe())
+            Ok(LogicalType::Scalar(ScalarType::F64))
         }
         other => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compute AVERAGE over type {other:?}"))),
     }
 }
 
-fn avg_or_stat_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(LogicalType::Scalar(ScalarType::F64).maybe())
+fn avg_or_stat_output(_input: &LogicalType) -> Result<LogicalType> {
+    Ok(LogicalType::Scalar(ScalarType::F64))
 }
 
 /// `MIN`/`MAX` over incomparable legs, or over a type with no total order, is a bind error.
-fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn min_max_output(input: &LogicalType) -> Result<LogicalType> {
     use LogicalType as T;
     use ScalarType as S;
     match common_leg(input).filter(|_| !mixes_clocks(input)) {
@@ -105,7 +109,7 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
             S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64
             | S::Decimal { .. } | S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. }
             | S::Utf8 | S::Binary | S::Keyword | S::Uri,
-        ))) => Ok(ty.maybe()),
+        ))) => Ok(ty),
         Some(ty) => {
             let code = crate::errors::UNSUPPORTED_MIN_MAX_TYPE;
             let Ok(form) = ty.type_form() else {
@@ -118,9 +122,9 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
     }
 }
 
-fn bool_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
+fn bool_agg_output(input: &LogicalType) -> Result<LogicalType> {
     require_boolean_input(input)?;
-    Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
+    Ok(LogicalType::Scalar(ScalarType::Bool))
 }
 
 /// EVERY and ANY read booleans and skip NULLs: an argument whose type admits any other value is a type error when the
@@ -134,24 +138,14 @@ pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
     }
 }
 
-/// An ungrouped or filtered `ARRAY_AGG` may see no row, so its list is nullable.
-fn array_agg_output(input: &LogicalType, grouped: bool, filtered: bool) -> Result<LogicalType> {
-    let list = LogicalType::list(input.clone());
-    Ok(if grouped && !filtered { list } else { list.maybe() })
+fn list_output(input: &LogicalType) -> Result<LogicalType> { Ok(LogicalType::list(input.clone())) }
+
+fn percentile_disc_output(input: &LogicalType) -> Result<LogicalType> {
+    Ok(input.clone())
 }
 
-/// `VEC_AGG` yields an empty list over no row, so only a filter makes it nullable.
-fn vec_agg_output(input: &LogicalType, _grouped: bool, filtered: bool) -> Result<LogicalType> {
-    let list = LogicalType::list(input.clone());
-    Ok(if filtered { list.maybe() } else { list })
-}
-
-fn percentile_disc_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(input.clone().maybe())
-}
-
-fn string_agg_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(LogicalType::Scalar(ScalarType::Utf8).maybe())
+fn string_agg_output(_input: &LogicalType) -> Result<LogicalType> {
+    Ok(LogicalType::Scalar(ScalarType::Utf8))
 }
 
 /// Derives the bound output type of one built-in aggregate callable from its single `AggregateDef`.
@@ -164,7 +158,8 @@ pub fn output_type_for(
     let def = crate::FunctionCatalog::shared_builtins()
         .aggregate(id)
         .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_FUNCTION, format!("Unknown aggregate {id:?}")))?;
-    (def.output_type)(input, grouped, filtered)
+    let answer = (def.output_type)(input)?;
+    Ok(if may_be_null(def.leaves, grouped, filtered) { answer.maybe() } else { answer })
 }
 
 /// Returns all built-in aggregate definitions (aliases live in `Nameable`, never in plan variants).
@@ -174,86 +169,103 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
             id: AggregateId::Count,
             names: Nameable::named("count"),
             output_type: count_output,
+            leaves: Leaves::Zero,
         },
         AggregateDef {
             id: AggregateId::CountStar,
             names: Nameable::SyntaxOnly,
             output_type: count_output,
+            leaves: Leaves::Zero,
         },
         AggregateDef {
             id: AggregateId::Sum,
             names: Nameable::named("sum"),
             output_type: sum_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::Avg,
             names: Nameable::named("avg"),
             output_type: avg_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::Min,
             names: Nameable::named("min"),
             output_type: min_max_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::Max,
             names: Nameable::named("max"),
             output_type: min_max_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::BoolAnd,
             names: Nameable::with_aliases("bool_and", &["every", "all"]),
             output_type: bool_agg_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::BoolOr,
             names: Nameable::with_aliases("bool_or", &["any"]),
             output_type: bool_agg_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::ArrayAgg,
             names: Nameable::named("array_agg"),
-            output_type: array_agg_output,
+            output_type: list_output,
+            leaves: Leaves::NullWithoutRows,
         },
         AggregateDef {
             id: AggregateId::VecAgg,
             names: Nameable::named("vec_agg"),
-            output_type: vec_agg_output,
+            output_type: list_output,
+            leaves: Leaves::EmptyWithoutRows,
         },
         AggregateDef {
             id: AggregateId::StringAgg,
             names: Nameable::named("string_agg"),
             output_type: string_agg_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::VarPop,
             names: Nameable::named("var_pop"),
             output_type: avg_or_stat_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::VarSamp,
             names: Nameable::with_aliases("var_samp", &["variance"]),
             output_type: avg_or_stat_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::StddevPop,
             names: Nameable::named("stddev_pop"),
             output_type: avg_or_stat_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::StddevSamp,
             names: Nameable::with_aliases("stddev_samp", &["stddev"]),
             output_type: avg_or_stat_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::PercentileCont,
             names: Nameable::named("percentile_cont"),
             output_type: avg_or_stat_output,
+            leaves: Leaves::Null,
         },
         AggregateDef {
             id: AggregateId::PercentileDisc,
             names: Nameable::named("percentile_disc"),
             output_type: percentile_disc_output,
+            leaves: Leaves::Null,
         },
     ]
 }
