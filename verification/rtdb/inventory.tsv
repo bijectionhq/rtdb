@@ -12263,3 +12263,13 @@ verification/verus/box_tree/laws.rs	-	verus	keep	r-w4-query	No box that meets th
 verification/verus/box_tree/laws.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	-	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 verification/verus/box_tree/proof.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
+verification/verus/rewind_run/area.json	-	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+verification/verus/rewind_run/area.json	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+verification/verus/rewind_run/laws.rs	-	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+verification/verus/rewind_run/laws.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+verification/verus/rewind_run/proof.rs	-	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+verification/verus/rewind_run/proof.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/writer/src/pipeline/restore/rewind_run.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/writer/src/pipeline/restore/order_step.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/effects/src/plan/contract.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active

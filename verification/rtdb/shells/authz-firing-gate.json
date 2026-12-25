@@ -260,8 +260,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "an awake restore is refused below a retired erase before its record": "let time = assign_restore_commit\\(previous, self\\.database\\.census_moment\\(\\)\\.await\\?\\)\\?;\\s*self\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position, floor\\)\\?;[\\s\\S]*?\\.append_restore\\(",
-        "a parked restore is refused below a retired erase before its record": "let head = self\\.database\\.erasure\\(\\)\\.masked\\(self\\.database\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\)\\)\\?;\\s*self\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position, floor\\)\\?;[\\s\\S]*?let segment = attempt\\.reserve\\(at\\)\\.await\\?;"
+        "an awake restore is refused below a retired erase before its record": "drive\\(lent\\(rewind_run::begin\\(false\\),\\s+port\\),[\\s\\S]*?match\\s+found\\.map_err\\(no_rewind\\)\\?\\s+\\{[\\s\\S]*?\\.append_restore\\([\\s\\S]*?impl\\s+AwakePort<'_,\\s+'_>\\s+\\{(?:(?!struct HiddenPort)[\\s\\S])*?Ask::Erases\\s+=>\\s+forks\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?,\\s*Ask::Name\\s+\\{\\s+position\\s+\\}\\s+=>\\s+forks\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position,\\s+self\\.floor\\)\\?,",
+        "a parked restore is refused below a retired erase before its record": "drive\\(lent\\(rewind_run::begin\\(true\\),\\s+port\\),[\\s\\S]*?match\\s+found\\.map_err\\(no_rewind\\)\\?\\s+\\{[\\s\\S]*?let\\s+segment\\s+=\\s+attempt\\.reserve\\(at\\)\\.await\\?;[\\s\\S]*?impl\\s+HiddenPort<'_,\\s+'_>\\s+\\{[\\s\\S]*?Ask::Erases\\s+=>\\s+forks\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?,\\s*Ask::Name\\s+\\{\\s+position\\s+\\}\\s+=>\\s+forks\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position,\\s+self\\.floor\\)\\?,"
       },
       "forbid": {}
     },

@@ -75,6 +75,7 @@ mod attempt_run;
 mod judge_step;
 mod order_step;
 mod path_step;
+mod rewind_run;
 mod show_run;
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
@@ -733,50 +734,29 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-            let log = &seat.log;
-            let observed = log.observe_head().await.map_err(log_anomaly)?;
-            if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
-                return Err(rtdb_log::no_writer());
-            }
-            let history = self.database.fork_history();
-            let (floor, _) = history.restore_floor(log, &observed).await?;
-            let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(time)).await?;
-            let position = selected.cut().position();
-            // Hold a read pin on the chosen restore basis across the flush so compaction,
-            // floor raises, and segment trimming honour `position` (C15-10).
-            let _restore_pin = self.database.read_pins.pin(
-                Version(position),
-                selected.recorded_time().unwrap_or(Timestamp::MIN),
-            );
-            self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
-            history.require_unretired_basis(position, floor.position).await?;
-            let point = match self.flushed_point(selected.cut().version(), selected.recorded_time(), time).await? {
-                Undo::Nothing(unchanged) => return Ok(unchanged),
-                Undo::Above(point) => point,
+            let port = AwakePort { forks: &mut *self, asked: time, pin: None, recorded: None, point: None, floor: 0 };
+            let Ok((found, port)) = drive(lent(rewind_run::begin(false), port), |(ask, mut port)| async move {
+                let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
+                Ok::<_, Infallible>((told, port))
+            }).await;
+            // The pin holds the restored cut until the record is durable, so compaction, a floor raise and a trim honour it.
+            let AwakePort { pin: _restore_pin, point, .. } = port;
+            let position = match found.map_err(no_rewind)? {
+                rewind_run::Point::Unchanged => {
+                    let (registered, _) = self.local_retained_root(None).await?;
+                    let (at, root) = registered.identity();
+                    return Ok(Restored { cap: time, at: at.0, root });
+                }
+                rewind_run::Point::Back { position, .. } => position,
             };
-            let position = point.position;
-            // Re-check head retention and basis openability after flushing (C15-10): if a concurrent
-            // trim or floor raise advanced past `position`, refuse before appending `Restored`.
-            let floor = {
-                let seat_log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-                let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
-                let history = self.database.fork_history();
-                let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;
-                require_kept_basis(rechecked_floor.position, position)?;
-                history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
-                self.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
-                rechecked_floor.position
-            };
+            let point = point.ok_or_else(invalid_restore)?;
             let (through, root) = point.registered.identity();
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.require_prefix()?.stream.version(at_lsn)?;
-            self.database.erasure_work().refresh_ledgers_now().await?;
             let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?
                 .pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
-            self.database.fork_history().require_named_erases(position, floor)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
                 kept: None, scope_change: None,
@@ -827,30 +807,6 @@ impl Forks<'_> {
             }
             Ok(Restored { cap: point.cap, at: through.0, root })
         }).await
-    }
-
-    /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
-    /// row above its root: the only head a `Restored` is appended from.
-    async fn flushed_point(&mut self, target: Version, recorded: Option<Timestamp>, asked: Timestamp) -> Result<Undo> {
-        let order = self.database.fork_history().ordered_restore(target, false, true)?;
-        let observed = self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?;
-        let position = match order {
-            RestoreOrder::Rewind(cap) => cap,
-            RestoreOrder::Nothing => {
-                let (registered, _) = self.local_retained_root(None).await?;
-                let (at, root) = registered.identity();
-                return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
-            }
-            RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
-        };
-        let (registered, _) = self.local_retained_root_covering(observed).await?;
-        let cap = recorded.unwrap_or(Timestamp::MIN);
-        let head = self.database.require_prefix()?.transactions.head().clone();
-        if !head.live().last_writes().is_empty() {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
-                "Rows remain above the restore's flush; restore again"));
-        }
-        Ok(Undo::Above(FlushedPoint { head, registered, position, cap }))
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -1365,24 +1321,20 @@ impl Forks<'_> {
                 (page.records.first().ok_or_else(invalid_restore)?.1.masking, None, accepted, opening)
             },
             None => {
-                let history = self.database.fork_history();
-                let (time, proof) = history.exact_restore_cut(log, to).await?;
-                let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
-                self.require_restorable_lane_history(log, base, Version(to.position), floor).await?;
-                let position = match order {
-                    RestoreOrder::Rewind(cap) => cap,
-                    RestoreOrder::Nothing => return Ok(RestoreStep::Unchanged),
-                    RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
+                let port = HiddenPort {
+                    forks: &mut *self, log, base, working: attempt.working(), to, order, at, time: None, proof: None, floor: 0,
+                };
+                let Ok((found, port)) = drive(lent(rewind_run::begin(true), port), |(ask, mut port)| async move {
+                    let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
+                    Ok::<_, Infallible>((told, port))
+                }).await;
+                let HiddenPort { time, proof, .. } = port;
+                let position = match found.map_err(no_rewind)? {
+                    rewind_run::Point::Unchanged => return Ok(RestoreStep::Unchanged),
+                    rewind_run::Point::Back { position, .. } => position,
                 };
                 let proof = proof.ok_or_else(invalid_restore)?;
-                if log.scoped_heads.is_none() {
-                    let current = log.head().await.map_err(log_anomaly)?;
-                    if current.version != attempt.working() {
-                        return Err(head_moved());
-                    }
-                    let current_floor = RestorableFloor::from_head(&current).map_err(log_anomaly)?;
-                    require_kept_basis(current_floor.position, to.position)?;
-                }
+                let history = self.database.fork_history();
                 let cap = match (&proof, time) {
                     (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(Version(to.position)).await?,
                     _ => time,
@@ -1390,13 +1342,8 @@ impl Forks<'_> {
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = cap.unwrap_or(Timestamp::MIN);
                 let version = self.database.require_prefix()?.stream.version(at)?;
-                // This reading covers every erase that the restore follows. The hold party stops a new hold and not an erase. An
-                // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
-                // restore takes it from there. This database's own erase needs the head, which the mark hides.
-                self.database.erasure_work().refresh_ledgers_now().await?;
                 let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
                 let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-                self.database.fork_history().require_named_erases(position, floor)?;
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -2758,19 +2705,137 @@ fn unrooted_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")
 }
 
-/// What a restore to a time undoes: nothing, at the head's own time, or the head of a [`FlushedPoint`].
-enum Undo {
-    Nothing(Restored),
-    Above(FlushedPoint),
-}
-
-/// A head flushed into a registered root and the system time below it that a restore goes back to.
+/// The head of an awake writer, flushed into a registered root. The restore's record is appended over it.
 struct FlushedPoint {
     head: rtdb_fold_persisted::head::HeadState,
     registered: RegisteredRetainedRoot,
-    /// The version it goes back to, whose system time is `cap`.
-    position: u64,
+    /// The system time of the version that the restore goes back to.
     cap: Timestamp,
+}
+
+fn no_rewind(refusal: rewind_run::Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        rewind_run::Refusal::Failed(error) => error,
+        rewind_run::Refusal::Unfit | rewind_run::Refusal::Used | rewind_run::Refusal::Stray => invalid_restore(),
+    }
+}
+
+/// The restore of an awake writer to the system time `asked`, up to its record.
+struct AwakePort<'r, 'd> {
+    forks: &'r mut Forks<'d>,
+    asked: Timestamp,
+    /// Holds the chosen cut across the flush, so that compaction, a floor raise and a trim honour it (C15-10).
+    pin: Option<super::read_pins::ReadPin>,
+    /// The recorded time of the chosen cut.
+    recorded: Option<Timestamp>,
+    point: Option<FlushedPoint>,
+    /// The restorable floor as the last judgment read it.
+    floor: u64,
+}
+
+impl AwakePort<'_, '_> {
+    async fn answer(&mut self, ask: rewind_run::Ask) -> Result<rewind_run::Told<Anomaly>> {
+        use rewind_run::{Ask, Told};
+
+        let forks = &mut *self.forks;
+        match ask {
+            Ask::Judge => {
+                let writer_epoch = forks.database.authority()?;
+                let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+                let log = &seat.log;
+                let observed = log.observe_head().await.map_err(log_anomaly)?;
+                if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&observed) {
+                    return Err(rtdb_log::no_writer());
+                }
+                let history = forks.database.fork_history();
+                let (floor, _) = history.restore_floor(log, &observed).await?;
+                let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(self.asked)).await?;
+                let position = selected.cut().position();
+                self.recorded = selected.recorded_time();
+                self.pin = Some(forks.database.read_pins.pin(Version(position), self.recorded.unwrap_or(Timestamp::MIN)));
+                forks.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
+                history.require_unretired_basis(position, floor.position).await?;
+                return Ok(Told::Ordered(history.ordered_restore(selected.cut().version(), false, true)?));
+            }
+            Ask::Flush => {
+                let observed = forks.database.require_prefix()?.stream.version(forks.database.require_prefix()?.head)?;
+                let (registered, _) = forks.local_retained_root_covering(observed).await?;
+                let head = forks.database.require_prefix()?.transactions.head().clone();
+                if !head.live().last_writes().is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
+                        "Rows remain above the restore's flush; restore again"));
+                }
+                self.point = Some(FlushedPoint { head, registered, cap: self.recorded.unwrap_or(Timestamp::MIN) });
+            }
+            Ask::Keep { position } => {
+                let seat_log = &forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+                let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
+                let history = forks.database.fork_history();
+                let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;
+                require_kept_basis(rechecked_floor.position, position)?;
+                history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
+                forks.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
+                self.floor = rechecked_floor.position;
+            }
+            Ask::Place => {
+                let at = forks.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+                return Ok(Told::Stands { last: forks.database.require_prefix()?.head.0, at: at.0 });
+            }
+            Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,
+            Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
+        }
+        Ok(Told::Done)
+    }
+}
+
+/// The restore of the parked head `base` to the ordered cut `to`, up to its record. The mark hides that head.
+struct HiddenPort<'r, 'd> {
+    forks: &'r mut Forks<'d>,
+    log: &'r DatabaseLog,
+    base: &'r Versioned<Head>,
+    /// The private head that the attempt works on.
+    working: HeadVersion,
+    to: TerminalCut,
+    order: RestoreOrder,
+    /// The place that the record takes.
+    at: Lsn,
+    /// The recorded time of the cut and the evidence that the record names for it.
+    time: Option<Timestamp>,
+    proof: Option<RestoreCutProof>,
+    /// The restorable floor in force on `base`.
+    floor: u64,
+}
+
+impl HiddenPort<'_, '_> {
+    async fn answer(&mut self, ask: rewind_run::Ask) -> Result<rewind_run::Told<Anomaly>> {
+        use rewind_run::{Ask, Told};
+
+        let (log, base) = (self.log, self.base);
+        let forks = &mut *self.forks;
+        match ask {
+            Ask::Judge => {
+                (self.time, self.proof) = forks.database.fork_history().exact_restore_cut(log, self.to).await?;
+                self.floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
+                forks.require_restorable_lane_history(log, base, Version(self.to.position), self.floor).await?;
+                return Ok(Told::Ordered(self.order));
+            }
+            // The head is parked, so every row of it is in its root.
+            Ask::Flush => {}
+            // A head in the register is hidden by the mark. Without one, the bare head can still have moved.
+            Ask::Keep { position } => if log.scoped_heads.is_none() {
+                let current = log.head().await.map_err(log_anomaly)?;
+                if current.version != self.working { return Err(head_moved()); }
+                require_kept_basis(RestorableFloor::from_head(&current).map_err(log_anomaly)?.position, position)?;
+            },
+            Ask::Place => return Ok(Told::Stands { last: forks.database.require_prefix()?.head.0, at: self.at.0 }),
+            // This reading covers every erase that the restore follows. The hold party stops a new hold and not an erase. An
+            // ancestor can still erase: its entry stands in its own ledger, and every read and every finisher of this
+            // restore takes it from there. This database's own erase needs the head, which the mark hides.
+            Ask::Erases => forks.database.erasure_work().refresh_ledgers_now().await?,
+            Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,
+        }
+        Ok(Told::Done)
+    }
 }
 
 #[cfg(test)]

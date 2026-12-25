@@ -109,7 +109,7 @@
       ],
       "require": {
         "cold restore binds the checked head to a registered catalog before installation": "(?s)checked_head\\(log, &head\\.value\\)\\?;.*?let registered = RegisteredRetainedRoot::parked\\(self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), &image\\)\\.await\\?;\\s+Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
-        "awake restore gets its capability from the flushed fork point": "let observed = self\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(self\\.database\\.require_prefix\\(\\)\\?\\.head\\)\\?;[\\s\\S]*?let \\(registered, _\\) = self\\.local_retained_root_covering\\(observed\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, position, cap \\}\\)\\)"
+        "awake restore gets its capability from the flushed fork point": "let\\s+point\\s+=\\s+point\\.ok_or_else\\(invalid_restore\\)\\?;\\s+let\\s+\\(through,\\s+root\\)\\s+=\\s+point\\.registered\\.identity\\(\\);[\\s\\S]*?let\\s+observed\\s+=\\s+forks\\.database\\.require_prefix\\(\\)\\?\\.stream\\.version\\(forks\\.database\\.require_prefix\\(\\)\\?\\.head\\)\\?;\\s+let\\s+\\(registered,\\s+_\\)\\s+=\\s+forks\\.local_retained_root_covering\\(observed\\)\\.await\\?;[\\s\\S]*?self\\.point\\s+=\\s+Some\\(FlushedPoint\\s+\\{\\s+head,\\s+registered,"
       }
     },
     {

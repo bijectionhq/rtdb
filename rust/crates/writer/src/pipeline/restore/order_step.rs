@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 // lean-link: restore_order
-pub(crate) enum RestoreOrder {
+pub enum RestoreOrder {
     /// The database already reads as the order asks. No record.
     Nothing,
     /// The same, with a custody dependency to store. One record, which undoes nothing.

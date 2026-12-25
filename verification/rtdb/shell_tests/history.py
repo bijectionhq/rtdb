@@ -1981,6 +1981,14 @@ class HistoryShellTests(ShellCase):
             "position, cap: point.cap, marker_commit: Some(time), at: at_version.0",
             ("position: floor.position, cap: point.cap, marker_commit: Some(time), at: at_version.0",),
         )
+        self.check_rejected_replacements(
+            shell, "an awake restore judges its cut again behind the flush, under the pin it took before it",
+            "require_kept_basis(rechecked_floor.position, position)?;", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "an awake restore judges its cut again behind the flush, under the pin it took before it",
+            "let AwakePort { pin: _restore_pin, point, .. } = port;", ("let AwakePort { pin: _, point, .. } = port;",),
+        )
         self.check_forbidden_replacements(
             shell, "an inherited cut at the requested time cannot bypass the surviving version lookup",
             "let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;",

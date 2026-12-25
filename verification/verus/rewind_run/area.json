@@ -1,0 +1,208 @@
+{
+  "summary": "What stands before a restore makes the record that goes back, on one way for the parked head and the head of an awake writer. The cut is judged again behind the flush, the record takes a place above every one that was given out, and the erase ledgers are read on the head that the record goes over. That the calls do what they answer, and that a read asks the ledger of an erase that is accepted later, stays with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::rewind_run::begin": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+    "proof::rewind_run::RewindRun::step": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+    "proof::laws::no_position_is_used_twice": "verification/verus/rewind_run/laws.rs",
+    "proof::laws::no_unnamed_erase_is_undone": "verification/verus/rewind_run/laws.rs"
+  },
+  "controls": {
+    "a_restore_begins_with_the_flush": {
+      "defect": "The head is flushed before anybody judged the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Flush, RewindRun { hidden, stage: Stage::Flush { position: 0 } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_awake_head_is_not_flushed": {
+      "defect": "An awake writer's record goes over rows that no root holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "=> if hidden {",
+          "replace": "=> if hidden || position > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cut_is_not_judged_again": {
+      "defect": "The floor rose past the cut during the flush, and the record names it all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "            (Stage::Flush { position }, Told::Done) =>\n                Next::Ask(Ask::Keep { position }, RewindRun { hidden, stage: Stage::Keep { position } }),",
+          "replace": "            (Stage::Flush { position }, Told::Done) =>\n                Next::Ask(Ask::Place, RewindRun { hidden, stage: Stage::Place { position } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cut_is_judged_again": {
+      "defect": "The second judgment is of another version than the one that the record names.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "            (Stage::Flush { position }, Told::Done) =>\n                Next::Ask(Ask::Keep { position },",
+          "replace": "            (Stage::Flush { position }, Told::Done) =>\n                Next::Ask(Ask::Keep { position: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_is_given_out_twice": {
+      "defect": "The record takes the last position that was given out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "=> if last < at {",
+          "replace": "=> if last <= at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erases_are_not_read": {
+      "defect": "The restore goes by the erases of an older reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "                Next::Ask(Ask::Erases, RewindRun { hidden, stage: Stage::Erases { position, at } })",
+          "replace": "                Next::Ask(Ask::Name { position }, RewindRun { hidden, stage: Stage::Name { position, at } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_erase_is_undone": {
+      "defect": "The record is made before anybody asked for a retired erase above the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "            (Stage::Erases { position, at }, Told::Done) =>\n                Next::Ask(Ask::Name { position }, RewindRun { hidden, stage: Stage::Name { position, at } }),",
+          "replace": "            (Stage::Erases { position, at }, Told::Done) => Next::Done(Ok(Point::Back { position, at })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cut_is_recorded": {
+      "defect": "The record names a version that nobody judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "Told::Done) => Next::Done(Ok(Point::Back { position, at })),",
+          "replace": "Told::Done) => Next::Done(Ok(Point::Back { position: 0, at })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfit_order_is_a_stray_answer": {
+      "defect": "A stamp is told as an answer to another step.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "find": "Next::Done(Err(Refusal::Unfit)),",
+          "replace": "Next::Done(Err(Refusal::Stray)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/rewind_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_place_is_new": {
+      "defect": "The law asks nothing of the way to the record.",
+      "mutate": [
+        {
+          "file": "verification/verus/rewind_run/laws.rs",
+          "find": "    requires\n        <RewindRun as Law<Ask, Told<E>, Result<Point, Refusal<E>>>>::meets(hidden, Ok(Point::Back { position, at })),\n    ensures\n        above(at), kept(position),",
+          "replace": "    ensures\n        above(at), kept(position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/rewind_run/laws.rs",
+          "function": "no_position_is_used_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_erase_is_named": {
+      "defect": "The law asks nothing of the way to the record.",
+      "mutate": [
+        {
+          "file": "verification/verus/rewind_run/laws.rs",
+          "find": "    requires\n        <RewindRun as Law<Ask, Told<E>, Result<Point, Refusal<E>>>>::meets(hidden, Ok(Point::Back { position, at })),\n    ensures\n        named(position),",
+          "replace": "    ensures\n        named(position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/rewind_run/laws.rs",
+          "function": "no_unnamed_erase_is_undone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
