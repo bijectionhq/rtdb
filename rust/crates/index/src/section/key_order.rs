@@ -25,6 +25,7 @@ use vstd::{
 verus! {
 
 /// The order of two sections: by table, then by the identity of the projection, then by generation.
+#[verifier::opaque]
 pub open spec fn section_order(a: SectionKey, b: SectionKey) -> Ordering {
     match table_order(a.table, b.table) {
         Ordering::Equal => match byte_order(a.identity@, b.identity@) {
@@ -39,6 +40,7 @@ pub open spec fn section_order(a: SectionKey, b: SectionKey) -> Ordering {
 pub proof fn two_sections(a: SectionKey, b: SectionKey)
     ensures (section_order(a, b) == Ordering::Equal) == (a.names() == b.names()),
 {
+    reveal(section_order);
     two_texts(a.table.schema@, b.table.schema@);
     two_texts(a.table.table@, b.table.table@);
     two_byte_strings(a.identity@, b.identity@);
@@ -68,10 +70,12 @@ pub proof fn sections_are_ordered()
         }
     }
     assert forall|x: SectionKey, y: SectionKey| #[trigger] x.partial_cmp_spec(&y) == parts(x).partial_cmp_spec(&parts(y)) by {
+        reveal(section_order);
         assert(x.table.partial_cmp_spec(&y.table) == Some(table_order(x.table, y.table)));
         assert(x.identity.partial_cmp_spec(&y.identity) == Some(byte_order(x.identity@, y.identity@)));
     }
     assert forall|x: SectionKey, y: SectionKey| #[trigger] x.cmp_spec(&y) == parts(x).cmp_spec(&parts(y)) by {
+        reveal(section_order);
         assert(x.table.cmp_spec(&y.table) == table_order(x.table, y.table));
         assert(x.identity.cmp_spec(&y.identity) == byte_order(x.identity@, y.identity@));
     }
@@ -111,7 +115,10 @@ impl Ord for SectionKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == section_order(*self, *other)))]
     fn cmp(&self, other: &Self) -> Ordering {
         #[cfg(verus_keep_ghost)]
-        proof! { byte_strings_compare_lexicographically::<32>(); }
+        proof! {
+            reveal(section_order);
+            byte_strings_compare_lexicographically::<32>();
+        }
         match self.table.cmp(&other.table) {
             Ordering::Equal => match self.identity.cmp(&other.identity) {
                 Ordering::Equal => self.generation.cmp(&other.generation),

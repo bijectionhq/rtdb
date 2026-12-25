@@ -39,19 +39,28 @@ pub(crate) fn a_version_is_judged(read: &Read, time: i64, position: u64) -> (out
     }
 }
 
-/// What the sources of one head give: a version is at most once live and at most once in a file, both copies say the same of
-/// it, and `live` says whether there is a live one.
-pub(crate) open spec fn one_head(reads: Seq<Read>) -> bool {
-    &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len() && i != j
-        && (#[trigger] reads[i]).id == (#[trigger] reads[j]).id ==> reads[i].filed != reads[j].filed
-    &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len()
+#[verifier::opaque]
+pub(crate) open spec fn has_live(reads: Seq<Read>, id: nat) -> bool {
+    exists|j: int| 0 <= j < reads.len() && !(#[trigger] reads[j]).filed && reads[j].id == id
+}
+
+#[verifier::opaque]
+pub(crate) open spec fn copies_agree(reads: Seq<Read>) -> bool {
+    forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len()
         && (#[trigger] reads[i]).id == (#[trigger] reads[j]).id ==> {
             &&& reads[i].from == reads[j].from
             &&& reads[i].transaction == reads[j].transaction
             &&& reads[i].selected == reads[j].selected
         }
-    &&& forall|i: int| 0 <= i < reads.len() && (#[trigger] reads[i]).live ==>
-        exists|j: int| 0 <= j < reads.len() && !(#[trigger] reads[j]).filed && reads[j].id == reads[i].id
+}
+
+/// What the sources of one head give: a version is at most once live and at most once in a file, both copies say the same of
+/// it, and `live` says whether there is a live one.
+pub(crate) open spec fn one_head(reads: Seq<Read>) -> bool {
+    &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len() && i != j
+        && (#[trigger] reads[i]).id == (#[trigger] reads[j]).id ==> reads[i].filed != reads[j].filed
+    &&& copies_agree(reads)
+    &&& forall|i: int| 0 <= i < reads.len() && (#[trigger] reads[i]).live ==> has_live(reads, reads[i].id)
 }
 
 /// ROWS-AT-CUT-1: each selected version that stood at the cut is taken, from one source. No selection resumes here, so none
@@ -71,6 +80,9 @@ pub(crate) proof fn each_version_at_the_cut_is_taken_once(reads: Seq<Read>, time
     assert forall|i: int| 0 <= i < reads.len() && at_cut(#[trigger] reads[i], time, position) && reads[i].selected implies
         exists|j: int| 0 <= j < reads.len() && (#[trigger] reads[j]).id == reads[i].id && taken(reads[j], time, position) by {
         if reads[i].filed && reads[i].live {
+            reveal(has_live);
+            reveal(copies_agree);
+            assert(has_live(reads, reads[i].id));
             let j = choose|j: int| 0 <= j < reads.len() && !(#[trigger] reads[j]).filed && reads[j].id == reads[i].id;
             assert(reads[i].id == reads[j].id);
             assert(taken(reads[j], time, position));

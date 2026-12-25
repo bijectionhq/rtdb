@@ -322,7 +322,7 @@
         {
           "file": "rust/crates/plan/src/rule_shapes.rs",
           "function": "swap_selections",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

@@ -117,12 +117,14 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
         invariant
             forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(stamp, (&old(staged)@[i].write,)),
             forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(cost, (&old(staged)@[i],)),
+            call_ensures(stamp, (&old(staged)@[0].write,), (first, epoch)),
             0 < size <= old(staged)@.len(),
             size <= capacity,
             size == old(staged)@.len() || size == capacity,
             first.0 > 0,
             writes@.len() <= size,
             waiters@.len() == writes@.len(),
+            writes@.len() == 0 ==> total == 0,
             staged@ == old(staged)@.skip(writes@.len() as int),
             writes@.len() > 0 ==> through.0 == first.0 + writes@.len() - 1,
             forall|i: int| 0 <= i < writes@.len() ==> #[trigger] writes@[i] == old(staged)@[i].write,
@@ -141,7 +143,7 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
     while writes.len() < size {
         #[cfg(verus_keep_ghost)]
         proof! { assert(staged@[0] == old(staged)@[writes@.len() as int]); }
-        let (at, writer) = stamp(&staged[0].write);
+        let (at, writer) = if writes.is_empty() { (first, epoch) } else { stamp(&staged[0].write) };
         #[cfg(verus_keep_ghost)]
         proof! {
             let i = writes@.len() as int;

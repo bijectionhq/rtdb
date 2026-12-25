@@ -55,20 +55,21 @@ pub open spec fn within(run_end: int, start: int, end: int) -> int { (if run_end
 ))]
 pub fn runs_of_rows<T, E: Fn(&T) -> usize>(ends: &[T], start: usize, end: usize, end_of: E) -> Option<Range<usize>> {
     if start >= end { return Some(0..0); }
+    let end_of_ref = &end_of;
     let before = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
-            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==> held == (meaning(*run) <= start)
+            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(*end_of_ref, meaning) ==> held == (meaning(*run) <= start)
         ))]
-        |run: &T| -> bool { end_of(run) <= start }
+        |run: &T| -> bool { end_of_ref(run) <= start }
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(|_run: T| false) }
     let first = cut::partition_point(ends, before);
     let inside = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
-            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==> held == (meaning(*run) < end)
+            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(*end_of_ref, meaning) ==> held == (meaning(*run) < end)
         ))]
-        |run: &T| -> bool { end_of(run) < end }
+        |run: &T| -> bool { end_of_ref(run) < end }
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(|_run: T| false) }

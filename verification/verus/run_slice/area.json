@@ -22,8 +22,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/run_slice.rs",
-          "find": "{ end_of(run) <= start }",
-          "replace": "{ end_of(run) < start }"
+          "find": "{ end_of_ref(run) <= start }",
+          "replace": "{ end_of_ref(run) < start }"
         }
       ],
       "expect": [

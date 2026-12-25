@@ -52,18 +52,24 @@ fn answer_helpers_preserve_doubt_and_identity(
     found_fmt: u32, expected_fmt: u32, id: &[u8; 16],
 ) {
     let ans = unwritten_answer::<u64, u64>(unknown_write, err);
-    assert(ans.send_kind() is Unknown <==> unknown_write);
-    assert(cas_reply_answer::<u64, u64>(tag).send_kind() is Committed <==> tag is Some);
+    let ans_kind = ans.send_kind();
+    assert(ans_kind is Unknown <==> unknown_write);
+    let cas_ans = cas_reply_answer::<u64, u64>(tag);
+    let cas_kind = cas_ans.send_kind();
+    assert(cas_kind is Committed <==> tag is Some);
     let del_ans = delete_reply_answer::<u64>(del_reply);
-    assert(del_ans.send_kind() is Refused <==> del_reply is Conflict);
+    let del_kind = del_ans.send_kind();
+    assert(del_kind is Refused <==> del_reply is Conflict);
     let land = settled_landing(proof, shown);
     assert(land is Landed ==> proof is Landed && shown is Some);
     assert(land is NotLanded ==> proof is Lost);
     let del_standing = delete_proved(del_proof, shown);
     assert(del_standing is Absent <==> shown is None);
     assert(del_standing is Pending ==> shown is Some && del_proof is Resend);
-    assert(format_matches(found_fmt, expected_fmt) <==> found_fmt == expected_fmt);
-    assert(is_non_nil_bytes(id) <==> non_nil_bytes(id@));
+    let fmt_ok = format_matches(found_fmt, expected_fmt);
+    assert(fmt_ok <==> found_fmt == expected_fmt);
+    let non_nil = is_non_nil_bytes(id);
+    assert(non_nil <==> non_nil_bytes(id@));
 }
 
 }

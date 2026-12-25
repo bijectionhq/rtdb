@@ -386,6 +386,11 @@
         {
           "file": "verification/verus/schema_text/laws.rs",
           "function": "children_are_told",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "children_are_told",
           "category": "postcondition not satisfied"
         }
       ]
@@ -400,6 +405,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/schema_text/laws.rs",
+          "function": "a_type_is_told",
+          "category": "precondition not satisfied"
+        },
         {
           "file": "verification/verus/schema_text/laws.rs",
           "function": "a_type_is_told",

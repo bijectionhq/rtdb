@@ -13,9 +13,11 @@ use rtdb_effects::plan::{Next, Plan};
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
 /// How long a break lasts before the node looks for the way out. An operator is told at the same time.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const GIVE_UP_AFTER_MILLIS: u64 = 60_000;
 
 /// How many nodes are asked in one try.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const ASKED: u8 = 3;
 
 /// One request of a node whose served log is broken.

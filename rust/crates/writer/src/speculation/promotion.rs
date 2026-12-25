@@ -82,7 +82,7 @@ where
 {
     let count = writes.len();
     if count == 0 || count > q.entries().len() { return None; }
-    let mut rows = Vec::with_capacity(count);
+    let mut rows: Vec<StagedFrame<'a>> = Vec::with_capacity(count);
     let mut rest = writes;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -144,6 +144,7 @@ where
                 assert(final(rest)@ == rest@);
                 assert forall|j: int| 0 <= j < count implies final(writes)@[j] == old(writes)@[j] by {
                     if j < i {
+                        assert(q@[j].cut_value().basis.version == old(writes)@[j].write.opened().1);
                         assert(has_resolved(rows@[j]));
                         assert(*final(rows@[j].entry) == *rows@[j].entry);
                     } else if j > i {

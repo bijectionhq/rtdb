@@ -11,10 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::Tick::saturating_duration_since": "verification/verus/session_values/proof.rs",
-    "proof::Tick::checked_add": "verification/verus/session_values/proof.rs",
-    "proof::Scope::clone": "verification/verus/session_values/proof.rs",
-    "proof::Duration::is_zero": "verification/verus/session_values/proof.rs",
+    "proof::carried::Tick::saturating_duration_since": "verification/verus/session_values/proof.rs",
+    "proof::carried::Tick::checked_add": "verification/verus/session_values/proof.rs",
+    "proof::carried::Scope::clone": "verification/verus/session_values/proof.rs",
+    "proof::carried::Duration::is_zero": "verification/verus/session_values/proof.rs",
     "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
     "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
     "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",

@@ -11,9 +11,9 @@
     "proof::key::SectionKey::same": "rust/crates/index/src/section/key.rs",
     "proof::key_order::two_sections": "rust/crates/index/src/section/key_order.rs",
     "proof::key_order::sections_are_ordered": "rust/crates/index/src/section/key_order.rs",
-    "proof::key_order::SectionKey::eq": "rust/crates/index/src/section/key_order.rs",
-    "proof::key_order::SectionKey::partial_cmp": "rust/crates/index/src/section/key_order.rs",
-    "proof::key_order::SectionKey::cmp": "rust/crates/index/src/section/key_order.rs",
+    "proof::key::SectionKey::eq": "rust/crates/index/src/section/key_order.rs",
+    "proof::key::SectionKey::partial_cmp": "rust/crates/index/src/section/key_order.rs",
+    "proof::key::SectionKey::cmp": "rust/crates/index/src/section/key_order.rs",
     "proof::laws::one_section_is_found_and_no_other": "verification/verus/section_order/laws.rs",
     "proof::laws::addresses_of_places_are_ordered": "verification/verus/section_order/laws.rs"
   },

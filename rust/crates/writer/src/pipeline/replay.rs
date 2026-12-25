@@ -406,7 +406,7 @@ mod compact_wal_replay_tests {
         let mut emitted = BTreeSet::new();
         let (def_frame, _) = codec.encode_record_batch_stream(&row1, &mut emitted, &memory).unwrap();
         let (ref_frame, _) = codec.encode_record_batch_stream(&row2, &mut emitted, &memory).unwrap();
-        let mut self_contained = def_frame.into_bytes();
+        let mut self_contained = def_frame.as_slice().to_vec();
         self_contained.extend_from_slice(ref_frame.as_slice());
         drop(ref_frame);
 

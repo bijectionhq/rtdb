@@ -166,6 +166,11 @@ pub open spec fn reads<H, P, F>(head: H, found: Found<P, F>) -> bool {
     &&& found.unkept is None ==> root_kept(head)
 }
 
+/// A head was looked up under `over` and judged for `order`.
+pub open spec fn sealed_head<P, H, L>(order: Order, look: L, over: P) -> bool {
+    exists|head: H| #[trigger] looked(look, head) && judged(order, over, head)
+}
+
 /// Everything that a seal needs to know of the head that it replaces.
 pub open spec fn judged<P, H>(order: Order, over: P, head: H) -> bool {
     &&& version_of(head) == order.expected
@@ -271,7 +276,7 @@ impl<P, R, F> SeatRun<P, R, F> {
             (Stage::Reading, Act::Read) => vacant(),
             (Stage::Looking(over), Act::Look(head)) => vacant() && judged(self.order, over, head),
             (Stage::Sealing, Act::Seal { look, over }) =>
-                vacant() && exists|head: H| #[trigger] looked(look, head) && judged(self.order, over, head),
+                vacant() && sealed_head::<P, H, L>(self.order, look, over),
             (Stage::Opening, Act::Open(head)) => vacant() && won(head),
             (Stage::Heeding, Act::Heed(writer)) => vacant() && open(writer),
             (Stage::Confirming, Act::Confirm(writer)) => vacant() && open(writer) && clean(writer),
@@ -382,7 +387,26 @@ impl<P, R, F> SeatRun<P, R, F> {
             (Stage::Holding, Told::Left) => go(order, Act::Release, Stage::Releasing),
             (Stage::Releasing, Told::Released) => go(order, Act::Read, Stage::Reading),
             (Stage::Reading, Told::Head(head, found)) => judge(order, head, found),
-            (Stage::Looking(over), Told::Looked(look)) => go(order, Act::Seal { look, over }, Stage::Sealing),
+            (Stage::Looking(over), Told::Looked(look)) => {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof_decl! { let ghost g_over = over; let ghost g_look = look; }
+                let out = go(order, Act::Seal { look, over }, Stage::Sealing);
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    assert(self.stage == Stage::Looking(g_over) && self.order == order);
+                    assert(told == Told::Looked(g_look));
+                    assert forall|act: Act<H, P, L, V, S>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
+                        implies leads::<
+                            Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>, SeatRun<P, R, F>,
+                        >(out, ()) by {
+                        if let Act::Look(head) = act {
+                            assert(vacant() && looked(g_look, head) && judged(order, g_over, head));
+                            assert(sealed_head::<P, H, L>(order, g_look, g_over));
+                        }
+                    }
+                }
+                out
+            }
             (Stage::Sealing, Told::Won(head)) => go(order, Act::Open(head), Stage::Opening),
             (Stage::Sealing, Told::Replayed { version, answer }) => if version == order.floor {
                 Next::Done(Ok(End::Sealed(answer)))

@@ -126,7 +126,8 @@ fn a_word_cannot_reach_another_family(word: &[u8], length: usize) {
 fn key_guards_enforce_progress_and_root_boundaries(
     left: &[u8], right: &[u8], previous: Option<&[u8]>, next: &[u8], key: &[u8], prefix: &[u8], directory: &[u8],
 ) {
-    assert(same_bytes(left, right) <==> left@ == right@);
+    let same = same_bytes(left, right);
+    assert(same <==> left@ == right@);
     let adv = continuation_advances(previous, next);
     assert(adv ==> next@.len() > 0);
     if let Some(prev) = previous {

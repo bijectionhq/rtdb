@@ -9,6 +9,8 @@ verus! {
 fn a_refusal_for_good_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
 {
     let ended = after(held, Attempt::Unfinished { epoch, passes: false }, at);
+    assert(is_due(failing_since(held, epoch, at), false, at));
+    if ended.tell { assert(is_known(Some(at), at)); }
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 
@@ -23,6 +25,8 @@ fn a_lasting_recovery_is_told(held: Failing, first: u64, at: u64, passes: bool)
         !settles(held.serves, at),
 {
     let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
+    assert(is_due(failing_since(Some(held), held.epoch, at), passes, at));
+    if ended.tell { assert(is_known(Some(at), at)); }
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 
@@ -75,6 +79,8 @@ fn another_policy_is_told_at_once(held: Option<Failing>, epoch: u64, at: u64)
 {
     let waits = passes(&Kind::Unavailable(UnavailableKind::ReplicationDiffers), false);
     let ended = after(held, Attempt::Unfinished { epoch, passes: waits }, at);
+    assert(is_due(failing_since(held, epoch, at), waits, at));
+    if ended.tell { assert(is_known(Some(at), at)); }
     assert(ended.failing matches Some(failing) && is_known(failing.told, at));
 }
 

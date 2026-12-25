@@ -332,7 +332,7 @@ async fn an_owner_counter_add_replays_with_its_batch() {
 /// The receiver got 12 from the lost database before the loss, and gets the same address with 7 after it.
 #[tokio::test]
 async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_none() {
-    use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, meta::DbHead};
+    use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, history::DbHead};
     use rtdb_typed::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
     use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
@@ -373,7 +373,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
 
     let mut successor = cell.writer(CHILD, 1).await;
     let holder = crate::cut_evidence::PositionHolder::Ancestor(Some(DatabaseId::from_uuid(DATABASE)));
-    assert_eq!(successor.write_view().position_holder(at.0).await.unwrap(), holder, "an erase at the cut was the lost database's");
+    assert_eq!(successor.write_view().position_holder(at).await.unwrap(), holder, "an erase at the cut was the lost database's");
     let births = successor.write_view().births_from(DatabaseId::from_uuid(DATABASE)).await.unwrap().unwrap();
     let born = births.iter().map(|birth| birth.forked(successor.db_log.facts()).unwrap().unwrap()).collect::<Vec<_>>();
     assert_eq!(born.iter().map(|birth| birth.child()).collect::<Vec<_>>(), [DatabaseId::from_uuid(CHILD)], "one signed birth leads there");
@@ -7100,7 +7100,7 @@ async fn a_rebuild_keeps_the_deadline_of_a_row_whose_valid_time_ended() {
 
     let head = writer.head();
     let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(
-        &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
+        &writer.erasure().masked(&head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
     ).await.unwrap();
     assert_eq!(rebuilt.rows.get(&row).unwrap()["expire"].at_micros, 90_000);
 }
@@ -7139,12 +7139,12 @@ async fn a_rebuild_ends_the_deadline_of_a_row_that_came_to_show_an_erased_versio
     ];
     for (step, (time, mutations)) in steps.into_iter().enumerate() {
         cell.at(time);
-        let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+        let request = submission(&cell, &writer, step as u8 + 1, vec![], mutations);
         let written = submit(&mut writer, epoch, request).await;
         assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
         let head = writer.head();
         let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
+            &writer.erasure().masked(&head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
         ).await.unwrap();
         assert_eq!(rebuilt.rows.contains_key(&row), time < 50_000, "at {time}");
     }
@@ -7188,7 +7188,7 @@ async fn a_put_over_a_slice_that_an_erase_took_ends_the_deadline_in_its_record()
     let mut times = Vec::new();
     for (step, (time, mutations)) in steps.into_iter().enumerate() {
         cell.at(time);
-        let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+        let request = submission(&cell, &writer, step as u8 + 1, vec![], mutations);
         let written = submit(&mut writer, epoch, request).await;
         let Some(Evidence::Applied { cancelled, .. }) = &written.adapter else { panic!("{written:?}") };
         let ended: Vec<_> = cancelled.iter().map(|ended| ended.address.role.as_str()).collect();
@@ -7204,7 +7204,7 @@ async fn a_put_over_a_slice_that_an_erase_took_ends_the_deadline_in_its_record()
     assert_eq!(slots(&writer).await, ["new"]);
     // The head without the masks shows no erased slice at all, as after a compaction took it.
     let head = writer.head();
-    let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(head, &writer.buffers(), &writer.options.memory, head.cut()).await.unwrap();
+    let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(&head, &writer.buffers(), &writer.options.memory, head.cut()).await.unwrap();
     assert_eq!(rebuilt.rows.get(&row).unwrap().keys().collect::<Vec<_>>(), ["new"]);
 
     cell.at(90_000);
@@ -7253,7 +7253,7 @@ async fn a_restore_to_the_cut_before_a_covering_put_is_refused_after_a_compactio
         let mut cuts = Vec::new();
         for (step, (time, mutations)) in steps.into_iter().enumerate() {
             cell.at(time);
-            let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+            let request = submission(&cell, &writer, step as u8 + 1, vec![], mutations);
             let written = submit(&mut writer, epoch, request).await;
             assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
             writer.flush_writer().flush().await.unwrap();
@@ -7309,7 +7309,7 @@ async fn a_mask_that_takes_a_later_slice_ends_the_deadline_only_with_the_last_ve
         ];
         for (step, (time, mutations)) in steps.into_iter().enumerate() {
             cell.at(time);
-            let request = submission(&cell, &parent, step as u128 + 1, vec![], mutations);
+            let request = submission(&cell, &parent, step as u8 + 1, vec![], mutations);
             let written = submit(&mut parent, parent_epoch, request).await;
             assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
         }
@@ -8531,7 +8531,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
         let statement = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
         let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, statement).await.unwrap();
-        let be_born = async || {
+        let be_born = || async {
             put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
             cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
         };
@@ -10589,9 +10589,12 @@ async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_e
         std::future::pending::<()>().await;
     });
     let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
-    tokio::select! {
-        answer = root.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionVisibility::unrestricted()) => panic!("nothing stopped it: {answer:?}"),
-        reached = stopped => reached.unwrap(),
+    {
+        let mut writes = root.writes();
+        tokio::select! {
+            answer = writes.adapter_submit(epoch, PRINCIPAL, erase, DecisionVisibility::unrestricted()) => panic!("nothing stopped it: {answer:?}"),
+            reached = stopped => reached.unwrap(),
+        }
     }
     drop(root);
 
@@ -10784,7 +10787,7 @@ async fn a_held_erase_of_more_copies_than_one_record_carries_writes_them_ahead_a
         let head = writer.head();
         let seen = head.read_at(rtdb_value::coord::Version(position));
         let closed = |head: &rtdb_fold_persisted::HeadState| head.snapshot().lineage_erasures().closed_units().count();
-        closed(&seen) - closed(head)
+        closed(&seen) - closed(&head)
     };
     for between in before.position() + 1..position { assert_eq!(hidden(between), 1, "one unit is on every copy"); }
     for whole in [before.position(), position] { assert_eq!(hidden(whole), 0); }
@@ -11995,7 +11998,7 @@ async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
-    let (log, writer, _) = super::seated::restorable(&cell).await;
+    let (log, mut writer, _) = super::seated::restorable(&cell).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let first = vec![adapter::Mutation::Define(adapter_definition()), put_unit(b"a", b"private", UNIT)];

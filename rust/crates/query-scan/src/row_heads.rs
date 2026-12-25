@@ -152,12 +152,13 @@ pub(crate) fn later_row<E, F: Fn(usize) -> Result<u128, E>>(row: usize, rows: us
         }
         from += 1;
     }
+    let id_at_ref = &id_at;
     let same = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-            ensures forall|ids: Seq<u128>| rows == ids.len() && #[trigger] reads_ids(id_at, ids)
-                && out matches Ok(held) ==> held == (ids[place as int] <= id)
+            ensures forall|ids: Seq<u128>| rows == ids.len() && #[trigger] reads_ids(*id_at_ref, ids)
+                ==> (out matches Ok(held) ==> held == (ids[place as int] <= id))
         ))]
-        |place: usize| -> Result<bool, E> { match id_at(place) { Ok(here) => Ok(here <= id), Err(refusal) => Err(refusal) } }
+        |place: usize| -> Result<bool, E> { match id_at_ref(place) { Ok(here) => Ok(here <= id), Err(refusal) => Err(refusal) } }
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(|_place: usize| false) }

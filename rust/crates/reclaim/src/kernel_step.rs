@@ -678,8 +678,9 @@ pub(crate) fn below_restorable(point: RootPoint, floor: RestoreFloor) -> bool {
 /// only before the oldest known publication and without an upload claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        forall|i: usize| i <= roots.newest ==> #[trigger] call_requires(point_at, (i,))
-            && #[trigger] call_requires(published, (i,)) && #[trigger] call_requires(inspect, (i,)),
+        forall|i: usize| i <= roots.newest ==> #[trigger] call_requires(point_at, (i,)),
+        forall|i: usize| i <= roots.newest ==> #[trigger] call_requires(published, (i,)),
+        forall|i: usize| i <= roots.newest ==> #[trigger] call_requires(inspect, (i,)),
     ensures
         forall|points: Seq<RootPoint>, publications: Seq<bool>, holds: Seq<RootHolds>|
             publication_bounds(publications, Some(roots))
@@ -696,8 +697,9 @@ pub(crate) fn restore_anchor<H: Fn(usize) -> RootPoint, P: Fn(usize) -> bool, C:
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= roots.newest,
-            forall|k: usize| k <= roots.newest ==> #[trigger] call_requires(point_at, (k,))
-                && #[trigger] call_requires(published, (k,)) && #[trigger] call_requires(inspect, (k,)),
+            forall|k: usize| k <= roots.newest ==> #[trigger] call_requires(point_at, (k,)),
+            forall|k: usize| k <= roots.newest ==> #[trigger] call_requires(published, (k,)),
+            forall|k: usize| k <= roots.newest ==> #[trigger] call_requires(inspect, (k,)),
             forall|points: Seq<RootPoint>, publications: Seq<bool>, holds: Seq<RootHolds>|
                 publication_bounds(publications, Some(roots))
                 && points.len() == publications.len() == holds.len()
@@ -836,10 +838,10 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
 /// the same projections. Independent holds remain lazy for the failover window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,))
-            && #[trigger] call_requires(point_at, (i,))
-            && #[trigger] call_requires(inspect, (i,))
-            && #[trigger] call_requires(object_at, (i,)),
+        forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,)),
+        forall|i: usize| i < count ==> #[trigger] call_requires(point_at, (i,)),
+        forall|i: usize| i < count ==> #[trigger] call_requires(inspect, (i,)),
+        forall|i: usize| i < count ==> #[trigger] call_requires(object_at, (i,)),
     ensures
         out@.len() == count,
         forall|listing: RootListing<K>| #[trigger] lists(count as nat, is_published, point_at, inspect, object_at, listing) ==>
@@ -875,10 +877,10 @@ where
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             decisions@.len() <= count,
-            forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,))
-                && #[trigger] call_requires(point_at, (i,))
-                && #[trigger] call_requires(inspect, (i,))
-                && #[trigger] call_requires(object_at, (i,)),
+            forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,)),
+            forall|i: usize| i < count ==> #[trigger] call_requires(point_at, (i,)),
+            forall|i: usize| i < count ==> #[trigger] call_requires(inspect, (i,)),
+            forall|i: usize| i < count ==> #[trigger] call_requires(object_at, (i,)),
             forall|listing: RootListing<K>| #[trigger] lists(count as nat, is_published, point_at, inspect, object_at, listing) ==>
                 selected_policy(listing, floor, policy) && ranked_prefix(listing, policy, decisions@),
         decreases count - decisions@.len(),

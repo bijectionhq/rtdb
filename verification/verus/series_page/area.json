@@ -105,6 +105,11 @@
         {
           "file": "rust/crates/typed/src/read/series/pages.rs",
           "function": "waits",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/read/series/pages.rs",
+          "function": "waits",
           "category": "postcondition not satisfied"
         }
       ]

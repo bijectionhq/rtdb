@@ -10,6 +10,7 @@
 use vstd::prelude::*;
 
 /// How long one roll of the probe log answers for.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const ROLL_EVERY_MILLIS: u64 = 60_000;
 
 /// The last roll of the probe log.

@@ -30,6 +30,10 @@ fn a_page_goes_on_where_the_last_one_ended(reading: Reading, stood: &Vec<Orderin
     let mut turn = begun(cursor.is_some());
     let mut ended = false;
     let mut i = 0usize;
+    proof {
+        assert(beyond(cursor, 0) <= 0);
+        assert(stands_at(turn, reading.room, beyond(cursor, 0)));
+    }
     while i < stood.len() && !ended
         invariant
             i <= stood@.len(),

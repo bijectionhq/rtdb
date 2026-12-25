@@ -282,14 +282,15 @@ pub(super) fn joins(fences: &[Fence], slot: u64, key: &[u8], last: &[u8]) -> Pla
 ))]
 pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key_at: F, lo: &[u8]) -> Result<usize, E> {
     let to = if count == 0 { 1 } else { count };
+    let key_at_ref = &key_at;
     let starts_below = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
             requires slot < count,
-            ensures forall|keys: Seq<Seq<u8>>| #[trigger] reads_keys(key_at, count, keys) && held is Ok
+            ensures forall|keys: Seq<Seq<u8>>| #[trigger] reads_keys(*key_at_ref, count, keys) && held is Ok
                 ==> held->Ok_0 == lex::before(keys[slot as int], lo@),
         ))]
         |slot: usize| -> Result<bool, E> {
-            match key_at(slot) {
+            match key_at_ref(slot) {
                 Ok(key) => Ok(before(key, lo)),
                 Err(error) => Err(error),
             }

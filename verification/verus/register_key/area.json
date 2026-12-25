@@ -141,7 +141,7 @@
         {
           "file": "rust/crates/store/src/register/key_step.rs",
           "function": "same_bytes",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

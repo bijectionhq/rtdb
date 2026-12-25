@@ -52,7 +52,7 @@ pub open spec fn total_created<C: Fn(usize) -> Version>(created: C) -> bool {
 }
 
 pub open spec fn births_of<C: Fn(usize) -> Version>(created: C) -> Births {
-    |block: usize| choose|v: u64| exists|at: Version| call_ensures(created, (block,), at) && at.0 == v
+    |block: usize| (choose|at: Version| #[trigger] call_ensures(created, (block,), at)).0
 }
 
 proof fn total_created_projects<C: Fn(usize) -> Version>(created: C)
@@ -62,10 +62,8 @@ proof fn total_created_projects<C: Fn(usize) -> Version>(created: C)
 {
     assert forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at)
         implies at.0 == births_of(created)(block) by {
-        assert(exists|a: Version| call_ensures(created, (block,), a) && a.0 == at.0);
-        assert(exists|v: u64| exists|a: Version| call_ensures(created, (block,), a) && a.0 == v);
-        let c = births_of(created)(block);
-        let a0 = choose|a: Version| call_ensures(created, (block,), a) && a.0 == c;
+        assert(exists|a: Version| #[trigger] call_ensures(created, (block,), a));
+        let a0 = choose|a: Version| #[trigger] call_ensures(created, (block,), a);
         assert(call_ensures(created, (block,), a0));
     }
 }
@@ -77,7 +75,7 @@ pub open spec fn total_masked<M: Fn(Slot) -> bool>(masked: M) -> bool {
 }
 
 pub open spec fn hidden_of<M: Fn(Slot) -> bool>(masked: M) -> Hidden {
-    |slot: Slot| choose|held: bool| call_ensures(masked, (slot,), held)
+    |slot: Slot| choose|held: bool| #[trigger] call_ensures(masked, (slot,), held)
 }
 
 proof fn total_masked_projects<M: Fn(Slot) -> bool>(masked: M)
@@ -87,8 +85,8 @@ proof fn total_masked_projects<M: Fn(Slot) -> bool>(masked: M)
 {
     assert forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held)
         implies held == hidden_of(masked)(slot) by {
-        assert(exists|y: bool| call_ensures(masked, (slot,), y));
-        let c = choose|y: bool| call_ensures(masked, (slot,), y);
+        assert(exists|y: bool| #[trigger] call_ensures(masked, (slot,), y));
+        let c = choose|y: bool| #[trigger] call_ensures(masked, (slot,), y);
         assert(call_ensures(masked, (slot,), c));
         assert(hidden_of(masked)(slot) == c);
     }

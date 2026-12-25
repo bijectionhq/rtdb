@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 /// The time between two exits in one pool.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const EXIT_EVERY_MILLIS: i64 = 600_000;
 
 /// The row, as one node sees it.

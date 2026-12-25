@@ -365,16 +365,25 @@ fn put_children(text: &mut Vec<u8>, column: &ColumnTree<'_>) -> bool {
     while at < column.children.len() {
         let child = &column.children[at];
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = text@; }
+        #[cfg(verus_keep_ghost)]
         proof! { assert(*child == column.children[at as int]); }
         let told = match column.kind {
             ColumnKind::Dictionary(_) => put_type(text, child),
             ColumnKind::Union { .. } => {
                 text.push(octet_of(child.tag));
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(text@ =~= before + seq![octet(child.tag)]); }
                 put_field(text, child)
             }
             _ => put_field(text, child),
         };
         if !told { return false; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(text@ =~= before + child_text(column.kind, *child));
+            assert(children_text(*column, at as int + 1) =~= children_text(*column, at as int) + child_text(column.kind, *child));
+        }
         at += 1;
         #[cfg(verus_keep_ghost)]
         proof! { assert(text@ =~= old(text)@ + children_text(*column, at as int)); }

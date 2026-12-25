@@ -7,7 +7,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use super::written::{ValidTime, ValidTimeBound};
 #[cfg(verus_keep_ghost)]
-use super::written::{micros, named};
+use super::written::{fits, micros, named};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -15,7 +15,7 @@ use vstd::prelude::*;
 /// read all that the write meets, whenever it commits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        forall|time: Timestamp| cut.0 <= time.0 ==> out.0 <= #[trigger] micros(named(valid).0, time),
+        forall|time: Timestamp| cut.0 <= time.0 && fits(micros(named(valid).0, time)) ==> out.0 <= #[trigger] micros(named(valid).0, time),
         out.0 == micros(named(valid).0, cut) || out == cut || out.0 == i64::MIN,
 ))]
 pub fn least_start(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {

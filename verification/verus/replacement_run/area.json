@@ -130,12 +130,12 @@
       ]
     },
     "the_plan_steps_by_itself": {
-      "defect": "The plan's step ends every birth as one of another import.",
+      "defect": "The plan's step asks to look again without making progress.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
           "find": "        self.on(answer)\n",
-          "replace": "        Next::Done(Err(Unfinished::Another))\n"
+          "replace": "        let _ = answer;\n        Next::Ask(Act::Look, self)\n"
         }
       ],
       "expect": [

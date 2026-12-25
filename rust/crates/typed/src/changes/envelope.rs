@@ -49,11 +49,11 @@ pub open spec fn total_block<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count
 }
 
 pub open spec fn spans_of<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block) -> Seq<(i64, i64)> {
-    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| call_ensures(block, (at as usize,), out)).0)
+    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| #[trigger] call_ensures(block, (at as usize,), out)).0)
 }
 
 pub open spec fn envelopes_of<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block) -> Seq<(i64, i64)> {
-    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| call_ensures(block, (at as usize,), out)).1)
+    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| #[trigger] call_ensures(block, (at as usize,), out)).1)
 }
 
 proof fn total_block_projects<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block)
@@ -66,8 +66,8 @@ proof fn total_block_projects<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(coun
 {
     assert forall|at: usize, out: ((i64, i64), (i64, i64))| at < count && #[trigger] call_ensures(block, (at,), out)
         implies out == (spans_of(count, block)[at as int], envelopes_of(count, block)[at as int]) by {
-        assert(exists|p: ((i64, i64), (i64, i64))| call_ensures(block, (at,), p));
-        let c = choose|p: ((i64, i64), (i64, i64))| call_ensures(block, (at,), p);
+        assert(exists|p: ((i64, i64), (i64, i64))| #[trigger] call_ensures(block, (at,), p));
+        let c = choose|p: ((i64, i64), (i64, i64))| #[trigger] call_ensures(block, (at,), p);
         assert(call_ensures(block, (at,), c));
         assert(out == c);
     }
@@ -176,6 +176,7 @@ pub fn newest_meeting<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(
     let mut end = below;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            spans == spans_of(below, block),
             forall|at: usize| at < spans.len() ==> #[trigger] call_requires(block, (at,)),
             forall|at: usize, out: ((i64, i64), (i64, i64))| at < spans.len() && #[trigger] call_ensures(block, (at,), out)
                 ==> out == (spans[at as int], envelopes[at as int]),

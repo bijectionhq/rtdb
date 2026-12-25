@@ -50,7 +50,14 @@ pub fn most_rows(column: &ColumnTree<'_>) -> usize {
             let own = largest_end(width);
             if column.children.len() != 2 { return own; }
             let below = most_rows(&column.children[1]);
-            if below < own { below } else { own }
+            let out = if below < own { below } else { own };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|rows: usize| #[trigger] counts(*column, rows) <==> rows <= out by {
+                    assert(counts(column.children[1], rows) <==> rows <= below);
+                }
+            }
+            out
         }
         ColumnKind::Struct | ColumnKind::Union { .. } => {
             let mut most = usize::MAX;

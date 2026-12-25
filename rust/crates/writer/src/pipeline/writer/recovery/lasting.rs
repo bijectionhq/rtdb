@@ -14,12 +14,15 @@ use vstd::prelude::*;
 
 /// How long refusals that may pass go on before they are told, in nanoseconds. A recovery takes seconds, and the writer
 /// tries again at least every two.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) const PASSES_WITHIN: u64 = 60_000_000_000;
 
 /// How long a recovery that goes on failing stays untold after it was told, in nanoseconds.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) const TOLD_AGAIN_AFTER: u64 = 60_000_000_000;
 
 /// How long a writer works after a recovery until its next failure counts as a new one, in nanoseconds.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) const SETTLES_AFTER: u64 = 60_000_000_000;
 
 /// The recovery of the writer at `epoch`, which has failed since `since`. All times are of one clock.

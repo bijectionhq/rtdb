@@ -77,6 +77,7 @@ pub enum RetryIdentity {
     Bounded(BoundedIdentity),
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl Clone for RetryIdentity {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.wire() == self.wire(),

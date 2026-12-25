@@ -110,6 +110,7 @@ pub fn activated(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(next) ==> {
+            &&& !(state is Retired)
             &&& next is Tainted
             &&& entered(state, staged_at) <= entered(next, staged_at) <= at.0
             &&& if state is Tainted { next == state } else { entered(state, staged_at) < at.0 && entered(next, staged_at) == at.0 }

@@ -12,6 +12,7 @@
 use vstd::prelude::*;
 
 /// One record beside the rows staged from it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(crate) struct Judged<R, W> {
     record: R,
     rows: W,

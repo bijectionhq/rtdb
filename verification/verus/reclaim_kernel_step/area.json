@@ -716,7 +716,7 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "published_roots",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -733,7 +733,7 @@
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "function": "published_roots",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

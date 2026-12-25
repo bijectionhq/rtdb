@@ -113,15 +113,15 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/reservation/stock.rs",
-          "find": "while at < live.len() {",
-          "replace": "while at < live.len() && at < 1000 {"
+          "find": "while out.is_ok() && at < live.len() {",
+          "replace": "while out.is_ok() && at < live.len() && at < 1000 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/reservation/stock.rs",
           "function": "require_stock",
-          "category": "postcondition not satisfied"
+          "category": "loop invariant not satisfied"
         }
       ]
     },
@@ -130,8 +130,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/reservation/stock.rs",
-          "find": "if let Err(full) = stock.take(proposed.lease_micros) { return Err(full); }",
-          "replace": "if let Err(full) = stock.take(0) { return Err(full); }"
+          "find": "let mut out = stock.take(proposed.lease_micros);",
+          "replace": "let mut out = stock.take(0);"
         }
       ],
       "expect": [

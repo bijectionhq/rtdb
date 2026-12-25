@@ -99,6 +99,7 @@ pub proof fn a_kind_is_told(a: ColumnKind, b: ColumnKind, x: Seq<u8>, y: Seq<u8>
     }
 }
 
+#[verifier::spinoff_prover]
 pub proof fn children_are_told(a: ColumnTree<'_>, b: ColumnTree<'_>, count: int, x: Seq<u8>, y: Seq<u8>)
     requires
         0 <= count <= a.children.len(), count <= b.children.len(), (a.kind is Union) == (b.kind is Union),
@@ -133,6 +134,7 @@ pub proof fn children_are_told(a: ColumnTree<'_>, b: ColumnTree<'_>, count: int,
     }
 }
 
+#[verifier::spinoff_prover]
 pub proof fn a_type_is_told(a: ColumnTree<'_>, b: ColumnTree<'_>, x: Seq<u8>, y: Seq<u8>)
     requires well(a), well(b), type_text(a) + x == type_text(b) + y,
     ensures same_type(a, b), x == y,
@@ -165,6 +167,7 @@ pub proof fn a_type_is_told(a: ColumnTree<'_>, b: ColumnTree<'_>, x: Seq<u8>, y:
     assert(a.kind == b.kind);
 }
 
+#[verifier::spinoff_prover]
 pub proof fn a_field_is_told(a: ColumnTree<'_>, b: ColumnTree<'_>, x: Seq<u8>, y: Seq<u8>)
     requires well(a), well(b), field_text(a) + x == field_text(b) + y,
     ensures same_field(a, b), x == y,

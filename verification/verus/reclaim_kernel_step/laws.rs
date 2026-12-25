@@ -982,7 +982,7 @@ pub fn is_visited_is_membership(visited: &[u64], id: u64) {
 pub open spec fn reaches_within(edge: spec_fn(u64, u64) -> bool, start: u64, x: u64, steps: nat) -> bool
     decreases steps,
 {
-    x == start || (steps > 0 && exists|via: u64| #[trigger] reaches_within(edge, start, via, (steps - 1) as nat) && edge(via, x))
+    x == start || (steps > 0 && exists|via: u64| reaches_within(edge, start, via, (steps - 1) as nat) && #[trigger] edge(via, x))
 }
 
 pub open spec fn reachable(edge: spec_fn(u64, u64) -> bool, start: u64, x: u64) -> bool {
@@ -1011,11 +1011,13 @@ proof fn a_closed_walk_met_whoever_shares<S, E, V: Fn(S, u64, &[u64]) -> Result<
     ensures ids.contains(x), !kept(x),
     decreases steps,
 {
+    reveal_with_fuel(reaches_within, 2);
     if x != start {
-        let via = choose|via: u64| #[trigger] reaches_within(shares, start, via, (steps - 1) as nat) && shares(via, x);
+        let via = choose|via: u64| reaches_within(shares, start, via, (steps - 1) as nat) && #[trigger] shares(via, x);
         a_closed_walk_met_whoever_shares(visit, ids, start, via, (steps - 1) as nat, kept, shares, born);
         assert(passed(visit, via, ids, ids, ids));
         let on = choose|on: Seq<u64>| #[trigger] went_on(visit, via, on) && each_in(on, ids, ids, ids);
+        assert(went_on(visit, via, on));
         assert(on.contains(x));
         let k = choose|k: int| 0 <= k < on.len() && on[k] == x;
         assert(ids.contains(on[k]));
@@ -1034,11 +1036,13 @@ proof fn a_way_follows_births<S, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<u64>
     decreases steps,
 {
     reveal_with_fuel(within, 1);
+    reveal_with_fuel(reaches_within, 2);
     if x != start {
         let via = choose|via: u64| within(visit, start, via, (steps - 1) as nat) && #[trigger] points(visit, via, x);
         a_way_follows_births(visit, start, via, (steps - 1) as nat, kept, shares, born);
         let on = choose|on: Seq<u64>| #[trigger] went_on(visit, via, on) && on.contains(x);
         assert(born(via, x));
+        assert(reaches_within(born, start, via, (steps - 1) as nat) && born(via, x));
     }
 }
 

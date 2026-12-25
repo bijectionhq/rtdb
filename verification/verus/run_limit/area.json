@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/format/src/batch_ipc/run_limit.rs",
           "function": "most_rows",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

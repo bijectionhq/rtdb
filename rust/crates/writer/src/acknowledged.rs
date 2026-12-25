@@ -39,6 +39,7 @@ impl<W> Frame<W> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct Acknowledged<W> {
     cut: Cut,
     frames: Vec<Frame<W>>,

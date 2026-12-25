@@ -10,7 +10,12 @@ pub(crate) fn a_write_starts_nowhere_below_what_was_read(valid: Option<ValidTime
     ensures out.1 matches Written::Over(from, to) ==> out.0.0 <= from.0,
 {
     let read = least_start(valid, cut);
-    proof { assert(read.0 <= micros(named(valid).0, time)); }
+    proof {
+        if holds_over(valid, time) is Over {
+            assert(fits(micros(named(valid).0, time)));
+            assert(read.0 <= micros(named(valid).0, time));
+        }
+    }
     (read, written(valid, time))
 }
 

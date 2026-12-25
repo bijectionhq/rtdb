@@ -23,7 +23,7 @@
         {
           "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
           "find": "while next < ran.len() {",
-          "replace": "while next + 1 < ran.len() {"
+          "replace": "while next < ran.len().saturating_sub(1) {"
         }
       ],
       "expect": [

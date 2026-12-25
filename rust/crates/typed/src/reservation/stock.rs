@@ -124,21 +124,30 @@ impl ChargingLimits {
         let mut stock = StockLeft { count: self.stock.count.get(), lease_micros: self.stock.lease_micros.get() };
         #[cfg(verus_keep_ghost)]
         proof! { more_turns_lease_more(live@, 0, live@.len() as int); }
-        if let Err(full) = stock.take(proposed.lease_micros) { return Err(full); }
-        let mut at: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                at <= live@.len(),
-                stock.count == self.stock.count@ - 1 - at,
-                stock.lease_micros == self.stock.lease_micros@ - proposed.lease_micros - leased(live@, at as int),
-            decreases live@.len() - at,
-        ))]
-        while at < live.len() {
-            #[cfg(verus_keep_ghost)]
-            proof! { more_turns_lease_more(live@, at + 1, live@.len() as int); }
-            if let Err(full) = stock.take(live[at].lease_micros) { return Err(full); }
-            at += 1;
+        let mut out = stock.take(proposed.lease_micros);
+        if out.is_ok() {
+            let mut at: usize = 0;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    at <= live@.len(),
+                    out is Ok ==> stock.count == self.stock.count@ - 1 - at,
+                    out is Ok ==> stock.lease_micros == self.stock.lease_micros@ - proposed.lease_micros - leased(live@, at as int),
+                    out matches Err(refusal) ==> refusal is StockExhausted
+                        && !self.stock.holds((live@.len() + 1) as int, leased(live@, live@.len() as int) + proposed.lease_micros),
+                ensures
+                    out is Ok ==> at == live@.len(),
+                decreases live@.len() - at,
+            ))]
+            while out.is_ok() && at < live.len() {
+                #[cfg(verus_keep_ghost)]
+                proof! { more_turns_lease_more(live@, at + 1, live@.len() as int); }
+                if let Err(full) = stock.take(live[at].lease_micros) {
+                    out = Err(full);
+                    break;
+                }
+                at += 1;
+            }
         }
-        Ok(())
+        out
     }
 }

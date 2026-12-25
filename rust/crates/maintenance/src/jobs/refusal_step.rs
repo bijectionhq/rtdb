@@ -90,7 +90,10 @@ pub(super) open spec fn of_a_rewrite(files: int, all_judged: bool, one_known: bo
     ensures
         out is Files <==> !of_a_rewrite(files as int, all_judged, one_known),
         out is Table ==> before is Some && before->Some_0 < root,
-        out matches Blame::Rewrite { root: held } ==> held >= root && (before matches Some(earlier) ==> held == earlier),
+        out matches Blame::Rewrite { root: held } ==> held >= root && match before {
+            Some(earlier) => held == earlier,
+            None => held == root,
+        },
 ))]
 pub(super) fn blame(files: usize, all_judged: bool, one_known: bool, before: Option<u64>, root: u64) -> Blame {
     if files <= 1 || all_judged || one_known { return Blame::Files; }

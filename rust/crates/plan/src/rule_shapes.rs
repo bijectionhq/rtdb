@@ -421,7 +421,8 @@ pub open spec fn selected_below_projection<P, T>(new: Built<P, T, (), ()>, query
 /// Lean `Rule.restrictBelowProject`.
 pub open spec fn restricted_below_projection<P, T>(new: Built<P, T, (), ()>, query: RestrictProject<P, T>) -> bool {
     &&& query.test.is_steady && query.is_copying
-    &&& query.weaker matches Some(weaker) && weaker.total
+    &&& query.weaker matches Some(weaker)
+    &&& weaker.total
     &&& new == (Built::OverSelect { node: query.projection, input: query.input, below: weaker.expr, above: Some(query.test.expr) })
 }
 
@@ -458,7 +459,8 @@ pub open spec fn projected_once<P>(new: Built<P, (), (), ()>, query: FuseProject
 /// Lean `Rule.selectMembership`.
 pub open spec fn selected_members<P, T>(new: Built<P, T, (), ()>, query: SelectMembership<P, T>) -> bool {
     &&& query.is_steady
-    &&& query.member matches Some(member) && member.total
+    &&& query.member matches Some(member)
+    &&& member.total
     &&& new == (Built::WithTrueMark { mark: query.marked, input: query.input, member: member.expr })
 }
 
@@ -735,12 +737,12 @@ pub fn select_constants_below_join<P, T>(query: SelectConstantsJoin<P, T>) -> Op
     };
     let mut tests: Vec<(Place, TestInfo<T>)> = Vec::new();
     tests.push((place, query.test));
-    let mut waiting = query.further.into_iter();
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost all = IteratorSpec::remaining(&waiting);
+        let ghost all = query.further@;
         let ghost mut count: int = 0;
     }
+    let mut waiting = query.further.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -986,12 +988,12 @@ pub fn split_selection<P, T>(query: SplitSelection<P, T>) -> Option<Built<P, T, 
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost total = lower@; }
     let mut certain: Vec<TestInfo<T>> = Vec::new();
-    let mut waiting = query.consequences.into_iter();
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost all = IteratorSpec::remaining(&waiting);
+        let ghost all = query.consequences@;
         let ghost mut count: int = 0;
     }
+    let mut waiting = query.consequences.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -1067,7 +1069,10 @@ pub fn swap_selections<P, T>(query: TwoSelections<P, T>) -> Option<Built<P, T, (
     tests.push(query.first.expr);
     let plan = Built::Stack(Selected { input: query.input, tests });
     #[cfg(verus_keep_ghost)]
-    proof! { assert(swapped(plan, query)); }
+    proof! {
+        assert(tests@ =~= seq![query.test.expr, query.first.expr]);
+        assert(swapped(plan, query));
+    }
     Some(plan)
 }
 
@@ -1153,6 +1158,9 @@ pub fn select_in_scan<P, T>(query: SelectScan<P, T>) -> Option<Built<P, T, (), (
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            query.is_steady,
+            query.test_reads_one,
+            all == query.tests@,
             0 <= count <= all.len(),
             IteratorSpec::remaining(&waiting) == all.skip(count),
             grown@.len() == count,
@@ -1183,7 +1191,7 @@ pub fn select_in_scan<P, T>(query: SelectScan<P, T>) -> Option<Built<P, T, (), (
             let plan = Built::Keep(query.scan);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(all[count].holds_test);
+                assert(query.tests@[count].holds_test);
                 assert(selected_in_scan(plan, query, None));
             }
             return Some(plan);
@@ -1216,6 +1224,22 @@ pub fn select_in_scan<P, T>(query: SelectScan<P, T>) -> Option<Built<P, T, (), (
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        match place {
+            Some(at) => {
+                assert(before_sort =~= scan_entries_of(all).update(at, ScanEntry {
+                    test: BuiltTest::Both(cand, all[at].expr),
+                    total: true,
+                    column: all[at].column,
+                }));
+            }
+            None => {
+                assert(before_sort =~= scan_entries_of(all).push(ScanEntry {
+                    test: BuiltTest::Given(cand),
+                    total: query.test_total,
+                    column: query.test_column,
+                }));
+            }
+        }
         assert(scan_gains(before_sort, all, cand, query.test_total, query.test_column, place));
     }
     let ordered = by_column(grown);

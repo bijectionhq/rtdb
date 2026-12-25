@@ -232,7 +232,7 @@ pub(super) fn delete_reply_answer<E>(reply: DeleteReply) -> Answer<DeleteDone, E
 }
 
 /// Projects a settled write proof and optional read-back tag into an exchange landing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match proof {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match proven {
     Proof::Landed => match shown {
         Some(tag) => out == SettledLanding::Landed(tag),
         None => out is Unknown,
@@ -240,8 +240,8 @@ pub(super) fn delete_reply_answer<E>(reply: DeleteReply) -> Answer<DeleteDone, E
     Proof::Lost => out is NotLanded,
     Proof::Resend | Proof::Superseded => out is Unknown,
 }))]
-pub(super) fn settled_landing<L>(proof: Proof, shown: Option<L>) -> SettledLanding<L> {
-    match proved(proof, shown) {
+pub(super) fn settled_landing<L>(proven: Proof, shown: Option<L>) -> SettledLanding<L> {
+    match proved(proven, shown) {
         Standing::Applied(tag) => SettledLanding::Landed(tag),
         Standing::NotApplied(_) => SettledLanding::NotLanded,
         Standing::Pending(_) | Standing::Unknown(_) => SettledLanding::Unknown,
@@ -251,15 +251,15 @@ pub(super) fn settled_landing<L>(proof: Proof, shown: Option<L>) -> SettledLandi
 /// Classifies a fresh read-back of a register against a prepared tagged delete.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match shown {
     None => out is Absent,
-    Some(record) => match proof {
+    Some(record) => match proven {
         DeleteProof::Resend => out == DeleteStanding::Pending(record),
         DeleteProof::Absent | DeleteProof::Superseded => out == DeleteStanding::Superseded(record),
     },
 }))]
-pub(super) fn delete_proved<S>(proof: DeleteProof, shown: Option<S>) -> DeleteStanding<S> {
+pub(super) fn delete_proved<S>(proven: DeleteProof, shown: Option<S>) -> DeleteStanding<S> {
     match shown {
         None => DeleteStanding::Absent,
-        Some(record) => match proof {
+        Some(record) => match proven {
             DeleteProof::Resend => DeleteStanding::Pending(record),
             DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Superseded(record),
         },

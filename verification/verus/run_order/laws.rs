@@ -16,16 +16,24 @@ fn another_step(steps: &[Step], order: &mut Vec<usize>) -> (more: bool)
     ensures lawful(steps@, final(order)@), more == (final(order)@.len() == old(order)@.len() + 1),
 {
     let ghost before = order@;
-    match next(steps, order.as_slice()) {
+    let slice = order.as_slice();
+    proof { assert(slice@ == before); }
+    match next(steps, slice) {
         Some(at) => {
             order.push(at);
             proof {
+                assert forall|i: int| 0 <= i < order@.len() implies #[trigger] order@[i] < steps@.len() by {
+                    if i < before.len() {
+                        assert(may_run(steps@, before.take(i), before[i] as int));
+                    }
+                }
                 assert forall|i: int| 0 <= i < order@.len() implies
-                    order@[i] < steps@.len() && #[trigger] may_run(steps@, order@.take(i), order@[i] as int) by {
+                    #[trigger] may_run(steps@, order@.take(i), order@[i] as int) by {
                     if i < before.len() {
                         assert(order@.take(i) =~= before.take(i));
                         assert(may_run(steps@, before.take(i), before[i] as int));
                     } else {
+                        assert(order@[i] == at);
                         assert(order@.take(i) =~= before);
                     }
                 }

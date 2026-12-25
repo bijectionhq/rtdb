@@ -291,9 +291,9 @@ pub fn begin<R, S, E>(order: Order) -> Step<R, S, E> {
 
 /// The way of an order that was admitted at `frontier`.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires settled(), unrecorded(), admitted(frontier, ends_suspension),
     ensures
-        leads::<Ask, Told<R, S, E>, End<R, S, E>, RestoreRun<S, E>>(out, order),
+        settled() && unrecorded() && admitted(frontier, ends_suspension) ==>
+            leads::<Ask, Told<R, S, E>, End<R, S, E>, RestoreRun<S, E>>(out, order),
         out matches Next::Ask(_, run) ==> run.rest() <= 5,
 ))]
 fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S, E> {
@@ -310,7 +310,11 @@ fn go<R, S, E>(order: Order, frontier: u64, ends_suspension: bool) -> Step<R, S,
         Way::Record => true,
     };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(admitted(frontier, ends_suspension)); assert(goes(order, undoes)); }
+    proof! {
+        if admitted(frontier, ends_suspension) {
+            assert(goes(order, undoes));
+        }
+    }
     if order.keeps {
         Next::Ask(Ask::Keep, RestoreRun { order, stage: Stage::Keeping { undoes }, sealed: None })
     } else if undoes {

@@ -20,6 +20,7 @@ pub struct TxKey {
     pub key: RetryIdentity,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl Clone for TxKey {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.deep_view() == self.deep_view(),

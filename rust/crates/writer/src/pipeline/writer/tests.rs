@@ -336,7 +336,8 @@ async fn the_deadline_of_a_replan_keeps_what_the_writer_said_of_the_key() {
         (rtdb_tx::errors::binding_replan().with_prior_use_unknown(), OutcomeEffect::MayHaveApplied),
     ] {
         let ended = handle.reorder(&mut Reordering::new(passed), &mut applied, refusal).await.unwrap_err();
-        assert_eq!((ended.code, ended.effect()), (crate::errors::INCOMPLETE, effect));
+        let got_effect = ended.effect();
+        assert_eq!((ended.code, got_effect), (crate::errors::INCOMPLETE, effect));
     }
 }
 
@@ -356,9 +357,11 @@ async fn an_ended_writer_never_tells_a_write_that_its_key_was_not_applied() {
         guards: Vec::new(), ops: Vec::new(), alternative: None, within: None,
     });
     let refused = handle.transact(write).await.unwrap_err();
-    assert_eq!((refused.code, refused.effect()), (rtdb_log::errors::NO_WRITER, OutcomeEffect::MayHaveApplied));
+    let refused_effect = refused.effect();
+    assert_eq!((refused.code, refused_effect), (rtdb_log::errors::NO_WRITER, OutcomeEffect::MayHaveApplied));
     let plain = handle.job_root().await.unwrap_err();
-    assert_eq!((plain.code, plain.effect()), (rtdb_log::errors::NO_WRITER, OutcomeEffect::NotApplied));
+    let plain_effect = plain.effect();
+    assert_eq!((plain.code, plain_effect), (rtdb_log::errors::NO_WRITER, OutcomeEffect::NotApplied));
 }
 
 #[test]

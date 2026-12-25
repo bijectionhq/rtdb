@@ -76,6 +76,12 @@ pub open spec fn found_reader<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R
         #[trigger] call_ensures(visit, (state, id, seen), Ok::<(S, Met<R>), E>((next, Met::Reader(reader)))) && comes_from(visit, start, id)
 }
 
+/// A visit to a member refused with `refused`.
+pub open spec fn found_refusal<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R>), E>>(visit: V, refused: E) -> bool {
+    exists|state: S, id: u64, seen: &[u64]|
+        #[trigger] call_ensures(visit, (state, id, seen), Err::<(S, Met<R>), E>(refused))
+}
+
 pub open spec fn every_id() -> nat { 0x1_0000_0000_0000_0000 }
 
 /// How many ids below `size` were not visited. Forks, cycles and repeated edges can make the queue longer while this falls.
@@ -328,7 +334,7 @@ proof fn a_visit_is_taken<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R>), 
     ensures
         out matches Ok(end) ==> end.1 is None ==> exists|ids: Seq<u64>| #[trigger] ids.contains(start) && closed_over(visit, ids),
         out matches Ok(end) ==> (end.1 matches Some(reader) ==> found_reader(visit, start, reader)),
-        out matches Err(refused) ==> exists|state: S, id: u64, seen: &[u64]| #[trigger] call_ensures(visit, (state, id, seen), Err::<(S, Met<R>), E>(refused)),
+        out matches Err(refused) ==> found_refusal(visit, refused),
 ))]
 pub fn walk<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R>), E>>(start: u64, state: S, visit: V) -> Result<(S, Option<R>), E> {
     let mut state = state;
@@ -377,7 +383,8 @@ pub fn walk<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R>), E>>(start: u64
         };
         #[cfg(verus_keep_ghost)]
         proof! { visit_one(every_id(), seen, id); }
-        match visit(state, id, visited.as_slice()) {
+        let seen_slice = visited.as_slice();
+        match visit(state, id, seen_slice) {
             Ok((after, Met::Onward(on))) => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
@@ -389,7 +396,11 @@ pub fn walk<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<R>), E>>(start: u64
                 successors = on;
             }
             Ok((after, Met::Reader(reader))) => return Ok((after, Some(reader))),
-            Err(refused) => return Err(refused),
+            Err(refused) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(call_ensures(visit, (state, id, seen_slice), Err::<(S, Met<R>), E>(refused))); }
+                return Err(refused);
+            }
         }
     }
 }

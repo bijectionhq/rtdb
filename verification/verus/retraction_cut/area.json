@@ -357,7 +357,7 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "masked_at",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

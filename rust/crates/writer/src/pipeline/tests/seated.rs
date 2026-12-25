@@ -3324,7 +3324,7 @@ async fn a_retry_is_born_on_the_root_of_its_admitted_birth() {
         assert_eq!((retry.point.at, retry.point.root), (first.point.at, first.point.root));
         assert_ne!((other.point.at, other.point.root), (first.point.at, first.point.root), "the parent published another root");
         let image = asked.forks().shared_birth(CHILD, &retry, window, None, terms()).await.unwrap();
-        put_birth_root(store, CHILD, &image, None).await.unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store, CHILD, &image, None).await.unwrap();
         assert!(rtdb_fold_persisted::durable_roots::born_object(store, CHILD).await.unwrap().is_some());
     }
 }
