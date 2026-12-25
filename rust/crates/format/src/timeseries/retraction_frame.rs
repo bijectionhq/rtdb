@@ -1,9 +1,8 @@
 //! The stored frame of a block's retractions: taken from bytes that are not trusted yet, and written.
 //!
 //! A bitmap stands behind its length as a varint. The retractions of a block are the bitmap at its base, empty where no row is
-//! retracted there, a count, and each delta as its version in eight bytes and its bitmap. Versions ascend strictly. One delta
-//! can also be stored alone, behind the identity of its block. A frame is read whole or not at all, and each has one stored
-//! form. What a bitmap's own bytes say is not decided here.
+//! retracted there, a count, and each delta as its version in eight bytes and its bitmap. Versions ascend strictly. A
+//! frame is read whole or not at all, and each has one stored form. What a bitmap's own bytes say is not decided here.
 //! `verification/verus/retraction_cut` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -49,7 +48,6 @@ pub enum Misread {
     DeltaLimit,
     Version,
     Order,
-    BlockId,
     Trailing,
 }
 
@@ -233,41 +231,6 @@ pub fn write_delta(out: &mut Vec<u8>, frame: &DeltaFrame<'_>) -> bool {
     stored
 }
 
-/// The delta that `input` is, and the block that it stands for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok((block, frame)) ==> input@ == block@ + written_delta(frame.delta(), Seq::empty()) && proper_bitmap(frame.bitmap@),
-    out is Err ==> forall|block: [u8; 32], delta: Delta| proper_bitmap(delta.bitmap) ==>
-        input@ != #[trigger] (block@ + written_delta(delta, Seq::empty())),
-))]
-pub fn read_block_delta<'a>(input: &'a [u8]) -> Result<([u8; 32], DeltaFrame<'a>), Misread> {
-    let mut rest: &'a [u8] = input;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|block: [u8; 32], delta: Delta| proper_bitmap(delta.bitmap)
-            && input@ == #[trigger] (block@ + written_delta(delta, Seq::empty())) implies
-            taken(input@, 32) == Some((block@, written_delta(delta, Seq::empty())))
-                && delta_in(written_delta(delta, Seq::empty())) == Some((delta, Seq::<u8>::empty())) by {
-            field::a_part_is_taken(block@, written_delta(delta, Seq::empty()));
-            a_stored_delta_reads_back(delta, Seq::empty());
-        }
-        field::a_take_splits(input@, 32);
-    }
-    let block = match field::array::<32>(&mut rest) {
-        Some(block) => block,
-        None => return Err(Misread::BlockId),
-    };
-    #[cfg(verus_keep_ghost)]
-    proof! { a_delta_has_one_stored_form(rest@); }
-    let frame = match read_delta(&mut rest) {
-        Ok(frame) => frame,
-        Err(why) => return Err(why),
-    };
-    if rest.len() != 0 { return Err(Misread::Trailing); }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(rest@ =~= Seq::empty()); }
-    Ok((block, frame))
-}
-
 /// The retractions that `input` is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(frames) ==> retractions_in(input@) == Some((frames.base@, deltas_of(frames.deltas@))),
@@ -399,16 +362,5 @@ mod tests {
         bytes.push(0);
         assert_eq!(refusal(&bytes), Misread::Trailing);
         assert_eq!((refusal(&stored(&[5, 5])), refusal(&stored(&[5, 3]))), (Misread::Order, Misread::Order));
-    }
-
-    #[test]
-    fn a_delta_of_a_block_is_read_whole_or_not_at_all() {
-        let mut bytes = vec![4; 32];
-        assert!(write_delta(&mut bytes, &DeltaFrame { version: Version(6), bitmap: &[1, 2] }));
-        let (block, delta) = read_block_delta(&bytes).unwrap();
-        assert_eq!((block, delta.version, delta.bitmap), ([4; 32], Version(6), &[1, 2][..]));
-        for cut in 0..bytes.len() { assert!(read_block_delta(&bytes[..cut]).is_err(), "{cut}"); }
-        bytes.push(0);
-        assert_eq!(read_block_delta(&bytes).err(), Some(Misread::Trailing));
     }
 }

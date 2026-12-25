@@ -8739,7 +8739,6 @@
         "rtdb_format::timeseries::retraction_frame::a_stored_bitmap_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
         "rtdb_format::timeseries::retraction_frame::a_stored_delta_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
         "rtdb_format::timeseries::retraction_frame::read_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
-        "rtdb_format::timeseries::retraction_frame::read_block_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
         "rtdb_format::timeseries::retraction_frame::read_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
         "rtdb_format::timeseries::retraction_frame::read_retractions": "rust/crates/format/src/timeseries/retraction_frame.rs",
         "rtdb_format::timeseries::retraction_frame::write_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",

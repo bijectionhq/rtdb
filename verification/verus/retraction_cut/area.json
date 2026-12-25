@@ -1,5 +1,5 @@
 {
-  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends). The frame around the bitmaps is read whole or not at all: retractions that are stored read back, bytes that are read are their one stored form, and bytes that are refused store none (read_retractions, stored_retractions_read_back, retractions_have_one_stored_form, a_refused_input_stores_no_retractions); one delta behind its block likewise (read_block_delta). The bytes inside a bitmap are not decided here. masked_at decides whether one row is hidden at a cut: the base names it, or a seen delta does. standing finds the slot of an instant that a read shows: where each slot is hidden once the next is made, it is the only open one, and none is open where it finds none. `Deltas` keeps the deltas in that order through every change: a recorded delta hides its rows from its version on and from no earlier read, folding up to a floor changes no read from the floor on, and a rewind changes no read up to its cut.",
+  "summary": "A time series block's retraction deltas ascend by version, and a read at a cut sees exactly the prefix committed at or before it (RTDB Read.Changes seenAt, seen_prefix_is_filter): every VersionedRetractions operation (mask, point and range checks, count, delta recording, compaction, fork truncation, rewind) takes that prefix; a later cut sees more, a delta at the cut is the last one seen, and a new delta goes right after the prefix. slot_at is record_delta's placement: a delta at a recorded version merges into the last seen one, any other is inserted right after the seen prefix, which keeps the deltas ascending (inserted_ascends). follows is decode's order check: a delta is accepted only after an older one, so every decoded sequence ascends (pushed_ascends). The frame around the bitmaps is read whole or not at all: retractions that are stored read back, bytes that are read are their one stored form, and bytes that are refused store none (read_retractions, stored_retractions_read_back, retractions_have_one_stored_form, a_refused_input_stores_no_retractions). The bytes inside a bitmap are not decided here. masked_at decides whether one row is hidden at a cut: the base names it, or a seen delta does. standing finds the slot of an instant that a read shows: where each slot is hidden once the next is made, it is the only open one, and none is open where it finds none. `Deltas` keeps the deltas in that order through every change: a recorded delta hides its rows from its version on and from no earlier read, folding up to a floor changes no read from the floor on, and a rewind changes no read up to its cut.",
   "caller_sources": [
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
@@ -41,7 +41,6 @@
     "proof::retraction_frame::write_bitmap": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::read_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::write_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
-    "proof::retraction_frame::read_block_delta": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::read_retractions": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::a_stored_bitmap_reads_back": "rust/crates/format/src/timeseries/retraction_frame.rs",
     "proof::retraction_frame::a_bitmap_has_one_stored_form": "rust/crates/format/src/timeseries/retraction_frame.rs",
@@ -273,23 +272,6 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "bytes_after_a_blocks_delta_are_let_through": {
-      "defect": "Bytes after the delta of a block are dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
-          "find": "    if rest.len() != 0 { return Err(Misread::Trailing); }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@ =~= Seq::empty()); }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
-          "function": "read_block_delta",
           "category": "postcondition not satisfied"
         }
       ]

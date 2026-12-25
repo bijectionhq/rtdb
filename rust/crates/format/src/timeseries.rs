@@ -9,7 +9,7 @@
 //!   and per-page ALP / Gorilla XOR / raw (`Float64`) / delta-zigzag (`Int64`) compression.
 //! - A 36-byte fixed header carrying the block's row count, column count, primary column type, and first/last
 //!   timestamps, which decoding checks against the timestamps.
-//! - Portable [`roaring::RoaringBitmap`] [`RetractionBitmap`] and MVCC cut-stamped [`CutRetractionDelta`] /
+//! - Portable [`roaring::RoaringBitmap`] [`RetractionBitmap`] and MVCC cut-stamped
 //!   [`VersionedRetractions`] supporting O(1) zero-allocation point checks, O(log N) range scans/retractions,
 //!   sub-32-byte sparse retraction serialization, and fast Arrow `RecordBatch` range projection.
 
@@ -475,32 +475,6 @@ impl RetractionBitmap {
             }
             None => Err(damaged("Unknown RetractionBitmap encoding mode")),
         }
-    }
-}
-
-/// One durable MVCC cut-stamped retraction delta for a specific immutable `RTDBTS03` block.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CutRetractionDelta {
-    pub block_id: [u8; 32],
-    pub committed_at: Version,
-    pub retracted: RoaringBitmap,
-}
-
-impl CutRetractionDelta {
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(32 + 8 + self.retracted.serialized_size() + 4);
-        self.encode_into(&mut out)?;
-        Ok(out)
-    }
-
-    pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
-        out.extend_from_slice(&self.block_id);
-        encode_delta(self.committed_at, &self.retracted, out)
-    }
-
-    pub fn decode_exact(bytes: &[u8]) -> Result<Self> {
-        let (block_id, frame) = retraction_frame::read_block_delta(bytes).map_err(misread)?;
-        Ok(Self { block_id, committed_at: frame.version, retracted: roaring(frame.bitmap)? })
     }
 }
 
@@ -1405,7 +1379,6 @@ fn misread(why: Misread) -> Anomaly {
         Misread::DeltaLimit => "VersionedRetractions delta count exceeds limit",
         Misread::Version => "The version of a retraction delta is truncated",
         Misread::Order => "VersionedRetractions deltas must be strictly ascending by Version",
-        Misread::BlockId => "CutRetractionDelta block_id truncated",
         Misread::Trailing => "Trailing bytes after the retractions of a block",
     })
 }
@@ -1499,13 +1472,12 @@ mod tests {
         let timestamps: Vec<i64> = (0..1_000).map(|i| 1_000 + i * 10).collect();
         let values: Vec<i64> = (0..1_000).map(|i| i * 3).collect();
         let block = TimeSeriesBlock::from_i64(timestamps.clone(), values.clone()).unwrap();
-        let block_id = TimeSeriesBlock::content_block_id(&block.encode().unwrap());
 
         let mut vr = VersionedRetractions::empty();
         // Retract rows 100..200 at Version(8) and rows 500..600 at Version(12).
         let mut delta_v8 = RoaringBitmap::new();
         delta_v8.insert_range(100..200);
-        assert_eq!(vr.record_delta(Version(8), delta_v8.clone()), 100);
+        assert_eq!(vr.record_delta(Version(8), delta_v8), 100);
 
         // Re-recording overlapping rows at Version(8) counts only newly retracted rows.
         let mut delta_v8_extra = RoaringBitmap::new();
@@ -1515,14 +1487,6 @@ mod tests {
         let mut delta_v12 = RoaringBitmap::new();
         delta_v12.insert_range(500..600);
         assert_eq!(vr.record_delta(Version(12), delta_v12), 100);
-
-        // CutRetractionDelta binary round-trip.
-        let wire_delta = CutRetractionDelta {
-            block_id,
-            committed_at: Version(8),
-            retracted: delta_v8,
-        };
-        assert_eq!(CutRetractionDelta::decode_exact(&wire_delta.encode().unwrap()).unwrap(), wire_delta);
 
         // VersionedRetractions binary round-trip.
         let decoded_vr = VersionedRetractions::decode_exact(&vr.encode().unwrap()).unwrap();
