@@ -115,7 +115,7 @@
         {
           "file": "rust/crates/columnar/src/run_slice.rs",
           "function": "run_ends_within",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -125,7 +125,7 @@
         {
           "file": "rust/crates/columnar/src/run_slice.rs",
           "find": "while own.len() < ends.len() {",
-          "replace": "while own.len() + 1 < ends.len() {"
+          "replace": "while own.len() < ends.len().saturating_sub(1) {"
         }
       ],
       "expect": [

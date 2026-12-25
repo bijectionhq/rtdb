@@ -23,6 +23,8 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type Stays<T> = spec_fn(T) -> bool;
+
 broadcast use {
     lemma_btree_map_get_mut_ensures_if_obeys_cmp_concrete_eq,
     lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
@@ -130,7 +132,7 @@ pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
 
 /// Leaves in `rows` those that `keeps` holds of, in their order.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(stays): Ghost<spec_fn(T) -> bool>
+    with Ghost(stays): Ghost<Stays<T>>
     requires
         forall|row: &T| #[trigger] keeps.requires((row,)),
         forall|row: &T, said: bool| #[trigger] keeps.ensures((row,), said) ==> said == stays(*row),

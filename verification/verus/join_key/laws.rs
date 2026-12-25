@@ -163,7 +163,8 @@ pub proof fn keys_are_ordered()
     assert(obeys_partial_cmp_spec_properties::<JoinKey>());
     assert(obeys_cmp_partial_ord::<JoinKey>());
     assert(obeys_cmp_ord::<JoinKey>());
-    vstd::laws_cmp::lemma_ref_obeys_cmp_spec::<JoinKey>();
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+    assert(obeys_cmp::<&JoinKey>());
 }
 
 /// JOIN-KEY-4. By the keys of a query each way to join gives the join, with no premise left.

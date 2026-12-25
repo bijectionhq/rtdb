@@ -112,7 +112,7 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
           "function": "compare",
-          "category": "postcondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },
@@ -121,8 +121,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
-          "find": "            values.push(read_field(row, &columns[at])?);\n",
-          "replace": "            let _ = read_field(row, &columns[at])?;\n"
+          "find": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            values.push(value);\n",
+          "replace": "                        assert(self.tells(*columns, None));\n                    }\n                    return None;\n                }\n            };\n            let _ = value;\n"
         }
       ],
       "expect": [

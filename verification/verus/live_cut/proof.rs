@@ -13,7 +13,7 @@ pub mod coord {
 }
 
 #[path = "../../../rust/crates/fold-persisted/src/live/coverage.rs"]
-mod coverage;
+pub mod coverage;
 pub mod live {
     pub use crate::coverage;
 }

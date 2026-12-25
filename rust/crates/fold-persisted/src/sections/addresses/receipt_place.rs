@@ -13,6 +13,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) type ReceiptOf<T> = spec_fn(T) -> [u8; 32];
+
 pub(super) open spec fn ascending<T>(items: Seq<T>, of: spec_fn(T) -> [u8; 32]) -> bool {
     forall|i: int, j: int| 0 <= i < j < items.len() ==> lex::before(of(#[trigger] items[i])@, of(#[trigger] items[j])@)
 }
@@ -21,7 +23,7 @@ pub(super) open spec fn ascending<T>(items: Seq<T>, of: spec_fn(T) -> [u8; 32]) 
 
 /// The place of the item with the receipt `sought`. In ascending items, `None` says that no item has it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(of): Ghost<spec_fn(T) -> [u8; 32]>
+    with Ghost(of): Ghost<ReceiptOf<T>>
     requires
         forall|item: &T| #[trigger] call_requires(receipt, (item,)),
         forall|item: &T, said: [u8; 32]| #[trigger] call_ensures(receipt, (item,), said) ==> said == of(*item),

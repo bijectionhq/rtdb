@@ -30,7 +30,7 @@ pub(super) type By = Arc<Vec<OrderKey>>;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn same_column(a: Column, b: Column) -> bool {
+pub open spec fn same_column(a: Column, b: Column) -> bool {
     match (a, b) {
         (Column::Field(a), Column::Field(b)) => a@ == b@,
         _ => a == b,
@@ -51,7 +51,7 @@ impl Alike for By {
 }
 
 /// The components that descend. The id after the keys of the order ascends.
-pub(crate) open spec fn descending(order: Seq<OrderKey>) -> spec_fn(int) -> bool {
+pub open spec fn descending(order: Seq<OrderKey>) -> spec_fn(int) -> bool {
     |i: int| 0 <= i < order.len() && order[i].descending
 }
 
@@ -60,7 +60,7 @@ impl Ranked<JoinKey> for By {
 }
 
 /// The value of a declared column. An absent one is null.
-pub(crate) open spec fn field(row: Stored, name: Seq<char>) -> Value {
+pub open spec fn field(row: Stored, name: Seq<char>) -> Value {
     if exists|held: String| #[trigger] row.columns@.contains_key(held) && held@ == name {
         row.columns@[choose|held: String| #[trigger] row.columns@.contains_key(held) && held@ == name]
     } else {
@@ -69,7 +69,7 @@ pub(crate) open spec fn field(row: Stored, name: Seq<char>) -> Value {
 }
 
 /// The value of a column, or nothing for the units, which are a list.
-pub(crate) open spec fn cell(row: Stored, column: Column) -> Option<Value> {
+pub open spec fn cell(row: Stored, column: Column) -> Option<Value> {
     match column {
         Column::Id => Some(Value::Id(row.id)),
         Column::Units => None,
@@ -80,10 +80,10 @@ pub(crate) open spec fn cell(row: Stored, column: Column) -> Option<Value> {
     }
 }
 
-pub(crate) open spec fn has_order(cell: Option<Value>) -> bool { cell is Some && placed(cell->Some_0) }
+pub open spec fn has_order(cell: Option<Value>) -> bool { cell is Some && placed(cell->Some_0) }
 
 /// `read` is a key of these cells, or one of them has no order.
-pub(crate) open spec fn told_by(cells: Seq<Option<Value>>, read: Option<JoinKey>) -> bool {
+pub open spec fn told_by(cells: Seq<Option<Value>>, read: Option<JoinKey>) -> bool {
     match read {
         Some(key) => key.parts().len() == cells.len() && forall|i: int| 0 <= i < cells.len() ==>
             has_order(#[trigger] cells[i]) && copies(cells[i]->Some_0, key.parts()[i]),
@@ -91,12 +91,12 @@ pub(crate) open spec fn told_by(cells: Seq<Option<Value>>, read: Option<JoinKey>
     }
 }
 
-pub(crate) open spec fn fields(row: Stored, columns: Seq<String>) -> Seq<Option<Value>> {
+pub open spec fn fields(row: Stored, columns: Seq<String>) -> Seq<Option<Value>> {
     Seq::new(columns.len(), |i: int| Some(field(row, columns[i]@)))
 }
 
 /// The cells of the order, and then the id.
-pub(crate) open spec fn stand(row: Stored, order: Seq<OrderKey>) -> Seq<Option<Value>> {
+pub open spec fn stand(row: Stored, order: Seq<OrderKey>) -> Seq<Option<Value>> {
     Seq::new(order.len() + 1, |i: int| if i < order.len() { cell(row, order[i].column) } else { Some(Value::Id(row.id)) })
 }
 
@@ -283,25 +283,40 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
     #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
     fn values(&self, columns: &Columns) -> Option<Values> {
         let row = *self;
-        let columns = &**columns;
-        let mut values: Vec<Value> = Vec::with_capacity(columns.len());
+        let cols = &**columns;
+        let mut values: Vec<Value> = Vec::with_capacity(cols.len());
         let mut at: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                at <= columns@.len(), values@.len() == at,
-                btree_map_inv(&row.columns) ==> read_through(fields(*row, columns@), values@),
-            decreases columns@.len() - at,
+                row == *self, cols@ == columns@, at <= cols@.len(), values@.len() == at,
+                btree_map_inv(&row.columns) ==> read_through(fields(*row, cols@), values@),
+            decreases cols@.len() - at,
         ))]
-        while at < columns.len() {
+        while at < cols.len() {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(fields(*row, columns@)[at as int] == Some(field(*row, columns@[at as int]@))); }
-            values.push(read_field(row, &columns[at])?);
+            proof! { assert(fields(*row, cols@)[at as int] == Some(field(*row, cols@[at as int]@))); }
+            let value = match read_field(row, &cols[at]) {
+                Some(value) => value,
+                None => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if btree_map_inv(&row.columns) {
+                            let cells = fields(**self, columns@);
+                            assert(cells[at as int] == Some(field(*row, cols@[at as int]@)));
+                            assert(!has_order(cells[at as int]));
+                        }
+                        assert(self.tells(*columns, None));
+                    }
+                    return None;
+                }
+            };
+            values.push(value);
             at += 1;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             if btree_map_inv(&row.columns) {
-                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, columns@)[i])); }
+                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(fields(*row, cols@)[i])); }
             }
         }
         Some(Arc::new(JoinKey::ordered(values)?))
@@ -310,28 +325,43 @@ impl Image<Columns, Values, By, JoinKey> for &Stored {
     #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
     fn position(&self, order: &By) -> Option<JoinKey> {
         let row = *self;
-        let order = &**order;
+        let ord = &**order;
         let mut values: Vec<Value> = Vec::new();
         let mut at: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                at <= order@.len(), values@.len() == at,
-                btree_map_inv(&row.columns) ==> read_through(stand(*row, order@), values@),
-            decreases order@.len() - at,
+                row == *self, ord@ == order@, at <= ord@.len(), values@.len() == at,
+                btree_map_inv(&row.columns) ==> read_through(stand(*row, ord@), values@),
+            decreases ord@.len() - at,
         ))]
-        while at < order.len() {
+        while at < ord.len() {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(stand(*row, order@)[at as int] == cell(*row, order@[at as int].column)); }
-            values.push(read_cell(row, &order[at].column)?);
+            proof! { assert(stand(*row, ord@)[at as int] == cell(*row, ord@[at as int].column)); }
+            let value = match read_cell(row, &ord[at].column) {
+                Some(value) => value,
+                None => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if btree_map_inv(&row.columns) {
+                            let cells = stand(**self, order@);
+                            assert(cells[at as int] == cell(*row, ord@[at as int].column));
+                            assert(!has_order(cells[at as int]));
+                        }
+                        assert(self.stands_at(*order, None));
+                    }
+                    return None;
+                }
+            };
+            values.push(value);
             at += 1;
         }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(stand(*row, order@)[at as int] == Some(Value::Id(row.id))); }
+        proof! { assert(stand(*row, ord@)[at as int] == Some(Value::Id(row.id))); }
         values.push(read_id(row));
         #[cfg(verus_keep_ghost)]
         proof! {
             if btree_map_inv(&row.columns) {
-                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, order@)[i])); }
+                assert forall|i: int| 0 <= i < values@.len() implies placed(#[trigger] values@[i]) by { assert(has_order(stand(*row, ord@)[i])); }
             }
         }
         JoinKey::ordered(values)

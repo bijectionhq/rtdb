@@ -141,7 +141,8 @@ impl<K: Ord> Frontier<K> {
                 assert forall|key: K| !before(Some(least), below) implies !#[trigger] settled(Some(least), below, key) by {
                     a_reply_accounts(least, below, key);
                 }
-                if let Some(bound) = below {
+                if below is Some {
+                    let bound = below->Some_0;
                     assert forall|key: K| before(Some(least), below) && #[trigger] open_to(Frontier::From(bound), Some(key))
                         implies compared(Some(least), Some(key)) != Ordering::Greater by {
                         a_reply_accounts(least, below, key);
@@ -187,7 +188,8 @@ impl<K: Ord> Frontier<K> {
     pub(super) fn behind(&self, below: Option<K>) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! {
-            if let Some(bound) = below {
+            if below is Some {
+                let bound = below->Some_0;
                 if obeys_cmp::<K>() && open_to(*self, Some(bound)) {
                     assert forall|slot: Option<K>| #[trigger] open_to(Frontier::From(bound), slot) implies open_to(*self, slot) by {
                         a_bound_opens_nothing(*self, bound, slot);

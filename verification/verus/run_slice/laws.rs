@@ -1,6 +1,6 @@
 // What a reader of a sliced run-end encoded column relies on.
 
-use crate::run_slice::{rising, run_ends_within, runs_of_rows, within};
+use crate::run_slice::{_VERUS_VERIFIED_run_ends_within, _VERUS_VERIFIED_runs_of_rows, rising, run_ends_within, runs_of_rows, within};
 use vstd::{prelude::*, slice::slice_subrange};
 
 verus! {
@@ -77,6 +77,7 @@ fn a_slice_keeps_the_run_of_each_row(ends: &[usize], start: usize, end: usize) -
         assert forall|i: int| 0 <= i < kept@.len() implies
             #[trigger] kept@[i] == within(ends@[first + i] as int, start as int, end as int) by {
             assert(selected@[i] == ends@[first + i]);
+            assert(call_ensures(same, (within(itself()(selected@[i]), start as int, end as int) as usize,), Some(kept@[i])));
         }
     }
     proof! {

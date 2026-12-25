@@ -38,7 +38,8 @@ fn a_run_reads_as_a_slice<T>(rows: &[Pick], Ghost(pages): Ghost<Seq<Seq<T>>>) ->
 {
     let out = run_of(rows);
     proof {
-        if let Some(run) = out {
+        if out is Some {
+            let run = out->Some_0;
             let last = rows@.len() - 1;
             assert(follows(rows@[last], run.0, run.1.start, last));
             assert(in_page(rows@[last], pages.len() as int, lengths(pages)));

@@ -2,7 +2,7 @@
 
 use crate::{
     keyed::{Contained, Grouped, Members, Rows},
-    keyed_index::{Noted, listed, no_empty_list, notes, relist, renote},
+    keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
 use vstd::prelude::*;
 
@@ -31,9 +31,13 @@ fn a_change_of_one_entry_keeps_the_index<A: Copy, K: Copy, Times: Members<(A, K)
         assert forall|other: K| notes(*times, *marks, other, #[trigger] next(other)) by {
             if other != key {
                 assert(notes(*old(times), *old(marks), other, says(other)));
+                let after = (*times, *marks);
+                let before = (*old(times), *old(marks));
                 assert forall|at: A| #[trigger] times.has((at, other)) <==> next(other).at == Some(at) by {
+                    assert(after.0.has((at, other)) == before.0.has((at, other)));
                     assert(times.has((at, other)) == old(times).has((at, other)));
                 }
+                assert(after.1.has(other) == before.1.has(other));
                 assert(marks.has(other) == old(marks).has(other));
             }
         }

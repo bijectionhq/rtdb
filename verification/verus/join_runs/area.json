@@ -203,8 +203,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/planning/join_runs.rs",
-          "find": "            JoinStrategy::Seek | JoinStrategy::Merge if self.rises => ",
-          "replace": "            JoinStrategy::Seek | JoinStrategy::Merge => "
+          "find": "            JoinStrategy::Seek | JoinStrategy::Merge => if self.rises {",
+          "replace": "            JoinStrategy::Seek | JoinStrategy::Merge => if true {"
         }
       ],
       "expect": [
@@ -255,7 +255,7 @@
         {
           "file": "verification/verus/join_runs/laws.rs",
           "find": "        while nth < many\n",
-          "replace": "        while nth + 1 < many\n"
+          "replace": "        while nth < many.saturating_sub(1)\n"
         }
       ],
       "expect": [

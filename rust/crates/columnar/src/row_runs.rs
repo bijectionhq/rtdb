@@ -26,6 +26,8 @@ pub struct RowRuns<T> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type PlacedOf<T> = spec_fn(T) -> int;
+
 impl<T> RowRuns<T> {
     /// How many runs there are.
     pub closed spec fn size(self) -> int { self.runs@.len() as int }
@@ -191,7 +193,7 @@ impl<T> RowRuns<T> {
     /// The places of the rows `start..end`, where they lie one after another. `place` gives the place of a run, which all its
     /// rows have. An empty run between the rows gives `None`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(placed): Ghost<spec_fn(T) -> int>
+        with Ghost(placed): Ghost<PlacedOf<T>>
         requires
             self.well(),
             forall|item: &T| #[trigger] place.requires((item,)),

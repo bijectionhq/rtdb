@@ -27,6 +27,8 @@ pub struct Noted<A> {
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
+    pub type GroupModel<G> = spec_fn(G) -> bool;
+
     /// The calendar and the marks say of `key` what `noted` says, and nothing else.
     pub open spec fn notes<A, K, Times: Contained<(A, K)>, Marks: Contained<K>>(times: Times, marks: Marks, key: K, noted: Noted<A>) -> bool {
         &&& forall|at: A| #[trigger] times.has((at, key)) <==> noted.at == Some(at)
@@ -81,19 +83,28 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
         None => S::none(),
     };
     if stands { list.enter(item); } else { list.leave(&item); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost held_list = list; }
     if !list.is_none() { map.set(group, list); }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
+        assert forall|other: G| (#[trigger] map.held(other)) is Some implies exists|one: T| map.held(other)->Some_0.has(one) by {
+            if other == group {
+                assert(map.held(other)->Some_0 == held_list);
+            } else {
+                assert(old(map).held(other) == map.held(other));
+            }
+        }
         assert forall|other: G, one: T| #[trigger] listed(*map, other, one)
             == (if other == group && one == item { stands } else { listed(*old(map), other, one) }) by {
-            if other == group { assert(list.has(one) == (if one == item { stands } else { listed(*old(map), other, one) })); }
+            if other == group { assert(held_list.has(one) == (if one == item { stands } else { listed(*old(map), other, one) })); }
         }
     }
 }
 
 /// Lists `item` under each of `groups` where `stands` says so, and no longer under the others of them.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    with Ghost(model): Ghost<spec_fn(G) -> bool>
+    with Ghost(model): Ghost<GroupModel<G>>
     requires
         no_empty_list::<G, T, S, M>(*old(map)),
         forall|group: &G| #[trigger] stands.requires((group,)),
@@ -129,6 +140,10 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|other: G| before.contains(other) <==> left@.contains(other) || other == named by {
+                if before.contains(other) {
+                    let i = choose|i: int| 0 <= i < before.len() && before[i] == other;
+                    if i < left@.len() { assert(left@[i] == other); }
+                }
                 if left@.contains(other) {
                     let i = choose|i: int| 0 <= i < left@.len() && left@[i] == other;
                     assert(before[i] == other);

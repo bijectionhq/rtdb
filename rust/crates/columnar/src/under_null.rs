@@ -13,6 +13,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type OffsetOf<O> = spec_fn(O) -> int;
+
 /// No bit is set from `end` on in the byte that holds it.
 pub open spec fn clean_from(bytes: Seq<u8>, end: int) -> bool {
     end % 8 != 0 ==> end / 8 < bytes.len()
@@ -163,7 +165,7 @@ pub(crate) fn marks_are_clear(marks: Bits<'_>, rows: usize, shown: Bits<'_>) -> 
 
 /// Whether `offsets` bound the rows of `shown`, and those that are not shown have no length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<spec_fn(O) -> int>
+    with Ghost(meaning): Ghost<OffsetOf<O>>
     requires
         shown.well(),
         forall|offset: &O| #[trigger] call_requires(read, (offset,)),
@@ -201,6 +203,7 @@ pub(crate) fn zero_outside(texts: &[u8], first: usize, last: usize) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= texts@.len(), first <= last <= texts@.len(),
+            at <= first || last <= at,
             forall|before: int| 0 <= before < at && !(first <= before < last) ==> #[trigger] texts@[before] == 0,
         decreases texts@.len() - at,
     ))]
@@ -264,7 +267,7 @@ pub(crate) fn leg_rows(tags: &[i8], places: &[i32], leg: i8, shown: Option<Bits<
 /// Which runs hold only rows that are shown, where the column is a slice of `rows` from `start` and the ends of the runs
 /// rise. `None` where `shown` has another number of rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<spec_fn(O) -> int>
+    with Ghost(meaning): Ghost<OffsetOf<O>>
     requires
         shown.well(),
         forall|end: &O| #[trigger] call_requires(read, (end,)),

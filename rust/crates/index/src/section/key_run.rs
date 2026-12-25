@@ -34,6 +34,9 @@ pub(super) enum Place {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) type KeyOf<T> = spec_fn(T) -> Seq<u8>;
+pub(super) type OffsetOf = spec_fn(u64) -> u64;
+
 /// The keys do not fall.
 pub(super) open spec fn in_key_order<T>(items: Seq<T>, key_of: spec_fn(T) -> Seq<u8>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < items.len() ==> !lex::before(key_of(#[trigger] items[j]), key_of(#[trigger] items[i]))
@@ -89,7 +92,7 @@ proof fn a_fence_between(fences: Seq<Fence>, at: int, new: Fence)
 /// Where the items of a range start and end among items in key order. `below` tells that a key lies before the start of the
 /// range, and `reached` that it lies before its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(key_of): Ghost<spec_fn(T) -> Seq<u8>>, Ghost(low): Ghost<Seq<u8>>, Ghost(high): Ghost<Seq<u8>>
+    with Ghost(key_of): Ghost<KeyOf<T>>, Ghost(low): Ghost<Seq<u8>>, Ghost(high): Ghost<Seq<u8>>
     requires
         in_key_order(items@, key_of),
         forall|item: &T| #[trigger] call_requires(below, (item,)),
@@ -259,11 +262,11 @@ pub(super) fn joins(fences: &[Fence], slot: u64, key: &[u8], last: &[u8]) -> Pla
 pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key_at: F, lo: &[u8]) -> Result<usize, E> {
     let to = if count == 0 { 1 } else { count };
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost starts = |slot: usize| lex::before(keys[slot as int], lo@); }
+    proof_decl! { let ghost starts = |slot: usize| lex::before(keys[slot as int], lo@); let ghost keys_g = Ghost(keys); }
     let starts_below = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
             requires slot < count,
-            ensures held is Ok ==> held->Ok_0 == lex::before(keys[slot as int], lo@),
+            ensures held is Ok ==> held->Ok_0 == lex::before(keys_g@[slot as int], lo@),
         ))]
         |slot: usize| -> Result<bool, E> {
             match key_at(slot) {
@@ -298,7 +301,7 @@ pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key
 /// it in reverse. `slots` are the first restart of the part and the one past it, `span` is where its bytes stand, and
 /// `offset` reads where a restart stands. Both sides keep a restart, so the two together are the part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(offsets): Ghost<spec_fn(u64) -> u64>
+    with Ghost(offsets): Ghost<OffsetOf>
     requires
         forall|slot: u64| slots.0 < slot < slots.1 ==> #[trigger] call_requires(offset, (slot,)),
         forall|slot: u64, at: Result<u64, E>| #[trigger] call_ensures(offset, (slot,), at) && at is Ok ==> at->Ok_0 == offsets(slot),

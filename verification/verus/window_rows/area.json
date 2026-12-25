@@ -39,7 +39,7 @@
         {
           "file": "rust/crates/typed/src/read/window_rows.rs",
           "find": "while next < rows.len() {",
-          "replace": "while next + 1 < rows.len() {"
+          "replace": "while next < rows.len().saturating_sub(1) {"
         }
       ],
       "expect": [

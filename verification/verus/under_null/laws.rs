@@ -2,7 +2,7 @@
 // depends on a value that a row does not show.
 
 use crate::page::Bits;
-use crate::under_null::{cells_are_clear, leg_rows, marks_are_clear, marks_only, named, offsets_are_clear, packed, shown_of, zero_under_nulls};
+use crate::under_null::{_VERUS_VERIFIED_offsets_are_clear, cells_are_clear, leg_rows, marks_are_clear, marks_only, named, offsets_are_clear, packed, shown_of, zero_under_nulls};
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 use vstd::prelude::*;
 

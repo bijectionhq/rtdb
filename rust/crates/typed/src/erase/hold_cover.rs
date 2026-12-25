@@ -12,6 +12,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type Held<V> = spec_fn(V) -> bool;
+
 /// The versions that `covers` holds for, each as often as it stands in `versions` and in the same order.
 pub open spec fn under<V>(versions: Seq<V>, covers: spec_fn(V) -> bool) -> Seq<V>
     decreases versions.len()
@@ -28,7 +30,7 @@ pub open spec fn under<V>(versions: Seq<V>, covers: spec_fn(V) -> bool) -> Seq<V
 
 /// The versions that `covers` answers for, in order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(held): Ghost<spec_fn(V) -> bool>
+    with Ghost(held): Ghost<Held<V>>
     requires
         forall|version: &V| #[trigger] call_requires(covers, (version,)),
         forall|version: &V, answer: bool| #[trigger] call_ensures(covers, (version,), answer) ==> answer == held(*version),

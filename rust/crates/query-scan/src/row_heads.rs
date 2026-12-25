@@ -97,6 +97,8 @@ proof fn one_fewer_stands(before: Seq<Head>, gone: Head, next: Option<Head>, aft
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type NextHead = spec_fn(Head) -> Option<Head>;
+
 /// The ids of the rows of a page never fall.
 pub open spec fn ascending(ids: Seq<u128>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < ids.len() ==> #[trigger] ids[i] <= #[trigger] ids[j]
@@ -137,9 +139,9 @@ pub(crate) fn later_row<E, F: Fn(usize) -> Result<u128, E>>(row: usize, rows: us
         from += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost still = |place: usize| ids[place as int] <= id; }
+    proof_decl! { let ghost still = |place: usize| ids[place as int] <= id; let ghost ids_g = Ghost(ids); }
     let same = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(held) ==> held == (ids[place as int] <= id)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(held) ==> held == (ids_g@[place as int] <= id)))]
         |place: usize| -> Result<bool, E> { match id_at(place) { Ok(here) => Ok(here <= id), Err(refusal) => Err(refusal) } }
     };
     #[cfg(verus_keep_ghost)]
@@ -219,7 +221,7 @@ pub(crate) fn take(heads: &mut Vec<Head>, next: Option<Head>) -> Head {
 /// Leaves the versions of `row` that are not read yet. Each page that stood at one goes on to what `after` gives it, and no
 /// other page moves.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(next): Ghost<spec_fn(Head) -> Option<Head>>
+    with Ghost(next): Ghost<NextHead>
     requires
         arranged(old(heads)@), goes_past(after, next),
         forall|i: int| 0 <= i < old(heads)@.len() ==> row <= (#[trigger] old(heads)@[i]).rank.0,

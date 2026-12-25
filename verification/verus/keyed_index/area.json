@@ -82,7 +82,7 @@
         {
           "file": "rust/crates/value/src/keyed_index.rs",
           "function": "list_under",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -99,7 +99,7 @@
         {
           "file": "rust/crates/value/src/keyed_index.rs",
           "function": "list_under",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

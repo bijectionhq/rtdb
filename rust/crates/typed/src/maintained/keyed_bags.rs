@@ -72,7 +72,7 @@ proof fn one_bag_moves<K: Ord, R: Ord>(
 )
     requires
         stands(before), stands(between), stands(after),
-        !has(between@, key),
+        !(has(between@, key)),
         match had {
             Some(bag) => exists|stored: K| #[trigger] before@.contains_key(stored) && same(key, stored) && before@[stored] == bag
                 && between@ == before@.remove(stored),
@@ -178,7 +178,7 @@ pub(super) fn take<K: Ord, R: Ord>(held: &mut KeyedBags<K, R>, key: K, row: R, d
                     assert(same(other, place));
                 }
             }
-            assert(!has(between@, given));
+            assert(!(has(between@, given)));
         }
     }
     let known = stored.is_some();

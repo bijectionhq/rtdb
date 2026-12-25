@@ -28,6 +28,9 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type CellTest<C> = spec_fn(C) -> bool;
+pub type PairTest<C> = spec_fn(C, C) -> bool;
+
 /// Whether the comparison takes SQL's order of two doubles, given as bits.
 pub open spec fn double_taken(admits: Admits, left: u64, right: u64) -> bool {
     admits.takes(scalar_order::key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)))
@@ -45,7 +48,7 @@ pub fn double_admitted(admits: Admits, left: u64, right: u64) -> bool {
 /// One word of [`cells_where`]: the rows from `start` up to `end`.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(C) -> bool>
+    with Ghost(means): Ghost<CellTest<C>>
     requires
         start < end <= cells@.len(), end - start <= 64,
         forall|cell: C| #[trigger] call_requires(*test, (cell,)),
@@ -79,7 +82,7 @@ fn word_of_cells<C: Copy, T: Fn(C) -> bool>(cells: &[C], test: &T, start: usize,
 
 /// The rows whose cell `test` answers yes for. A refused `pulse` ends the scan.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(C) -> bool>
+    with Ghost(means): Ghost<CellTest<C>>
     requires
         forall|cell: C| #[trigger] call_requires(test, (cell,)),
         forall|cell: C, yes: bool| #[trigger] call_ensures(test, (cell,), yes) ==> yes == means(cell),
@@ -92,19 +95,21 @@ fn word_of_cells<C: Copy, T: Fn(C) -> bool>(cells: &[C], test: &T, start: usize,
 pub fn cells_where<C: Copy, E, T: Fn(C) -> bool, P: Fn() -> Result<(), E>>(
     cells: &[C], test: T, pulse: P,
 ) -> Result<Vec<u64>, E> {
+    let test = &test;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost means_g = Ghost(means); }
     let pack = {
         #[cfg_attr(verus_keep_ghost, verus_spec(word =>
             requires
                 start < end <= cells@.len(), end - start <= 64,
-                forall|cell: C| #[trigger] call_requires(test, (cell,)),
-                forall|cell: C, yes: bool| #[trigger] call_ensures(test, (cell,), yes) ==> yes == means(cell),
+                forall|cell: C| #[trigger] call_requires(*test, (cell,)),
+                forall|cell: C, yes: bool| #[trigger] call_ensures(*test, (cell,), yes) ==> yes == (means_g@)(cell),
             ensures forall|j: int| 0 <= j < 64 ==>
-                #[trigger] one(word, j) == (start + j < end && means(cells@[start + j])),
+                #[trigger] one(word, j) == (start + j < end && (means_g@)(cells@[start + j])),
         ))]
         |start: usize, end: usize| -> u64 {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(means) }
-            let word = word_of_cells(cells, &test, start, end);
+            #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(means_g@)))]
+            let word = word_of_cells(cells, test, start, end);
             word
         }
     };
@@ -117,7 +122,7 @@ pub fn cells_where<C: Copy, E, T: Fn(C) -> bool, P: Fn() -> Result<(), E>>(
 /// One word of [`pairs_where`]: the rows from `start` up to `end`.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(C, C) -> bool>
+    with Ghost(means): Ghost<PairTest<C>>
     requires
         start < end <= left@.len(), end - start <= 64,
         left@.len() == right@.len(),
@@ -156,7 +161,7 @@ fn word_of_pairs<C: Copy, T: Fn(C, C) -> bool>(left: &[C], right: &[C], test: &T
 
 /// The rows whose two cells, one of each column, `test` answers yes for. A refused `pulse` ends the scan.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(C, C) -> bool>
+    with Ghost(means): Ghost<PairTest<C>>
     requires
         left@.len() == right@.len(),
         forall|a: C, b: C| #[trigger] call_requires(test, (a, b)),
@@ -170,20 +175,22 @@ fn word_of_pairs<C: Copy, T: Fn(C, C) -> bool>(left: &[C], right: &[C], test: &T
 pub fn pairs_where<C: Copy, E, T: Fn(C, C) -> bool, P: Fn() -> Result<(), E>>(
     left: &[C], right: &[C], test: T, pulse: P,
 ) -> Result<Vec<u64>, E> {
+    let test = &test;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost means_g = Ghost(means); }
     let pack = {
         #[cfg_attr(verus_keep_ghost, verus_spec(word =>
             requires
                 start < end <= left@.len(), end - start <= 64,
                 left@.len() == right@.len(),
-                forall|a: C, b: C| #[trigger] call_requires(test, (a, b)),
-                forall|a: C, b: C, yes: bool| #[trigger] call_ensures(test, (a, b), yes) ==> yes == means(a, b),
+                forall|a: C, b: C| #[trigger] call_requires(*test, (a, b)),
+                forall|a: C, b: C, yes: bool| #[trigger] call_ensures(*test, (a, b), yes) ==> yes == (means_g@)(a, b),
             ensures forall|j: int| 0 <= j < 64 ==>
-                #[trigger] one(word, j) == (start + j < end && means(left@[start + j], right@[start + j])),
+                #[trigger] one(word, j) == (start + j < end && (means_g@)(left@[start + j], right@[start + j])),
         ))]
         |start: usize, end: usize| -> u64 {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(means) }
-            let word = word_of_pairs(left, right, &test, start, end);
+            #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(means_g@)))]
+            let word = word_of_pairs(left, right, test, start, end);
             word
         }
     };
@@ -242,19 +249,21 @@ fn word_of_rows<T: Fn(usize) -> bool>(len: usize, test: &T, start: usize, end: u
 pub fn rows_where<E, T: Fn(usize) -> bool, P: Fn() -> Result<(), E>>(
     len: usize, test: T, pulse: P,
 ) -> Result<Vec<u64>, E> {
+    let test = &test;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost means_g = Ghost(means); }
     let pack = {
         #[cfg_attr(verus_keep_ghost, verus_spec(word =>
             requires
                 start < end <= len, end - start <= 64,
-                forall|row: usize| row < len ==> #[trigger] call_requires(test, (row,)),
-                forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
+                forall|row: usize| row < len ==> #[trigger] call_requires(*test, (row,)),
+                forall|row: usize, yes: bool| #[trigger] call_ensures(*test, (row,), yes) ==> yes == (means_g@)(row),
             ensures forall|j: int| 0 <= j < 64 ==>
-                #[trigger] one(word, j) == (start + j < end && means((start + j) as usize)),
+                #[trigger] one(word, j) == (start + j < end && (means_g@)((start + j) as usize)),
         ))]
         |start: usize, end: usize| -> u64 {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(means) }
-            let word = word_of_rows(len, &test, start, end);
+            #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(means_g@)))]
+            let word = word_of_rows(len, test, start, end);
             word
         }
     };

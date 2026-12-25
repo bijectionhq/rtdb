@@ -46,11 +46,13 @@ pub open spec fn in_order(declared: int, given: int, names: spec_fn(int, int) ->
     &&& forall|d: int, s: int| given <= d < declared && 0 <= s < given ==> !#[trigger] names(d, s)
 }
 
+pub type SameName = spec_fn(int, int) -> bool;
+
 }
 
 /// The given column of each of the `declared` columns. `same` says whether a declared and a given column have one name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<spec_fn(int, int) -> bool>
+    with Ghost(names): Ghost<SameName>
     requires
         forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
         forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),

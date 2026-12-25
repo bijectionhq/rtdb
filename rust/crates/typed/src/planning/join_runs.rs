@@ -562,7 +562,11 @@ impl<'a, K: Ord> Right<'a, K> {
     pub fn matched_by(self, wanted: JoinStrategy) -> JoinRuns<'a, K> {
         let right = self.slots;
         match wanted {
-            JoinStrategy::Seek | JoinStrategy::Merge if self.rises => JoinRuns { right, strategy: wanted, order: Vec::new() },
+            JoinStrategy::Seek | JoinStrategy::Merge => if self.rises {
+                JoinRuns { right, strategy: wanted, order: Vec::new() }
+            } else {
+                JoinRuns { right, strategy: JoinStrategy::Nested, order: Vec::new() }
+            },
             JoinStrategy::Sorted => match listed_in_order(right) {
                 Some(order) => JoinRuns { right, strategy: JoinStrategy::Sorted, order },
                 None => JoinRuns { right, strategy: JoinStrategy::Nested, order: Vec::new() },
@@ -596,10 +600,12 @@ impl<'a, K: Ord> JoinRuns<'a, K> {
         }
         match self.strategy {
             JoinStrategy::Nested => {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost key_g = Ghost(key); }
                 let choose = {
                     #[cfg_attr(verus_keep_ghost, verus_spec(said =>
                         requires slot < right@.len(),
-                        ensures said == picks(key, right@)(slot as int),
+                        ensures said == picks(key_g@, right@)(slot as int),
                     ))]
                     |slot: usize| -> Option<usize> {
                         if matches!(compare(right[slot].as_ref(), left), Ordering::Equal) { Some(slot) } else { None }

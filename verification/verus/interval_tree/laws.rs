@@ -10,6 +10,7 @@ use crate::{
 verus! {
 
 /// Positions of an ordered listing under the keys of one order.
+#[verifier::reject_recursive_types(V)]
 pub(crate) ghost struct Positions<V> { pub keys: Keys<V> }
 
 impl<V> Ranked<Vec<V>> for Positions<V> {
@@ -59,7 +60,7 @@ pub(crate) fn what_was_removed_is_gone<T, O: Order<T>>(by: &O, tree: Tree<T>, en
     requires lawful::<T, O>(*by), sound(*by, tree), crate::interval_tree::level(*by, entry, entry),
 {
     let out = remove(by, tree, &entry);
-    assert(!has(out, entry));
+    assert(!(has(out, entry)));
 }
 
 }

@@ -44,7 +44,7 @@ impl<T, O> Ranked<T> for O {}
 verus! {
 
 /// How two bounds compare.
-pub trait Ranked<T> {
+pub(crate) trait Ranked<T> {
     spec fn rank(&self, a: T, b: T) -> Ordering;
 }
 
@@ -84,9 +84,12 @@ pub(crate) open spec fn level<T, O: Ranked<T>>(by: O, a: Entry<T>, b: Entry<T>) 
     starts(by, a.after, b.after) == Ordering::Equal && a.id == b.id
 }
 
+/// The key inside a bound's `Arc`.
+pub(crate) open spec fn end_key<T>(arc: &Arc<T>) -> T { **arc }
+
 pub(crate) open spec fn holds<T, O: Ranked<T>>(by: O, entry: Entry<T>, key: T) -> bool {
-    &&& entry.after is Some ==> by.rank(key, *entry.after->0) == Ordering::Greater
-    &&& entry.through is Some ==> by.rank(key, *entry.through->0) != Ordering::Greater
+    &&& entry.after is Some ==> by.rank(key, end_key(&entry.after->0)) == Ordering::Greater
+    &&& entry.through is Some ==> by.rank(key, end_key(&entry.through->0)) != Ordering::Greater
 }
 
 pub(crate) open spec fn has<T>(tree: Tree<T>, entry: Entry<T>) -> bool
@@ -111,7 +114,7 @@ pub(crate) open spec fn with_part<T, O: Ranked<T>>(by: O, end: End<T>, part: Tre
 
 /// No end past `most`.
 pub(crate) open spec fn within<T, O: Ranked<T>>(by: O, end: End<T>, most: End<T>) -> bool {
-    most is None || (end is Some && by.rank(*end->0, *most->0) != Ordering::Greater)
+    most is None || (end is Some && by.rank(end_key(&end->0), end_key(&most->0)) != Ordering::Greater)
 }
 
 pub(crate) open spec fn parted<T, O: Ranked<T>>(by: O, low: Tree<T>, mid: Entry<T>, high: Tree<T>) -> bool {
@@ -160,7 +163,7 @@ proof fn two_starts<T, O: Ranked<T>>(by: O, a: End<T>, b: End<T>)
     requires lawful::<T, O>(by),
     ensures starts(by, a, b) == flip(starts(by, b, a)),
 {
-    if a is Some && b is Some { two(by, *a->0, *b->0); }
+    if a is Some && b is Some { two(by, end_key(&a->0), end_key(&b->0)); }
 }
 
 proof fn three_starts<T, O: Ranked<T>>(by: O, a: End<T>, b: End<T>, c: End<T>)
@@ -169,7 +172,7 @@ proof fn three_starts<T, O: Ranked<T>>(by: O, a: End<T>, b: End<T>, c: End<T>)
         starts(by, a, c) != Ordering::Greater,
         (starts(by, a, c) == Ordering::Equal) == (starts(by, a, b) == Ordering::Equal && starts(by, b, c) == Ordering::Equal),
 {
-    if a is Some && b is Some && c is Some { three(by, *a->0, *b->0, *c->0); }
+    if a is Some && b is Some && c is Some { three(by, end_key(&a->0), end_key(&b->0), end_key(&c->0)); }
 }
 
 proof fn chained<T, O: Ranked<T>>(by: O, a: Entry<T>, b: Entry<T>, c: Entry<T>)
@@ -220,7 +223,7 @@ proof fn within_all<T, O: Ranked<T>>(by: O, end: End<T>, most: End<T>, further: 
     requires lawful::<T, O>(by), within(by, end, most), within(by, most, further),
     ensures within(by, end, further),
 {
-    if further is Some { three(by, *end->0, *most->0, *further->0); }
+    if further is Some { three(by, end_key(&end->0), end_key(&most->0), end_key(&further->0)); }
 }
 
 proof fn the_further_end_covers_both<T, O: Ranked<T>>(by: O, end: End<T>, part: Tree<T>)
@@ -229,11 +232,11 @@ proof fn the_further_end_covers_both<T, O: Ranked<T>>(by: O, end: End<T>, part: 
         within(by, end, with_part(by, end, part)),
         part is Some ==> within(by, part->0.most, with_part(by, end, part)),
 {
-    if end is Some { two(by, *end->0, *end->0); }
+    if end is Some { two(by, end_key(&end->0), end_key(&end->0)); }
     if part is Some {
         let most = part->0.most;
-        if most is Some { two(by, *most->0, *most->0); }
-        if end is Some && most is Some { two(by, *end->0, *most->0); }
+        if most is Some { two(by, end_key(&most->0), end_key(&most->0)); }
+        if end is Some && most is Some { two(by, end_key(&end->0), end_key(&most->0)); }
     }
 }
 
@@ -262,20 +265,20 @@ pub(super) proof fn nothing_ends_later<T, O: Ranked<T>>(by: O, tree: Tree<T>, e:
 
 proof fn a_later_key_is_held_by_none<T, O: Ranked<T>>(by: O, e: Entry<T>, most: End<T>, key: T)
     requires
-        lawful::<T, O>(by), within(by, e.through, most), most is Some, by.rank(key, *most->0) == Ordering::Greater,
+        lawful::<T, O>(by), within(by, e.through, most), most is Some, by.rank(key, end_key(&most->0)) == Ordering::Greater,
     ensures !holds(by, e, key),
 {
-    if holds(by, e, key) { three(by, key, *e.through->0, *most->0); }
+    if holds(by, e, key) { three(by, key, end_key(&e.through->0), end_key(&most->0)); }
 }
 
 /// Where an interval starts at the key or later, so do all behind it.
 proof fn a_key_is_held_by_none_behind<T, O: Ranked<T>>(by: O, e: Entry<T>, behind: Entry<T>, key: T)
     requires
-        lawful::<T, O>(by), precedes(by, e, behind), e.after is Some, by.rank(key, *e.after->0) != Ordering::Greater,
+        lawful::<T, O>(by), precedes(by, e, behind), e.after is Some, by.rank(key, end_key(&e.after->0)) != Ordering::Greater,
     ensures !holds(by, behind, key),
 {
     assert(behind.after is Some);
-    three(by, key, *e.after->0, *behind.after->0);
+    three(by, key, end_key(&e.after->0), end_key(&behind.after->0));
 }
 
 pub(super) proof fn pushed(s: Seq<u64>, x: u64)
@@ -643,6 +646,11 @@ pub(super) fn remove<T, O: Order<T>>(by: &O, tree: Tree<T>, entry: &Entry<T>) ->
     proof! {
         opened(Some(node));
         assert(parted(*by, node.left, node.entry, node.right));
+        assert forall|e: Entry<T>| #[trigger] has(Some(node), e) == (has(tree, e) && !level(*by, e, *entry)) by {
+            if said == Ordering::Equal {
+                assert(has(whole.right, e) == (e == node.entry || has(node.right, e)));
+            }
+        }
     }
     Some(balanced(by, node))
 }

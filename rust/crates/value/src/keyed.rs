@@ -178,7 +178,9 @@ mod believed {
 
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
-        if let (Some(after), Some(through)) = (after, through) && after >= through { return None; }
+        if let (Some(after), Some(through)) = (after, through) {
+            if after >= through { return None; }
+        }
         Some((after.map_or(Bound::Unbounded, Bound::Excluded), through.map_or(Bound::Unbounded, Bound::Included)))
     }
 

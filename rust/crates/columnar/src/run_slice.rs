@@ -15,6 +15,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub type EndOf<T> = spec_fn(T) -> int;
+
 /// Each run ends behind the one before it.
 pub open spec fn rising<T>(ends: Seq<T>, meaning: spec_fn(T) -> int) -> bool {
     forall|i: int, j: int| 0 <= i < j < ends.len() ==> meaning(#[trigger] ends[i]) < meaning(#[trigger] ends[j])
@@ -36,7 +38,7 @@ pub open spec fn within(run_end: int, start: int, end: int) -> int { (if run_end
 
 /// The runs that hold the rows `start..end`. No runs hold no rows. `None` where the last run ends before `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<spec_fn(T) -> int>
+    with Ghost(meaning): Ghost<EndOf<T>>
     requires
         forall|run: &T| #[trigger] call_requires(end_of, (run,)),
         forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
@@ -112,7 +114,7 @@ pub fn run_end_within(run_end: usize, start: usize, end: usize) -> usize {
 /// Where each of `ends`, the runs that [`runs_of_rows`] takes, ends in the slice `start..end`, in the form that `kept` gives
 /// it. `None` where `kept` refuses one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<spec_fn(T) -> int>
+    with Ghost(meaning): Ghost<EndOf<T>>
     requires
         start <= end,
         forall|run: &T| #[trigger] call_requires(end_of, (run,)),
@@ -146,7 +148,17 @@ pub fn run_ends_within<T, K, E: Fn(&T) -> usize, F: Fn(usize) -> Option<K>>(
         let run_end = end_of(&ends[own.len()]);
         #[cfg(verus_keep_ghost)]
         proof! { assert(run_end == meaning(ends@[before.len() as int])); }
-        let one = match kept(run_end_within(run_end, start, end)) { Some(one) => one, None => return None };
+        let one = match kept(run_end_within(run_end, start, end)) {
+            Some(one) => one,
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let i = before.len() as int;
+                    assert(call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>));
+                }
+                return None;
+            }
+        };
         own.push(one);
         #[cfg(verus_keep_ghost)]
         proof! {

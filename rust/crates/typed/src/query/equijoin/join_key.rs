@@ -68,6 +68,8 @@ pub enum KeyFault<E> {
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
+pub type Descends = spec_fn(int) -> bool;
+
 /// Whether a value is of a kind that has an order.
 pub open spec fn placed(value: Value) -> bool {
     match value {
@@ -240,6 +242,7 @@ pub(crate) fn of_row<E>(parts: Vec<Result<Value, E>>, equality: KeyEquality) -> 
     proof! { assert(left@ =~= row.skip(0)); assert(values@ =~= values_of(row, 0)); }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
+            0 < count <= MAX_JOIN_KEYS, row == parts@,
             at <= count, count == row.len(), left@ == row.skip(at as int),
             null_joins == (equality is Exact),
             !null_joins ==> forall|i: int| 0 <= i < at ==> #[trigger] row[i] != Ok::<Value, E>(Value::Null),
@@ -257,7 +260,10 @@ pub(crate) fn of_row<E>(parts: Vec<Result<Value, E>>, equality: KeyEquality) -> 
             Ok(value) => {
                 if !null_joins && matches!(value, Value::Null) {
                     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                    proof! { assert(row[at as int] == Ok::<Value, E>(Value::Null)); }
+                    proof! {
+                        assert(parts@[at as int] == Ok::<Value, E>(Value::Null));
+                        assert(holds_null(parts@));
+                    }
                     return Ok(None);
                 }
                 if fault.is_none() {
@@ -335,7 +341,7 @@ impl JoinKey {
 
     /// Compares two keys where the components descend that `descends` names. It is asked only for places that both have.
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        with Ghost(down): Ghost<spec_fn(int) -> bool>
+        with Ghost(down): Ghost<Descends>
         requires
             forall|i: usize| #[trigger] descends.requires((i,)),
             forall|i: usize, said: bool| #[trigger] descends.ensures((i,), said) ==> said == down(i as int),

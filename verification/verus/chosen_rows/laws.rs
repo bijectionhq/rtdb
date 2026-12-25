@@ -73,14 +73,15 @@ fn a_copy_and_a_cut_agree(rows: Vec<u64>, least: u64) -> (out: (Vec<u64>, Vec<u6
 {
     let ghost all = rows@;
     let ghost stays = |row: u64| row >= least;
+    let stays_g = Ghost(stays);
     let choose = |at: usize| -> (said: Option<u64>)
         requires at < rows@.len(),
-        ensures said == kept_of(rows@, stays)(at as int),
+        ensures said == kept_of(rows@, stays_g@)(at as int),
     { if rows[at] >= least { Some(rows[at]) } else { None } };
     let copied = #[verus_spec(with Ghost(kept_of(rows@, stays)))] gather(rows.len(), choose);
     let mut rows = rows;
     let keeps = |row: &u64| -> (said: bool)
-        ensures said == stays(*row),
+        ensures said == (stays_g@)(*row),
     { *row >= least };
     #[verus_spec(with Ghost(stays))] keep(&mut rows, keeps);
     proof { a_list_gathered_is_the_list_kept(all, stays); }

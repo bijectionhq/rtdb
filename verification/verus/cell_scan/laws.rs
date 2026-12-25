@@ -11,6 +11,8 @@ use vstd::prelude::*;
 
 verus! {
 
+type RowTest = spec_fn(usize) -> bool;
+
 /// SQL's order of two doubles, given as bits.
 pub open spec fn sql_order(left: u64, right: u64) -> Order {
     key_order(float_bits::numeric_of(left), float_bits::numeric_of(right))
@@ -75,7 +77,7 @@ fn two_columns_of_doubles_answer_as_their_rows<P: Fn() -> Result<(), u8>>(
 
 /// `x IN (values)` of a page, where `listed` answers about a row by its number, is the membership of each row.
 #[verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(usize) -> bool>
+    with Ghost(means): Ghost<RowTest>
     requires
         covers(there, len as int), call_requires(pulse, ()),
         forall|row: usize| row < len ==> #[trigger] call_requires(listed, (row,)),

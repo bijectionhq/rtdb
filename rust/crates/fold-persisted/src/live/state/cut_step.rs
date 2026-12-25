@@ -41,6 +41,8 @@ pub(super) open spec fn joined_spec<K>(older: Option<(K, K)>, newer: Option<(K, 
     }
 }
 
+pub(super) type IdsOf<S> = spec_fn(S) -> Ids;
+
 }
 
 /// Why no segment is frozen at a cut.
@@ -58,7 +60,7 @@ pub(super) enum Unfrozen {
 /// The place of the one segment that a cut at `hi` freezes, none where no live row is at or below it. `head` is the last
 /// applied transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ids_of): Ghost<spec_fn(S) -> Ids>
+    with Ghost(ids_of): Ghost<IdsOf<S>>
     requires
         forall|segment: &S| #[trigger] ids.requires((segment,)),
         forall|segment: &S, found: Ids| #[trigger] ids.ensures((segment,), found) ==> found == ids_of(*segment),

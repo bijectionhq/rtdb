@@ -104,7 +104,7 @@ pub(super) fn alike(left: &Value, right: &Value) -> Ordering {
                 proof! {
                     one_key_comes_first(key(a), key(b));
                     one_key_comes_first(key(b), key(a));
-                    if let (Value::Int64(x), Value::Int64(y)) = (*left, *right) { integers_are_decimals(x, y); }
+                    if *left is Int64 && *right is Int64 { integers_are_decimals((*left)->Int64_0, (*right)->Int64_0); }
                 }
                 compare_scalars(a, b)
             }

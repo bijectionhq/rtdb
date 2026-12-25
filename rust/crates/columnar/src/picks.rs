@@ -129,7 +129,7 @@ pub fn run_of(rows: &[Pick]) -> Option<(usize, Range<usize>)> {
 
 /// Whether every pick names a row of one of `pages` pages. `length` gives the rows of a page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(lengths): Ghost<spec_fn(int) -> int>
+    with Ghost(lengths): Ghost<Lengths>
     requires
         forall|page: usize| page < pages ==> #[trigger] length.requires((page,)),
         forall|page: usize, said: usize| page < pages && #[trigger] length.ensures((page,), said) ==> said == lengths(page as int),
@@ -354,6 +354,8 @@ pub struct NullFilled { pages: usize, picks: Vec<Pick>, absent: bool }
 verus! {
 
 /// The row that `pick` names is the one at the place `at` among those of its page.
+pub type Lengths = spec_fn(int) -> int;
+
 pub open spec fn placed(pick: Pick, parts: Seq<Vec<usize>>, at: usize) -> bool {
     pick.0 < parts.len() && at < parts[pick.0 as int]@.len() && parts[pick.0 as int]@[at as int] == pick.1
 }

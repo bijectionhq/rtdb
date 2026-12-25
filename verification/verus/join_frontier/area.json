@@ -125,7 +125,7 @@
         {
           "file": "rust/crates/typed/src/query/join_frontier.rs",
           "function": "before_last_key",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

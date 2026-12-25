@@ -482,7 +482,19 @@ pub fn oldest_lost<E, R: Fn(usize) -> Result<(u64, bool), E>>(count: usize, olde
         decreases count - next,
     ))]
     while next < count {
-        let said = match row(next) { Ok(said) => said, Err(refused) => return Err(refused) };
+        let said = match row(next) {
+            Ok(said) => said,
+            Err(refused) => {
+                let res: Result<Option<u64>, E> = Err(refused);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(call_ensures(row, (next,), Err::<(u64, bool), E>(res->Err_0)));
+                    assert(res matches Err(e) ==> exists|index: usize| index < count
+                        && #[trigger] call_ensures(row, (index,), Err::<(u64, bool), E>(e)));
+                }
+                return res;
+            }
+        };
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = last; }
         last = lacking(last, said.0, cut, said.1);
@@ -491,7 +503,8 @@ pub fn oldest_lost<E, R: Fn(usize) -> Result<(u64, bool), E>>(count: usize, olde
             assert(call_ensures(row, (next,), Ok::<(u64, bool), E>(said)));
             if last != before {
                 assert(said == (said.0, false));
-                assert(told_lost(row, next, cut, said.0));
+                assert(last == Some(said.0));
+                assert(told_lost(row, next, cut, last->0));
             }
             assert forall|index: usize| index < next + 1 implies #[trigger] met(row, index, cut, last) by {
                 if index < next {
@@ -505,6 +518,13 @@ pub fn oldest_lost<E, R: Fn(usize) -> Result<(u64, bool), E>>(count: usize, olde
             }
         }
         next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if last is Some && last != oldest {
+            let idx = choose|index: usize| index < count && #[trigger] told_lost(row, index, cut, last->0);
+            assert(told_lost(row, idx, cut, last->0));
+        }
     }
     Ok(last)
 }

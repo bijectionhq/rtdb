@@ -22,6 +22,8 @@ use crate::{key_walk::leads, primary_order::{Coordinate, precedes_in}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
+pub type KeyBytes<T> = spec_fn(T) -> Seq<u8>;
+
 pub open spec fn stand(row: (&[u8], i64)) -> Coordinate { (row.0@, row.1) }
 
 /// Each row comes before the ones after it.
@@ -109,7 +111,7 @@ pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
 /// The staged rows that a window takes, and those that it leaves to the next one. The window ends at `end`, which it holds
 /// where it is `whole`. Both parts keep the ascending order of `rows`.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(of): Ghost<spec_fn(T) -> Seq<u8>>
+    with Ghost(of): Ghost<KeyBytes<T>>
     requires
         forall|row: &T| #[trigger] call_requires(key, (row,)),
         forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@ == of(*row),

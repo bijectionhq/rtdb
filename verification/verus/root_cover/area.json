@@ -582,6 +582,11 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "row_safe",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "rows_that_stay_beside_their_file_count_twice",
+          "category": "assertion failed"
         }
       ]
     },
@@ -733,6 +738,11 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "a_step_is_sound",
           "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_keeps_each_version_once",
+          "category": "assertion failed"
         }
       ]
     },
@@ -923,7 +933,17 @@
       "expect": [
         {
           "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_published_table_moves",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
           "function": "a_step_keeps_each_version_once",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "lands_with_its_rows",
           "category": "assertion failed"
         }
       ]
@@ -1078,6 +1098,16 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "a_later_head_shows_the_same_rows",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_is_sound",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_step_is_sound",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1110,7 +1140,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "function": "Leaving::stays",
+          "function": "stays",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1127,7 +1157,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "function": "TableLeaving::stays",
+          "function": "stays",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1137,8 +1167,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
-          "find": "        next += 1;\n    }\n    Ok(last)\n}",
-          "replace": "        next += 1;\n    }\n    Ok(oldest)\n}"
+          "find": "    Ok(last)\n}\n\n/// Whether a root rebuilt",
+          "replace": "    Ok(oldest)\n}\n\n/// Whether a root rebuilt"
         }
       ],
       "expect": [
@@ -1155,7 +1185,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
           "find": "    while next < count {\n        let said = match row(next)",
-          "replace": "    while next + 1 < count {\n        let said = match row(next)"
+          "replace": "    while next < count.saturating_sub(1) {\n        let said = match row(next)"
         }
       ],
       "expect": [
@@ -1179,7 +1209,7 @@
         {
           "file": "verification/verus/root_cover/laws.rs",
           "function": "the_oldest_lost_row_is_told",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

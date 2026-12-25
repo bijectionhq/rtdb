@@ -332,7 +332,7 @@
         {
           "file": "verification/verus/live_cut/laws.rs",
           "find": "        i += 1;\n    }\n    held\n",
-          "replace": "        i += 1;\n    }\n    { let _ = held; None }\n"
+          "replace": "        i += 1;\n    }\n    let _ = held;\n    None\n"
         }
       ],
       "expect": [
