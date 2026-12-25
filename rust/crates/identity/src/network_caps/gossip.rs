@@ -4,17 +4,17 @@ use rtdb_crypto::KeyDigest;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_net::{NetStream, Network, dial_name};
 use rtdb_value::{error::{Anomaly, Result}};
-use rtdb_domain::{names::CellName};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::{NodeIdentity, PeerPolicy, Trust, Usage, errors::INVALID_CERTIFICATE, peer_step};
+use crate::{NodeIdentity, NodeSubject, PeerPolicy, Trust, Usage, errors::INVALID_CERTIFICATE, peer_step};
 
 
 pub const GOSSIP_ALPN: &[u8] = b"rtdb-membership/4";
 
 pub struct GossipDial {
-    pub cell: CellName,
+    /// The process that asks. The server sees no certificate of it.
+    pub own: NodeSubject,
     pub trust: Trust,
     pub within: Duration,
 }
@@ -36,7 +36,7 @@ pub struct GossipDialer {
 
 impl GossipDialer {
     pub fn bind(scope: GossipDial, network: Arc<dyn Network>, wall: Arc<dyn WallClock>) -> Result<Self> {
-        let mut tls = scope.trust.server_client_config(PeerPolicy::Cell(scope.cell.clone()))?;
+        let mut tls = scope.trust.server_client_config(PeerPolicy::Cell(scope.own.scope.cell.clone()))?;
         tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
         Ok(Self { network, wall, tls: Arc::new(tls), scope })
     }
@@ -56,8 +56,9 @@ impl GossipDialer {
         let (stream, ()) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Membership server certificate is missing"))?;
             let peer = self.scope.trust.verify(chain, now, Usage::Server)?;
-            let same_pool = peer.scope.cell == self.scope.cell && peer.scope.pool() == target.pool;
-            if !peer_step::is_pool_member(same_pool, peer.scope.is_data(), peer.role)
+            let own = &self.scope.own;
+            let connects = peer_step::may_connect(peer.scope.cell == own.scope.cell, peer.scope.same_pool(&own.scope), peer.shares_home_of(own));
+            if !peer_step::is_pool_member(connects && peer.scope.pool() == target.pool, peer.scope.is_data(), peer.role)
                 || !peer_step::is_chosen(peer.node.to_string() == target.node, Some(peer.key == target.key))
             {
                 return Err(invalid("Membership server certificate does not match the advertised writer"));

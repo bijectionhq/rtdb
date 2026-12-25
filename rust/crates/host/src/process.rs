@@ -1939,7 +1939,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let tls = identity.ingress_listener_config(&clients)?;
     let wall = Arc::clone(effects.wall());
     let registers = rtdb_cell_records::registers::Registers::new(store);
-    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), identity.trust().clone(), &wall)?;
+    let membership_client = MembershipClient::new(network.clone(), identity.certified().subject(), identity.trust().clone(), &wall)?;
     let router = Arc::new(CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
     let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity, options.node_within, wall.clone())?;
@@ -2021,7 +2021,7 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver:
         let reader = Arc::clone(&membership);
         let registers = peer.registers;
         let pool = pool.clone();
-        let client = MembershipClient::new(peer.network.clone(), &peer.identity.scope().cell, peer.identity.trust().clone(), &peer.wall)?;
+        let client = MembershipClient::new(peer.network.clone(), peer.identity.certified().subject(), peer.identity.trust().clone(), &peer.wall)?;
         let id = peer.identity.node().to_string();
         let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();

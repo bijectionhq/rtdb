@@ -3,9 +3,9 @@
 Exposes the in-process RTDB service hosted by `rtdb_host` through one versioned C ABI function table.
 == ABI table
 
-`rtdb-ffi` exports a single symbol `rtdb_abi_v5()` returning a pointer to an immutable `RtdbAbi` struct containing `{ major, size, non-null fn pointers... }`.
+`rtdb-ffi` exports a single symbol `rtdb_abi_v6()` returning a pointer to an immutable `RtdbAbi` struct containing `{ major, size, non-null fn pointers... }`.
 Every entry in `RtdbAbi` is mandatory; any incompatible signature change publishes a new major symbol.
-`include/rtdb.h` declares `RtdbAbi`, `RtdbSlice`, `RtdbCommitResult`, and `rtdb_abi_v5`.
+`include/rtdb.h` declares `RtdbAbi`, `RtdbSlice`, `RtdbCommitResult`, and `rtdb_abi_v6`.
 
 The database function table exposes no health port.
 An attached node can bind its process probe at the address configured in `process.node.probe`.

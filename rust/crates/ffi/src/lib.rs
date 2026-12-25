@@ -1,4 +1,4 @@
-//! Versioned blocking C ABI (`rtdb_abi_v5()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//! Versioned blocking C ABI (`rtdb_abi_v6()`); ownership and thread-safety requirements are in `include/rtdb.h`.
 //!
 //! # Safety
 //! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
@@ -65,7 +65,7 @@ impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
     }
 }
 
-/// Complete, mandatory function table for ABI major 5 (Pass N §3.5, I12-21).
+/// Complete, mandatory function table for ABI major 6 (Pass N §3.5, I12-21).
 /// Every entry is a non-null `extern "C"` function pointer; any change is a new major.
 #[repr(C)]
 pub struct RtdbAbi {
@@ -177,8 +177,8 @@ pub struct RtdbAbi {
     pub cursor_consumer_error: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
 }
 
-static ABI_V5: RtdbAbi = RtdbAbi {
-    major: 5,
+static ABI_V6: RtdbAbi = RtdbAbi {
+    major: 6,
     size: std::mem::size_of::<RtdbAbi>(),
     database_attach,
     database_attach_scoped,
@@ -224,10 +224,10 @@ static ABI_V5: RtdbAbi = RtdbAbi {
     cursor_consumer_error,
 };
 
-/// Single exported C ABI entry point returning the complete ABI v5 function table.
+/// Single exported C ABI entry point returning the complete ABI v6 function table.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v5() -> *const RtdbAbi {
-    &ABI_V5
+pub extern "C" fn rtdb_abi_v6() -> *const RtdbAbi {
+    &ABI_V6
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {

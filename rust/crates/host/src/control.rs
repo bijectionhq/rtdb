@@ -93,7 +93,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let registers = Registers::new(store.clone());
-    let membership_client = MembershipClient::new(network, cell.as_str(), identity.trust().clone(), &peer_wall)?;
+    let membership_client = MembershipClient::new(network, identity.certified().subject(), identity.trust().clone(), &peer_wall)?;
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),

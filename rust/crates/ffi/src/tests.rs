@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v5() }
+    unsafe { &*rtdb_abi_v6() }
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -54,11 +54,11 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
 
 #[test]
-fn abi_v5_table_reports_major_size_and_non_null_entries() {
+fn abi_v6_table_reports_major_size_and_non_null_entries() {
     let table = abi();
-    assert_eq!(table.major, 5);
+    assert_eq!(table.major, 6);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v5(), table as *const RtdbAbi);
+    assert_eq!(rtdb_abi_v6(), table as *const RtdbAbi);
 }
 
 #[test]

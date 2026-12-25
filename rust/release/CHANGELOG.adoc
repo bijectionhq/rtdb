@@ -128,6 +128,15 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== The C interface is v6, and a login is judged by the name that was proved
+
+The library exports `rtdb_abi_v6` and no longer `rtdb_abi_v5`, so a binding for v5 does not load.
+`database_authenticate` and `database_start_device_auth` take the address of the caller (`remote`, `remote_length`), as `database_auth_method` does. Pass null and 0 if it is not known: a login rule that names an address then refuses the login.
+`session_open` names no address, so such a rule refuses it too. Use `database_authenticate` and `session_open_as` there.
+
+The name that a caller types only picks the method of its login. The login rules must give that method to the account that is proved as well.
+A device login or a password login under another name of the provider is refused where they do not: add a rule for the account itself.
+
 === What needs the whole database is refused to a capability that hides rows
 
 `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister`, `Handoff` and an opening of `Changes` with `cursor_pin_id` are refused as `Unsupported(row-visibility)` to a capability without `ReadProtected` or with only some labels, as they were to a configured account.

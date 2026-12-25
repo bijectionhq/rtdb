@@ -182,6 +182,12 @@ impl PoolRole {
     }
 }
 
+fn same_home(peer: (&PoolAddress, Option<&DomainName>), own: (&PoolAddress, Option<&DomainName>)) -> bool {
+    peer.0.same_pool(own.0) && names_step::both_or_neither(
+        peer.1.map(|domain| domain.as_str().as_bytes()), own.1.map(|domain| domain.as_str().as_bytes()),
+    )
+}
+
 impl Access {
     /// The value of the Logkeeper role URI that states this access.
     const fn uri_value(self) -> &'static str {
@@ -390,9 +396,12 @@ impl Certified {
     /// Whether the peer is of the pool of `own` and of its storage domain. A certificate for another domain, from before the
     /// pool's name was given out again, opens nothing of the pool.
     pub(crate) fn shares_home(&self, own: &Self) -> bool {
-        self.scope.same_pool(&own.scope) && names_step::both_or_neither(
-            self.domain().map(|domain| domain.as_str().as_bytes()), own.domain().map(|domain| domain.as_str().as_bytes()),
-        )
+        same_home((&self.scope, self.domain()), (&own.scope, own.domain()))
+    }
+
+    /// [`Self::shares_home`] for a process that is known by its subject.
+    pub(crate) fn shares_home_of(&self, own: &NodeSubject) -> bool {
+        same_home((&self.scope, self.domain()), (&own.scope, own.domain()))
     }
 
     pub fn subject(&self) -> NodeSubject {

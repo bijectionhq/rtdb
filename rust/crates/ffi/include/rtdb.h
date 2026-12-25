@@ -1,5 +1,5 @@
-#ifndef RTDB_ABI_V5_H
-#define RTDB_ABI_V5_H
+#ifndef RTDB_ABI_V6_H
+#define RTDB_ABI_V6_H
 #include <stddef.h>
 #include <stdint.h>
 
@@ -48,7 +48,7 @@ struct ArrowArray {
 };
 #endif
 
-/* Complete function table for ABI major 5.
+/* Complete function table for ABI major 6.
  * Every function pointer is non-null; any incompatible change publishes a new major.
  * Calls are blocking and return 0 on success, 1 on failure with an owned error handle.
  * Errors decode as rtdb.error.v1.Error protobuf bytes via error_bytes (no SQLSTATE, no Transit).
@@ -181,8 +181,8 @@ typedef struct RtdbAbi {
     int32_t (*cursor_consumer_error)(RtdbHandle cursor, RtdbHandle *error);
 } RtdbAbi;
 
-/* Single exported symbol returning the immutable ABI v5 function table. */
-const RtdbAbi *rtdb_abi_v5(void);
+/* Single exported symbol returning the immutable ABI v6 function table. */
+const RtdbAbi *rtdb_abi_v6(void);
 
 #ifdef __cplusplus
 }

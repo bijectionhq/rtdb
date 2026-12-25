@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_net::{Network, timeout};
-use rtdb_identity::Trust;
+use rtdb_identity::{NodeSubject, Trust};
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
@@ -54,9 +54,9 @@ pub(super) enum Followed {
 pub struct MembershipClient(GossipDialer);
 
 impl MembershipClient {
-    pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust, wall: &Arc<dyn WallClock>) -> Result<Self> {
-        let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
-        GossipDialer::bind(GossipDial { cell, trust, within: EXCHANGE_WITHIN }, network, Arc::clone(wall)).map(Self)
+    /// `own` is the process that asks. A member of its own pool under another storage domain is not listened to.
+    pub fn new(network: Arc<dyn Network>, own: NodeSubject, trust: Trust, wall: &Arc<dyn WallClock>) -> Result<Self> {
+        GossipDialer::bind(GossipDial { own, trust, within: EXCHANGE_WITHIN }, network, Arc::clone(wall)).map(Self)
     }
 
     pub(super) fn monotonic(&self) -> &dyn Monotonic { self.0.monotonic() }
@@ -229,7 +229,7 @@ mod tests {
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
-        let client = MembershipClient::new(network.clone(), "cell", authority.trust(), &wall).unwrap();
+        let client = MembershipClient::new(network.clone(), identity.certified().subject(), authority.trust(), &wall).unwrap();
         advertise(&registers, &pool, &target_record).await;
         for id in 0..512 {
             let other = MemberRecord { node: rtdb_store::register::NodeId::new(format!("other-{id}")), ..target_record.clone() };

@@ -403,7 +403,7 @@ impl Agent {
         let register_disposal = Arc::new(ControlRegisterDisposal::new(
             registers.directory().clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
         ));
-        let membership_client = rtdb_cell_membership::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone(), &wall)?;
+        let membership_client = rtdb_cell_membership::membership::MembershipClient::new(network.clone(), identity.certified().subject(), identity.trust().clone(), &wall)?;
         let log = logs.pools.of(&pool).await?;
         let presence = Arc::new(NodePresence::new(
             databases.opener().store().keys().entropy().as_ref(),
