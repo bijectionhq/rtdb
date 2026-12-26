@@ -23934,8 +23934,12 @@ rust/crates/query-operators/src/list.rs	skip_complete_pages	shell	Delegates comp
 rust/crates/query-operators/src/list.rs	temporal_page	shell	Reads the temporal series up to temporal_cap with cancellation and allocation checks.
 rust/crates/query-operators/src/list.rs	values_page	shell	Packs the slice ending at page_end when nonempty.
 rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Arrow parameter matching the declared logical type after plain_field and cell_allowed
+rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
+rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
+rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
+rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Invokes the Arrow packer selected by packing, funds the copy with copy_bound and settles the reservation to the array size.
 rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
 rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step

@@ -16,6 +16,7 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
+use literals_step::{MeasureLimit, Packing};
 
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     let Some(first) = rows.first() else { return true; };
@@ -144,9 +145,18 @@ fn bound_table_cell<'a>(expression: &Expr, execution: &'a ExpressionExecution) -
         .then_some((array, row))
 }
 
-pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution) -> Result<Option<usize>> {
+fn cell_payload(array: &arrow_array::ArrayRef, row: usize) -> Option<usize> {
     use arrow_array::cast::AsArray;
 
+    if array.is_null(row) { return None; }
+    Some(match array.data_type() {
+        DataType::Utf8 => array.as_string::<i32>().value_length(row) as usize,
+        DataType::Binary => array.as_binary::<i32>().value_length(row) as usize,
+        _ => 0,
+    })
+}
+
+pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution) -> Result<Option<usize>> {
     let cell = |row: &[Expr]| row.get(position).and_then(|expr| bound_table_cell(expr, execution));
     let Some((first, _)) = rows.first().and_then(|row| cell(row)) else { return Ok(None); };
     let mut used = 0usize;
@@ -156,17 +166,10 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
         let Some((array, row)) = cell(row).filter(|(array, _)| array.data_type() == first.data_type()) else {
             return Ok(None);
         };
-        if array.is_null(row) {
-            nulls += 1;
-            continue;
-        }
-        let payload = match array.data_type() {
-            DataType::Utf8 => array.as_string::<i32>().value_length(row) as usize,
-            DataType::Binary => array.as_binary::<i32>().value_length(row) as usize,
-            _ => 0,
+        let Some(next) = literals_step::measure_cell(used, nulls, cell_payload(array, row), MeasureLimit::Offset) else {
+            return Ok(None);
         };
-        let Some(end) = literals_step::literal_offset(used, payload) else { return Ok(None); };
-        used = end;
+        (used, nulls) = next;
     }
     Ok(Some(nulls))
 }
@@ -182,19 +185,20 @@ pub fn pack_bound_values_column(
     let Some((first, _)) = first else {
         return Err(invalid(crate::errors::COLUMN_LITERAL, "A bound VALUES column has a cell that is not an Arrow parameter"));
     };
-    let data_type = if literals_step::all_null(rows.len(), nulls) { DataType::Null } else { first.data_type().clone() };
+    let packing = literals_step::packing(rows.len(), nulls, first.data_type() == &DataType::Utf8);
+    let data_type = if packing == Packing::Null { DataType::Null } else { first.data_type().clone() };
     let field = Arc::new(Field::new("value", data_type, literals_step::nullable(nulls)));
     let logical = rtdb_columnar::from_field(&field)?;
     let memory = execution.context.memory();
-    let (array, reservation) = match field.data_type() {
-        DataType::Null => {
+    let (array, reservation) = match packing {
+        Packing::Null => {
             let reservation = memory.reserve(256)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
         }
-        DataType::Utf8 => rtdb_columnar::pack_utf8_cells(rows.iter().map(|row| {
+        Packing::Utf8 => rtdb_columnar::pack_utf8_cells(rows.iter().map(|row| {
             cell(row).and_then(|(array, row)| array.is_valid(row).then(|| array.as_string::<i32>().value(row)))
         }), memory)?,
-        _ => {
+        Packing::Copy => {
             let mut bound = 512usize;
             let mut arrays = Vec::with_capacity(rows.len());
             let mut positions = Vec::with_capacity(rows.len());
@@ -218,7 +222,6 @@ pub fn pack_bound_values_column(
 }
 
 fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    use arrow_array::{Array, cast::AsArray};
     use rtdb_columnar::{Column, ColumnBatch};
 
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
@@ -253,16 +256,9 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
         let mut nulls = 0;
         for (index, (array, row)) in picks().enumerate() {
             execution.context.check_cancelled_at(index)?;
-            if array.is_null(row) {
-                nulls += 1;
-                continue;
-            }
-            let bytes = match array.data_type() {
-                DataType::Utf8 => array.as_string::<i32>().value(row).len(),
-                DataType::Binary => array.as_binary::<i32>().value(row).len(),
-                _ => 0,
-            };
-            payload = literals_step::plus(payload, bytes).ok_or_else(size)?;
+            (payload, nulls) = literals_step::measure_cell(
+                payload, nulls, cell_payload(array, row), MeasureLimit::Allocation,
+            ).ok_or_else(size)?;
         }
         if !literals_step::fits_offsets(payload) { return Ok(None); }
         let bytes = literals_step::inventory(rows.len(), payload).ok_or_else(size)?;

@@ -100,6 +100,61 @@ pub(crate) fn literal_offset(used: usize, added: usize) -> Option<usize> {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum MeasureLimit {
+    Offset,
+    Allocation,
+}
+
+/// A null contributes one null and no bytes, even if its Arrow slot stores a payload.
+/// The full gather checks the offset limit after measuring the entire allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match cell {
+        None => (out is Some <==> nulls < usize::MAX)
+            && (out matches Some((bytes, count)) ==> bytes == payload && count == nulls + 1),
+        Some(size) => (out is Some <==> (payload + size <= usize::MAX
+            && (limit is Allocation || payload + size <= i32::MAX)))
+            && (out matches Some((bytes, count)) ==> bytes == payload + size && count == nulls),
+    },
+))]
+pub(super) fn measure_cell(
+    payload: usize, nulls: usize, cell: Option<usize>, limit: MeasureLimit,
+) -> Option<(usize, usize)> {
+    let Some(size) = cell else {
+        return match nulls.checked_add(1) {
+            Some(count) => Some((payload, count)),
+            None => None,
+        };
+    };
+    let end = match limit {
+        MeasureLimit::Offset => literal_offset(payload, size),
+        MeasureLimit::Allocation => plus(payload, size),
+    };
+    match end {
+        Some(bytes) => Some((bytes, nulls)),
+        None => None,
+    }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Packing {
+    Null,
+    Utf8,
+    Copy,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> rows == nulls,
+    out is Utf8 <==> (rows != nulls && utf8),
+    out is Copy <==> (rows != nulls && !utf8),
+))]
+pub(super) fn packing(rows: usize, nulls: usize, utf8: bool) -> Packing {
+    if all_null(rows, nulls) { Packing::Null }
+    else if utf8 { Packing::Utf8 }
+    else { Packing::Copy }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> offsets(payload),
 ))]
@@ -145,6 +200,25 @@ pub(crate) fn scratch_capacity(rows: usize, gathered: bool) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_null_and_an_empty_string_have_equal_cost_but_choose_different_encodings() {
+        let last = i32::MAX as usize;
+        assert_eq!(measure_cell(last, 1, None, MeasureLimit::Offset), Some((last, 2)));
+        assert_eq!(measure_cell(last, 1, Some(0), MeasureLimit::Offset), Some((last, 1)));
+        assert_eq!(packing(2, 2, true), Packing::Null);
+        assert_eq!(packing(2, 1, true), Packing::Utf8);
+        assert_eq!(packing(2, 1, false), Packing::Copy);
+    }
+
+    #[test]
+    fn an_offset_overflow_can_still_be_measured_for_the_full_gather() {
+        let last = i32::MAX as usize;
+        assert_eq!(measure_cell(last, 2, Some(1), MeasureLimit::Offset), None);
+        assert_eq!(measure_cell(last, 2, Some(1), MeasureLimit::Allocation), Some((last + 1, 2)));
+        assert_eq!(measure_cell(usize::MAX, 2, Some(1), MeasureLimit::Allocation), None);
+        assert_eq!(measure_cell(0, usize::MAX, None, MeasureLimit::Allocation), None);
+    }
 
     #[test]
     fn values_offsets_and_reservation_limits_are_inclusive() {

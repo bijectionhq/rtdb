@@ -43,6 +43,8 @@
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::value_bytes": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -399,6 +401,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "values_ignore_offset_bound": {
+      "defect": "Admit an offset that fits the machine allocation but exceeds the Arrow signed limit.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "MeasureLimit::Offset => literal_offset(payload, size)",
+        "replace": "MeasureLimit::Offset => plus(payload, size)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "measure_cell",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_lose_null": {
+      "defect": "Count a null as an empty non-null value.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "Some(count) => Some((payload, count))",
+        "replace": "Some(_count) => Some((payload, nulls))"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "measure_cell",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_pack_mixed_as_null": {
+      "defect": "Pack every column containing a null as an all-null array.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "find": "if all_null(rows, nulls) { Packing::Null }",
+        "replace": "if nullable(nulls) { Packing::Null }"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "function": "packing",
+        "category": "postcondition not satisfied"
+      }]
     },
     "values_refuse_last_offset": {
       "defect": "Reject a binary payload ending at the last representable offset.",
