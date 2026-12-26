@@ -2204,10 +2204,10 @@ rust/crates/geometry/src/predicates/segment_distance.rs	rust/crates/geometry	ker
 rust/crates/geometry/src/raster.rs	rust/crates/geometry	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/geometry/src/space.rs	rust/crates/geometry	kernel	32	0	0	1	0	0	0	26	0	5	0	0	-
 rust/crates/geometry/src/space/space_step.rs	rust/crates/geometry	kernel	14	10	0	0	0	0	0	0	0	4	10	0	w17_c10_steps
-rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel	6	0	0	1	0	5	0	0	0	0	0	0	-
+rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel	6	0	0	1	0	3	0	2	0	0	0	0	-
 rust/crates/geometry/src/spatial_index/sought.rs	rust/crates/geometry	kernel	3	3	0	0	0	0	0	0	0	0	3	0	spatial_candidates
 rust/crates/geometry/src/spatial_key.rs	rust/crates/geometry	kernel+test	11	9	0	0	0	0	0	0	2	0	9	0	spatial_candidates;spatial_key
-rust/crates/geometry/src/spatial_read.rs	rust/crates/geometry	kernel+test	10	0	0	1	0	8	0	0	1	0	0	0	-
+rust/crates/geometry/src/spatial_read.rs	rust/crates/geometry	kernel+test	10	0	0	1	0	6	0	2	1	0	0	0	-
 rust/crates/geometry/src/spatial_read/selection.rs	rust/crates/geometry	kernel	6	5	0	0	0	0	0	0	0	1	5	0	cover_reach
 rust/crates/geometry/src/spatial_tree.rs	rust/crates/geometry	kernel+test	23	0	0	0	0	0	0	20	3	0	0	0	-
 rust/crates/geometry/src/spatial_tree/frontier.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	box_tree
@@ -2230,7 +2230,7 @@ rust/crates/geometry/src/topology/relation_step.rs	rust/crates/geometry	kernel	1
 rust/crates/geometry/src/topology/relation_tests.rs	rust/crates/geometry	test	16	0	0	0	0	0	0	0	16	0	0	0	-
 rust/crates/geometry/src/topology/sectors.rs	rust/crates/geometry	kernel	12	12	0	0	0	0	0	0	0	0	12	0	angular_sectors
 rust/crates/geometry/src/topology/topology_step.rs	rust/crates/geometry	kernel	16	16	0	0	0	0	0	0	0	0	16	0	w13_c10_steps
-rust/crates/geometry/src/trajectory.rs	rust/crates/geometry	kernel+test	18	0	0	0	0	8	0	0	9	1	0	0	-
+rust/crates/geometry/src/trajectory.rs	rust/crates/geometry	kernel+test	18	0	0	0	0	6	0	2	9	1	0	0	-
 rust/crates/geometry/src/trajectory/simplify.rs	rust/crates/geometry	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/geometry/src/union.rs	rust/crates/geometry	kernel+test	14	0	0	1	0	9	0	0	4	0	0	0	-
 rust/crates/geometry/src/union/contributions.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w21_c12_steps;w7_geometry_steps

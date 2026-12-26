@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/geometry/src/spatial_index.rs"],
+      "require": {
+        "query coverage receives the capped reach and the query cell budget": "^fn cover_for_reach\\(\\s*region: &PreparedGeometry,\\s*reach: f64,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<cells::CellId>, GeometryRefusal> \\{\\s*let reach_m = crate::float::least\\(reach, MAX_POINT_DISTANCE_METRES\\);\\s*cells::cover\\(&Near \\{ geometry: region, reach_m \\}, MAX_QUERY_CELLS, work\\)\\s*\\}",
+        "every input range reaches joined in order of its start": "^pub\\(crate\\) fn merge\\(mut ranges: Vec<KeyRange>\\) -> Vec<KeyRange> \\{\\s*ranges\\.sort_unstable_by_key\\(\\|range\\| range\\.start\\);\\s*joined\\(&ranges\\)\\s*\\}",
+        "the empty touches cover pays for the exact singleton before returning it": "if region\\.is_empty\\(\\) && matches!\\(predicate, CoverPredicate::Touches\\) \\{\\s*work\\.allocate\\(std::mem::size_of::<KeyRange>\\(\\)\\)\\?;\\s*return Ok\\(vec!\\[empty_range\\(\\)\\]\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/geometry/src/spatial_read.rs"],
+      "require": {
+        "the origin decision receives the nonempty point tag": "^    pub fn validate_region\\(self, region: &Location\\) -> Result<\\(\\)> \\{\\s*if !self\\.accepts_origin\\(matches!\\(region\\.geometry\\.coords, Coords::Point\\(_\\)\\)\\) \\{\\s*return Err\\(invalid\\(\"Nearest requires a nonempty Point origin\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
+        "invalid spatial input keeps its anomaly code and wording": "^pub fn invalid\\(message: impl rtdb_value::error::Wording\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INVALID_SPATIAL, message\\)\\s*\\}",
+        "only finite measurements reach the closed radius decision": "Ok\\(selection::within_radius\\(measured\\.is_finite\\(\\)\\.then_some\\(measured\\), radius_m\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/geometry/src/trajectory.rs"],
+      "require": {
+        "the earth test receives longitude before latitude and controls the refusal": "^pub fn validate_position\\(point: Pos\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if crate::boxes::on_earth\\(point\\[0\\], point\\[1\\]\\) \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(crate::invalid\\(\\s*\"Trajectory position requires WGS84 ground coordinates\",\\s*\\)\\)\\s*\\}\\s*\\}",
+        "the prepared area receives both endpoints in order and the caller's work account": "^pub fn intervals\\(\\s*area: &PreparedGeometry,\\s*a: Pos,\\s*b: Pos,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<Interval>, GeometryRefusal> \\{\\s*area\\.trajectory_intervals\\(a, b, work\\)\\s*\\}"
+      }
+    }
+  ]
+}

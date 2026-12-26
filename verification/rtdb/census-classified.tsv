@@ -15776,6 +15776,10 @@ rust/crates/geometry/src/space.rs	wgs84	shell	constructs a space of the given di
 rust/crates/geometry/src/space.rs	wgs84_sphere	shell	constructs a sphere frame or space of an admitted radius
 rust/crates/geometry/src/space.rs	wgs84_xy	shell	constructs a constant
 rust/crates/geometry/src/space.rs	wgs84_xyz	shell	constructs a constant
+rust/crates/geometry/src/spatial_index.rs	cover_for_reach	shell	geometry-spatial checks the cap through float::least and the region, query budget and work passed to cells::cover
+rust/crates/geometry/src/spatial_index.rs	merge	shell	geometry-spatial checks that all ranges sorted by start go to spatial_key::joined
+rust/crates/geometry/src/spatial_read.rs	invalid	shell	geometry-spatial checks the typed invalid input code and forwarded wording
+rust/crates/geometry/src/spatial_read.rs	validate_region	shell	geometry-spatial checks the point tag and maps the accepts_origin verdict to a typed refusal
 rust/crates/geometry/src/spatial_tree.rs	allow	shell	asks the node predicate of the caller
 rust/crates/geometry/src/spatial_tree.rs	bound	shell	asks the caller's bound for two boxes
 rust/crates/geometry/src/spatial_tree.rs	charge	shell	charges one step to the caller's account
@@ -15905,13 +15909,13 @@ rust/crates/geometry/src/topology/relation.rs	validate_pair	shell	Exact geometri
 rust/crates/geometry/src/topology/relation.rs	vertex	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	walk_operand_edges	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	walked_cells	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
-rust/crates/geometry/src/trajectory.rs	intervals	shell	trajectory_intervals decides; open callees: trajectory_intervals (geometry/src/predicates/prepared.rs)
+rust/crates/geometry/src/trajectory.rs	intervals	shell	geometry-spatial checks endpoint order and the work account passed to PreparedGeometry::trajectory_intervals. The callee remains open in predicates/prepared.rs.
 rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	shorter_arc of the verified trajectory_step decides; one subtraction
 rust/crates/geometry/src/trajectory.rs	of_profile	shell	finds the model whose profile has the name
 rust/crates/geometry/src/trajectory.rs	position_at	shell	is_on_step of the verified trajectory_step decides; open callees: arc_position, geodesic_position (geometry/src/predicates/segment_distance.rs)
 rust/crates/geometry/src/trajectory.rs	profile	shell	names the profile of each model
 rust/crates/geometry/src/trajectory.rs	validate_motion	shell	arc_frame decides; open callees: arc_frame (geometry/src/measure.rs)
-rust/crates/geometry/src/trajectory.rs	validate_position	shell	on_earth of the verified boxes module decides
+rust/crates/geometry/src/trajectory.rs	validate_position	shell	geometry-spatial checks coordinate order and the refusal selected by boxes::on_earth
 rust/crates/geometry/src/wkb.rs	append_wkb	shell	hands the output and the heights to the writer
 rust/crates/geometry/src/wkb.rs	collection	shell	writes a count and each member
 rust/crates/geometry/src/wkb.rs	coordinates	shell	gives the coordinates of a position or the parts of a kind

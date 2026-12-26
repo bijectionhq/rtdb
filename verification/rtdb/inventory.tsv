@@ -10881,6 +10881,7 @@ verification/rtdb/shells/funded-clock-range.json	-	shell	keep	r-shard-xact	the p
 verification/rtdb/shells/generation-floor.json	-	shell	keep	r-shard-xact	entry and share reconstruction, exact series masks and family projection preserve selected-arm evidence [rtdb-tx, rtdb-typed, rtdb-fold-persisted, rtdb-adapter-server, rtdb-value, RTDB protobuf, rtdb-adapter-api]	design	active
 verification/rtdb/shells/geometry-evaluation.json	-	shell	keep	r-w1-core	Spatial operand projections, optional work limits, arity forwarding and JSON reply encoding [rtdb-geometry]	design	active
 verification/rtdb/shells/geometry-heights.json	-	shell	keep	r-w1-core	Forward each vertex and its optional height in the same traversal order [rtdb-geometry]	design	active
+verification/rtdb/shells/geometry-spatial.json	-	shell	keep	r-w1-core	Spatial covers, finite distances, origin checks and trajectory coordinates [rtdb-geometry]	design	active
 verification/rtdb/shells/global-expectation.json	-	shell	keep	r-shard-xact	a mismatched folded generation refuses the guard before staging (R87 R94) [rtdb-tx, rtdb-adapter-server, rtdb-typed, rtdb-fold-persisted, rtdb-database, rtdb-adapter-api]	design	active
 verification/rtdb/shells/global-gate.json	-	shell	retire	r-shard-xact	GONE-WITH-MECHANISM	design	retired
 verification/rtdb/shells/global-stamp.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R11	retired
