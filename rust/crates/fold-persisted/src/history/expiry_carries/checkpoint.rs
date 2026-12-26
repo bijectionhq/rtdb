@@ -1,0 +1,105 @@
+//! The count, origin and measure width recorded for each grouped expiry contribution.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A read includes an admission at the cut itself, breaking system-time ties by log version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> at.0 < cut.0 || (at.0 == cut.0 && at.1 <= cut.1),
+))]
+pub(super) fn included(at: (i64, u64), cut: (i64, u64)) -> bool {
+    if at.0 == cut.0 { at.1 <= cut.1 } else { at.0 < cut.0 }
+}
+
+/// The accumulator is wide but a checkpoint count must fit a positive signed word.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 < rows <= i64::MAX,
+    out matches Some(count) ==> count == rows,
+))]
+pub(super) fn write_rows(rows: i128) -> Option<u64> {
+    if rows <= 0 || rows > i64::MAX as i128 { None } else { Some(rows as u64) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 < count <= i64::MAX,
+    out matches Some(rows) ==> rows == count,
+))]
+pub(super) fn read_rows(count: u64) -> Option<i64> {
+    if count == 0 || count > i64::MAX as u64 { None } else { Some(count as i64) }
+}
+
+/// The giver and the Place version name an absorbed contribution together.
+/// A local contribution carries neither field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match origin {
+        None => (None, None),
+        Some((giver, version)) => (Some(giver), Some(version)),
+    },
+))]
+pub(super) fn write_origin(origin: Option<(u32, u64)>) -> (Option<u32>, Option<u64>) {
+    match origin {
+        None => (None, None),
+        Some((shard, place)) => (Some(shard), Some(place)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(None) <==> shard is None && place is None,
+    out == Err(()) <==> (shard is Some) != (place is Some),
+    out matches Ok(Some((giver, version))) ==> shard == Some(giver) && place == Some(version),
+))]
+pub(super) fn read_origin(shard: Option<u32>, place: Option<u64>) -> Result<Option<(u32, u64)>, ()> {
+    match (shard, place) {
+        (None, None) => Ok(None),
+        (Some(giver), Some(version)) => Ok(Some((giver, version))),
+        _ => Err(()),
+    }
+}
+
+/// A section can have no measures at all but its width is fixed by the first admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> previous is None || previous == Some(width),
+))]
+pub(super) fn consistent_width(previous: Option<usize>, width: usize) -> bool {
+    match previous { None => true, Some(first) => first == width }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_version_breaks_only_system_time_ties() {
+        assert!(included((-1, u64::MAX), (0, 0)));
+        assert!(included((0, 0), (0, 0)));
+        assert!(!included((0, 1), (0, 0)));
+        assert!(!included((1, 0), (0, u64::MAX)));
+    }
+
+    #[test]
+    fn both_sides_refuse_counts_outside_the_positive_signed_range() {
+        for rows in [1, i64::MAX] {
+            assert_eq!(write_rows(i128::from(rows)).and_then(read_rows), Some(rows));
+        }
+        for rows in [i128::MIN, -1, 0, i128::from(i64::MAX) + 1, i128::MAX] {
+            assert_eq!(write_rows(rows), None);
+        }
+        for count in [0, i64::MAX as u64 + 1, u64::MAX] {
+            assert_eq!(read_rows(count), None);
+        }
+    }
+
+    #[test]
+    fn zero_coordinates_are_distinct_from_missing_coordinates() {
+        for origin in [None, Some((0, 0)), Some((u32::MAX, u64::MAX))] {
+            let (shard, place) = write_origin(origin);
+            assert_eq!(read_origin(shard, place), Ok(origin));
+        }
+        assert!(read_origin(Some(0), None).is_err());
+        assert!(read_origin(None, Some(0)).is_err());
+        assert!(consistent_width(None, 0) && consistent_width(Some(0), 0));
+        assert!(!consistent_width(Some(0), 1) && !consistent_width(Some(1), 0));
+    }
+}

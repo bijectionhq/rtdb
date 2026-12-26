@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow_buffer::i256;
@@ -60,8 +63,8 @@ impl GroupedExpiryCarries {
     }
 
     pub(crate) fn through(&self, cut: TimedCut) -> Self {
-        let through = (cut.system_time, cut.basis.version());
-        Self(self.0.iter().filter(|((_, _, at, _, _), _)| *at <= through)
+        let through = (cut.system_time.0, cut.basis.version().0);
+        Self(self.0.iter().filter(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through))
             .map(|(key, summary)| (key.clone(), summary.clone())).collect())
     }
 
@@ -86,8 +89,8 @@ impl GroupedExpiryCarries {
     }
 
     pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {
-        let through = (cut.system_time, cut.basis.version());
-        if self.is_empty() || self.0.iter().any(|((_, _, at, _, _), _)| *at > through) {
+        let through = (cut.system_time.0, cut.basis.version().0);
+        if self.is_empty() || self.0.iter().any(|((_, _, (time, version), _, _), _)| !checkpoint::included((time.0, version.0), through)) {
             return Err(invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"));
         }
         Ok(())
@@ -103,21 +106,23 @@ impl Schema for GroupedExpiryCarries {
     const ID: SchemaId = GROUPED_EXPIRY_CARRIES_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let admissions = self.0.iter().map(|((section, group, (time, version), live_erase, origin), summary)| Ok(carry_message(CarryRow {
-            schema: section.table.schema.clone(),
-            table: section.table.table.clone(),
-            projection: section.identity.to_vec(),
-            generation: section.generation,
-            ordered_group: group.clone(),
-            admitted_micros: time.0,
-            admitted_version: version.0,
-            rows: u64::try_from(summary.rows).ok().filter(|rows| (1..=i64::MAX as u64).contains(rows))
-                .ok_or_else(|| invalid("Invalid grouped expiry row count"))?,
-            sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
-            live_erase: *live_erase,
-            absorbed_shard: origin.map(|(shard, _)| shard),
-            absorbed_place: origin.map(|(_, place)| place),
-        }))).collect::<Result<Vec<_>>>()?;
+        let admissions = self.0.iter().map(|((section, group, (time, version), live_erase, origin), summary)| {
+            let (absorbed_shard, absorbed_place) = checkpoint::write_origin(*origin);
+            Ok(carry_message(CarryRow {
+                schema: section.table.schema.clone(),
+                table: section.table.table.clone(),
+                projection: section.identity.to_vec(),
+                generation: section.generation,
+                ordered_group: group.clone(),
+                admitted_micros: time.0,
+                admitted_version: version.0,
+                rows: checkpoint::write_rows(summary.rows).ok_or_else(|| invalid("Invalid grouped expiry row count"))?,
+                sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+                live_erase: *live_erase,
+                absorbed_shard,
+                absorbed_place,
+            }))
+        }).collect::<Result<Vec<_>>>()?;
         Ok(proto::GroupedExpiryCarries { admissions }.encode_to_vec())
     }
 
@@ -149,8 +154,7 @@ impl Schema for GroupedExpiryCarries {
                 let (_, rest) = split_retained_field(group).ok_or_else(|| invalid("Invalid ordered expiry group"))?;
                 group = rest;
             }
-            let rows = i64::try_from(rows).ok().filter(|rows| *rows > 0)
-                .ok_or_else(|| invalid("Invalid grouped expiry row count"))?;
+            let rows = checkpoint::read_rows(rows).ok_or_else(|| invalid("Invalid grouped expiry row count"))?;
             let sum_min = i256::from_i128(i128::MIN) * i256::from_i128(i128::from(rows));
             let sum_max = i256::from_i128(i128::MAX) * i256::from_i128(i128::from(rows));
             let sums: Vec<_> = sums.into_iter().map(|sum| {
@@ -158,14 +162,11 @@ impl Schema for GroupedExpiryCarries {
                 (sum_min..=sum_max).contains(&coefficient).then_some(coefficient)
                     .ok_or_else(|| invalid("Invalid grouped expiry coefficient magnitude"))
             }).collect::<Result<_>>()?;
-            if widths.insert(section.clone(), sums.len()).is_some_and(|width| width != sums.len()) {
+            if !checkpoint::consistent_width(widths.insert(section.clone(), sums.len()), sums.len()) {
                 return Err(invalid("A grouped expiry checkpoint changes a section's measure width"));
             }
-            let origin = match (absorbed_shard, absorbed_place) {
-                (None, None) => None,
-                (Some(shard), Some(place)) => Some((shard, place)),
-                _ => return Err(invalid("A grouped expiry absorption must name its giver and its Place version")),
-            };
+            let origin = checkpoint::read_origin(absorbed_shard, absorbed_place)
+                .map_err(|()| invalid("A grouped expiry absorption must name its giver and its Place version"))?;
             let key = (section, ordered_group, admitted, live_erase, origin);
             if carries.0.insert(key, WideSummary { rows: i128::from(rows), length: 0, sums }).is_some() {
                 return Err(invalid("A grouped expiry checkpoint admits the same group and coordinate twice"));
@@ -230,11 +231,11 @@ impl DbHead {
     pub fn grouped_carries_at(
         &self, section: &SectionKey, prefix: &[u8], cut: TimedCut, valid_until: Timestamp, measure_count: usize,
     ) -> Result<(WideSummary, Option<Timestamp>)> {
-        let through = (cut.system_time, cut.basis.version());
+        let through = (cut.system_time.0, cut.basis.version().0);
         let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false, None);
         self.index.grouped_expiry_carries.0.range(start..)
             .take_while(|((held, group, _, _, _), _)| held == section && group.starts_with(prefix))
-            .filter(|((_, _, at, _, _), _)| *at <= through)
+            .filter(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through))
             .try_fold((WideSummary::zero(measure_count), None), |(total, boundary), ((_, _, at, _, _), next)| {
                 if at.0 < valid_until {
                     Ok((total.add_expiry(next)?, boundary))
@@ -273,6 +274,32 @@ mod tests {
                 "amount" => FieldValue::Decimal(self.amount),
                 _ => panic!("expiry summary read a covered field"),
             }
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_keeps_zero_origin_fields_and_refuses_a_partial_origin_or_an_invalid_count() {
+        let section = SectionKey { table: TableRef::new("app", "events"), generation: 1, identity: [1; 32] };
+        let mut carries = GroupedExpiryCarries::default();
+        for origin in [None, Some((0, 0))] {
+            let key = (section.clone(), ordered_place(b"home"), (Timestamp(4), Version(2)), false, origin);
+            carries.0.insert(key, WideSummary { rows: i128::from(i64::MAX), ..WideSummary::zero(0) });
+        }
+        let bytes = carries.encode().unwrap();
+        let restored = GroupedExpiryCarries::try_decode(&bytes).unwrap();
+        assert_eq!(restored.0, carries.0);
+        let cut = |position| TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(4) };
+        assert!(restored.validate(cut(1)).is_err());
+        assert!(restored.through(cut(1)).is_empty());
+        assert!(restored.validate(cut(2)).is_ok());
+        let mut wire = proto::GroupedExpiryCarries::decode(bytes.as_slice()).unwrap();
+        let absorbed = wire.admissions.iter().position(|row| row.absorbed_shard == Some(0)).unwrap();
+        wire.admissions[absorbed].absorbed_place = None;
+        assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
+        wire.admissions[absorbed].absorbed_place = Some(0);
+        for count in [0, i64::MAX as u64 + 1] {
+            wire.admissions[absorbed].rows = Some(count);
+            assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
         }
     }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "What ends a counted row version at a cut: nothing where the version does not precede the cut in system time and then log version, the expiry fold where its deadline passed, and an erase otherwise (ends). A row that expired is never erased later, and a row without a deadline never expires.",
+  "summary": "What ends a counted row version at a cut: nothing where the version does not precede the cut in system time and then log version, the expiry fold where its deadline passed, and an erase otherwise (ends). A row that expired is never erased later, and a row without a deadline never expires. A grouped checkpoint preserves a positive signed count and both origin coordinates or neither, and fixes the measure width at the first admission.",
   "caller_sources": [
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs",
@@ -9,11 +9,173 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::checkpoint::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::laws::grouped_cut": "verification/verus/kept_ending/laws.rs",
+    "proof::checkpoint::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::read_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::write_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::write_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::laws::grouped_canonical": "verification/verus/kept_ending/laws.rs",
+    "proof::laws::grouped_round_trip": "verification/verus/kept_ending/laws.rs",
     "proof::ending::ends": "rust/crates/index/src/kept_total/ending.rs",
     "proof::laws::an_expired_row_is_never_erased": "verification/verus/kept_ending/laws.rs",
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "drop_tied_admission": {
+      "defect": "Exclude the admission at the pinned version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "{ at.1 <= cut.1 }",
+          "replace": "{ at.1 < cut.1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "included",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_admission_order": {
+      "defect": "Ask whether the cut precedes the admission.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "find": "checkpoint::included(at, cut)",
+          "replace": "checkpoint::included(cut, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "function": "grouped_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_grouped_origin": {
+      "defect": "Read a paired origin as a local contribution.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "find": "let read = checkpoint::read_origin(shard, place);",
+          "replace": "let read = checkpoint::read_origin(None, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "function": "grouped_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "change_restored_count": {
+      "defect": "Re-encode every accepted count as one.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "find": "let written = checkpoint::write_rows(rows as i128);",
+          "replace": "let written = checkpoint::write_rows(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "function": "grouped_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_checkpoint_forgets_the_place_version": {
+      "defect": "An absorbed contribution is stored without the Place version that distinguishes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "Some((shard, place)) => (Some(shard), Some(place))",
+          "replace": "Some((shard, _)) => (Some(shard), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "write_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_takes_a_partial_origin_as_local": {
+      "defect": "A half-recorded absorption overwrites the local contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "_ => Err(()),",
+          "replace": "_ => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "read_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_records_zero_rows": {
+      "defect": "The writer stores an empty contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "if rows <= 0 || rows > i64::MAX as i128",
+          "replace": "if rows < 0 || rows > i64::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "write_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_refuses_the_largest_count": {
+      "defect": "The largest positive signed count cannot be read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "if count == 0 || count > i64::MAX as u64",
+          "replace": "if count == 0 || count >= i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "read_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_gains_a_measure": {
+      "defect": "A later admission adds a measure to the same section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "Some(first) => first == width",
+          "replace": "Some(first) => first <= width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "consistent_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_version_of_the_ending_time_is_later": {
       "defect": "A version of the same system time and a lower log version is refused.",
       "mutate": [
