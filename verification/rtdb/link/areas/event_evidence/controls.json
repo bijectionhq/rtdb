@@ -1,0 +1,30 @@
+[
+  {
+    "name": "admit_a_zero_byte_write",
+    "file": "rust/crates/format/src/batch/page_rules.rs",
+    "find": "out == (bytes > 0 && !(leg is Redacted))",
+    "replace": "out == (bytes >= 0 && !(leg is Redacted))",
+    "theorem": "link_may_keep_admission"
+  },
+  {
+    "name": "erase_names_delete_units",
+    "file": "rust/crates/format/src/batch/page_rules.rs",
+    "find": "out == (leg is Delete)",
+    "replace": "out == (leg is Delete || leg is Erase)",
+    "theorem": "link_may_name_units"
+  },
+  {
+    "name": "require_both_sources_of_identity",
+    "file": "rust/crates/format/src/batch/page_rules.rs",
+    "find": "out == (positioned || originated)",
+    "replace": "out == (positioned && originated)",
+    "theorem": "link_is_identified"
+  },
+  {
+    "name": "redaction_with_no_interval",
+    "file": "rust/crates/format/src/batch/page_rules.rs",
+    "find": "out == (leg is Redacted ==> (positioned || originated) && !covers_nothing)",
+    "replace": "out == (leg is Redacted ==> (positioned || originated))",
+    "theorem": "link_may_stand"
+  }
+]

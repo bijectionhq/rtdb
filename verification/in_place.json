@@ -40583,6 +40583,30 @@
           "find": "if start <= end { Some((start, end)) }",
           "replace": "if start < end { Some((start, end)) }"
         },
+        "event_admission_accepts_empty": {
+          "function": "rtdb_format::batch::page_rules::may_keep_admission",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ bytes > 0 && !matches!(leg, Leg::Redacted) }",
+          "replace": "{ !matches!(leg, Leg::Redacted) }"
+        },
+        "event_delete_units_on_erase": {
+          "function": "rtdb_format::batch::page_rules::may_name_units",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ matches!(leg, Leg::Delete) }",
+          "replace": "{ matches!(leg, Leg::Delete | Leg::Erase) }"
+        },
+        "event_identity_drops_origin": {
+          "function": "rtdb_format::batch::page_rules::is_identified",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ positioned || originated }",
+          "replace": "{ positioned }"
+        },
+        "event_empty_time_redaction": {
+          "function": "rtdb_format::batch::page_rules::may_stand",
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "(is_identified(positioned, originated) && !covers_nothing)",
+          "replace": "is_identified(positioned, originated)"
+        },
         "event_leg_name_alias": {
           "function": "rtdb_format::batch::page_rules::leg_name",
           "file": "rust/crates/format/src/batch/page_rules.rs",

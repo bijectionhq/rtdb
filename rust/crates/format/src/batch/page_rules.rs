@@ -183,20 +183,24 @@ pub fn has_put_leg(legs: &[(i8, LegKind)]) -> Result<bool, LegFault> {
 
 /// Whether an event may keep a write admission of this many bytes. A redacted event keeps no evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes > 0 && !(leg is Redacted))))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.admission
 pub fn may_keep_admission(leg: Leg, bytes: usize) -> bool { bytes > 0 && !matches!(leg, Leg::Redacted) }
 
 /// Whether an event may name the units that it deleted from.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (leg is Delete)))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.namesUnits
 pub fn may_name_units(leg: Leg) -> bool { matches!(leg, Leg::Delete) }
 
 /// Whether an event says where it stands in history: by its own position, or by its origin.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (positioned || originated)))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.identified
 pub fn is_identified(positioned: bool, originated: bool) -> bool { positioned || originated }
 
 /// Whether an event may stand where it is redacted: it still says which event it was, and it covers some time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (leg is Redacted ==> (positioned || originated) && !covers_nothing),
 ))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.stands
 pub fn may_stand(leg: Leg, positioned: bool, originated: bool, covers_nothing: bool) -> bool {
     !matches!(leg, Leg::Redacted) || (is_identified(positioned, originated) && !covers_nothing)
 }
@@ -242,6 +246,19 @@ mod tests {
             assert_eq!(leg_kind(leg_name(unknown), Some(ColumnKind::Struct)), LegKind::Other);
             assert_eq!(leg_kind(leg_name(unknown), Some(ColumnKind::Null)), LegKind::Other);
         }
+    }
+
+    #[test]
+    fn a_redaction_retains_identity_and_time_but_no_evidence() {
+        for leg in [Leg::Delete, Leg::Erase, Leg::Put, Leg::Redacted] {
+            assert_eq!(may_name_units(leg), leg == Leg::Delete);
+            assert!(!may_keep_admission(leg, 0));
+            assert_eq!(may_keep_admission(leg, 1), leg != Leg::Redacted);
+        }
+        assert!(may_stand(Leg::Redacted, false, true, false));
+        assert!(may_stand(Leg::Redacted, true, false, false));
+        assert!(!may_stand(Leg::Redacted, false, false, false));
+        assert!(!may_stand(Leg::Redacted, true, true, true));
     }
 
     #[test]
