@@ -2087,11 +2087,14 @@ rust/crates/analytical-client/src/admission.rs	admit_reply	shell	walks and decod
 rust/crates/analytical-client/src/admission.rs	position	shell	projects binary and timestamp values and arity into cursor_position
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error
 rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
+rust/crates/analytical-client/src/lib.rs	eq	shell	delegates equality to same_scalar on the two wire projections
+rust/crates/analytical-client/src/lib.rs	scalar	shell	borrows each typed value under its matching scalar arm and exposes the raw bits of doubles
 rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/analytical-client/src/refusal.rs	page_size_exceeded	shell	passes the limit kind of a LimitExceeded refusal to refusal_step::smaller_page
 rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
 rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
+rust/crates/analytical-client/src/request.rs	requirements	shell	parses a single served revision and formats it with the projection names chosen by required_features
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)

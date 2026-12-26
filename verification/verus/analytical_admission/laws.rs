@@ -1,8 +1,27 @@
 use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
+use crate::request_step::{Scalar, required_features, same_scalar};
 use vstd::prelude::*;
 
 verus! {
+
+/// No change of projection can change the selected revision or supply a missing one.
+fn projection_preserves_selection(revision: Option<u64>) {
+    let base = required_features(revision, false);
+    let system = required_features(revision, true);
+    assert(base is Some <==> system is Some);
+    if let (Some(a), Some(b)) = (base, system) {
+        assert(a.0 == b.0);
+    }
+}
+
+/// Bytes and signed words can each inhabit two different oneof arms.
+fn distinct_tags(bytes: &[u8], word: i64, bits: u64) {
+    let byte_alias = same_scalar(Scalar::Binary(bytes), Scalar::Id(bytes));
+    let time_alias = same_scalar(Scalar::Int64(word), Scalar::TimestampMicros(word));
+    let same_double = same_scalar(Scalar::Float64(bits), Scalar::Float64(bits));
+    assert(!byte_alias && !time_alias && same_double);
+}
 
 /// Admitting a pre-read refusal does not let a successful page omit its observation.
 fn a_page_observation_always_fits_a_refusal(sent: Sent, position: u64) {

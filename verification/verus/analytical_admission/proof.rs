@@ -22,4 +22,7 @@ mod reply_step;
 #[path = "../../../rust/crates/analytical-client/src/refusal/refusal_step.rs"]
 mod refusal_step;
 
+#[path = "../../../rust/crates/analytical-client/src/request_step.rs"]
+mod request_step;
+
 fn main() {}

@@ -2,12 +2,18 @@
   "summary": "PrimaryRows reply bounds, committed page shape, exact cut and strictly advancing continuation. A refused read has no recorded outcome, no work and only named single-log owners. Only page byte or message size limits justify reducing the page.",
   "caller_sources": [
     "rust/crates/analytical-client/src/admission.rs",
-    "rust/crates/analytical-client/src/refusal.rs"
+    "rust/crates/analytical-client/src/lib.rs",
+    "rust/crates/analytical-client/src/refusal.rs",
+    "rust/crates/analytical-client/src/request.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::request_step::required_features": "rust/crates/analytical-client/src/request_step.rs",
+    "proof::request_step::same_scalar": "rust/crates/analytical-client/src/request_step.rs",
+    "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
+    "proof::laws::distinct_tags": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::envelope": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
@@ -30,6 +36,57 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "system_columns_without_feature": {
+      "defect": "A page requests system columns without demanding support for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "find": "let names = if system_from",
+          "replace": "let names = if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "function": "required_features",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed_zeroes_collapse": {
+      "defect": "Different double bits compare equal when only their signs differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "find": "(Scalar::Float64(a), Scalar::Float64(b)) => a == b,\n        (Scalar::Utf8(a), Scalar::Utf8(b)) => a == b,",
+          "replace": "(Scalar::Float64(a), Scalar::Float64(b)) => a == b || (a == 0 && b == 9223372036854775808u64),\n        (Scalar::Utf8(a), Scalar::Utf8(b)) => a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "function": "same_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binary_equals_id": {
+      "defect": "A binary key compares equal to a distinct identifier with the same bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "find": "| (Scalar::Id(a), Scalar::Id(b)) =>",
+          "replace": "| (Scalar::Id(a), Scalar::Id(b)) | (Scalar::Binary(a), Scalar::Id(b)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "function": "same_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "empty_dependency_bypasses_read": {
       "defect": "A malformed custody observation permits a retry with a smaller page.",
       "mutate": [

@@ -69,6 +69,49 @@ fn admit(page: wire::ReadPage) -> Result<TypedReadPage, ReadError> {
 }
 
 #[test]
+fn primary_rows_require_the_selected_build_with_or_without_system_columns() {
+    let revision = "b".repeat(40);
+    let mut read = request();
+    for system_from in [false, true] {
+        read.primary_rows.include_system_from = system_from;
+        assert!(read.primary_rows.requirements("").is_none());
+        let names = read.primary_rows.requirements(&revision).unwrap();
+        let mut names = names.split(',');
+        assert_eq!(names.next(), Some("admission.served-revision"));
+        let selected = rtdb_wire::requirement::Requirement::parse(names.next().unwrap()).unwrap();
+        let rtdb_wire::requirement::Requirement::ServedRevision(served) = selected else { panic!() };
+        assert!(served.accepts(&revision));
+        assert!(!served.accepts(&"a".repeat(40)));
+        assert_eq!(names.next(), Some("typed.primary-rows"));
+        assert_eq!(names.next(), system_from.then_some("typed.primary-rows-system-from"));
+        assert_eq!(names.next(), None);
+    }
+}
+
+#[test]
+fn scalar_identity_agrees_with_the_encoded_oneof_and_preserves_every_double_bit() {
+    use TypedValue::*;
+    let values = [
+        Null, Bool(false), Bool(true), Int64(0), TimestampMicros(0), Utf8("x".into()),
+        Binary(vec![b'x']), Id(vec![b'x']), Binary(vec![b'x', 0]), Id(vec![b'x', 0]),
+        Float64(0.0), Float64(-0.0), Float64(f64::from_bits(0x7ff8_0000_0000_0001)),
+        Float64(f64::from_bits(0x7ff8_0000_0000_0002)),
+    ];
+    for (i, left) in values.iter().enumerate() {
+        let encoded = wire::TypedValue::from(left).encode_to_vec();
+        if let Float64(expected) = left {
+            let decoded = wire::TypedValue::decode(encoded.as_slice()).unwrap();
+            let Some(wire::typed_value::Value::Float64(actual)) = decoded.value else { panic!() };
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+        for (j, right) in values.iter().enumerate() {
+            assert_eq!(left == right, i == j);
+            assert_eq!(left == right, encoded == wire::TypedValue::from(right).encode_to_vec());
+        }
+    }
+}
+
+#[test]
 fn explicit_zeroes_survive_the_generated_request_and_system_from_requires_the_selected_build() {
     let mut read = request();
     read.at = 0;

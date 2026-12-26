@@ -4,18 +4,15 @@ use rtdb_wire::requirement::{SERVED_REVISION_FEATURE, ServedRevisions};
 
 use crate::{
     TypedColumn, TypedFilter, TypedKeyset, TypedPrimaryRows, TypedProjection, TypedReadRequest,
-    TypedValidSelect, TypedValue, data::v1 as wire,
+    TypedValidSelect, TypedValue, data::v1 as wire, request_step::{Scalar, required_features},
 };
 
 impl TypedPrimaryRows {
     /// Require exactly the selected build and the features used by this page, including probes and retries.
     pub fn requirements(&self, revision: &str) -> Option<String> {
-        let served = ServedRevisions::new([revision.to_owned()])?;
-        let mut names = format!("{SERVED_REVISION_FEATURE},{served},typed.primary-rows");
-        if self.include_system_from {
-            names.push_str(",typed.primary-rows-system-from");
-        }
-        Some(names)
+        let revision = ServedRevisions::new([revision.to_owned()]);
+        let (served, features) = required_features(revision, self.include_system_from)?;
+        Some(format!("{SERVED_REVISION_FEATURE},{served},{features}"))
     }
 }
 
@@ -95,15 +92,15 @@ impl From<&TypedColumn> for wire::Column {
 impl From<&TypedValue> for wire::TypedValue {
     fn from(value: &TypedValue) -> Self {
         use wire::typed_value::Value;
-        let value = match value {
-            TypedValue::Null => Value::Null(wire::Empty {}),
-            TypedValue::Bool(v) => Value::Bool(*v),
-            TypedValue::Int64(v) => Value::Int64(*v),
-            TypedValue::Float64(v) => Value::Float64(*v),
-            TypedValue::Utf8(v) => Value::Utf8(v.clone()),
-            TypedValue::Binary(v) => Value::Binary(Bytes::copy_from_slice(v)),
-            TypedValue::TimestampMicros(v) => Value::TimestampMicros(*v),
-            TypedValue::Id(v) => Value::Id(Bytes::copy_from_slice(v)),
+        let value = match value.scalar() {
+            Scalar::Null => Value::Null(wire::Empty {}),
+            Scalar::Bool(v) => Value::Bool(v),
+            Scalar::Int64(v) => Value::Int64(v),
+            Scalar::Float64(bits) => Value::Float64(f64::from_bits(bits)),
+            Scalar::Utf8(v) => Value::Utf8(v.to_owned()),
+            Scalar::Binary(v) => Value::Binary(Bytes::copy_from_slice(v)),
+            Scalar::TimestampMicros(v) => Value::TimestampMicros(v),
+            Scalar::Id(v) => Value::Id(Bytes::copy_from_slice(v)),
         };
         Self { value: Some(value) }
     }

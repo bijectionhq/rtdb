@@ -19,6 +19,7 @@ mod admission;
 #[path = "../../wire/limit.rs"]
 mod limit;
 mod request;
+mod request_step;
 mod refusal;
 #[cfg(test)]
 mod tests;
@@ -63,19 +64,25 @@ pub enum TypedValue {
     Id(Vec<u8>),
 }
 
+impl TypedValue {
+    fn scalar(&self) -> request_step::Scalar<'_> {
+        use request_step::Scalar;
+        match self {
+            Self::Null => Scalar::Null,
+            Self::Bool(value) => Scalar::Bool(*value),
+            Self::Int64(value) => Scalar::Int64(*value),
+            Self::Float64(value) => Scalar::Float64(value.to_bits()),
+            Self::Utf8(text) => Scalar::Utf8(text),
+            Self::Binary(bytes) => Scalar::Binary(bytes),
+            Self::TimestampMicros(time) => Scalar::TimestampMicros(*time),
+            Self::Id(bytes) => Scalar::Id(bytes),
+        }
+    }
+}
+
 impl PartialEq for TypedValue {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Null, Self::Null) => true,
-            (Self::Bool(a), Self::Bool(b)) => a == b,
-            (Self::Int64(a), Self::Int64(b)) => a == b,
-            (Self::Float64(a), Self::Float64(b)) => a.to_bits() == b.to_bits(),
-            (Self::Utf8(a), Self::Utf8(b)) => a == b,
-            (Self::Binary(a), Self::Binary(b)) => a == b,
-            (Self::TimestampMicros(a), Self::TimestampMicros(b)) => a == b,
-            (Self::Id(a), Self::Id(b)) => a == b,
-            _ => false,
-        }
+        request_step::same_scalar(self.scalar(), other.scalar())
     }
 }
 
