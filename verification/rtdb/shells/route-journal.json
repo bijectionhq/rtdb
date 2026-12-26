@@ -623,7 +623,7 @@
         "rust/crates/cell-records/src/records/keeper_release.rs"
       ],
       "require": {
-        "a hold on a pool is named by its key alone": "let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*let Some\\(\\(_, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\? else \\{ continue \\};\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
+        "a hold on a pool is named by its key alone": "let \\(tags, next\\) = self\\.store\\.scan_page\\(prefix\\.as_str\\(\\), after, limit\\)\\.await\\?;[\\s\\S]*?for tag in tags \\{\\s*let key = tag\\.key\\(\\);\\s*let named = key\\.strip_prefix\\(prefix\\.as_str\\(\\)\\)\\.and_then\\(rtdb_value::ordered_hex::parse_simple_uuid\\)\\.map\\(Db\\);[\\s\\S]*?if self\\.pool_segment_hold_key\\(pool, database\\)\\?\\.as_str\\(\\) != key \\{[\\s\\S]*?continue;\\s*\\}\\s*held\\.push\\(HeldPoolSegments \\{ database, tag \\}\\);"
       }
     },
     {
@@ -631,7 +631,7 @@
         "rust/crates/cell/src/keeper_releases.rs"
       ],
       "require": {
-        "one hold that is not released holds back no other": "for held in self\\.records\\.held_pool_segments\\(&self\\.pool\\)\\.await\\? \\{\\s*if let Err\\(error\\) = self\\.release_hold\\(&held\\)\\.await \\{\\s*tracing::warn!"
+        "one hold that is not released holds back no other": "for \\(held, mut departure\\) in std::mem::take\\(&mut self\\.page\\) \\{[\\s\\S]*?if !step::inspect_ledger\\(live\\) \\{ continue; \\}\\s*match departure\\.advance\\(&ledger\\)\\.await \\{\\s*Ok\\(DepartureProgress::More\\) => self\\.page\\.push\\(\\(held, departure\\)\\),\\s*Ok\\(DepartureProgress::Waiting\\) => \\{\\}\\s*Ok\\(DepartureProgress::Complete\\) => \\{\\s*if let Err\\(error\\) = releases\\.records\\.release_pool_segments\\(&held\\)\\.await \\{\\s*tracing::warn!"
       }
     },
     {

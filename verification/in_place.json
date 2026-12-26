@@ -72284,6 +72284,7 @@
         "rtdb_log::scoped_head::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::told_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::keepers_step::abandoned": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::let_go": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
@@ -74207,6 +74208,12 @@
           "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
           "find": "{ Some(length as u32) }",
           "replace": "{ Some(0) }"
+        },
+        "w22_c02_keepers_abandoned": {
+          "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::abandoned",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "public != 0 && public <= expected",
+          "replace": "public != 0"
         },
         "w22_c02_keepers_conflicting_retry": {
           "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::change",

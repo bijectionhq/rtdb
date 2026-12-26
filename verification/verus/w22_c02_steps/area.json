@@ -45,6 +45,7 @@
     "proof::held_step::last_start": "rust/crates/typed/src/read/held/held_step.rs",
     "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+    "proof::keepers_step::abandoned": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::keepers_step::open_genesis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::keepers_step::preserve": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
@@ -461,6 +462,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_later_public_version_implies_cancellation": {
+      "defect": "A later public version could already have exposed the private attempt.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"public != 0 && public <= expected","replace":"public != 0"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"abandoned","category":"postcondition not satisfied"}]
     },
     "a_late_install_discards_the_genesis": {
       "defect": "A late retry rewrites the complete genesis as a roster.",

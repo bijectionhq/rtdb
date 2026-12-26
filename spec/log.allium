@@ -408,12 +408,19 @@
 -- An attempt to install a hot segment reads the roster tag before comparing the head tag, and repeats both reads on a conflict.
 -- After a move or End, incrementing the departure counter orders the final roster inventory after any earlier successful registration.
 -- A delayed write with the old roster tag loses even if every roster has since been removed.
+-- Each installation binds its segment to a public attempt or to one checked private turn and its expected working version.
+-- Saving an empty predecessor's full genesis preserves this origin. Retrying under a different origin is refused.
+-- Each departure inventory reads one snapshot. Each page consumes a bounded number of segment names including foreign pools.
+-- The final fenced census covers the entire installation register.
 -- Only a receipt from the keeper journal authorizes removal of an installed roster.
 -- The receipt binds the database, pool, segment, issue time and ordered membership including every store incarnation.
 -- A tagged update removes a batch of accepted rosters together, comparing every remaining entry again after a conflict.
 -- A mismatch leaves the batch unpublished. A receipt for an already removed entry has no further effect.
 -- A parked orphan request carries a journal receipt and targets a segment of the departing pool.
 -- Logkeeper reads the public Cold head and admits only a decided losing key outside the protected chain.
+-- After reading a private installation RTDB reads the public head without a turn. A pending restore refuses that read.
+-- A destination's parked public version at or below the private comparison proves cancellation because exposure must have passed that version.
+-- Only this exact installation may use the cancellation evidence. Logkeeper checks the parked version, key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
 -- Logkeeper checks that checkpoint against the public head and independently requires its full regional tombstone.
 -- The tag of a control record names its kind.

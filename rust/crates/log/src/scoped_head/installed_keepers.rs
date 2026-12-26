@@ -19,7 +19,7 @@ use crate::{KeeperJournaled, database_scope::SegmentKeepers};
 mod keepers_step;
 use keepers_step::{Change, Form};
 
-const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v3\0");
+const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v4\0");
 
 fn installed_keepers_key(db: &DbRef) -> String {
     logkeeper::locator::head_annex_key(db, "installed-keepers")
@@ -30,7 +30,42 @@ fn installed_keepers_key(db: &DbRef) -> String {
 struct InstalledKeepers {
     /// A departure changes the bytes even when no roster remains. Tags can be content based.
     departure: u64,
-    segments: BTreeMap<Uuid, InstalledSegment>,
+    segments: BTreeMap<Uuid, Installation>,
+}
+
+/// Keep the origin through a roster's upgrade to the full empty genesis.
+/// A retry cannot reclassify a public key or reuse a cancelled turn.
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Installation {
+    origin: Origin,
+    segment: InstalledSegment,
+}
+
+#[derive(PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+enum Origin {
+    Public,
+    Private { expected: u64, turn: Vec<u8> },
+}
+
+enum Update {
+    Register(Origin),
+    Preserve,
+}
+
+/// One exact roster from a departure census. Only this module can pair it
+/// with a public read that proves its private attempt was abandoned.
+#[derive(Debug)]
+pub struct DepartingKeeper {
+    roster: SegmentKeepers,
+    cancelled: Option<(HeadVersion, HeadVersion)>,
+}
+
+impl DepartingKeeper {
+    pub fn roster(&self) -> &SegmentKeepers { &self.roster }
+
+    pub(crate) fn cancelled_private(&self) -> Option<(HeadVersion, HeadVersion)> { self.cancelled }
 }
 
 #[derive(PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -38,6 +73,42 @@ enum InstalledSegment {
     Roster(InstalledRoster),
     /// A complete Logkeeper genesis also names its own keepers.
     Empty(Vec<u8>),
+}
+
+/// One immutable roster snapshot, consumed once without another register read.
+/// The later fenced census decides whether any new or unconfirmed work remains.
+pub struct DepartureInventory {
+    db: DbRef,
+    entries: std::collections::btree_map::IntoIter<Uuid, Installation>,
+    public: Option<HeadVersion>,
+}
+
+impl DepartureInventory {
+    /// Includes entries from every pool until the cursor has examined them.
+    pub fn is_empty(&self) -> bool { self.entries.len() == 0 }
+
+    /// Examine at most `limit` names in segment order, including names of
+    /// other pools. A page can yield no local roster and still have a successor.
+    pub fn page(&mut self, limit: usize) -> ReadResult<(Vec<DepartingKeeper>, bool)> {
+        if limit == 0 { return Err(Refusal::InvalidBasis); }
+        let mut selected = Vec::new();
+        for (id, entry) in self.entries.by_ref().take(limit) {
+            let roster = entry.segment.keepers(&self.db, id).ok_or(Refusal::Corrupted)?;
+            if roster.db.pool != self.db.pool { continue; }
+            let private = match entry.origin {
+                Origin::Public => None,
+                Origin::Private { expected, turn } => {
+                    if turn.len() != restore::TURN || expected == 0 { return Err(Refusal::Corrupted); }
+                    Some(HeadVersion(expected))
+                }
+            };
+            let cancelled = private.zip(self.public).filter(|(expected, observed)| {
+                keepers_step::abandoned(expected.0, observed.0)
+            });
+            selected.push(DepartingKeeper { roster, cancelled });
+        }
+        Ok((selected, !self.is_empty()))
+    }
 }
 
 /// A database moves between the pools of one cell and domain, which its head's address names, so an entry adds its pool.
@@ -101,20 +172,31 @@ impl InstalledSegment {
 
 impl InstalledKeepers {
     /// Compare the representation already stored, including the complete bytes of an empty segment.
-    fn record(&mut self, genesis: &SegmentGenesis, requested: Form) -> Result<bool, RegisterError> {
+    fn record(&mut self, genesis: &SegmentGenesis, update: Update) -> Result<bool, RegisterError> {
         let id = Uuid::from_u128(genesis.id().0);
-        let held = self.segments.get(&id).map(|entry| match entry {
+        let held = self.segments.get_mut(&id);
+        let requested = match &update {
+            Update::Register(origin) => {
+                if held.as_ref().is_some_and(|entry| &entry.origin != origin) { return Err(malformed()); }
+                Form::Roster
+            }
+            Update::Preserve => Form::Genesis,
+        };
+        let same = held.as_ref().map(|entry| match &entry.segment {
             InstalledSegment::Roster(roster) => (Form::Roster, *roster == InstalledRoster::of(genesis)),
             InstalledSegment::Empty(bytes) => (Form::Genesis, *bytes == genesis.bytes()),
         });
-        let entry = match keepers_step::change(requested, held) {
-            Change::NewRoster => InstalledSegment::Roster(InstalledRoster::of(genesis)),
-            Change::SaveGenesis => InstalledSegment::Empty(genesis.bytes()),
+        match keepers_step::change(requested, same) {
+            Change::NewRoster => {
+                let Update::Register(origin) = update else { return Err(malformed()) };
+                let segment = InstalledSegment::Roster(InstalledRoster::of(genesis));
+                self.segments.insert(id, Installation { origin, segment });
+            }
+            Change::SaveGenesis => held.ok_or_else(malformed)?.segment = InstalledSegment::Empty(genesis.bytes()),
             Change::Keep => return Ok(false),
             Change::Lost => return Err(RegisterError::Lost),
             Change::Conflict => return Err(malformed()),
-        };
-        self.segments.insert(id, entry);
+        }
         Ok(true)
     }
 
@@ -127,7 +209,7 @@ impl InstalledKeepers {
             if !kept.db.same_database(db) { return Err(malformed()); }
             let id = Uuid::from_u128(kept.segment.0);
             if let Some(entry) = self.segments.remove(&id) {
-                let installed = entry.keepers(db, id).ok_or_else(malformed)?;
+                let installed = entry.segment.keepers(db, id).ok_or_else(malformed)?;
                 if !installed.names_the_same(kept) { return Err(malformed()); }
             }
         }
@@ -211,7 +293,7 @@ impl ScopedHeadRegisters {
     /// Read the installation tag before checking the head on every attempt. A departure that follows
     /// that check changes the tag, so a delayed roster cannot appear after the departing pool's census.
     pub(super) async fn record_installed_keepers(
-        &self, next: &HeadRecord, expected: &Tag,
+        &self, next: &HeadRecord, expected: &Tag, private: Option<(&PendingRestore<'_>, HeadVersion)>,
     ) -> Result<(HeadObject, KeepersOnRecord), RegisterError> {
         let Head::Hot { genesis, .. } = &next.head else { return Err(malformed()); };
         let head = head_key(&next.db);
@@ -219,7 +301,19 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut installed, tag) = Self::decode_installed(self.installed_object(&next.db).await?)?;
             let object = self.matching_head(&head, expected).await?;
-            if !installed.record(genesis, Form::Roster)? || self.save_installed(&key, &installed, tag).await? {
+            // Bind private provenance to the exact claim and the working head
+            // under the head tag we just checked, even if the later swap loses.
+            let origin = if let Some((pending, version)) = private {
+                let turn = restore::issue(pending).ok_or_else(malformed)?;
+                let checked = RestoreTurn { db: next.db.clone(), input: Bytes::copy_from_slice(&turn) };
+                let (prior, ..) = visible(object.bytes(), HeadView::Current(Some(&checked)))?;
+                if prior.version != version { return Err(RegisterError::Lost); }
+                Origin::Private { expected: version.0, turn: turn.to_vec() }
+            } else {
+                if restore::marked(object.bytes()) { return Err(RegisterError::Busy); }
+                Origin::Public
+            };
+            if !installed.record(genesis, Update::Register(origin))? || self.save_installed(&key, &installed, tag).await? {
                 return Ok((object, KeepersOnRecord(OnRecord::Segment { head, segment: genesis.id() })));
             }
         }
@@ -241,12 +335,12 @@ impl ScopedHeadRegisters {
         let save = keepers_step::preserve(next.recorded().0, genesis.predecessor_end().0, segment.0, genesis.id().0)
             .map_err(|()| malformed())?;
         if !save { return Ok(()); }
-        self.update_installed_keepers(&genesis.db, |installed| installed.record(genesis, Form::Genesis)).await
+        self.update_installed_keepers(&genesis.db, |installed| installed.record(genesis, Update::Preserve)).await
     }
 
     pub(crate) async fn empty_genesis(&self, db: &DbRef, id: SegmentId) -> ReadResult<Option<SegmentGenesis>> {
         let installed = self.read_installed_keepers(db).await?;
-        match installed.segments.get(&Uuid::from_u128(id.0)) {
+        match installed.segments.get(&Uuid::from_u128(id.0)).map(|entry| &entry.segment) {
             Some(InstalledSegment::Empty(bytes)) => InstalledSegment::open(bytes, db, id).map(Some),
             Some(InstalledSegment::Roster(_)) | None => Ok(None),
         }
@@ -256,7 +350,19 @@ impl ScopedHeadRegisters {
     pub(crate) async fn installed_keepers(&self, db: &DbRef) -> ReadResult<Vec<SegmentKeepers>> {
         let installed = self.read_installed_keepers(db).await?;
         installed.segments.into_iter()
-            .map(|(segment, entry)| entry.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
+            .map(|(segment, entry)| entry.segment.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
+    }
+
+    /// The public read follows the roster read. A pending turn refuses it.
+    /// Exposure would have published a version strictly above the expected
+    /// version of every installation on that private chain, including rolls.
+    pub(crate) async fn departure_inventory(&self, db: &DbRef) -> ReadResult<DepartureInventory> {
+        let installed = self.read_installed_keepers(db).await?;
+        let public = if installed.segments.values().any(|entry| matches!(&entry.origin, Origin::Private { .. })) {
+            let observed = self.read(db, None).await?.head;
+            (observed.pool != db.pool && matches!(observed.value, Head::Cold(_))).then_some(observed.version)
+        } else { None };
+        Ok(DepartureInventory { db: db.clone(), entries: installed.segments.into_iter(), public })
     }
 
     /// The full census follows the departure fence. An individual key only needs its own entry.
@@ -279,11 +385,12 @@ mod tests {
     use super::*;
     use rtdb_log_release::keeper_journaled;
 
-    fn segment(pool: &str, store: u128) -> InstalledSegment {
-        InstalledSegment::Roster(InstalledRoster {
+    fn segment(pool: &str, store: u128) -> Installation {
+        let roster = InstalledRoster {
             pool: pool.into(), issued_ms: 5,
             members: vec![InstalledMember { keeper: Uuid::from_u128(1), zone: "z1".into(), store: Uuid::from_u128(store) }],
-        })
+        };
+        Installation { origin: Origin::Public, segment: InstalledSegment::Roster(roster) }
     }
 
     fn db() -> DbRef {
@@ -365,6 +472,20 @@ mod tests {
             }
             Ok(true)
         }).await.unwrap();
+        counted.counts.take();
+        let mut inventory = registers.departure_inventory(&db).await.unwrap();
+        assert!(!inventory.is_empty());
+        assert!(inventory.page(0).is_err());
+        let (first, more) = inventory.page(16).unwrap();
+        assert_eq!((first.len(), more), (16, true));
+        let (foreign, more) = inventory.page(1).unwrap();
+        assert!(foreign.is_empty() && more);
+        let (rest, more) = inventory.page(47).unwrap();
+        assert_eq!((rest.len(), more), (47, false));
+        assert!(inventory.is_empty());
+        assert_eq!(counted.counts.take()["get"], 1);
+        assert_eq!(rest[0].roster().segment, SegmentId(18));
+        assert!(rest.iter().all(|item| item.cancelled_private().is_none()));
         let batch: Vec<_> = registers.installed_keepers(&db).await.unwrap().into_iter()
             .filter(|entry| entry.db.pool == db.pool).map(keeper_journaled).collect();
         counted.counts.take();
@@ -385,7 +506,7 @@ mod tests {
         let db = &one.db;
         registers.provision_installed_keepers(db).await.unwrap();
         for entry in [&one, &two] {
-            registers.update_installed_keepers(db, |held| held.record(entry, Form::Roster)).await.unwrap();
+            registers.update_installed_keepers(db, |held| held.record(entry, Update::Register(Origin::Public))).await.unwrap();
             assert_eq!(registers.empty_genesis(db, entry.id()).await.unwrap(), None);
         }
         let hot = Head::hot(one.clone());
@@ -394,7 +515,7 @@ mod tests {
         for _ in 0..2 {
             registers.keep_empty_predecessor(&hot, &next).await.unwrap();
             registers.keep_empty_predecessor(&next, &parked).await.unwrap();
-            registers.update_installed_keepers(db, |held| held.record(&one, Form::Roster)).await.unwrap();
+            registers.update_installed_keepers(db, |held| held.record(&one, Update::Register(Origin::Public))).await.unwrap();
             for entry in [&one, &two] {
                 assert_eq!(registers.empty_genesis(db, entry.id()).await.unwrap().as_ref(), Some(entry));
             }
@@ -420,15 +541,24 @@ mod tests {
         let genesis = crate::sealed_frame::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[9; 32]), Lsn(1));
         let id = Uuid::from_u128(genesis.id().0);
         let mut held = InstalledKeepers::default();
-        assert_eq!(held.record(&genesis, Form::Genesis), Err(RegisterError::Lost));
-        assert_eq!(held.record(&genesis, Form::Roster), Ok(true));
-        assert_eq!(held.record(&genesis, Form::Roster), Ok(false));
+        assert_eq!(held.record(&genesis, Update::Preserve), Err(RegisterError::Lost));
+        assert_eq!(held.record(&genesis, Update::Register(Origin::Public)), Ok(true));
+        assert_eq!(held.record(&genesis, Update::Register(Origin::Public)), Ok(false));
+        let private = || Update::Register(Origin::Private { expected: 2, turn: vec![1; restore::TURN] });
+        assert_eq!(held.record(&genesis, private()), Err(malformed()));
+        let mut hidden = InstalledKeepers::default();
+        assert_eq!(hidden.record(&genesis, private()), Ok(true));
+        assert_eq!(hidden.record(&genesis, Update::Preserve), Ok(true));
+        assert_eq!(hidden.record(&genesis, private()), Ok(false));
+        assert_eq!(hidden.record(&genesis, Update::Register(Origin::Public)), Err(malformed()));
+        let different_turn = Origin::Private { expected: 2, turn: vec![2; restore::TURN] };
+        assert_eq!(hidden.record(&genesis, Update::Register(different_turn)), Err(malformed()));
         let mut other = InstalledRoster::of(&genesis);
         other.members[0].store = Uuid::from_u128(other.members[0].store.as_u128() ^ 1);
         for conflict in [InstalledSegment::Roster(other), InstalledSegment::Empty(vec![0])] {
-            held.segments.insert(id, conflict);
-            assert_eq!(held.record(&genesis, Form::Roster), Err(malformed()));
-            assert_eq!(held.record(&genesis, Form::Genesis), Err(malformed()));
+            held.segments.insert(id, Installation { origin: Origin::Public, segment: conflict });
+            assert_eq!(held.record(&genesis, Update::Register(Origin::Public)), Err(malformed()));
+            assert_eq!(held.record(&genesis, Update::Preserve), Err(malformed()));
         }
     }
 
@@ -448,7 +578,7 @@ mod tests {
         let current = tagged_json(INSTALLED, &InstalledKeepers::default()).unwrap();
         assert!(read_tagged_json::<InstalledKeepers>(INSTALLED, &current).is_ok());
         let untagged = &current[INSTALLED.len()..];
-        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v2\0".as_slice(), untagged].concat()] {
+        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v3\0".as_slice(), untagged].concat()] {
             assert_eq!(read_tagged_json::<InstalledKeepers>(INSTALLED, &other).err(), Some(malformed()));
         }
     }

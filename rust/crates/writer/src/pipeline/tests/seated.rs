@@ -1931,6 +1931,12 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
             }
             self.maintenance.drop_segment_past(segment, coverage, unheld)
         }
+        fn drop_parked_orphan_key<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId,
+            evidence: logkeeper_contract::ParkedEvidence<'a>,
+        ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+            self.maintenance.drop_parked_orphan_key(db, id, evidence)
+        }
         fn release<'a>(
             &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
             members: &'a [logkeeper_contract::Member],
@@ -1987,6 +1993,13 @@ impl logkeeper_contract::Maintenance for NeededDrop {
             self.release.notified().await;
             Err(WriteError::Definite(Refusal::Needed { through: coverage.checkpoint().through }))
         })
+    }
+
+    fn drop_parked_orphan_key<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId,
+        evidence: logkeeper_contract::ParkedEvidence<'a>,
+    ) -> BoxFuture<'a, logkeeper_contract::WriteResult<()>> {
+        self.maintenance.drop_parked_orphan_key(db, id, evidence)
     }
 
     fn release<'a>(

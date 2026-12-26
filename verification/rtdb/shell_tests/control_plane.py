@@ -1774,7 +1774,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a hold on a pool is named by its key alone",
              "if self.pool_segment_hold_key(pool, database)?.as_str() != key {", ("if false {",)),
             ("one hold that is not released holds back no other",
-             "if let Err(error) = self.release_hold(&held).await {", ("self.release_hold(&held).await?; if false {",)),
+             "if let Err(error) = releases.records.release_pool_segments(&held).await {",
+             ("releases.records.release_pool_segments(&held).await?; if false {",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 

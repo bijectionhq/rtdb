@@ -899,7 +899,7 @@ impl ControlRecords {
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
         if self.pool_holds_segments(pool).await? {
-            return Ok(left(PoolWork::Segments, self.held_pool_segments(pool).await?.first().map(HeldPoolSegments::database)));
+            return Ok(left(PoolWork::Segments, self.held_pool_segments(pool, None, 1).await?.0.first().map(HeldPoolSegments::database)));
         }
         Ok(None)
     }

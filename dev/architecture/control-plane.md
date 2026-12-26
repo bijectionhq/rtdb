@@ -131,6 +131,7 @@ Every watermark must cover the key and no receipt may still admit publication.
 A delayed preparation may still bear a child, but Attach cannot publish it after expiry.
 Before creating a new preparation receipt and again before dispatch the desk requires a settled serving route and honors every departed pool's watermark, so a later move cannot reopen the key.
 Directory, lifecycle and balancing moves all retain the departing pool in the route slot.
+The [reclamation worker](reclamation.md) follows tagged holds in pages. It releases a hold only against the tag that started its inspection, so a later move can renew that hold while cleanup is running.
 A hosted caller gets that `Gone` only when the child's birth record, signed birth, recorded end or the caller's own receipt says that it was a fork of the parent it asks about. When nothing does, it gets `ForkIdSpent` for a dropped or ended child, so an id tells nobody how another tenant's database ended.
 If the parent is disposed of as well and the receipt has expired, the replay is refused. The child's own end is still told to its audience, under a grant that names its id and birth key.
 `ForkIdSpent` is judged after any refusal, from the child's lineage register and its create-only head slot, never from the attempt.

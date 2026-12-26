@@ -598,7 +598,7 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
     }
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "no checkpoint covers S1, so its K_S survives");
     // The route is gone, yet the lost segment's readable bytes are still on this pool's keepers.
-    node.keeper_releases().release_holds().await.unwrap();
+    node.keeper_releases().holds().pass().await.unwrap();
     assert!(node.registers().control_records().pool_holds_segments(&node.pool()).await.unwrap(), "the pool keeps its hold while S1 has its key");
     node.kill().await;
 }
@@ -1658,10 +1658,10 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let elsewhere = second.keeper_releases();
     assert_eq!(elsewhere.pass(None).await.unwrap().visited, 0, "the new pool never answers for the old pool's keepers");
     let releases = first.keeper_releases();
-    releases.release_holds().await.unwrap();
+    releases.holds().pass().await.unwrap();
     assert!(records.pool_holds_segments(&old).await.unwrap(), "a row still names the old pool");
     settle_one(&releases).await;
-    releases.release_holds().await.unwrap();
+    releases.holds().pass().await.unwrap();
     assert!(!records.pool_holds_segments(&old).await.unwrap());
     first.kill().await;
     second.kill().await;

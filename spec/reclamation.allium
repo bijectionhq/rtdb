@@ -292,6 +292,7 @@ entity KeeperRelease {
     -- One keeper journal entry per database and segment owns the state of every genesis store, independently of the key retirement journal.
     -- Registration writes that entry, the database index and then the pool work name before requesting retirement or handing over the installation.
     -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.
+    -- A final read distinguishes unpaid, paid and sealed. A seal supplies no handover receipt, even for a delayed create.
     -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
     -- Before a head swap can install a segment, installed-keepers records its pool and members in the head's annex.
     -- Only an installed segment can take its first record.
@@ -321,6 +322,7 @@ entity KeeperRelease {
     -- A bounded journal scan cleans late creates after the seal, even if a crash left no index.
     -- RTDB owns retries from this durable row. Each pool node waits KEEPER_RELEASE_RETRY before a pass.
     -- Each pool worker lists one page under keeper-work/<pool> and follows the provider continuation until the end.
+    -- Every worker retains its own listing history across passes. A repeated continuation or three failed resumes reports an incident and restarts that directory.
     -- It advances even on a page of malformed names or failed releases. The traversal count measures unsettled attempts.
     -- Hold cleanup and the journal, database index and pool index scans run independently of one another and of pool retries.
     -- A bounded scan in any pool can remove either stale name on a paid row or permanent seal.
@@ -334,7 +336,10 @@ entity KeeperRelease {
     -- Hold cleanup checks the live chain, then installed-keepers, then the pending index.
     -- A parked terminal head at zero on an empty basis or at its inherited fork cap has no local chain.
     -- Before the final inventory, the installed-keepers counter advances to exclude delayed registrations.
-    -- The old pool records candidates first, then batches the handover of rosters with confirmed regional retirement.
+    -- A pass handles at most eight holds and advances each inventory by at most 32 entries including failed attempts.
+    -- The old pool journals each candidate, then hands over the confirmed rosters together after the last page of the snapshot.
+    -- A cancelled private comparison can be at or above the parked public version. Only Logkeeper admits its retirement after confirming the move and the exact envelope.
+    -- A held database reads at most one retirement page and one pending page per pass. A malformed pending name, incomplete inventory or interrupted traversal cannot release the hold.
     -- A pending name restored after pool retirement can be removed during disposal from durable settlement alone.
     -- A segment with a live key, an installation entry or a pending release in that pool keeps the hold.
     -- Any read error keeps the hold.

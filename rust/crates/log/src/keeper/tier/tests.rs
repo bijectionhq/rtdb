@@ -549,6 +549,68 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
 }
 
 #[tokio::test(start_paused = true)]
+async fn abandoned_private_rolls_retire_even_above_the_parked_destination_version() {
+    let cell = CellId::new("cell").unwrap();
+    let source = logkeeper_testkit::test_pool("source");
+    let target = logkeeper_testkit::test_pool("target");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let registers = Arc::new(MemoryRegisters::new());
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let open = |node: u8, pool: &PoolId| {
+        let port = keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone());
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(port.clone(), Placement::Static(keepers.members())),
+            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+            keys.clone(), Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
+            Scope { cell: cell.clone(), pool: pool.clone() })
+            .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(908));
+        (tier.scoped_heads(), log)
+    };
+    let (heads, old) = open(1, &source);
+    let (_, new) = open(2, &target);
+    let cold = old.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = old.observe_head().await.unwrap().writer_epoch.0;
+    let (_, _, claim) = heads.begin_restore(&old.db, cold.version, [7; 32], epoch).await.unwrap();
+    let private = old.for_restore(&claim).unwrap();
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    let Sealed::Hot { mut writer, .. } = private.seal(cold.version, wake).await.unwrap() else { panic!("a private writer") };
+    for _ in 0..5 {
+        writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
+    }
+    let last = writer.segment().clone();
+    drop(writer);
+    assert!(matches!(old.departure_inventory().await, Err(Refusal::Busy)));
+    silence().await;
+    private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
+    assert_eq!(old.head().await.unwrap(), cold);
+
+    let id = uuid::Uuid::from_u128(909);
+    old.fence_parked_for_move(&old.observe_head().await.unwrap(), id, Bytes::from_static(b"move")).await.unwrap();
+    new.adopt_move_at(&old.observe_head().await.unwrap(), id).await.unwrap();
+    let parked = new.finish_move(&new.observe_head().await.unwrap(), id, Bytes::new()).await.unwrap();
+    let mut inventory = old.departure_inventory().await.unwrap();
+    let (mut page, more) = inventory.page(3).unwrap();
+    assert_eq!((page.len(), more), (3, true));
+    let (second, more) = inventory.page(3).unwrap();
+    assert_eq!((second.len(), more), (3, false));
+    page.extend(second);
+    assert!(page.iter().any(|entry| entry.cancelled_private().is_some_and(|(expected, public)| {
+        expected.0 > public.0 && public == parked.version && entry.roster().segment != last.id
+    })), "a preserved empty predecessor has its original private comparison");
+    assert!(!old.fence_departure().await.unwrap());
+    let receipts: Vec<_> = page.iter().map(|entry| rtdb_log_release::keeper_journaled(entry.roster().clone())).collect();
+    assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
+    for (entry, receipt) in page.iter().zip(&receipts) {
+        assert!(old.retire_departing_orphan(entry, receipt, None).await.unwrap().is_some());
+    }
+    old.hand_over_installed(&receipts).await.unwrap();
+    assert!(old.fence_departure().await.unwrap());
+    assert_eq!(new.head().await.unwrap(), parked);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
     use logkeeper_contract::Record;
 
@@ -2707,10 +2769,12 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     *store.armed.lock().unwrap() = None;
 
     // A public advance closes the failed swap even without installing a Hot successor.
+    let (page, _) = log.departure_inventory().await.unwrap().page(1).unwrap();
+    assert!(page[0].cancelled_private().is_none());
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
-    assert!(log.retire_departing_orphan(&receipt, None).await.unwrap().is_none());
+    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_none());
     let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
-    assert!(log.retire_departing_orphan(&receipt, None).await.unwrap().is_some());
+    assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
     assert_eq!(log.installed_keepers().await.unwrap(), recorded, "retiring a key cannot forget a roster");
 
     let Sealed::Hot { head, .. } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };

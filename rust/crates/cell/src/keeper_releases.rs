@@ -13,15 +13,18 @@ use keeper_releases_step as step;
 use std::sync::Arc;
 
 use futures::{StreamExt, stream};
-use rtdb_blob::{ListContinuation, key::ObjectKey};
+use rtdb_blob::{ListContinuation, ListingWalk, key::ObjectKey};
 use rtdb_cell_records::records::{ControlRecords, HeldPoolSegments};
 use rtdb_effects::Effects;
 use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
     CollectionRecords,
-    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KeeperIndex, keeper_release_passes},
+    keeper_release::{
+        DEPARTURE_BATCH, DepartureProgress, KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS,
+        KeeperIndex, PoolDeparture, keeper_release_passes,
+    },
 };
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::{Cell, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
@@ -50,7 +53,45 @@ pub struct ReleasePass {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Task { Release, Holds, Journals, Index(KeeperIndex) }
+enum Task { Release, Journals, Index(KeeperIndex) }
+
+/// A provider can reject an expired token with the same error as a transient outage.
+/// Allow two retries at the same place before starting the directory over.
+const CONTINUATION_FAILURE_LIMIT: u8 = 3;
+
+/// One traversal spans many passes. Retain every token until the provider
+/// finishes, so an alternating sequence cannot keep the worker on two pages.
+struct Traversal {
+    walk: ListingWalk,
+    failures: u8,
+}
+
+impl Traversal {
+    fn begin() -> Self { Self { walk: ListingWalk::begin(), failures: 0 } }
+
+    fn after(&self) -> Option<&ListContinuation> { self.walk.asks().flatten() }
+
+    /// False on an invalid traversal. A clean end and a refusal both start
+    /// the next pass at the first page, but only a clean end completes a count.
+    fn advance(&mut self, next: Option<ListContinuation>) -> bool {
+        self.failures = 0;
+        let accepted = self.walk.take(next).is_ok();
+        if !accepted || self.walk.asks().is_none() {
+            self.walk = ListingWalk::begin();
+        }
+        accepted
+    }
+
+    /// Whether a failed resume abandoned its cursor. There is no cursor
+    /// to recover from when the very first page is unavailable.
+    fn failed(&mut self) -> bool {
+        if self.after().is_none() { return false; }
+        self.failures = self.failures.saturating_add(1);
+        if self.failures < CONTINUATION_FAILURE_LIMIT { return false; }
+        *self = Self::begin();
+        true
+    }
+}
 
 /// Each job sleeps and advances independently. In particular a slow hold census
 /// cannot delay release retries, or strand an index after the old pool retires.
@@ -58,7 +99,7 @@ struct ReleaseRounds<'a> {
     releases: &'a KeeperReleases,
     effects: &'a Effects,
     task: Task,
-    after: Option<ListContinuation>,
+    traversal: Traversal,
     unsettled: usize,
 }
 
@@ -71,7 +112,7 @@ impl Job for ReleaseRounds<'_> {
     async fn pass(&mut self) {
         let releases = self.releases;
         let ledger = CollectionRecords::new(releases.store.as_ref());
-        let after = self.after.as_ref();
+        let after = self.traversal.after();
         let result = match self.task {
             Task::Release => releases.pass(after).await.map(|page| {
                 let left = step::outstanding(page.visited, page.settled).unwrap_or(0);
@@ -85,14 +126,102 @@ impl Job for ReleaseRounds<'_> {
                 }
                 page.after
             }),
-            Task::Holds => releases.release_holds().await.map(|()| None),
             Task::Journals => ledger.sweep_late_keeper_journals(after).await,
             Task::Index(index) => ledger.sweep_keeper_indexes(index, after).await,
         };
         match result {
-            Ok(next) => self.after = next,
+            Ok(next) => {
+                if !self.traversal.advance(next) {
+                    self.unsettled = 0;
+                    tracing::error!(target: "rtdb::incident", pool = %releases.pool, task = ?self.task,
+                        "Keeper listing repeated a continuation. Restarting the traversal");
+                }
+            }
+            Err(error) if self.traversal.failed() => {
+                self.unsettled = 0;
+                tracing::error!(target: "rtdb::incident", pool = %releases.pool, task = ?self.task, code = %error.code,
+                    "Keeper listing repeatedly failed to resume. Restarting the traversal");
+            }
             Err(error) => tracing::warn!(pool = %releases.pool, task = ?self.task, code = %error.code, "Keeper maintenance pass failed"),
         }
+    }
+}
+
+/// Carry the observed tags and the progress of at most one page of holds.
+/// A failed database waits for the next traversal without blocking its neighbours.
+pub struct HoldSweep<'a> {
+    releases: &'a KeeperReleases,
+    traversal: Traversal,
+    page: Vec<(HeldPoolSegments, PoolDeparture)>,
+}
+
+struct HoldRounds<'a> {
+    sweep: HoldSweep<'a>,
+    effects: &'a Effects,
+}
+
+impl Job for HoldRounds<'_> {
+    async fn due(&mut self) -> Due {
+        self.effects.monotonic().sleep(KEEPER_RELEASE_RETRY).await;
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        if let Err(error) = self.sweep.pass().await {
+            tracing::warn!(pool = %self.sweep.releases.pool, code = %error.code, "Could not read departing pool holds");
+        }
+    }
+}
+
+impl HoldSweep<'_> {
+    /// Each held database gets one bounded step. The final conditional delete
+    /// uses the tag observed before any work, even over multiple rounds.
+    pub async fn pass(&mut self) -> Result<()> {
+        let releases = self.releases;
+        let pool = &releases.pool;
+        if self.page.is_empty() {
+            let limit = KEEPER_RELEASES_PER_PASS / DEPARTURE_BATCH;
+            let (held, next) = match releases.records.held_pool_segments(pool, self.traversal.after(), limit).await {
+                Ok(page) => page,
+                Err(error) => {
+                    if self.traversal.failed() {
+                        tracing::error!(target: "rtdb::incident", %pool, "Restarting the failed pool hold listing");
+                    }
+                    return Err(error);
+                }
+            };
+            if !self.traversal.advance(next) {
+                tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic pool hold listing");
+            }
+            self.page = held.into_iter().map(|hold| {
+                let departure = PoolDeparture::new(releases.log.database(hold.database().0));
+                (hold, departure)
+            }).collect();
+        }
+        let ledger = CollectionRecords::new(releases.store.as_ref());
+        for (held, mut departure) in std::mem::take(&mut self.page) {
+            let database = held.database();
+            let live = match releases.log.database(database.0).keeps_segments_in_this_pool().await {
+                Ok(live) => Some(live),
+                Err(refusal) => {
+                    tracing::warn!(%database, %refusal, "Could not read the public chain of a departing database");
+                    None
+                }
+            };
+            if !step::inspect_ledger(live) { continue; }
+            match departure.advance(&ledger).await {
+                Ok(DepartureProgress::More) => self.page.push((held, departure)),
+                Ok(DepartureProgress::Waiting) => {}
+                Ok(DepartureProgress::Complete) => {
+                    if let Err(error) = releases.records.release_pool_segments(&held).await {
+                        tracing::warn!(%database, code = %error.code, "Could not release a departing database hold");
+                    }
+                }
+                Err(error) => tracing::error!(target: "rtdb::incident", %database, code = %error.code,
+                    "Restarting a failed departure scan on the next pool traversal"),
+            }
+        }
+        Ok(())
     }
 }
 
@@ -104,10 +233,10 @@ impl KeeperReleases {
 
     /// Waits [`KEEPER_RELEASE_RETRY`] before each pass until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
-        let rounds = |task| ReleaseRounds { releases: &self, effects: &effects, task, after: None, unsettled: 0 };
+        let rounds = |task| ReleaseRounds { releases: &self, effects: &effects, task, traversal: Traversal::begin(), unsettled: 0 };
         futures::join!(
             run_job(rounds(Task::Release), cancellation.cancelled()),
-            run_job(rounds(Task::Holds), cancellation.cancelled()),
+            run_job(HoldRounds { sweep: self.holds(), effects: &effects }, cancellation.cancelled()),
             run_job(rounds(Task::Journals), cancellation.cancelled()),
             run_job(rounds(Task::Index(KeeperIndex::Database)), cancellation.cancelled()),
             run_job(rounds(Task::Index(KeeperIndex::Pool)), cancellation.cancelled()),
@@ -152,36 +281,8 @@ impl KeeperReleases {
         ledger.settle_keeper_release(&self.log.database(database), &row, &destroyed).await
     }
 
-    /// Ends the pool's hold only after both installations and release duties are gone.
-    pub async fn release_holds(&self) -> Result<()> {
-        // Each hold is read before its pool is judged empty. A database that leaves again after that has written it anew,
-        // and the release leaves it.
-        for held in self.records.held_pool_segments(&self.pool).await? {
-            if let Err(error) = self.release_hold(&held).await {
-                tracing::warn!(database = %held.database(), code = %error.code, "Could not release the hold of a database that left the pool");
-            }
-        }
-        Ok(())
-    }
-
-    async fn release_hold(&self, held: &HeldPoolSegments) -> Result<()> {
-        if self.emptied(held.database()).await? {
-            self.records.release_pool_segments(held).await?;
-        }
-        Ok(())
-    }
-
-    async fn emptied(&self, database: Db) -> Result<bool> {
-        let log = self.log.database(database.0);
-        let live = match log.keeps_segments_in_this_pool().await {
-            Ok(live) => Some(live),
-            Err(refusal) => {
-                tracing::warn!(%database, %refusal, "Could not read whether a moved database left live segments");
-                None
-            }
-        };
-        if !step::inspect_ledger(live) { return Ok(false); }
-        CollectionRecords::new(self.store.as_ref()).pool_releases_complete(&log).await
+    pub fn holds(&self) -> HoldSweep<'_> {
+        HoldSweep { releases: self, traversal: Traversal::begin(), page: Vec::new() }
     }
 }
 
@@ -194,11 +295,36 @@ mod tests {
     use logkeeper_testkit::{CountingSegmentKeys, MemorySegmentKeys};
     use rtdb_blob::{ReadContext, ReadContextSource, ReadLease};
     use rtdb_log::{CellLimits, memory::KeeperCell};
-    use rtdb_reclaim_ledger::collection::keeper_release::KEEPER_RELEASES_PER_PASS;
     use rtdb_unit_store::collection_kind::KeeperWork;
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_full_page_of_refusals_still_resumes_at_the_next_installation() {
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let keepers = KeeperCell::new(Duration::from_millis(100), keys).unwrap();
+        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let pool = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
+            .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
+        let log = pool.database(Uuid::from_u128(594));
+        let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+        let logkeeper_contract::Sealed::Hot { mut writer, .. } = log.seal_hot_decided(&cold).await.unwrap()
+            else { panic!("a hot writer") };
+        for _ in 0..DEPARTURE_BATCH {
+            writer = writer.reseal(None).await.unwrap_or_else(|failure| panic!("{:?}", failure.error));
+        }
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let name = log.db.pool.name.as_str();
+        let mut departure = PoolDeparture::new(log.clone());
+        // Exercise the refusal path directly. All keys still belong to the live chain.
+        assert_eq!(departure.advance(&ledger).await.unwrap(), DepartureProgress::More);
+        assert_eq!(ledger.keeper_release_window(name, None).await.unwrap().1.len(), DEPARTURE_BATCH);
+        assert_eq!(departure.advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
+        assert_eq!(ledger.keeper_release_window(name, None).await.unwrap().1.len(), DEPARTURE_BATCH + 1);
+        assert_eq!(log.installed_keepers().await.unwrap().len(), DEPARTURE_BATCH + 1);
+    }
 
     #[tokio::test]
     async fn a_departing_roster_is_journaled_first_and_forgotten_only_after_both_regions() {
@@ -220,14 +346,48 @@ mod tests {
         let entry = installed.iter().find(|entry| entry.segment == segment).unwrap();
         for state in [SegmentKeyRetirement::Present, SegmentKeyRetirement::Absent, SegmentKeyRetirement::Unsettled] {
             keys.set_observe_override(entry.db.db, segment, Some(Ok(state)));
-            assert!(!ledger.pool_releases_complete(&log).await.unwrap());
+            assert_eq!(PoolDeparture::new(log.clone()).advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
             assert_eq!(log.installed_keepers().await.unwrap(), installed);
             assert!(ledger.owes_keeper_releases(database).await.unwrap());
         }
         keys.set_observe_override(entry.db.db, segment, Some(Ok(SegmentKeyRetirement::Retired)));
-        assert!(!ledger.pool_releases_complete(&log).await.unwrap());
+        assert_eq!(PoolDeparture::new(log.clone()).advance(&ledger).await.unwrap(), DepartureProgress::Waiting);
         assert!(log.installed_keepers().await.unwrap().iter().all(|other| other.segment != segment));
-        assert!(ledger.pool_owes_keeper_releases(database, entry.db.pool.name.as_str()).await.unwrap());
+        assert!(ledger.owes_keeper_releases(database).await.unwrap());
+    }
+
+    #[test]
+    fn a_cycle_across_passes_restarts_only_the_listing_that_repeated_a_token() {
+        let mut pool = Traversal::begin();
+        let mut journals = Traversal::begin();
+        let first = ListContinuation::new("one");
+        assert!(pool.advance(Some(first.clone())));
+        assert!(journals.advance(Some(first.clone())));
+        assert!(pool.advance(Some(ListContinuation::new("two"))));
+        assert!(!pool.advance(Some(first.clone())));
+        assert_eq!(pool.after(), None);
+        assert_eq!(journals.after(), Some(&first));
+        assert!(pool.advance(Some(first.clone())));
+        assert!(pool.advance(None));
+        assert_eq!(pool.after(), None);
+        assert!(pool.advance(Some(first)));
+    }
+
+    #[test]
+    fn a_transient_failure_preserves_the_cursor_and_repeated_rejection_discards_it() {
+        let mut traversal = Traversal::begin();
+        let first = ListContinuation::new("one");
+        assert!(!traversal.failed());
+        assert!(traversal.advance(Some(first.clone())));
+        assert!(!traversal.failed());
+        assert!(!traversal.failed());
+        assert_eq!(traversal.after(), Some(&first));
+        assert!(traversal.advance(Some(ListContinuation::new("two"))));
+        assert!(!traversal.failed());
+        assert!(!traversal.failed());
+        assert!(traversal.failed());
+        assert_eq!(traversal.after(), None);
+        assert!(traversal.advance(Some(first)));
     }
 
     #[tokio::test]
@@ -261,12 +421,14 @@ mod tests {
         let member = kept.iter().find(|entry| entry.segment == segment).unwrap().members.first().unwrap();
         assert!(records.destroyed_keeper_store(&cell, member).await.is_err());
         let releases = KeeperReleases::new(cell, pool, log, store.clone(), records);
-        assert!(releases.release_holds().await.is_err());
+        assert!(releases.holds().pass().await.is_err());
         let effects = rtdb_effects::system::effects();
-        let mut rounds = ReleaseRounds { releases: &releases, effects: &effects, task: Task::Release, after: None, unsettled: 0 };
+        let mut rounds = ReleaseRounds {
+            releases: &releases, effects: &effects, task: Task::Release, traversal: Traversal::begin(), unsettled: 0,
+        };
         let _ = keys.counts.take();
         rounds.pass().await;
-        assert!(rounds.after.is_some());
+        assert!(rounds.traversal.after().is_some());
         assert_eq!(rounds.unsettled, capacity);
         assert_eq!(keys.counts.get("observe_retirement"), 0);
         for id in 0..capacity {

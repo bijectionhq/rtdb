@@ -573,6 +573,12 @@ impl Maintenance for Hooked {
     ) -> BoxFuture<'a, WriteResult<()>> {
         Maintenance::drop_segment_past(&*self.inner, segment, coverage, unheld)
     }
+    fn drop_parked_orphan_key<'a>(
+        &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId,
+        evidence: logkeeper_contract::ParkedEvidence<'a>,
+    ) -> BoxFuture<'a, WriteResult<()>> {
+        Maintenance::drop_parked_orphan_key(&*self.inner, db, id, evidence)
+    }
     fn release<'a>(
         &'a self, db: &'a logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
         members: &'a [logkeeper_contract::Member],

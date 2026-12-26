@@ -191,7 +191,10 @@ After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
+A departure reads one installation snapshot and consumes it in bounded pages without fetching the register again between pages.
+Each page examines names in segment order, counting entries from other pools against its limit.
 Before the final inventory after a move or End, the scoped register advances its departure counter so that a late roster write with the old tag fails.
+The final inventory covers the whole register, even when a pass resumed in the middle.
 The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
 The constructor stays in `rtdb-log-release`, alongside the archive and disposal statements.
 The register removes a batch of accepted entries in one tagged write, comparing the database, pool, segment, genesis issue time and ordered membership on every attempt.
@@ -452,6 +455,14 @@ An empty segment can roll again only while two logical versions and three physic
 Park needs one revision for itself and one for exposure.
 Those bounds also leave room for a single cancellation where cancellation is still legal.
 Every additional empty replacement costs exactly one logical version and one physical revision.
+A cancelled turn can therefore leave segment keys whose expected versions exceed the public version even after a pool move.
+The installation register records the exact turn and its expected working version for each private segment before the head swap.
+The register compares the turn against the pending claim under the same head tag and retains it when an empty roster gains its full genesis.
+After reading the roster, a departure can observe the destination's public Cold head without a turn only once the claim has ended.
+If its version is still at or below the private comparison, exposure was impossible because exposure would have published a higher version.
+RTDB pairs that observation with the exact roster and journal receipt.
+Logkeeper checks the current public version and the key's own identity and expected version before admitting this cancellation through `Maintenance`.
+Public attempts and later observed versions follow ordinary orphan admission.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
 Each replacement must still start at the same physical position and carry the same masking base.

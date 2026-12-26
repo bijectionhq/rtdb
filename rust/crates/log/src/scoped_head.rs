@@ -32,6 +32,7 @@ mod restore_debt;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revision;
+pub use installed_keepers::{DepartingKeeper, DepartureInventory};
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
 use restore::PendingRestore;
@@ -2050,8 +2051,8 @@ impl ScopedHeadRegisters {
             let roll = envelope.and_then(SealEnvelope::roll);
             let (current, on_record) = match &condition {
                 Condition::Matches(expected) => {
-                    let (object, on_record) = if envelope.is_some() && matches!(&next.head, Head::Hot { .. }) {
-                        self.record_installed_keepers(&next, expected).await?
+                    let (object, on_record) = if envelope.is_some() && turn.is_none() && matches!(&next.head, Head::Hot { .. }) {
+                        self.record_installed_keepers(&next, expected, None).await?
                     } else {
                         (self.matching_head(key, expected).await?, KeepersOnRecord::nothing())
                     };
@@ -2315,6 +2316,13 @@ impl ScopedHeadRegisters {
             if let Some((pending, ..)) = private {
                 if resumed { return Err(malformed()); }
                 let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
+                // The exact turn, working comparison and new header have all
+                // passed admission. Only now may this installation say Private.
+                let on_record = if matches!(&next.head, Head::Hot { .. }) {
+                    let object = held.ok_or_else(malformed)?;
+                    let version = envelope.ok_or_else(malformed)?.expected();
+                    self.record_installed_keepers(&next, object.tag(), Some((&pending, version))).await?.1
+                } else { on_record };
                 let staged = PendingRestore { working: &working, ..pending }.encode()?;
                 return self.commit_head(replaced, staged, &on_record).await.map(HeadObject::into_tag);
             }

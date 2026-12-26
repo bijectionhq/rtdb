@@ -17,13 +17,13 @@ use bijection_effects::Monotonic;
 use logkeeper::{KeeperInspection, KeeperPort};
 use logkeeper_contract::{
     DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
-    ReleaseAnswer, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
+    ParkedEvidence, ReleaseAnswer, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 use rtdb_store::register::{Cell, Observed, RegisterKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{DatabaseLog, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
+use super::{DatabaseLog, DepartingKeeper, DepartureInventory, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
 
 /// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
 const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -342,16 +342,21 @@ impl DatabaseLog {
     /// Ask Logkeeper to judge an unused installation while the destination is parked.
     /// A retry first observes whether a retirement with an unknown outcome landed.
     pub async fn retire_departing_orphan(
-        &self, receipt: &crate::KeeperJournaled<SegmentKeepers>, prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
+        &self, departure: &DepartingKeeper, receipt: &crate::KeeperJournaled<SegmentKeepers>,
+        prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
     ) -> rtdb_value::error::Result<Option<super::RegionalSegmentDrop>> {
         let entry = receipt.roster();
         self.require_public_head().map_err(crate::log_error)?;
+        if !departure.roster().names_the_same(entry) { return Err(crate::log_error(Refusal::InvalidBasis)); }
         if !self.owns_keepers_of(entry) { return Err(crate::log_error(Refusal::NotInScope)); }
         if matches!(self.segment_key_state(&entry.db, entry.segment).await,
             super::SegmentKeyState::Live | super::SegmentKeyState::Unsettled) {
-            let Some(log) = self.native.as_ref() else { return Ok(None) };
-            let retired = prefix.map(|receipt| receipt.checkpoint());
-            match log.drop_parked_orphan_key(&entry.db, entry.segment, retired).await {
+            let evidence = match (departure.cancelled_private(), prefix) {
+                (Some((expected, public)), _) => ParkedEvidence::CancelledPrivate { expected, public },
+                (None, Some(receipt)) => ParkedEvidence::RetiredPrefix(receipt.checkpoint()),
+                (None, None) => ParkedEvidence::Walk,
+            };
+            match self.maintenance.drop_parked_orphan_key(&entry.db, entry.segment, evidence).await {
                 Ok(()) => {}
                 Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => return Ok(None),
                 Err(error) => return Err(crate::refusal::write_error(error)),
@@ -360,15 +365,20 @@ impl DatabaseLog {
         self.confirm_tombstoned_segment_drop(entry.segment).await
     }
 
-    /// Once the public head has moved or ended, exclude delayed installations under its old tag
-    /// before the final inventory. While releases still block departure, a read alone finds work.
-    pub async fn departing_keepers(&self, pending_releases: bool) -> ReadResult<Vec<SegmentKeepers>> {
+    /// One immutable snapshot from which the ledger can take bounded pages.
+    pub async fn departure_inventory(&self) -> ReadResult<DepartureInventory> {
         self.require_public_head()?;
         let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        if !pending_releases { heads.fence_installations(&self.db).await?; }
-        let mut installed = heads.installed_keepers(&self.db).await?;
-        installed.retain(|entry| entry.db.pool == self.db.pool);
-        Ok(installed)
+        heads.departure_inventory(&self.db).await
+    }
+
+    /// The final census starts from the beginning under a fresh departure
+    /// fence. A delayed installation therefore loses its tag or keeps the hold.
+    pub async fn fence_departure(&self) -> ReadResult<bool> {
+        self.require_public_head()?;
+        let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        heads.fence_installations(&self.db).await?;
+        Ok(!heads.installed_keepers(&self.db).await?.iter().any(|entry| entry.db.pool == self.db.pool))
     }
 
     /// One listed segment, or the complete fenced inventory after End. Reading never forgets an entry.

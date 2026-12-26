@@ -173,6 +173,8 @@ Root collection grants keys through the ranking of the [root retention model](..
   RTDB writes the genesis stores and their answers to `keeper-journal`, then indexes unpaid rows by database in `keeper-release` and by pool in `keeper-work`.
   A tagged journal write records final settlement before the pending name is deleted.
   A stale handover can restore a pending name, which a later pass removes without asking for the same answers.
+  After indexing, the ledger reads the journal and registration again. Only an exact paid or unpaid roster can earn a handover receipt.
+  A permanent seal ends registration, including a delayed repair that sees the seal while removing paid indexes.
   Once every obligation settles, disposal seals the per-log `keeper-registration` register before sweeping the journal.
   Ended nodes' served and probe logs close registration the same way before the node is forgotten.
   Any pool can remove late writes after the seal and stale indexes after settlement without contacting a keeper.
@@ -181,12 +183,16 @@ Root collection grants keys through the ranking of the [root retention model](..
   Invalid pending names remain visible to the strict disposal and pool hold paths while the retry scan skips them.
   Each pool worker requests one provider page under its own pool name, at most 256 entries with up to 16 attempts in flight.
   It follows the opaque continuation even on pages with no valid names and starts again after the last page.
+  Each listing job remembers its traversal across passes. A repeated continuation or three successive failures to resume cause an incident and restart that job at the first page.
   After the old pool retires, disposal can remove a restored index for a settled journal entry without a keeper call.
   A departing pool advances the installation counter before its last roster read.
   Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
-  The old pool journals each candidate before requesting parked orphan retirement and hands over confirmed rosters in a single tagged update per batch.
+  A hold pass tracks up to eight databases by their original hold tags. For each database it examines up to 32 entries from one installation snapshot, counting foreign entries and refusals.
+  The old pool journals each candidate before requesting parked orphan retirement. After the last page it hands over confirmed rosters in one tagged update against the current register.
   Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone, RTDB can supply the exact settled prefix from the retirement journal.
-  Logkeeper checks the checkpoint and its regional retirement independently. A missing link or undecided version keeps the installation pending.
+  Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
+  A separate case covers a cancelled private restore. The installation records its private turn and expected version. After reading that record, RTDB must observe a public Cold head in another pool with no pending turn and a version at most the recorded expectation.
+  Exposure would have advanced beyond that expectation. Logkeeper checks the observed head version, pool, basis and exact key envelope before admitting this evidence through Maintenance.
   The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.
@@ -200,6 +206,8 @@ Root collection grants keys through the ranking of the [root retention model](..
   A failed head swap can leave such an entry for a segment that never joined the public chain.
   RTDB retains the installation until the journal accepts the exact roster and both regions confirm retirement.
   Hold cleanup checks the live chain, then `installed-keepers`, then `keeper-release`.
+  The prefix proof and final pending scan each read at most one page of 256 names per database per pass. The proof retains its rows until the last page.
+  Only a fresh fenced inventory without local installations and a complete pending scan allow deletion against the original hold tag.
   This order catches a duty handed over during cleanup.
   A read error at any step keeps the hold.
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
