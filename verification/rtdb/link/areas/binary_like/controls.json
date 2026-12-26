@@ -1,5 +1,17 @@
 [
   {
+    "name": "retry_at_saved_byte_again",
+    "find": "indexed input pattern (saved + 1) ∨",
+    "replace": "indexed input pattern saved ∨",
+    "theorem": "retry_after_mismatch"
+  },
+  {
+    "name": "later_retries_skip_the_next_prefix",
+    "find": "saved + 1 < later ∧ later ≤ input.length",
+    "replace": "saved + 2 < later ∧ later ≤ input.length",
+    "theorem": "retry_after_mismatch"
+  },
+  {
     "name": "percent_checkpoint_moves_past_a_later_match",
     "find": "(ordered : pos ≤ later)",
     "replace": "(ordered : later ≤ pos)",

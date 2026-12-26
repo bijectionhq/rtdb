@@ -78,6 +78,30 @@ theorem percent_absorbs_later (pattern input : List UInt8) (pos later : Nat)
   · have impossible := (link_consumes_spec 37 input[later]).mp single
     exact (impossible.1 rfl).elim
 
+/-- After a mismatch, `extend_percent` gives one byte to the saved wildcard.
+The next attempt and the remaining retries cover exactly its still available prefixes,
+including the attempt at the very end of the input. -/
+theorem retry_after_mismatch (pattern input : List UInt8) (saved : Nat)
+    (room : saved < input.length) :
+    RTDB.Query.BinaryLike.matchesBytes (37 :: pattern) (input.drop (saved + 1)) ↔
+      indexed input pattern (saved + 1) ∨
+      ∃ later, saved + 1 < later ∧ later ≤ input.length ∧ indexed input pattern later := by
+  rw [← indexed_iff input (37 :: pattern) (saved + 1) room, indexed]
+  constructor
+  · rintro (⟨_, start, lower, upper, hit⟩ | ⟨bound, single, _⟩)
+    · by_cases first : start = saved + 1
+      · subst start
+        exact .inl hit
+      · exact .inr ⟨start, by omega, upper, hit⟩
+    · have impossible := (link_consumes_spec 37 input[saved + 1]).mp single
+      exact (impossible.1 rfl).elim
+  · intro step
+    refine .inl ⟨(link_percent_spec 37).mpr rfl, ?_⟩
+    rcases step with hit | ⟨later, lower, upper, hit⟩
+    · exact ⟨saved + 1, Nat.le_refl _, room, hit⟩
+    · exact ⟨later, Nat.le_of_lt lower, upper, hit⟩
+
+#print axioms retry_after_mismatch
 #print axioms percent_absorbs_later
 #print axioms indexed_exhausted
 #print axioms indexed_iff
