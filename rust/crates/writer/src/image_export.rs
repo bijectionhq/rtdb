@@ -185,8 +185,11 @@ impl DatabaseOpener {
 
     /// Whether the erase that `database` committed at `position` has its receipt, so that a new image names it no more.
     pub async fn erase_has_receipt(&self, database: Uuid, position: u64) -> Result<bool> {
-        let Some(marks) = self.masking_marks() else { return Ok(false) };
-        Ok(marks.purge_archive(self.store()).read(database, position).await?.is_some())
+        let receipt = match self.masking_marks() {
+            Some(marks) => marks.purge_archive(self.store()).read(database, position).await,
+            None => Ok(None),
+        };
+        export_step::receipt_status(receipt)
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after

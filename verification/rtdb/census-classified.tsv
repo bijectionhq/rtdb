@@ -37351,12 +37351,17 @@ rust/crates/writer/src/flush_cut.rs	write_leaf	shell	reserves leaf_budget before
 rust/crates/writer/src/flush_cut.rs	write_nodes	shell	writes each stored node in order
 rust/crates/writer/src/flush_cut.rs	write_sections	shell	puts one object for each section and names it
 rust/crates/writer/src/image_export.rs	answered_erases	shell	decodes the image ledger, delegates closure coverage to ImageErases::answered and translates Unmasked to the recovery anomaly
+rust/crates/writer/src/image_export.rs	closure	shell	Streams catalog pages, descriptors and manifest references into a key set and reads each sealed unit under recovery-certificate, propagating every failure.
+rust/crates/writer/src/image_export.rs	collect_publications	shell	Decodes root and catalog sections by schema and copies each referenced object and installed manifest into the export under recovery-certificate.
 rust/crates/writer/src/image_export.rs	committed_cut	shell	Scans the committed range through scan_from and contribution, folds time and tenure, and maps missing epoch evidence to a gap under recovery-certificate.
+rust/crates/writer/src/image_export.rs	erase_has_receipt	shell	Reads the purge archive at the requested identity, passes an absent store as no receipt and forwards the full result to receipt_status.
 rust/crates/writer/src/image_export.rs	export_base	shell	projects root coordinates, encodes the publication and loads its catalog closure
 rust/crates/writer/src/image_export.rs	export_deadlines	shell	Reads retained slots and floor, then follows deadlines_from to read inherited evidence, return an empty image, or refuse
 rust/crates/writer/src/image_export.rs	export_image	shell	Reads the inclusive keeper range and publications, applies contribution and tenure_of, then returns only the exact certify verdict under recovery-certificate.
 rust/crates/writer/src/image_export.rs	export_open_erases	shell	loads the bounded open ledger, emits the incident from not_covered and returns encoded bytes with the last whole-row position
 rust/crates/writer/src/image_export.rs	export_park_image	shell	assembles a root-only image from the parked publication and delegates its deadlines and open ledger reads at that frontier
+rust/crates/writer/src/image_export.rs	not_covered	shell	Formats the whole-row incident with the last position, count and maximum deadline. It does not decide which erases the image carries.
+rust/crates/writer/src/image_export.rs	split	shell	Packs the input iterator in order into suffix objects of at most SUFFIX_RECORDS, retaining the supplied database on each object.
 rust/crates/writer/src/image_export.rs	through	shell	Projects the last suffix record and lets export_step::reaches select the complete position and timestamp pair
 rust/crates/writer/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
 rust/crates/writer/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors

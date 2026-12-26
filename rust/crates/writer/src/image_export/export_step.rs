@@ -47,6 +47,30 @@ pub(super) fn tenure_of<T>(prior: Option<T>, at_cut: bool, epoch: T) -> Option<T
     if at_cut { Some(epoch) } else { prior }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: export_checkpoint = RTDB.Writer.ExportCheckpoint.receiptStatus
+pub(super) open spec fn receipt_status_spec<T, E>(lookup: Result<Option<T>, E>) -> Result<bool, E> {
+    match lookup {
+        Err(reason) => Err(reason),
+        Ok(record) => match record {
+            None => Ok(false),
+            Some(_) => Ok(true),
+        },
+    }
+}
+}
+
+/// Only a published receipt settles the erase. A failed read cannot answer either way.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == receipt_status_spec(lookup)))]
+pub(super) fn receipt_status<T, E>(lookup: Result<Option<T>, E>) -> Result<bool, E> {
+    match lookup {
+        Ok(Some(_)) => Ok(true),
+        Ok(None) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Only a retained cut without a store or slots permits an empty deadline image.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: export_checkpoint

@@ -26,6 +26,13 @@ fn placement_section_round_trip(count: usize, bytes: usize)
     assert(wrote == read);
 }
 
+fn only_a_published_receipt_settles_an_erase(lookup: Result<Option<u64>, u64>, error: u64) {
+    let reply = crate::export_step::receipt_status(lookup);
+    assert((reply == Ok(true)) <==> (lookup matches Ok(Some(_))));
+    assert((reply == Ok(false)) <==> lookup == Ok(None));
+    assert((reply == Err(error)) <==> lookup == Err(error));
+}
+
 fn a_retired_cut_never_exports_an_empty_checkpoint(store: Option<u64>, slots: bool, version: u64, floor: u64) {
     let read = crate::export_step::deadlines_from(store, slots, version, floor);
     assert(version < floor ==> read is Retired);

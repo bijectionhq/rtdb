@@ -40,5 +40,19 @@
     "find": "None => Verdict::Gap\n",
     "replace": "None => Verdict::Exact\n",
     "theorem": "link_certify_spec"
+  },
+  {
+    "name": "a_failed_read_clears_the_erase",
+    "file": "rust/crates/writer/src/image_export/export_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(reason) => Ok(true),",
+    "theorem": "link_receipt_status_spec"
+  },
+  {
+    "name": "no_receipt_means_settled",
+    "file": "rust/crates/writer/src/image_export/export_step.rs",
+    "find": "None => Ok(false),",
+    "replace": "None => Ok(true),",
+    "theorem": "link_receipt_status_spec"
   }
 ]

@@ -43,6 +43,28 @@ async fn export(cell: &Cell, at: ExportCut) -> Result<ExportedHistory> {
 }
 
 #[test]
+fn the_receipt_lookup_distinguishes_absence_from_a_failed_read() {
+    use export_step::receipt_status;
+    assert_eq!(receipt_status::<u64, u8>(Ok(Some(0))), Ok(true));
+    assert_eq!(receipt_status::<u64, u8>(Ok(None)), Ok(false));
+    assert_eq!(receipt_status::<u64, u8>(Err(9)), Err(9));
+}
+
+#[test]
+fn suffix_chunks_keep_every_record_in_order_without_an_empty_tail() {
+    for count in [0, 1, SUFFIX_RECORDS, SUFFIX_RECORDS + 1, 2 * SUFFIX_RECORDS] {
+        let end = u64::try_from(count).unwrap();
+        let records = (0..end).map(|position| ImageRecord {
+            position, version: position, system_time: Timestamp::MIN, batch: Zeroizing::new(Vec::new()),
+        }).collect();
+        let chunks = split(DATABASE, records);
+        assert_eq!(chunks.len(), count.div_ceil(SUFFIX_RECORDS));
+        assert!(chunks.iter().all(|chunk| chunk.database == DATABASE && (1..=SUFFIX_RECORDS).contains(&chunk.records.len())));
+        assert!(chunks.iter().flat_map(|chunk| chunk.records.iter().map(|record| record.position)).eq(0..end));
+    }
+}
+
+#[test]
 fn an_export_below_the_checkpoint_floor_never_answers_empty() {
     for store in [None, Some(7u8)] {
         for slots in [false, true] {

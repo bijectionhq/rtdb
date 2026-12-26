@@ -64,4 +64,18 @@ theorem incomplete_precedes_tenure (position : Nat) (time : Int) (epoch : Option
     certification position time epoch cut requested writer = .gap := by
   cases epoch <;> simp [certification, gap]
 
+def receiptStatus {T E : Type} : Except E (Option T) → Except E Bool
+  | .error reason => .error reason
+  | .ok record => .ok record.isSome
+
+theorem settled_iff_published {T E : Type} (lookup : Except E (Option T)) :
+    receiptStatus lookup = .ok true ↔ ∃ receipt, lookup = .ok (some receipt) := by
+  cases lookup with
+  | error reason => simp [receiptStatus]
+  | ok record => cases record <;> simp [receiptStatus]
+
+theorem receipt_failure_iff {T E : Type} (lookup : Except E (Option T)) (reason : E) :
+    receiptStatus lookup = .error reason ↔ lookup = .error reason := by
+  cases lookup <;> simp [receiptStatus]
+
 end RTDB.Writer.ExportCheckpoint

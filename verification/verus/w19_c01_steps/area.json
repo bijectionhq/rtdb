@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::export_step::receipt_status": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::laws::only_a_published_receipt_settles_an_erase": "verification/verus/w19_c01_steps/laws.rs",
     "proof::image_cut::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
     "proof::image_cut::certify": "rust/crates/writer/src/image_export/cut_step.rs",
     "proof::laws::the_barrier_gets_its_epoch_only_at_the_cut": "verification/verus/w19_c01_steps/laws.rs",
@@ -58,6 +60,40 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "export_missing_receipt": {
+      "defect": "A missing receipt settles an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "Ok(None) => Ok(false),",
+          "replace": "Ok(None) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "receipt_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "export_failed_receipt_read": {
+      "defect": "An unreadable receipt is reported as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "function": "receipt_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frozen_history_has_no_position": {
       "defect": "A frozen batch without a version can produce a publication.",
       "mutate": [{"file": "rust/crates/writer/src/flush_cut/cut_step.rs", "find": "Some(at) => at == through, None => false", "replace": "Some(at) => at == through, None => true"}],

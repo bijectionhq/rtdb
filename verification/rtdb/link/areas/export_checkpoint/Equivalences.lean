@@ -44,4 +44,15 @@ theorem link_certify_spec (position : Nat) (time : Int) (epoch : Option Nat)
 #print axioms ExportCheckpoint.certified_iff
 #print axioms ExportCheckpoint.incomplete_precedes_tenure
 
+theorem link_receipt_status_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (lookup : Except E (Option T)) :
+    receipt_status_spec lookup = ExportCheckpoint.receiptStatus lookup := by
+  cases lookup with
+  | error reason => rfl
+  | ok record => cases record <;> rfl
+
+#print axioms link_receipt_status_spec
+#print axioms ExportCheckpoint.settled_iff_published
+#print axioms ExportCheckpoint.receipt_failure_iff
+
 end RTDB.Link.export_checkpoint

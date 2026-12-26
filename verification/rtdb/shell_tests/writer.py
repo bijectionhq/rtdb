@@ -10,6 +10,21 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_export_does_not_skip_a_publication_or_turn_receipt_failures_into_evidence(self):
+        receipt = "the receipt belongs to the exact database and position and a read failure survives"
+        suffix = "the suffix contributes every publication at its own position"
+        units = "the export reads all reachable pages and files and propagates missing units"
+        for law, original, mutant in (
+            (receipt, ".read(database, position).await,", ".read(database, 0).await,"),
+            (receipt, "export_step::receipt_status(receipt)", "Ok(receipt.is_ok())"),
+            (suffix, "roots.insert((root.through, root.root));", ""),
+            (suffix, "section.family() != <CatalogPublish as Schema>::NAME", "false"),
+            (units, "keys.insert(key?);", "let _ = key;"),
+            (units, "for name in descriptor?.object_names()", "for name in descriptor?.object_names().take(1)"),
+            (units, "read_for_recovery(&UnitName::new(key)?).await?", "read_for_recovery(&UnitName::new(key)?).await.unwrap_or_default()"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_export_certification_uses_the_observed_end_and_the_requested_cut(self):
         exact = "only the exact exported end and its witnessed epoch release the image"
         barrier = "the census publishes the committed position with its recorded time and required tenure"

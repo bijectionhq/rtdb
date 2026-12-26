@@ -122453,6 +122453,7 @@
         "rtdb_writer::flush_cut::receipt::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
         "rtdb_writer::image_export::cut_step::certify": "rust/crates/writer/src/image_export/cut_step.rs",
         "rtdb_writer::image_export::cut_step::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
+        "rtdb_writer::image_export::export_step::receipt_status": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::deadlines_from": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::is_committed": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::is_in_root": "rust/crates/writer/src/image_export/export_step.rs",
@@ -123935,6 +123936,18 @@
           "file": "rust/crates/writer/src/image_export/cut_step.rs",
           "find": "if position != cut || time != requested {",
           "replace": "if position != cut {"
+        },
+        "export_failed_receipt_read": {
+          "function": "rtdb_writer::image_export::export_step::receipt_status",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(false),"
+        },
+        "export_missing_receipt": {
+          "function": "rtdb_writer::image_export::export_step::receipt_status",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "Ok(None) => Ok(false),",
+          "replace": "Ok(None) => Ok(true),"
         },
         "image_export_no_store_ignores_floor": {
           "function": "rtdb_writer::image_export::export_step::deadlines_from",
