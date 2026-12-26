@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
     "proof::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_reserved": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
     "proof::audit_step::is_written": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -36,7 +37,7 @@
     "proof::patch_step::has_fixed_pages": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::checkpoint_step::stands_for": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
-    "proof::search_step::crosses": "rust/crates/value/src/keyed/search_step.rs",
+    "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
     "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
     "proof::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -61,6 +62,23 @@
     "proof::laws::a_covered_floor_stays_covered": "verification/verus/w19_c03_steps/laws.rs"
   },
   "controls": {
+    "an_open_key_range_is_empty": {
+      "defect": "A missing endpoint is treated like a crossed pair of bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "leaves_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c03_audit_is_tree": {
       "defect": "Refuses the tree of the most leaves.",
       "mutate": [

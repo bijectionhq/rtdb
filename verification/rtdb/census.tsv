@@ -4568,7 +4568,7 @@ rust/crates/value/src/key_order.rs	rust/crates/value	kernel+test	4	0	3	0	0	0	0	0
 rust/crates/value/src/key_range.rs	rust/crates/value	kernel+test	13	0	2	6	0	4	0	0	1	0	2	0	-
 rust/crates/value/src/keyed.rs	rust/crates/value	kernel+test	39	4	0	1	0	14	0	7	13	0	2	14	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/value/src/keyed_index.rs	rust/crates/value	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	keyed_index
-rust/crates/value/src/keyed_step.rs	rust/crates/value	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w16_c04_steps
+rust/crates/value/src/keyed_step.rs	rust/crates/value	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w16_c04_steps;w19_c03_steps
 rust/crates/value/src/labels.rs	rust/crates/value	kernel+test	54	0	0	9	0	0	0	31	7	7	0	0	-
 rust/crates/value/src/labels/clearance.rs	rust/crates/value	kernel	3	2	0	0	0	0	0	0	0	1	2	0	decision_clearance
 rust/crates/value/src/labels/labels_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w15_c10_steps

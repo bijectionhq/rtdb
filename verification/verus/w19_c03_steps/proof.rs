@@ -11,6 +11,9 @@ mod checkpoint_step;
 #[path = "../../../rust/crates/database/src/feeds/adapter_read/plan_page_step.rs"]
 mod plan_page_step;
 
+#[path = "../../../rust/crates/value/src/keyed_step.rs"]
+mod keyed_step;
+
 mod laws;
 
 fn main() {}

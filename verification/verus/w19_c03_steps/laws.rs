@@ -5,6 +5,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An exclusive lower endpoint and an inclusive upper endpoint admit a key exactly in this order.
+fn crossed_bounds_are_empty(after: u64, through: u64) {
+    let room = crate::keyed_step::leaves_room(Some(after >= through));
+    assert(room <==> after < through);
+    let unbounded = crate::keyed_step::leaves_room(None);
+    assert(unbounded);
+}
+
 /// A page that is not full and may still work always fetches a candidate, so its loop goes on.
 proof fn an_open_page_fetches(limit: int, held: int, least: int, most: int, left: int)
     requires 0 <= held <= limit, most >= 1, left >= 1,
