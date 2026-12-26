@@ -210,6 +210,37 @@ theorem trajectory_endpoint_bounds (runs : List Nat) :
     have ends : trajectoryEndpoints n ≤ 2 := Nat.min_le_right _ _
     omega
 
+/-- Inclusive spans share the split vertex, which is never a candidate of either child. -/
+def candidateCount (first last : Int) : Int := max (last - first - 1) 0
+
+def hasCandidate (first last : Int) : Prop := 0 < candidateCount first last
+
+def sourceIndex (first offset : Int) : Int := first + offset + 1
+
+theorem initial_candidates (points : Nat) :
+    candidateCount 0 ((points : Int) - 1) + trajectoryEndpoints points = points ∧
+      (hasCandidate 0 ((points : Int) - 1) ↔ 3 ≤ points) := by
+  simp only [hasCandidate, candidateCount, trajectoryEndpoints, Int.max_def, Nat.min_def]
+  (repeat' split) <;> omega
+
+theorem split_candidates (first last winner slot : Int)
+    (splitAt : 0 ≤ winner ∧ winner < candidateCount first last)
+    (valid : 0 ≤ slot ∧ slot < candidateCount first last) :
+    let pivot := sourceIndex first winner
+    let point := sourceIndex first slot
+    (slot = winner ↔ point = pivot) ∧
+    (slot < winner ↔ slot < candidateCount first pivot) ∧
+    (winner < slot ↔
+      0 ≤ slot - winner - 1 ∧ slot - winner - 1 < candidateCount pivot last ∧
+        sourceIndex pivot (slot - winner - 1) = point) := by
+  simp only [sourceIndex, candidateCount] at *
+  have parent : 0 < last - first - 1 := by
+    rw [Int.max_def] at splitAt
+    split at splitAt <;> omega
+  rw [Int.max_eq_left (Int.le_of_lt parent)] at splitAt valid
+  simp only [Int.max_def]
+  (repeat' split) <;> omega
+
 /-- In descending order the first excess score has zero-based rank equal to the free slots. -/
 def toleranceRank (above slots : Nat) : Option Nat :=
   if above ≤ slots then none else some slots

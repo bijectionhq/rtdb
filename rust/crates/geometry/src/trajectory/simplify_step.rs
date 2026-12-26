@@ -8,12 +8,15 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: spatial_distance = RTDB.Query.Binary64.hasCandidate
 pub open spec fn splittable(first: int, last: int) -> bool { first + 1 < last }
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.candidateCount
 pub open spec fn interior(first: int, last: int) -> int {
     if splittable(first, last) { last - first - 1 } else { 0 }
 }
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.sourceIndex
 pub open spec fn original(first: int, offset: int) -> int { first + 1 + offset }
 
 pub open spec fn capped(bytes: int) -> usize {
@@ -24,6 +27,7 @@ pub open spec fn capped(bytes: int) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is None <==> count < 3,
+        (out is Some) == splittable(0, count - 1),
         out matches Some(last) ==> last + 1 == count && splittable(0, last as int),
 ))]
 pub(super) fn initial_end(count: usize) -> Option<usize> {

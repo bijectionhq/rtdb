@@ -77,6 +77,27 @@
     "theorem": "link_trajectory_endpoints_spec"
   },
   {
+    "name": "adjacent_endpoints_have_a_candidate",
+    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "find": "first + 1 < last",
+    "replace": "first + 1 <= last",
+    "theorem": "link_splittable"
+  },
+  {
+    "name": "last_endpoint_is_a_candidate",
+    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "find": "last - first - 1 } else { 0 }",
+    "replace": "last - first } else { 0 }",
+    "theorem": "link_interior"
+  },
+  {
+    "name": "right_child_uses_run_relative_indices",
+    "file": "rust/crates/geometry/src/trajectory/simplify_step.rs",
+    "find": "{ first + 1 + offset }",
+    "replace": "{ 1 + offset }",
+    "theorem": "link_original"
+  },
+  {
     "name": "an_exact_fit_raises_the_tolerance",
     "file": "rust/crates/geometry/src/admission_step.rs",
     "find": "if slots < above { Some(slots) } else { None }",

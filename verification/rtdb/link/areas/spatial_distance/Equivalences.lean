@@ -92,6 +92,28 @@ theorem link_trajectory_endpoints_spec (points : Nat) :
   unfold trajectory_endpoints_spec Binary64.trajectoryEndpoints
   split <;> omega
 
+theorem link_splittable (first last : Int) :
+    splittable first last ↔ Binary64.hasCandidate first last := by
+  unfold splittable Binary64.hasCandidate Binary64.candidateCount
+  rw [Int.max_def]
+  split <;> omega
+
+theorem link_interior (first last : Int) :
+    interior first last = Binary64.candidateCount first last := by
+  simp only [interior, link_splittable, Binary64.hasCandidate, Binary64.candidateCount, Int.max_def]
+  (repeat' split) <;> omega
+
+theorem link_original (first offset : Int) :
+    original first offset = Binary64.sourceIndex first offset := by
+  unfold original Binary64.sourceIndex
+  omega
+
+theorem every_point_is_reserved_or_scored (points : Nat) :
+    interior 0 ((points : Int) - 1) + trajectory_endpoints_spec points = points ∧
+      (splittable 0 ((points : Int) - 1) ↔ 3 ≤ points) := by
+  rw [link_interior, link_trajectory_endpoints_spec, link_splittable]
+  exact Binary64.initial_candidates points
+
 theorem link_tolerance_rank_spec (above slots : Nat) :
     tolerance_rank_spec above slots = Binary64.toleranceRank above slots := by
   by_cases fit : above ≤ slots
@@ -145,6 +167,11 @@ theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits
 #print axioms link_canonical_finite_spec
 #print axioms link_trajectory_allowance_spec
 #print axioms link_trajectory_endpoints_spec
+#print axioms link_splittable
+#print axioms link_interior
+#print axioms link_original
+#print axioms every_point_is_reserved_or_scored
+#print axioms Binary64.split_candidates
 #print axioms link_tolerance_rank_spec
 #print axioms all_runs_reserve_before_the_cutoff
 #print axioms Binary64.trajectory_endpoint_bounds
