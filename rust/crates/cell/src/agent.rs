@@ -399,6 +399,24 @@ pub struct AgentParts {
     pub views: crate::cut_views::CutViews,
 }
 
+/// Presence, shard ownership and job dispatch must observe the same membership.
+struct MemberWiring {
+    membership: Arc<Membership>,
+    ownership: Arc<rtdb_cell_due::due_runner::MemberShardOwnership>,
+    jobs: Arc<JobDispatcher>,
+}
+
+fn member_wiring(
+    databases: &dyn WriterDatabases, pool: &Pool, member: &MemberNode,
+    job_client: MemberDialer<network_caps::Job>, wall: &Arc<dyn WallClock>,
+) -> MemberWiring {
+    let membership = databases.membership().unwrap_or_default();
+    let ownership = rtdb_cell_due::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
+    let workers = MemberWorkers::new(job_client, Arc::clone(&membership), Arc::clone(wall));
+    let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
+    MemberWiring { membership, ownership, jobs }
+}
+
 /// What the timers of a node run over.
 struct DueWiring<'a> {
     cell: Cell,
@@ -447,10 +465,7 @@ impl Agent {
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
-        let membership = databases.membership().unwrap_or_default();
-        let ownership = rtdb_cell_due::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
-        let workers = MemberWorkers::new(job_client, membership.clone(), Arc::clone(&wall));
-        let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
+        let MemberWiring { membership, ownership, jobs } = member_wiring(databases.as_ref(), &pool, &member, job_client, &wall);
         let untaken_jobs = Arc::clone(jobs.untaken());
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.

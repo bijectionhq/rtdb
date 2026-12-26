@@ -620,7 +620,7 @@ rust/crates/cell-records/src/standing/standing_step.rs	rust/crates/cell-records	
 rust/crates/cell-records/src/timing.rs	rust/crates/cell-records	kernel+test	41	0	0	12	0	0	0	20	7	2	0	0	-
 rust/crates/cell-records/src/timing_step.rs	rust/crates/cell-records	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w16_c04_steps
 rust/crates/cell/src/admin.rs	rust/crates/cell	kernel+test	20	0	0	0	0	3	0	0	15	2	0	0	-
-rust/crates/cell/src/agent.rs	rust/crates/cell	kernel+test	51	0	0	14	0	0	4	31	2	0	0	0	-
+rust/crates/cell/src/agent.rs	rust/crates/cell	kernel+test	52	0	0	14	0	0	4	32	2	0	0	0	-
 rust/crates/cell/src/agent/admission.rs	rust/crates/cell	kernel+test	49	0	0	4	0	0	1	25	19	0	0	0	-
 rust/crates/cell/src/agent/admission/slots_step.rs	rust/crates/cell	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w18_c09_steps
 rust/crates/cell/src/agent/agent_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w18_c04_steps

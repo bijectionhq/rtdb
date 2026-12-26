@@ -4433,6 +4433,7 @@ rust/crates/cell/src/agent.rs	heartbeat	shell	a third of the member lifetime, wh
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	key	shell	names the ring position of its rank id and its node; open callees: ring_position (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	member_named	shell	resolve_named_writer decides; open callees: resolve_named_writer (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
+rust/crates/cell/src/agent.rs	member_wiring	shell	Builds shard ownership and job dispatch from the same membership handle returned to the node presence.
 rust/crates/cell/src/agent.rs	new	shell	binds the parts of the presence and of the node, each made by its own constructor
 rust/crates/cell/src/agent.rs	node_id	shell	reads the name of the node
 rust/crates/cell/src/agent.rs	node_of	shell	names the node and the address of the member that writer_peer finds
