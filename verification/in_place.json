@@ -30806,6 +30806,7 @@
         "rtdb_effects::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
+        "rtdb_effects::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
@@ -31253,6 +31254,12 @@
           "file": "rust/crates/effects/src/effects_step.rs",
           "find": "waiting != 0 && !(first_only && acquired)",
           "replace": "waiting != 0 && !first_only"
+        },
+        "a_static_panic_loses_its_message": {
+          "function": "rtdb_effects::effects_step::panic_text",
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "Some(text) => text,",
+          "replace": "Some(_) => \"unknown failure\","
         },
         "w24_c16_effects_stop_message": {
           "function": "rtdb_effects::effects_step::stop_message",

@@ -4,6 +4,7 @@
     "rust/crates/tx/src/founder_authority.rs",
     "rust/crates/value/src/domain.rs",
     "rust/crates/effects/src/lib.rs",
+    "rust/crates/effects/src/panics.rs",
     "rust/crates/effects/src/act.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/tx/src/transact/decide/held_copies.rs",
@@ -41,6 +42,7 @@
     "proof::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
+    "proof::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
     "proof::laws::only_an_acquired_turn_separates_the_policies": "verification/verus/w24_c16_steps/laws.rs",
@@ -110,6 +112,11 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "a_dynamic_panic_is_reported_as_a_constant": {
+      "defect": "A nonliteral panic loses the fixed withholding message.",
+      "mutate": [{"file": "rust/crates/effects/src/effects_step.rs", "find": "None => \"the text is withheld because it can quote data\",", "replace": "None => \"unknown failure\","}],
+      "expect": [{"file": "rust/crates/effects/src/effects_step.rs", "function": "panic_text", "category": "postcondition not satisfied"}]
+    },
     "a_family_claims_to_be_a_list": {
       "defect": "The family field follows a header naming zero explicit places.",
       "mutate": [{

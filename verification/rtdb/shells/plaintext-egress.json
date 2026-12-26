@@ -111,7 +111,7 @@
         "rust/crates/effects/src/panics.rs"
       ],
       "require": {
-        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\((?:(?!\\n\\}\\n).)*?panic\\.location\\(\\)\\.map_or_else\\([^;]*?ToString::to_string\\),\\s*constant_panic_text\\(panic\\.payload\\(\\)\\), std::backtrace::Backtrace::force_capture\\(\\),\\s*\\);\\s*\\}\\)\\);\\s*\\}.*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
+        "a panic prints only text that the program holds as a constant": "pub fn withhold_panic_values\\(\\) \\{\\s*std::panic::set_hook\\(Box::new\\(\\|panic\\| \\{\\s*use std::io::Write;\\s*let thread = std::thread::current\\(\\);\\s*let _ = writeln!\\(\\s*std::io::stderr\\(\\), \"thread '\\{\\}' panicked at \\{\\}: \\{\\}\\\\n\\{\\}\", thread\\.name\\(\\)\\.unwrap_or\\(\"unnamed\"\\),\\s*panic\\.location\\(\\)\\.map_or_else\\(\\|\\| \"an unknown place\"\\.to_owned\\(\\), ToString::to_string\\),\\s*constant_panic_text\\(panic\\.payload\\(\\)\\), std::backtrace::Backtrace::force_capture\\(\\),\\s*\\);\\s*\\}\\)\\);\\s*\\}\\s*fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*crate::effects_step::panic_text\\(payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\)\\s*\\}"
       }
     },
     {

@@ -20,7 +20,7 @@ pub fn withhold_panic_values() {
 }
 
 fn constant_panic_text(payload: &dyn std::any::Any) -> &'static str {
-    payload.downcast_ref::<&'static str>().copied().unwrap_or("the text is withheld because it can quote data")
+    crate::effects_step::panic_text(payload.downcast_ref::<&'static str>().copied())
 }
 
 #[cfg(test)]
@@ -29,6 +29,10 @@ mod tests {
 
     #[test]
     fn a_panic_prints_no_text_that_was_formatted_from_a_value() {
+        let withheld = "the text is withheld because it can quote data";
+        assert_eq!(constant_panic_text(&String::from("a closed queue")), withheld);
+        assert_eq!(constant_panic_text(&42u32), withheld);
+        assert_eq!(constant_panic_text(&"a closed queue"), "a closed queue");
         let secret = std::hint::black_box("4111 1111");
         let formatted = std::panic::catch_unwind(|| panic!("cell {secret}")).unwrap_err();
         assert!(!constant_panic_text(formatted.as_ref()).contains("4111"));

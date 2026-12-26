@@ -76,6 +76,17 @@ pub(super) fn stop_message(panicked: bool) -> &'static str {
     if panicked { "The task panicked" } else { "The task was cancelled" }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    literal matches Some(text) ==> out == text,
+    literal is None ==> out@ == "the text is withheld because it can quote data"@,
+))]
+pub(super) fn panic_text(literal: Option<&'static str>) -> &'static str {
+    match literal {
+        Some(text) => text,
+        None => "the text is withheld because it can quote data",
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == "Could not draw random bytes from the entropy source"@,
 ))]
