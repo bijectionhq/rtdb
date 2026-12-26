@@ -156,6 +156,18 @@ proof fn a_matching_unit_never_revives_a_drop(generation: u64, earlier: bool, la
 {
 }
 
+fn a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin(
+    definition: Option<u64>, version: u64, written: u64,
+)
+    requires 0 < version, written < version,
+{
+    let image = erasure_step::put_definition(true, definition);
+    let known = erasure_step::carrier_origin(Some(Some(written)), version);
+    let unknown = erasure_step::carrier_origin(Some(None), version);
+    let delete = erasure_step::carrier_origin(None, version);
+    assert(image is None && known < delete && unknown < delete);
+}
+
 proof fn replay_fills_only_a_missing_copy(db: u128, child: u128, dependency: Option<u64>, recorded: bool)
     requires db != child,
     ensures restoration_step::order_flags(db, Some(child), dependency) == Some((dependency is Some, true)),

@@ -912,6 +912,13 @@ class TransactionShellTests(ShellCase):
 
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
+            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
+             "step::put_definition(old, defined)", ("step::put_definition(false, defined)",)),
+            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
+             "None => (cells::attached_units(stored, name)?, None, Some(event.as_ref()))",
+             ("None => (BTreeSet::new(), None, Some(event.as_ref()))", "None => (cells::attached_units(stored, name)?, None, None)")),
+            ("erased-units", "carrier images respect the generation and a put supplies its own written basis",
+             "step::carrier_origin(written, version.version)", ("step::carrier_origin(None, version.version)", "step::carrier_origin(written, 0)")),
             ("erased-units", "only complete ended rows supply expiry groups and damaged erased rows are checked for count debt",
              "step::expiry_source(defined.def.expires, lacks.len(), ended)",
              ("step::expiry_source(defined.def.expires, 0, ended)", "step::expiry_source(true, lacks.len(), ended)")),

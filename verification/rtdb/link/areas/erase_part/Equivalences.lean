@@ -65,6 +65,19 @@ theorem link_count_debt_spec (missing erased : Nat) :
     count_debt_spec missing erased ↔ PartRead.countDebt missing erased := by
   simp [count_debt_spec, PartRead.countDebt]
 
+theorem link_put_definition_spec {D : Type} [Nonempty D] (old : Bool) (defined : Option D) :
+    put_definition_spec old defined = PartRead.putDefinition old defined := by
+  cases old <;> simp [put_definition_spec, PartRead.putDefinition]
+
+theorem link_carrier_origin_spec (put : Option (Option Nat)) (version : Nat) :
+    carrier_origin_spec put version = PartRead.carrierOrigin put version := by
+  cases put with
+  | none => rfl
+  | some written => cases written <;> rfl
+
+#print axioms link_put_definition_spec
+#print axioms link_carrier_origin_spec
+#print axioms PartRead.a_prior_put_keeps_its_origin
 #print axioms link_dropped_with_index
 #print axioms link_expiry_source_spec
 #print axioms link_count_debt_spec

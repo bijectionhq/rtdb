@@ -30744,6 +30744,7 @@ rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	slot_value	shell	borrow
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	written_row	shell	borrows erase evidence and projects binary ids from write effects
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	written_rows	shell	groups erase marks by typed row for a single history read
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	append_samples	shell	Reads retained samples and the live branch for each version, projecting sample_writer into the held version or returning fenced.
+rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carriers	shell	Walks unmasked carriers and records ends, decoding images through put_definition or reading units alone. The erased-units shell binds the intersection and event basis passed to carrier_origin.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows before a nonempty seek and groups the returned posting keys by range. The fork-filter-opening law pins the prerequisite.
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	dropped_typed_tables	shell	Filters dropped names through the definition and unit index rule
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	event_attached	shell	Feeds each decoded unit membership into the attachment fold

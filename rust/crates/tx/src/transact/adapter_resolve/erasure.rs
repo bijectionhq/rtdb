@@ -355,25 +355,23 @@ fn carriers(
             if let StoredOperation::Put(stored) = &event.operation && let Ok(Some(at)) = rtdb_fold_persisted::typed_cell::end_of(stored) {
                 ends.held.push(Ending { name: version.into(), at });
             }
-            let (units, row) = match &event.operation {
+            let (units, row, put) = match &event.operation {
                 StoredOperation::Put(stored) => {
-                    let current = !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
-                    match defined.filter(|_| current) {
+                    let old = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
+                    match step::put_definition(old, defined) {
                         Some(defined) => {
                             let row = cells::row(defined, id, event.valid_time, stored)?;
-                            (row.units.clone(), Some(row))
+                            (row.units.clone(), Some(row), Some(event.as_ref()))
                         }
-                        None => (cells::attached_units(stored, name)?, None),
+                        None => (cells::attached_units(stored, name)?, None, Some(event.as_ref())),
                     }
                 }
-                StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None),
+                StoredOperation::Delete(units) => (units.iter().map(<[u8]>::to_vec).collect(), None, None),
                 StoredOperation::Erase | StoredOperation::Redacted => continue,
             };
             if !units.is_disjoint(erased) {
-                let origin = match &event.operation {
-                    StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
-                    _ => version.version,
-                };
+                let written = put.map(|put| rtdb_format::event::written_basis(put).map(|basis| basis.position()));
+                let origin = step::carrier_origin(written, version.version);
                 found.versions.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
             }
         }

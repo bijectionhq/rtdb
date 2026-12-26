@@ -71,6 +71,8 @@
     "proof::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::expiry_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::carrier_origin": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "proof::erasure_step::put_definition": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
@@ -99,6 +101,7 @@
     "proof::laws::keyring_layout_reads_back": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::keyring_header_reads_back": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::a_matching_unit_never_revives_a_drop": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::replay_fills_only_a_missing_copy": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_retraction_undoes_one_contribution": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs"
@@ -747,6 +750,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c12_prior_put_is_charged_as_a_delete": {
+      "defect": "The original put is passed as a delete and takes the carrier version.",
+      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "let known = erasure_step::carrier_origin(Some(Some(written)), version);", "replace": "let known = erasure_step::carrier_origin(None, version);"}],
+      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin", "category": "assertion failed"}]
+    },
+    "w21_c12_erasure_carrier_origin": {
+      "defect": "A put without a written basis is attributed to the transaction version.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "find": "Some(None) => 0,", "replace": "Some(None) => version,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "function": "carrier_origin", "category": "postcondition not satisfied"}]
+    },
+    "w21_c12_erasure_put_definition": {
+      "defect": "A dropped generation supplies an image under the current definition.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "find": "if !old { defined } else { None }", "replace": "if old { defined } else { None }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "function": "put_definition", "category": "postcondition not satisfied"}]
     },
     "w21_c12_erasure_count_debt": {
       "defect": "An erased row with just one missing cell escapes the count review.",

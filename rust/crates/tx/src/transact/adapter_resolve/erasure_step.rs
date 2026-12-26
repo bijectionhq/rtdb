@@ -47,6 +47,39 @@ pub open spec fn expiry_source_spec<T>(expires: bool, missing: usize, ended: Opt
 pub open spec fn count_debt_spec(missing: usize, erased: usize) -> bool {
     missing > 0 && erased > 0
 }
+
+// lean-link: erase_part = RTDB.Erase.PartRead.putDefinition
+pub open spec fn put_definition_spec<T>(old: bool, defined: Option<T>) -> Option<T> {
+    if old { None } else { defined }
+}
+
+// lean-link: erase_part = RTDB.Erase.PartRead.carrierOrigin
+pub open spec fn carrier_origin_spec(put: Option<Option<u64>>, version: u64) -> u64 {
+    match put {
+        Some(written) => match written { Some(at) => at, None => 0 },
+        None => version,
+    }
+}
+}
+
+/// Earlier generations still contribute units, but cannot supply an image in the current schema.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == put_definition_spec(old, defined),
+))]
+pub(crate) fn put_definition<T>(old: bool, defined: Option<T>) -> Option<T> {
+    if !old { defined } else { None }
+}
+
+/// The outer option distinguishes a put without a written basis from a delete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == carrier_origin_spec(put, version),
+))]
+pub(crate) fn carrier_origin(put: Option<Option<u64>>, version: u64) -> u64 {
+    match put {
+        Some(Some(at)) => at,
+        Some(None) => 0,
+        None => version,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -139,6 +172,16 @@ pub(crate) fn carries_units(put: bool, delete: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_earlier_put_keeps_its_origin_without_borrowing_a_definition_or_delete_version() {
+        assert_eq!(put_definition(true, Some(11)), None);
+        assert_eq!(put_definition(false, Some(11)), Some(11));
+        assert_eq!(put_definition::<u64>(false, None), None);
+        assert_eq!(carrier_origin(Some(Some(7)), 11), 7);
+        assert_eq!(carrier_origin(Some(None), 11), 0);
+        assert_eq!(carrier_origin(None, 11), 11);
+    }
 
     #[test]
     fn incomplete_images_leave_count_debt_without_supplying_an_expiry_group() {

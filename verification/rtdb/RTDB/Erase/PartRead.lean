@@ -49,6 +49,23 @@ def expirySource {Event : Type} (expires : Bool) (missing : Nat) (ended : Option
 
 def countDebt (missing erased : Nat) : Prop := 0 < missing ∧ 0 < erased
 
+def putDefinition {D : Type} (old : Bool) (defined : Option D) : Option D :=
+  if old then none else defined
+
+def carrierOrigin (put : Option (Option Nat)) (version : Nat) : Nat :=
+  match put with
+  | some written => written.getD 0
+  | none => version
+
+theorem a_prior_put_keeps_its_origin {D : Type} (defined : Option D) {written version : Nat}
+    (prior : written < version) :
+    putDefinition true defined = none ∧
+      carrierOrigin (some (some written)) version < carrierOrigin none version ∧
+      carrierOrigin (some none) version < carrierOrigin none version :=
+  ⟨rfl, prior, Nat.lt_of_le_of_lt (Nat.zero_le written) prior⟩
+
+#print axioms a_prior_put_keeps_its_origin
+
 /-- The retained posting leads to the table exactly once even after a drop. -/
 theorem a_posting_has_one_route (defined : Bool) :
     (defined = true ∨ droppedWithIndex defined true) ∧

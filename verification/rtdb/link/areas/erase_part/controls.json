@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_prior_put_uses_the_latest_definition",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "if old { None } else { defined }",
+    "replace": "if old { defined } else { defined }",
+    "theorem": "link_put_definition_spec"
+  },
+  {
+    "name": "a_missing_basis_inherits_the_delete_version",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
+    "find": "match written { Some(at) => at, None => 0 }",
+    "replace": "match written { Some(at) => at, None => version }",
+    "theorem": "link_carrier_origin_spec"
+  },
+  {
     "name": "a_dropped_index_is_skipped",
     "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "find": "out == (!defined && index_dropped)",
