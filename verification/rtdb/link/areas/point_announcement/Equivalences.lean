@@ -1,9 +1,29 @@
 import RTDB.Link.Generated
 import RTDB.Reclaim.PointAnnouncement
 
-/-! The specifications of `rust/crates/erasure/src/passes/collection/announcement.rs` are the definitions of `RTDB.Reclaim.PointAnnouncement`. -/
+/-! Recovery point announcements and withdrawal decisions in `RTDB.Reclaim.PointAnnouncement`. -/
 
 namespace RTDB.Link.point_announcement
+
+open RTDB.Reclaim.PointAnnouncement hiding superseded
+
+def withdrawalOf : Step → Withdrawal
+  | .Hold => .hold
+  | .Withdraw => .withdraw
+  | .Collect => .collect
+
+theorem link_step_spec (late waits released claimed : Bool) :
+    withdrawalOf (step_spec late waits released claimed) = withdrawal late waits released claimed := by
+  cases late <;> cases waits <;> cases released <;> cases claimed <;> simp [withdrawalOf, step_spec, withdrawal]
+
+theorem link_superseded (reached root : Bool) :
+    superseded reached root ↔ RTDB.Reclaim.PointAnnouncement.superseded reached root := by
+  cases reached <;> cases root <;> simp [superseded, RTDB.Reclaim.PointAnnouncement.superseded]
+
+#print axioms link_step_spec
+#print axioms link_superseded
+#print axioms a_late_erase_collects_only_after_release
+#print axioms a_live_or_root_object_never_authorizes_withdrawal
 
 theorem link_answer_covers (read_for : Int) (same : Bool) (newest : Int) :
     answer_covers read_for same newest ↔ RTDB.Reclaim.PointAnnouncement.answerCovers read_for same newest := by

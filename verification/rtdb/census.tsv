@@ -1419,7 +1419,7 @@ rust/crates/erasure/src/passes/collection/history_floor_step.rs	rust/crates/eras
 rust/crates/erasure/src/passes/collection/last_word.rs	rust/crates/erasure	kernel+test	25	0	0	0	0	0	0	15	10	0	0	0	-
 rust/crates/erasure/src/passes/collection/last_word/word.rs	rust/crates/erasure	kernel	12	9	0	0	0	0	0	0	0	3	9	0	erase_last_word
 rust/crates/erasure/src/passes/collection/last_word_step.rs	rust/crates/erasure	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w25_c05_steps
-rust/crates/erasure/src/passes/collection/late_erase.rs	rust/crates/erasure	kernel	10	0	0	1	0	2	0	7	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/late_erase.rs	rust/crates/erasure	kernel	9	0	0	1	0	0	0	8	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/late_erase_step.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c18_steps
 rust/crates/erasure/src/passes/collection/loss.rs	rust/crates/erasure	kernel	4	0	0	1	0	2	0	0	0	1	0	0	-
 rust/crates/erasure/src/passes/collection/pass_step.rs	rust/crates/erasure	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w18_c03_steps
@@ -1435,7 +1435,7 @@ rust/crates/erasure/src/passes/collection/rooted/custody.rs	rust/crates/erasure	
 rust/crates/erasure/src/passes/collection/tests.rs	rust/crates/erasure	test	204	0	0	0	0	0	0	0	204	0	0	0	-
 rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	rust/crates/erasure	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs	rust/crates/erasure	kernel+test	8	2	4	0	0	0	0	0	2	0	6	0	w22_c05_steps
-rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kernel+test	9	4	0	0	0	0	0	0	4	1	4	0	point_withdrawal
+rust/crates/erasure/src/passes/collection/withdrawal.rs	rust/crates/erasure	kernel+test	11	4	2	0	0	0	0	0	4	1	6	0	point_withdrawal
 rust/crates/erasure/src/passes/collector.rs	rust/crates/erasure	kernel	22	0	0	2	0	1	0	19	0	0	0	0	-
 rust/crates/erasure/src/passes/collector/collector_step.rs	rust/crates/erasure	kernel+test	10	6	1	0	0	0	0	0	1	2	7	0	w19_c05_steps
 rust/crates/erasure/src/passes/erasure.rs	rust/crates/erasure	kernel+test	82	0	0	4	0	11	0	59	4	4	0	0	-

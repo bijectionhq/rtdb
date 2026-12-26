@@ -10,15 +10,7 @@
 mod late_erase_step;
 
 use super::*;
-use super::withdrawal::{Step, falls_under, may_need, step, withdrawable};
-
-/// Whether the custodian of the legal holds recorded that a recovery point of `_db` may go before a newer one is complete, and
-/// with it the objects that it needs. No stored form carries that decision yet, so the answer is no and every such erase waits.
-///
-/// The record of a declared loss ([`rtdb_reclaim_ledger::collection::LossHolds`]) cannot carry it. It is decided once, for a
-/// log that has ended, and this database lives on: a hold can be placed after the decision. A decision for this place has to
-/// name the database and the position up to which the holds were read, and it covers only what was retired by then.
-pub(super) fn released_by_custody(_db: Uuid) -> bool { false }
+use super::withdrawal::{Step, falls_under, may_need, released_by_custody, step, superseded, withdrawable};
 
 /// Tells the operator what ends the wait of an erase near its deadline for a newer recovery point of `db`.
 pub(super) fn warn_held(db: Uuid) {
@@ -106,9 +98,9 @@ impl Reclamation<'_> {
         let mut reached = BTreeSet::new();
         let walked: Vec<_> = live.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
         self.reach(&walked, &mut reached).await?;
-        going.retain(|key| !reached.contains(key) && durable_roots::root_key_position(db, key).is_none());
+        going.retain(|key| superseded(reached.contains(key), durable_roots::root_key_position(db, key).is_some()));
 
-        let released = released_by_custody(db);
+        let released = released_by_custody(db.as_u128());
         let mut next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
         if next == Step::Withdraw {
             self.withdraw_points(db, &roots).await?;

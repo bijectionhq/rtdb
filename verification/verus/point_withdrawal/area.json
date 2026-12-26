@@ -8,6 +8,9 @@
     "rust/crates/erasure/src/passes/collection/family_points.rs"
   ],
   "required_functions": {
+    "proof::production::released_by_custody": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::production::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::the_live_database_cannot_release_a_recovery_point": "verification/verus/point_withdrawal/proof.rs",
     "proof::production::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
     "proof::production::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
     "proof::collection_requires_a_complete_disjoint_listing": "verification/verus/point_withdrawal/proof.rs",
@@ -20,6 +23,16 @@
     "proof::a_kept_root_covers_what_goes": "verification/verus/point_withdrawal/proof.rs"
   },
   "controls": {
+    "a_live_database_releases_its_own_point": {
+      "defect": "A late erase may delete objects without a recorded hold decision.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "find": "fn released_by_custody(_db: u128) -> bool { false }", "replace": "fn released_by_custody(_db: u128) -> bool { true }"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "function": "released_by_custody", "category": "postcondition not satisfied"}]
+    },
+    "a_reached_object_counts_as_superseded": {
+      "defect": "A live object is counted as waiting for collection.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "find": "!reached && !root", "replace": "!root"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/withdrawal.rs", "function": "superseded", "category": "postcondition not satisfied"}]
+    },
     "withdrawable": {
       "defect": "The newest point can be withdrawn.",
       "mutate": [

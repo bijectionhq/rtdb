@@ -6,6 +6,15 @@ use vstd::prelude::*;
 
 verus! {
 
+fn the_live_database_cannot_release_a_recovery_point(db: u128, reached: bool, root: bool, claimed: bool) {
+    let waits = production::superseded(reached, root);
+    let released = production::released_by_custody(db);
+    let next = production::step(true, waits, released, claimed);
+    assert(next == Step::Hold);
+    let after_release = production::step(true, waits, true, claimed);
+    assert(after_release == Step::Collect <==> !reached && !root && !claimed);
+}
+
 fn collection_requires_a_complete_disjoint_listing(whole: bool, overlap: bool, released: bool) {
     let claim = production::may_need(whole, overlap);
     let next = production::step(true, true, released, claim);

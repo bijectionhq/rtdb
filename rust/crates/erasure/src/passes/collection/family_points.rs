@@ -20,8 +20,8 @@ mod family_points_step;
 
 use super::*;
 use super::announcement::{answer_holds, can_claim, point_holds};
-use super::late_erase::{Roots, released_by_custody, warn_held};
-use super::withdrawal::{Step, step};
+use super::late_erase::{Roots, warn_held};
+use super::withdrawal::{Step, released_by_custody, step};
 
 /// What the recovery history can say of the points of one database, read after its register.
 #[derive(Default)]
@@ -77,12 +77,12 @@ impl Reclamation<'_> {
                     Some(late) => late,
                     None => {
                         let waits = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await?;
-                        if matches!(waits, Some(true)) && !released_by_custody(member) { warn_held(member); }
+                        if matches!(waits, Some(true)) && !released_by_custody(member.as_u128()) { warn_held(member); }
                         *family.points.late.insert(waits == Some(true))
                     }
                 };
                 // A point is withdrawn once. One that still claims the object after that is left to the next pass.
-                let released = released_by_custody(member);
+                let released = released_by_custody(member.as_u128());
                 if step(late, true, released, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
                 self.withdraw_member_points(member, key).await?;
                 family.points.claims.remove(&member);

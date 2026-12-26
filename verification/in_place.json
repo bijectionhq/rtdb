@@ -31505,7 +31505,9 @@
         "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_step::next_look": "rust/crates/erasure/src/passes/collection/unrooted_uploads/unrooted_step.rs",
         "rtdb_erasure::passes::collection::withdrawal::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+        "rtdb_erasure::passes::collection::withdrawal::released_by_custody": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+        "rtdb_erasure::passes::collection::withdrawal::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collector::collector_step::is_admitted_incident": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::is_outstanding": "rust/crates/erasure/src/passes/collector/collector_step.rs",
@@ -32416,6 +32418,18 @@
           "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
           "find": "!whole || overlap",
           "replace": "overlap"
+        },
+        "point_withdrawal_without_hold_evidence": {
+          "function": "rtdb_erasure::passes::collection::withdrawal::released_by_custody",
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "fn released_by_custody(_db: u128) -> bool { false }",
+          "replace": "fn released_by_custody(_db: u128) -> bool { true }"
+        },
+        "point_withdrawal_counts_a_root": {
+          "function": "rtdb_erasure::passes::collection::withdrawal::superseded",
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "!reached && !root",
+          "replace": "!reached"
         },
         "point_withdrawal_withdrawable": {
           "function": "rtdb_erasure::passes::collection::withdrawal::withdrawable",

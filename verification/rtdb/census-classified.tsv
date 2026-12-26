@@ -10488,6 +10488,7 @@ rust/crates/erasure/src/passes/collection/late_erase.rs	damaged_objects	shell	Re
 rust/crates/erasure/src/passes/collection/late_erase.rs	let_late_erases_go	shell	Reads publications and inventory, reports damaged pages and raises an incident when no complete point remains.
 rust/crates/erasure/src/passes/collection/late_erase.rs	of	shell	Projects live catalog entries through the database ownership check into a sorted set.
 rust/crates/erasure/src/passes/collection/late_erase.rs	point_needs	shell	Reads the names for each withdrawable root and stops on withdrawal::may_need, propagating read failures
+rust/crates/erasure/src/passes/collection/late_erase.rs	take_for_late_erases	shell	Reads claims and reachability at the oldest kept root, filters with superseded and rechecks point_needs after a withdrawal before carrying out step
 rust/crates/erasure/src/passes/collection/late_erase.rs	unkept	shell	Enumerates registered root identities in retirement order after withdrawal::withdrawable filters newest and kept roots
 rust/crates/erasure/src/passes/collection/late_erase.rs	withdraw_points	shell	Withdraws standing recovery claims in unkept order and propagates failure before any collection
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	holds	shell	looks up the original mark for the waiting projection

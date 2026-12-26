@@ -819,8 +819,10 @@ class ReclamationShellTests(ShellCase):
             (order, "            self.withdraw_points(db, &roots).await?;\n", ""),
             (order, "if next == Step::Collect {", "if next != Step::Hold {"),
             (order, "            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
-            (order, "let released = released_by_custody(db);", "let released = true;"),
-            (custody, "fn released_by_custody(_db: Uuid) -> bool { false }", "fn released_by_custody(_db: Uuid) -> bool { true }"),
+            (order, "self.reach(&walked, &mut reached).await?;", ""),
+            (order, "superseded(reached.contains(key), durable_roots::root_key_position(db, key).is_some())", "true"),
+            (order, "let released = released_by_custody(db.as_u128());", "let released = true;"),
+            (custody, "fn released_by_custody(_db: u128) -> bool { false }", "fn released_by_custody(_db: u128) -> bool { true }"),
             (point, "*root == self.newest", "false"),
             (point, "self.kept.contains(root)", "false"),
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
@@ -841,7 +843,7 @@ class ReclamationShellTests(ShellCase):
         announced = "the announcements are read after the register and count until a newer point is complete"
         for law, original, mutant in (
             (hold, "if step(late, true, released, true) != Step::Withdraw || ", "if "),
-            (hold, "let released = released_by_custody(member);", "let released = true;"),
+            (hold, "let released = released_by_custody(member.as_u128());", "let released = true;"),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", ""),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", "                self.withdraw_member_points(member, key).await.ok();\n"),
             (hold, "waits == Some(true)", "waits.is_some()"),

@@ -22,6 +22,33 @@ namespace RTDB.Reclaim.PointAnnouncement
 
 open RTDB.Reclaim.ProbedReading
 
+def superseded (reached root : Bool) : Prop := reached = false ∧ root = false
+
+inductive Withdrawal where
+  | hold
+  | withdraw
+  | collect
+
+def withdrawal (late waits released claimed : Bool) : Withdrawal :=
+  if late && waits && released then
+    if claimed then .withdraw else .collect
+  else .hold
+
+theorem a_late_erase_collects_only_after_release (late waits released claimed : Bool) :
+    withdrawal late waits released claimed = .collect ↔
+      late = true ∧ waits = true ∧ released = true ∧ claimed = false := by
+  cases late <;> cases waits <;> cases released <;> cases claimed <;> simp [withdrawal]
+
+theorem a_live_or_root_object_never_authorizes_withdrawal
+    {reached root : Bool} (protectedObject : reached = true ∨ root = true)
+    {waits : Bool} (required : waits = true → superseded reached root)
+    (late released claimed : Bool) : withdrawal late waits released claimed = .hold := by
+  cases waits with
+  | false => simp [withdrawal]
+  | true =>
+    obtain ⟨dead, ordinary⟩ := required rfl
+    simp [dead, ordinary] at protectedObject
+
 /-- An answer that was read for the newest root at `read_for` counts for a decision that found it at `newest`. -/
 def answerCovers (read_for : Int) (same : Bool) (newest : Int) : Prop :=
   newest < read_for ∨ (newest = read_for ∧ same = true)

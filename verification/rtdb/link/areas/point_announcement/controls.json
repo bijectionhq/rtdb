@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_waiting_erase_needs_no_release",
+    "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "find": "if !(late && waits && released) { Step::Hold }",
+    "replace": "if !(late && waits) { Step::Hold }",
+    "theorem": "link_step_spec"
+  },
+  {
+    "name": "a_root_can_authorize_its_own_withdrawal",
+    "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "find": "ensures out == !(reached || root)",
+    "replace": "ensures out == !reached",
+    "theorem": "link_superseded"
+  },
+  {
     "name": "an_unread_point_claims_nothing",
     "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
     "find": "!(named matches Some(found) && !found)",

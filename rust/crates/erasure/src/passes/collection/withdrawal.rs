@@ -15,6 +15,7 @@ use vstd::prelude::*;
 /// What a pass over an incomplete point does next.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// lean-link: point_announcement
 pub(super) enum Step {
     /// Nothing goes, and the last complete point stays.
     Hold,
@@ -22,6 +23,18 @@ pub(super) enum Step {
     Withdraw,
     /// The objects go.
     Collect,
+}
+
+/// No stored decision releases a live database's recovery point yet.
+/// A declared loss settles holds for an ended log only. A live database can acquire another hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out))]
+pub(super) fn released_by_custody(_db: u128) -> bool { false }
+
+/// A reachable object stays, and root objects follow their own retirement protocol.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(reached || root)))]
+// lean-link: point_announcement = RTDB.Reclaim.PointAnnouncement.superseded
+pub(super) fn superseded(reached: bool, root: bool) -> bool {
+    !reached && !root
 }
 
 /// Whether the objects that a retirement at `at` names left before `oldest`, the oldest root the database keeps of its own,
@@ -41,12 +54,21 @@ pub(super) fn may_need(whole: bool, overlap: bool) -> bool {
     !whole || overlap
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: point_announcement = RTDB.Reclaim.PointAnnouncement.withdrawal
+pub(super) open spec fn step_spec(late: bool, waits: bool, released: bool, claimed: bool) -> Step {
+    if !(late && waits && released) { Step::Hold }
+    else if claimed { Step::Withdraw }
+    else { Step::Collect }
+}
+}
+
 /// The next step where the incident of an erase is due or not (`late`), objects wait to go under it or not (`waits`), the
 /// custodian of the legal holds let them go or did not (`released`), and the recovery history may still claim a complete
 /// point that needs one of them or not (`claimed`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (if !(late && waits && released) { Step::Hold } else if claimed { Step::Withdraw } else { Step::Collect }),
+    ensures out == step_spec(late, waits, released, claimed),
 ))]
 pub(super) fn step(late: bool, waits: bool, released: bool, claimed: bool) -> Step {
     if !late || !waits || !released { return Step::Hold; }
@@ -77,6 +99,14 @@ mod tests {
     #[test]
     fn nothing_goes_before_the_custodian_of_the_holds_decided() {
         assert_eq!((step(true, true, false, true), step(true, true, false, false)), (Step::Hold, Step::Hold));
+        for db in [0, u128::MAX] {
+            for claimed in [false, true] {
+                assert_eq!(step(true, superseded(false, false), released_by_custody(db), claimed), Step::Hold);
+            }
+        }
+        assert!(superseded(false, false));
+        assert!(!superseded(true, false));
+        assert!(!superseded(false, true));
     }
 
     #[test]
