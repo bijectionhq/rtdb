@@ -12,6 +12,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::successive_observations_reopen": "verification/verus/family_member/laws.rs",
     "proof::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -39,6 +44,26 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "reuse_intake_epoch": {
+      "defect": "A turn overwrites a head visible at a previous intake.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(epoch + 1)", "replace": "Some(epoch)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "successor", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_head_in_turn": {
+      "defect": "Two observations of a turn leave two incompatible ceilings.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "else if last == epoch {", "replace": "else if last != epoch {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "head_edit", "category": "postcondition not satisfied"}]
+    },
+    "unordered_member_versions": {
+      "defect": "Recovery accepts a member whose later head went backwards.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    earlier < later && old_head < new_head\n}", "replace": "    earlier < later\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "increasing_heads", "category": "postcondition not satisfied"}]
+    },
+    "trim_the_floor": {
+      "defect": "The last head still at the floor is dropped.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "    position < floor\n}", "replace": "    position <= floor\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "retired_head", "category": "postcondition not satisfied"}]
+    },
     "two_authorities_stand": {
       "defect": "A request with a delegation and a routed client stands on the delegation.",
       "mutate": [

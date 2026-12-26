@@ -5,6 +5,26 @@ use crate::member_reply::{answers, routed, Reply};
 
 verus! {
 
+/// Appending produces an edge admitted on reopen. A second edit of that
+/// turn must replace its head, and the composed edge is still admitted.
+fn successive_observations_reopen(epoch: u64, prior: u64, first: u64, second: u64, floor: u64) {
+    if let Some(next) = crate::family_step::successor(epoch) {
+        let edit = crate::family_step::head_edit(epoch, prior, next, first, floor);
+        if let crate::family_step::HeadEdit::Append = edit {
+            let edge = crate::family_step::increasing_heads(epoch, prior, next, first);
+            assert(edge);
+            let retired = crate::family_step::retired_head(first, floor);
+            assert(!retired);
+            if first < second {
+                let again = crate::family_step::head_edit(next, first, next, second, floor);
+                assert(again is Replace);
+                let combined = crate::family_step::increasing_heads(epoch, prior, next, second);
+                assert(combined);
+            }
+        }
+    }
+}
+
 /// M59 covers both phase tags in every context and rejects every different context.
 pub(crate) fn phases_round_trip(value: crate::member_step::Phase, context: [u8; 32], asked: [u8; 32]) {
     let tag = crate::member_step::phase_tag(value);

@@ -14,6 +14,7 @@ use rtdb_typed::{
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope, timestamp::Timestamp};
 
 use super::{ForkShare, LocalClock, MemoryDatabase};
+use super::family_step::{self, HeadEdit};
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
@@ -90,12 +91,15 @@ impl Families {
 
     /// Check capacity before any irreversible mutation (including child registration).
     pub fn check_turn(&self) -> Result<(), Anomaly> {
-        self.epoch.checked_add(1).map(|_| ()).ok_or_else(|| invalid("The family intake sequence is exhausted"))
+        self.next_turn().map(|_| ())
+    }
+
+    fn next_turn(&self) -> Result<u64, Anomaly> {
+        family_step::successor(self.epoch).ok_or_else(|| invalid("The family intake sequence is exhausted"))
     }
 
     pub fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
-        self.check_turn()?;
-        self.epoch += 1;
+        self.epoch = self.next_turn()?;
         Ok(Turn { families: self, added: false })
     }
 
@@ -114,10 +118,10 @@ impl Families {
 
     pub fn trim(&mut self, id: Id, floor: u64) -> Result<(), Anomaly> {
         let member = self.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
-        if member.heads.back().is_none_or(|(_, head)| *head < floor) {
+        if member.heads.back().is_none_or(|(_, head)| family_step::retired_head(*head, floor)) {
             return Err(invalid("The family floor exceeds its head"));
         }
-        let expired = member.heads.partition_point(|(_, head)| *head < floor);
+        let expired = member.heads.partition_point(|(_, head)| family_step::retired_head(*head, floor));
         member.heads.drain(..expired);
         Ok(())
     }
@@ -182,7 +186,7 @@ impl Families {
                 || ancestors.len() != ancestry.len() || ancestors.contains(&id)
                 || (id == root && !ancestors.is_empty()) || (id != root && !ancestors.contains(&root))
                 || heads.is_empty() || heads.iter().any(|&(at, _)| at < born || at > epoch)
-                || !heads.iter().is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1)
+                || !heads.iter().is_sorted_by(|a, b| family_step::increasing_heads(a.0, a.1, b.0, b.1))
             {
                 return Err(bad());
             }
@@ -230,11 +234,13 @@ impl Turn<'_> {
 
     pub fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
         let member = self.families.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
-        let Some(&(last, previous)) = member.heads.back() else { return Err(invalid("Missing family head")); };
-        if head < previous || floor > head { return Err(invalid("Invalid family head")); }
-        if head != previous {
-            if last == self.families.epoch { member.heads.pop_back(); }
-            member.heads.push_back((self.families.epoch, head));
+        let Some(tail) = member.heads.back_mut() else { return Err(invalid("Missing family head")); };
+        let epoch = self.families.epoch;
+        match family_step::head_edit(tail.0, tail.1, epoch, head, floor) {
+            HeadEdit::Invalid => return Err(invalid("Invalid family head")),
+            HeadEdit::Keep => (),
+            HeadEdit::Append => member.heads.push_back((epoch, head)),
+            HeadEdit::Replace => *tail = (epoch, head),
         }
         self.families.trim(id, floor)
     }
@@ -443,6 +449,27 @@ impl Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_turn_coalesces_heads_and_preserves_a_stationary_floor() {
+        let root = [1; 16];
+        let mut directory = Families { epoch: u64::MAX - 2, ..Families::default() };
+        directory.begin().unwrap().birth(root, None, 2).unwrap();
+        let mut turn = directory.begin().unwrap();
+        turn.observe(root, 3, 0).unwrap();
+        turn.observe(root, 4, 0).unwrap();
+        assert!(turn.observe(root, 3, 0).is_err());
+        assert!(turn.observe(root, 4, 5).is_err());
+        let mut reopened = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        assert_eq!(reopened.head_at(root, u64::MAX - 1), Some(2));
+        assert_eq!(reopened.head_at(root, u64::MAX), Some(4));
+        assert!(reopened.check_turn().is_err());
+        assert!(reopened.begin().is_err());
+        assert_eq!(reopened.epoch(), u64::MAX);
+        reopened.trim(root, 4).unwrap();
+        assert_eq!(reopened.head_at(root, u64::MAX - 1), None);
+        assert_eq!(reopened.head_at(root, u64::MAX), Some(4));
+    }
 
     #[test]
     fn retained_copy_and_marker_have_one_commit_point() {

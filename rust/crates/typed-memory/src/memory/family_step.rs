@@ -2,6 +2,51 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (epoch < u64::MAX),
+    out matches Some(next) ==> next as int == epoch as int + 1,
+))]
+pub(super) fn successor(epoch: u64) -> Option<u64> {
+    if epoch == u64::MAX { None } else { Some(epoch + 1) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HeadEdit { Invalid, Keep, Append, Replace }
+
+/// Repeated observations of one turn have a single intake position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Invalid) == (head < previous || floor > head),
+    (out is Keep) == (head == previous && floor <= head),
+    (out is Append) == (previous < head && floor <= head && last != epoch),
+    (out is Replace) == (previous < head && floor <= head && last == epoch),
+))]
+pub(super) fn head_edit(last: u64, previous: u64, epoch: u64, head: u64, floor: u64) -> HeadEdit {
+    if head < previous || head < floor {
+        HeadEdit::Invalid
+    } else if head == previous {
+        HeadEdit::Keep
+    } else if last == epoch {
+        HeadEdit::Replace
+    } else {
+        HeadEdit::Append
+    }
+}
+
+/// Every snapshot edge must increase strictly in both coordinates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (earlier < later && old_head < new_head),
+))]
+pub(super) fn increasing_heads(earlier: u64, old_head: u64, later: u64, new_head: u64) -> bool {
+    earlier < later && old_head < new_head
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (position < floor),
+))]
+pub(super) fn retired_head(position: u64, floor: u64) -> bool {
+    position < floor
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RestoreTarget {
     Invalid,

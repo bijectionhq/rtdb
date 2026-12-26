@@ -78195,6 +78195,10 @@
         "rtdb_typed_memory::memory::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -78326,6 +78330,30 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "reuse_intake_epoch": {
+          "function": "rtdb_typed_memory::memory::family_step::successor",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(epoch + 1)",
+          "replace": "Some(epoch)"
+        },
+        "duplicate_head_in_turn": {
+          "function": "rtdb_typed_memory::memory::family_step::head_edit",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if last == epoch {",
+          "replace": "else if last != epoch {"
+        },
+        "unordered_member_versions": {
+          "function": "rtdb_typed_memory::memory::family_step::increasing_heads",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    earlier < later && old_head < new_head\n}",
+          "replace": "    earlier < later\n}"
+        },
+        "trim_the_floor": {
+          "function": "rtdb_typed_memory::memory::family_step::retired_head",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    position < floor\n}",
+          "replace": "    position <= floor\n}"
+        },
         "repeat_the_witness": {
           "function": "rtdb_typed_memory::memory::control_step::advances_clock",
           "file": "rust/crates/typed-memory/src/memory/control_step.rs",
