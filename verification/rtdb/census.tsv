@@ -3878,6 +3878,7 @@ rust/crates/tx/src/transact/decide/held_copies.rs	rust/crates/tx	kernel+test	12	
 rust/crates/tx/src/transact/decide/held_copies/order.rs	rust/crates/tx	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	held_copies_order
 rust/crates/tx/src/transact/decide/resolve.rs	rust/crates/tx	kernel+test	8	0	0	0	0	5	0	0	3	0	0	0	-
 rust/crates/tx/src/transact/decide/router.rs	rust/crates/tx	kernel+test	16	0	0	0	0	14	0	0	1	1	0	0	-
+rust/crates/tx/src/transact/decide/router/router_step.rs	rust/crates/tx	kernel	16	10	6	0	0	0	0	0	0	0	16	0	w19_c11_steps
 rust/crates/tx/src/transact/decide/sql_indexes.rs	rust/crates/tx	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/tx/src/transact/ended_labels.rs	rust/crates/tx	kernel	5	0	0	1	0	3	0	0	0	1	0	0	-
 rust/crates/tx/src/transact/entry.rs	rust/crates/tx	kernel+test	70	0	0	17	0	1	0	50	1	1	0	0	-

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "ignore_unread_columns",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "prior || lacks || !found",
+    "replace": "prior || !found",
+    "theorem": "link_unknown_place_spec"
+  },
+  {
+    "name": "keep_unknown_places",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "named || uncertain",
+    "replace": "named",
+    "theorem": "link_includes_place_spec"
+  },
+  {
+    "name": "skip_unit_taint",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "tainted && named",
+    "replace": "tainted",
+    "theorem": "link_skip_taint_spec"
+  },
+  {
+    "name": "reuse_prior_taint",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "taint == commit || (!strict && taint < commit)",
+    "replace": "taint <= commit",
+    "theorem": "link_taint_time_spec"
+  },
+  {
+    "name": "allow_empty_erase",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "ends && !kept && count > 0",
+    "replace": "ends && !kept",
+    "theorem": "link_erase_shape_spec"
+  },
+  {
+    "name": "erase_current_version",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "position < commit",
+    "replace": "position <= commit",
+    "theorem": "link_older_spec"
+  }
+]

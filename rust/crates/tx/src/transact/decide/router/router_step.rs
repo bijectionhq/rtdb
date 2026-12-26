@@ -8,6 +8,36 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: router_erase = RTDB.Erase.Router.unknown
+pub open spec fn unknown_place_spec(prior: bool, found: bool, lacks: bool) -> bool {
+    prior || lacks || !found
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.includes
+pub open spec fn includes_place_spec(uncertain: bool, named: bool) -> bool {
+    named || uncertain
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.maySkip
+pub open spec fn skip_taint_spec(named: bool, tainted: bool) -> bool {
+    tainted && named
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.taintValid
+pub open spec fn taint_time_spec(taint: u64, commit: u64, strict: bool) -> bool {
+    taint == commit || (!strict && taint < commit)
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.eraseValid
+pub open spec fn erase_shape_spec(count: usize, ends: bool, kept: bool) -> bool {
+    ends && !kept && count > 0
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.earlier
+pub open spec fn older_spec(position: u64, commit: u64) -> bool {
+    position < commit
+}
+
 pub open spec fn measured(staged: u64, active: u64, written: u64) -> bool {
     staged < active && active < written
 }
@@ -51,21 +81,23 @@ pub(crate) fn lifecycle_row(generation: bool, whole: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (tainted <= written && (!exact || tainted == written)),
+    ensures out == taint_time_spec(tainted, written, exact),
+        out == (tainted <= written && (!exact || tainted == written)),
 ))]
 pub(crate) fn taint_time(tainted: u64, written: u64, exact: bool) -> bool {
     if exact { tainted == written } else { tainted <= written }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (versions > 0 && ends && !kept),
+    ensures out == erase_shape_spec(versions, ends, kept),
+        out == (versions > 0 && ends && !kept),
 ))]
 pub(crate) fn erase_shape(versions: usize, ends: bool, kept: bool) -> bool {
     versions != 0 && ends && !kept
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (version < written),
+    ensures out == older_spec(version, written), out == (version < written),
 ))]
 pub(crate) fn older(version: u64, written: u64) -> bool {
     version < written
@@ -111,7 +143,8 @@ pub(crate) fn erase_deadline(now: i64, legal: i64, waiting: Option<i64>) -> i64 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (already || !found || lacks),
+    ensures out == unknown_place_spec(already, found, lacks),
+        out == (already || !found || lacks),
 ))]
 pub(crate) fn unknown_place(already: bool, found: bool, lacks: bool) -> bool {
     already || !found || lacks
@@ -125,14 +158,14 @@ pub(crate) fn standing_table(dropped: bool, same_generation: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (unknown || named),
+    ensures out == includes_place_spec(unknown, named), out == (unknown || named),
 ))]
 pub(crate) fn includes_place(unknown: bool, named: bool) -> bool {
     unknown || named
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (named && tainted),
+    ensures out == skip_taint_spec(named, tainted), out == (named && tainted),
 ))]
 pub(crate) fn skip_taint(named: bool, tainted: bool) -> bool {
     named && tainted
