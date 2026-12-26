@@ -88,6 +88,7 @@
     "proof::temporal_step::age_prev_month": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::epoch_nanos_checked": "rust/crates/lang/src/temporal_step.rs",
     "proof::changes_step::keyed_place_valid": "rust/crates/typed/src/changes/changes_step.rs",
+    "proof::changes_step::transition_matches": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::marker_visible": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::transition_source": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::transition_selection": "rust/crates/typed/src/changes/changes_step.rs",
@@ -163,6 +164,23 @@
     "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "w11_chg_transition_matches": {
+      "defect": "A bare delete fabricates evidence for a matching predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "ChangeActionTag::Delete => if prior { Some(1) } else { None }",
+          "replace": "ChangeActionTag::Delete => Some(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "transition_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_chg_keyed_place_valid": {
       "defect": "An empty place admits a keyed feed without an exact address.",
       "mutate": [

@@ -146,6 +146,10 @@ fn changes_step_invariants_hold(limit: usize, unit_len: usize) {
     let non_empty_lbl = changes_step::erase_reader_tag(changes_step::RowAccessTag::Labels, false);
     let rem_place = changes_step::erased_row_remains_tag(true, false, Some(true));
     assert((empty_lbl is Nothing) && (non_empty_lbl is Labels) && rem_place == changes_step::RemainsTag::Place(false));
+    let selected = changes_step::transition_selection(false, true, limit);
+    let matched = changes_step::transition_matches(changes_step::ChangeActionTag::Delete, limit != 0);
+    assert((selected && (matched is Some)) <==> limit == 1usize);
+    assert(matched matches Some(count) ==> count == 1u32);
     let coal_schema = changes_step::coalescing_key_applicable(changes_step::ChangeActionTag::Schema);
     let coal_put = changes_step::coalescing_key_applicable(changes_step::ChangeActionTag::Put);
     let any_schema = changes_step::matching_is_anywhere(changes_step::ChangeActionTag::Schema, false);

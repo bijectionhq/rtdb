@@ -86,6 +86,20 @@ pub(crate) fn transition_selection(ids_only: bool, valid_all: bool, before: usiz
     !ids_only && valid_all && before <= 1
 }
 
+/// Only a put can witness a point edit without a matching predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> ((action is Put) || ((action is Delete) && prior)),
+    out matches Some(count) ==> (count == if prior { 1u32 } else { 0u32 }),
+))]
+pub(crate) fn transition_matches(action: ChangeActionTag, prior: bool) -> Option<u32> {
+    match action {
+        ChangeActionTag::Put => Some(if prior { 1 } else { 0 }),
+        ChangeActionTag::Delete => if prior { Some(1) } else { None },
+        ChangeActionTag::InstantSeries | ChangeActionTag::Touched | ChangeActionTag::Erased
+        | ChangeActionTag::ErasedAddress | ChangeActionTag::Schema => None,
+    }
+}
+
 /// The transition digest omits units, expiry and valid time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> same_address && units == 0 && !expires && always,

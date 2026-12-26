@@ -113,14 +113,11 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             Some(row) => Some(digest(row)?),
             None => None,
         };
-        let put = match &self.action {
-            ChangeAction::Put(after) => Some(digest(after)?),
-            ChangeAction::Delete if prior.is_some() => None,
-            _ => return None,
-        };
+        let matched = changes_step::transition_matches(self.action.tag(), prior.is_some())?;
+        let put = if let ChangeAction::Put(after) = &self.action { Some(digest(after)?) } else { None };
         Some(ChangeTransition {
             binding: transition_binding(selection, valid, commit, interest, event_key, &self.place, &self.id, prior, put),
-            matched: u32::from(prior.is_some()),
+            matched,
         })
     }
 }
@@ -140,6 +137,20 @@ mod tests {
         assert!(!changes_step::transition_source(false, true, 1));
         assert!(!changes_step::transition_selection(true, true, 1));
         assert!(!changes_step::transition_selection(false, false, 1));
+    }
+
+    #[test]
+    fn only_a_put_can_bind_without_prior_evidence() {
+        use changes_step::{ChangeActionTag::*, transition_matches};
+
+        assert_eq!(transition_matches(Put, false), Some(0));
+        assert_eq!(transition_matches(Put, true), Some(1));
+        assert_eq!(transition_matches(Delete, false), None);
+        assert_eq!(transition_matches(Delete, true), Some(1));
+        for action in [InstantSeries, Touched, Erased, ErasedAddress, Schema] {
+            assert_eq!(transition_matches(action, false), None);
+            assert_eq!(transition_matches(action, true), None);
+        }
     }
 
     #[test]
