@@ -10632,6 +10632,7 @@ rust/crates/erasure/src/settlement.rs	coverage_proof	shell	asked_step::asked_at 
 rust/crates/erasure/src/settlement.rs	discharge_current	shell	still_stands decides; maps the archived discharge and the claim to its arguments
 rust/crates/erasure/src/settlement.rs	discharge_sources	shell	end_differs of settlement_step.rs decides; reads each disposal and groups the members by source
 rust/crates/erasure/src/settlement.rs	durable_settlement	shell	copies the covered members and the family receipt's discharges into one map
+rust/crates/erasure/src/settlement.rs	family_receipt	shell	Reads later committed supersets without an outstanding audit finding. Calls settle, projects the paying member into payment_covers and takes each later job through borrowed_job. The purge-receipt shell pins these lookups. Open callee: settle.
 rust/crates/erasure/src/settlement.rs	hold	shell	member_log::holds decides; wraps its answer
 rust/crates/erasure/src/settlement.rs	include	shell	summed of settlement_step.rs and member_log::joined decide; adds one job's facts to the family's
 rust/crates/erasure/src/settlement.rs	kept	shell	asks the last word, the ledger and the last word again; an entry that a begun sweep took is none

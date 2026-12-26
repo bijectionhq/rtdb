@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_resolution_can_originate_a_payment",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (units > 0 && resolves == 0)",
+    "replace": "ensures out == (units > 0)",
+    "theorem": "link_originates"
+  },
+  {
+    "name": "reopening_ignores_a_change_of_medium",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (!moved && originating && closes_all)",
+    "replace": "ensures out == (originating && closes_all)",
+    "theorem": "link_stands_in"
+  },
+  {
+    "name": "a_missing_payment_source_proves_coverage",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (covered == Some(true))",
+    "replace": "ensures out == (covered != Some(false))",
+    "theorem": "link_payment_covers"
+  },
+  {
+    "name": "the_source_job_is_relabelled_as_the_issuer_job",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "Some((source, pair.0))",
+    "replace": "Some((own, pair.0))",
+    "theorem": "link_borrowed_job_spec"
+  },
+  {
     "name": "skips_a_single_late_relative",
     "file": "rust/crates/erasure/src/settlement/missing_step.rs",
     "find": "ensures out == (count > 0)",

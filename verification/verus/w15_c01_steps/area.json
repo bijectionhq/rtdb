@@ -55,6 +55,8 @@
     "proof::settlement_step::later": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::payment_covers": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::borrowed_job": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::skip_resolution": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
@@ -686,6 +688,40 @@
         {
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_payment_covers": {
+      "defect": "A missing paying position is credited with coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "match covered { Some(seen) => seen, None => false }",
+          "replace": "match covered { Some(seen) => seen, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "payment_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_borrowed_job": {
+      "defect": "A different recovery bucket pays for the original erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "Some((progress, true)) => Some((source, progress)),\n        Some((_, false)) | None => None,",
+          "replace": "Some((progress, _)) => Some((source, progress)),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "borrowed_job",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,7 @@
 import RTDB.Erase.PendingRoot
 
 /-!
-# Roots recorded after the last word
+# Evidence owed by a family receipt
 
 An unproven erase reports the original date of each relative that can still hold a row.
 The progress record and the collection ledger each have a way to discharge a relative.
@@ -44,6 +44,52 @@ theorem a_live_copy_keeps_its_date {Db T D E : Type} {relatives : List Db} {db :
       (fun r _ owed => complete h r owed)
     exact (PendingRoot.both dirty clean).elim
 
+def Originates (units resolves : Nat) : Prop := 0 < units ∧ resolves = 0
+
+def Reopens (moved originating closes : Bool) : Prop :=
+  originating = true ∧ closes = true ∧ moved = false
+
+def Covered (reading : Option Bool) : Prop := reading = some true
+
+def borrowedJob {T : Type} (own source : Nat) (reading : Option (T × Bool)) : Option (Nat × T) :=
+  if own < source then
+    match reading with
+    | some (progress, true) => some (source, progress)
+    | _ => none
+  else none
+
+theorem borrowing_preserves_the_paying_job {T : Type} {own source selected : Nat}
+    {reading : Option (T × Bool)} {payment : T}
+    (accepted : borrowedJob own source reading = some (selected, payment)) :
+    own < source ∧ selected = source ∧ reading = some (payment, true) := by
+  by_cases later : own < source
+  · cases reading with
+    | none => simp [borrowedJob, later] at accepted
+    | some pair =>
+      obtain ⟨progress, same⟩ := pair
+      cases same with
+      | false => simp [borrowedJob, later] at accepted
+      | true =>
+        simp [borrowedJob, later] at accepted
+        exact ⟨later, accepted.1.symm, by rw [accepted.2]⟩
+  · simp [borrowedJob, later] at accepted
+
+/-- Every reopened discharge must have its own coverage at the same later position.
+The receipt cannot borrow a resolution's payment or move it across recovery media. -/
+theorem reopened_payment_is_covered {Db T : Type} {units resolves own source selected : Nat}
+    {moved origin closes : Bool} (kind : origin = true ↔ Originates units resolves)
+    (reopened : Reopens moved origin closes) {reading : Option (T × Bool)} {payment : T}
+    (accepted : borrowedJob own source reading = some (selected, payment))
+    (coverage : Nat → Db → Option Bool) (db : Db) (paid : Covered (coverage source db)) :
+    0 < units ∧ resolves = 0 ∧ moved = false ∧ closes = true ∧ own < selected ∧
+      coverage selected db = some true ∧ reading = some (payment, true) := by
+  obtain ⟨later, same, exactJob⟩ := borrowing_preserves_the_paying_job accepted
+  obtain ⟨nonempty, original⟩ := kind.mp reopened.1
+  subst selected
+  exact ⟨nonempty, original, reopened.2.2, reopened.2.1, later, paid, exactJob⟩
+
+#print axioms borrowing_preserves_the_paying_job
+#print axioms reopened_payment_is_covered
 #print axioms omission_requires_disposal
 #print axioms a_live_copy_keeps_its_date
 

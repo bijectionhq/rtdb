@@ -1484,14 +1484,14 @@ rust/crates/erasure/src/progress/work.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	
 rust/crates/erasure/src/receipt.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	1	0	2	14	2	0	0	-
 rust/crates/erasure/src/receipt/standing.rs	rust/crates/erasure	kernel+test	6	1	0	0	0	0	0	0	3	2	1	0	standing_discharge
 rust/crates/erasure/src/receipt/window.rs	rust/crates/erasure	kernel+test	8	2	2	0	0	0	0	0	2	2	4	0	purge_window
-rust/crates/erasure/src/settlement.rs	rust/crates/erasure	kernel+test	50	0	0	5	0	2	0	33	8	2	0	0	-
+rust/crates/erasure/src/settlement.rs	rust/crates/erasure	kernel+test	50	0	0	5	0	1	0	34	8	2	0	0	-
 rust/crates/erasure/src/settlement/carried.rs	rust/crates/erasure	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/erasure/src/settlement/lost_regions.rs	rust/crates/erasure	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/erasure/src/settlement/member_log.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	member_log
 rust/crates/erasure/src/settlement/missing.rs	rust/crates/erasure	kernel	13	0	0	0	0	3	0	10	0	0	0	0	-
 rust/crates/erasure/src/settlement/missing_step.rs	rust/crates/erasure	kernel+test	10	7	2	0	0	0	0	0	1	0	9	0	w24_c20_steps
 rust/crates/erasure/src/settlement/source_region.rs	rust/crates/erasure	kernel	4	0	3	0	0	0	0	0	0	1	3	0	-
-rust/crates/erasure/src/settlement_step.rs	rust/crates/erasure	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c01_steps
+rust/crates/erasure/src/settlement_step.rs	rust/crates/erasure	kernel+test	15	10	4	0	0	0	0	0	1	0	14	0	w15_c01_steps
 rust/crates/erasure/src/storage.rs	rust/crates/erasure	kernel	43	0	0	23	0	8	0	11	0	1	0	0	-
 rust/crates/erasure/src/storage_step.rs	rust/crates/erasure	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c13_steps
 rust/crates/eval/src/draws.rs	rust/crates/eval	kernel	8	8	0	0	0	0	0	0	0	0	8	0	draw_once

@@ -6,6 +6,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.borrowedJob
+pub(super) open spec fn borrowed_job_spec<T>(own: u64, source: u64, read: Option<(T, bool)>) -> Option<(u64, T)> {
+    match read {
+        None => None,
+        Some(pair) => if own < source && pair.1 { Some((source, pair.0)) } else { None },
+    }
+}
+
+}
+
 /// Whether a committed erase is not the one asked about: it has another cut, or the cut is of another database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (same_cut && own_cut),
@@ -42,18 +55,41 @@ pub(super) fn summed(left: u64, right: u64) -> Option<u64> {
 
 /// Whether an erase closes units of its own. One that resolves another erase closes them for that one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (units > 0 && resolves == 0),
+    ensures out == (units > 0 && resolves == 0),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.Originates
 pub(super) fn originates(units: usize, resolves: usize) -> bool {
     units > 0 && resolves == 0
 }
 
 /// Whether a later erase can stand for this one: it kept its recovery bucket, and closes each unit that this one closes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!moved && originating && closes_all),
+    ensures out == (!moved && originating && closes_all),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.Reopens
 pub(super) fn stands_in(moved: bool, originating: bool, closes_all: bool) -> bool {
     !moved && originating && closes_all
+}
+
+/// Coverage is read at the discharge's own position, for the member it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (covered == Some(true)),
+))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.Covered
+pub(super) fn payment_covers(covered: Option<bool>) -> bool {
+    match covered { Some(seen) => seen, None => false }
+}
+
+/// Take the exact job whose work the receipt borrowed, or leave the receipt unread.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == borrowed_job_spec(own, source, read),
+))]
+pub(super) fn borrowed_job<T>(own: u64, source: u64, read: Option<(T, bool)>) -> Option<(u64, T)> {
+    if source <= own { return None; }
+    match read {
+        Some((progress, true)) => Some((source, progress)),
+        Some((_, false)) | None => None,
+    }
 }
 
 /// Whether the job that a receipt settled from still proves what it proved.
@@ -102,4 +138,25 @@ pub(super) fn skip_resolution(owes: bool, parts: usize, has_last: bool) -> bool 
 ))]
 pub(super) fn earliest_loss(prior: i64, recorded: i64) -> i64 {
     if recorded < prior { recorded } else { prior }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sibling_job_cannot_pay_for_a_missing_member_or_a_different_medium() {
+        assert!(!payment_covers(None));
+        assert!(!payment_covers(Some(false)));
+        assert!(payment_covers(Some(true)));
+        assert_eq!(borrowed_job::<u8>(10, 11, None), None);
+        assert_eq!(borrowed_job(10, 11, Some((73, false))), None);
+        assert_eq!(borrowed_job(10, 10, Some((73, true))), None);
+        assert_eq!(borrowed_job(10, 9, Some((73, true))), None);
+        assert_eq!(borrowed_job(10, 11, Some((73, true))), Some((11, 73)));
+        assert!(!stands_in(true, originates(1, 0), true));
+        assert!(!stands_in(false, originates(1, 1), true));
+        assert!(!stands_in(false, originates(1, 0), false));
+        assert!(stands_in(false, originates(1, 0), true));
+    }
 }

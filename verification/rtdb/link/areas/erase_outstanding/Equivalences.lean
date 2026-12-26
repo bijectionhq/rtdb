@@ -20,6 +20,32 @@ theorem link_resolve_late_spec {T D E : Type} [Nonempty T] [Nonempty D] [Nonempt
   | error => rfl
   | ok record => cases record <;> rfl
 
+theorem link_originates (units resolves : Nat) :
+    originates units resolves ↔ Outstanding.Originates units resolves := by
+  simp [originates, Outstanding.Originates]
+
+theorem link_stands_in (moved origin closes : Bool) :
+    stands_in moved origin closes ↔ Outstanding.Reopens moved origin closes := by
+  cases moved <;> cases origin <;> cases closes <;> simp [stands_in, Outstanding.Reopens]
+
+theorem link_payment_covers (covered : Option Bool) :
+    payment_covers covered ↔ Outstanding.Covered covered := by
+  simp [payment_covers, Outstanding.Covered]
+
+theorem link_borrowed_job_spec {T : Type} [Nonempty T] (own source : Nat)
+    (reading : Option (T × Bool)) :
+    borrowed_job_spec own source reading = Outstanding.borrowedJob own source reading := by
+  cases reading with
+  | none => by_cases later : own < source <;> simp [borrowed_job_spec, Outstanding.borrowedJob, later]
+  | some pair =>
+    obtain ⟨progress, same⟩ := pair
+    cases same <;> by_cases later : own < source <;> simp [borrowed_job_spec, Outstanding.borrowedJob, later]
+
+#print axioms link_originates
+#print axioms link_stands_in
+#print axioms link_payment_covers
+#print axioms link_borrowed_job_spec
+#print axioms Outstanding.reopened_payment_is_covered
 #print axioms link_read_late_roots
 #print axioms link_database_owes_root_flag
 #print axioms link_resolve_late_spec

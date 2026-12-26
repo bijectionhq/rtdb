@@ -524,16 +524,16 @@ impl<'a> ErasureRecords<'a> {
         // A review in another job cannot replace the coverage of the pass that paid this member.
         for (database, discharge) in &receipt.discharged {
             let covered = positions.get(&discharge.at())
-                .is_some_and(|position| position.evidence.covered.contains_key(&Uuid::from_bytes(*database)));
-            if !covered {
+                .map(|position| position.evidence.covered.contains_key(&Uuid::from_bytes(*database)));
+            if !settlement_step::payment_covers(covered) {
                 return Ok(Err(Owed::Unread));
             }
         }
         let mut later = Vec::new();
         for &at in receipt.positions.iter().filter(|&&at| at != position) {
-            let Some((_, progress, same_medium)) = read.remove(&at) else { return Ok(Err(Owed::Unread)) };
-            if !same_medium { return Ok(Err(Owed::Unread)); }
-            later.push((at, progress));
+            let source = read.remove(&at).map(|(_, progress, same_medium)| (progress, same_medium));
+            let Some(job) = settlement_step::borrowed_job(position, at, source) else { return Ok(Err(Owed::Unread)) };
+            later.push(job);
         }
         Ok(Ok((receipt, later)))
     }
