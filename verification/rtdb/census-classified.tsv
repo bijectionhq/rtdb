@@ -9326,12 +9326,12 @@ rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/family_head/recovery/verified.rs	certified	shell	Adds the witness time of this view to the verified cut and bucket end returned by entry.
 rust/crates/keys/src/family_head/recovery/verified.rs	database	shell	Projects the cut returned by entry. The other database accessor reads the fenced cut.
-rust/crates/keys/src/family_head/recovery/verified.rs	entry	shell	looks up the requested database in the sorted manifest and propagates the bucket judgment at that exact index
+rust/crates/keys/src/family_head/recovery/verified.rs	entry	shell	Looks up the manifest slot through found and passes both rows at that index to pair and image.
 rust/crates/keys/src/family_head/recovery/verified.rs	live_end	shell	passes the first two exact matches to opening, then asks check_live and the selected window for its exclusive end
-rust/crates/keys/src/family_head/recovery/verified.rs	living	shell	zips manifest rows with their bucket judgments in verification order and requests the census for each successful database
+rust/crates/keys/src/family_head/recovery/verified.rs	living	shell	Passes each successful row to with_census with the time of its own database.
 rust/crates/keys/src/family_head/recovery/verified.rs	one_lives	shell	Clones the refusal selected by collective_refusal or returns success.
 rust/crates/keys/src/family_head/recovery/verified.rs	uncovered	shell	constructs IncompleteHistory for a missing database image
-rust/crates/keys/src/family_head/recovery/verified.rs	verify_cell_cut	shell	binds witness_bound and follows to the certificate chain, then judges the manifest in order at the witness time and applies one_lives
+rust/crates/keys/src/family_head/recovery/verified.rs	verify_cell_cut	shell	Binds the witness and contiguous suffix to the certificate before judging every bucket in manifest order.
 rust/crates/keys/src/family_head/recovery/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
 rust/crates/keys/src/family_head/recovery/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
 rust/crates/session/src/connection/open_write.rs	apply	shell	passes the call on with its own arguments

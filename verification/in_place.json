@@ -57278,6 +57278,13 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::recovery::verified::verified_step::found": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::pair": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::image": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::restorable": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::with_census": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::manifest_position": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+        "rtdb_keys::family_head::recovery::verified::verified_step::suffix_gap": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
         "rtdb_keys::family_head::retired_floor::judge_target": "rust/crates/keys/src/family_head/retired_floor.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
@@ -57613,6 +57620,48 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "recovery_uses_insertion_point": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::found",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Ok(index) => Some(index), Err(_) => None",
+          "replace": "Ok(index) => Some(index), Err(index) => Some(index)"
+        },
+        "recovery_drops_a_present_pair": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::pair",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "(Some(row), Some(verdict)) => Some((row, verdict)),",
+          "replace": "(Some(_), Some(_)) => None,"
+        },
+        "recovery_hides_recorded_refusal": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::image",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some((_, Err(reason))) => Image::Refused(reason),",
+          "replace": "Some((_, Err(_))) => Image::Missing,"
+        },
+        "recovery_discloses_refused_cuts": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::restorable",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "matches!(end, Ok(_))",
+          "replace": "matches!(end, Err(_))"
+        },
+        "recovery_discards_time": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::with_census",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some(at) => Some((cut, at)), None => None",
+          "replace": "Some(_) => None, None => None"
+        },
+        "recovery_reuses_manifest_position": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::manifest_position",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "before.checked_add(1)",
+          "replace": "Some(before)"
+        },
+        "recovery_wraps_the_last_position": {
+          "function": "rtdb_keys::family_head::recovery::verified::verified_step::suffix_gap",
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some(next) => position != next,\n        None => true,",
+          "replace": "Some(next) => position != next,\n        None => false,"
+        },
         "seal_no_keeper_witness": {
           "function": "rtdb_keys::family_head::retired_floor::judge_target",
           "file": "rust/crates/keys/src/family_head/retired_floor.rs",

@@ -5,6 +5,17 @@ namespace RTDB.Link.certified_cut
 
 open RTDB.System.RegionReturn
 
+theorem link_found (search : Except Nat Nat) :
+    found search = manifestSlot search := by
+  cases search <;> simp [found, selected, manifestSlot]
+
+theorem link_suffix_gap (before position : Nat) :
+    suffix_gap before position ↔ suffixGap before position := by
+  simp [suffix_gap, adjacent, suffixGap]
+
+#print axioms link_found
+#print axioms link_suffix_gap
+
 theorem link_one_opening {α : Type} (held : List α) :
     one_opening (!held.isEmpty) (!held.tail.isEmpty) ↔ uniqueOpening held := by
   cases held with

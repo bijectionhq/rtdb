@@ -9,7 +9,6 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{
-    counter::{follows, next_u64},
     error::{Anomaly, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -21,6 +20,11 @@ use super::{
     fault, verify_issuer_interval,
 };
 use crate::errors::KEY_HOME;
+
+#[path = "verified_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verified_step;
+use verified_step::Image;
 
 /// A Cell manifest whose certificate the independent live view confirms, with at least one database that can be restored.
 pub struct VerifiedCellCut<'a> {
@@ -68,8 +72,8 @@ impl<'a> VerifiedCellCut<'a> {
     /// Each cut that still restores its database, with the time of the census that certified it.
     pub fn living(&self) -> impl Iterator<Item = (&'a DatabaseCut, Timestamp)> {
         let manifest = self.manifest;
-        manifest.databases.iter().zip(&self.bucket_ends).filter(|(_, end)| end.is_ok())
-            .filter_map(move |(cut, _)| Some((cut, manifest.census_of(cut.bucket.database)?)))
+        manifest.databases.iter().zip(&self.bucket_ends).filter(|(_, end)| verified_step::restorable(end))
+            .filter_map(move |(cut, _)| verified_step::with_census(cut, manifest.census_of(cut.bucket.database)))
     }
 
     /// The verified certificate of one database, with its live bucket end and the view's witness time.
@@ -81,9 +85,14 @@ impl<'a> VerifiedCellCut<'a> {
     /// The certificate of one database with the end of its bucket.
     fn entry(&self, id: Uuid) -> Result<(&'a DatabaseCut, Timestamp)> {
         let databases = &self.manifest.databases;
-        let index = databases.binary_search_by_key(&id, |cut| cut.bucket.database).map_err(|_| uncovered())?;
-        let (cut, end) = databases.get(index).zip(self.bucket_ends.get(index)).ok_or_else(uncovered)?;
-        Ok((cut, end.clone()?))
+        let search = databases.binary_search_by_key(&id, |cut| cut.bucket.database);
+        let index = verified_step::found(search).ok_or_else(uncovered)?;
+        let entry = verified_step::pair(databases.get(index), self.bucket_ends.get(index).cloned());
+        match verified_step::image(entry) {
+            Image::Missing => Err(uncovered()),
+            Image::Refused(error) => Err(error),
+            Image::Live(cut, end) => Ok((cut, end)),
+        }
     }
 }
 
@@ -129,10 +138,10 @@ pub fn verify_cell_cut<'a>(
     ) {
         return Err(fault("Cell recovery certificate disagrees with the witnessed Cell"));
     }
-    let position =
-        next_u64(certificate.before.position, || fault("Cell witness position exhausted"))?;
+    let position = verified_step::manifest_position(certificate.before.position)
+        .ok_or_else(|| fault("Cell witness position exhausted"))?;
     let manifest_link = ClosureLink { before: certificate.before, position, effect: digest };
-    if certificate.successors.iter().any(|link| !follows(link.position, link.before.position)) {
+    if certificate.successors.iter().any(|link| verified_step::suffix_gap(link.before.position, link.position)) {
         return Err(fault("Cell recovery witness suffix is not contiguous"));
     }
     verify_issuer_interval(manifest_link.after()?, view.head, &certificate.successors)?;

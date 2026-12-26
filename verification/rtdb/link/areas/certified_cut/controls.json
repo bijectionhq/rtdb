@@ -12,5 +12,19 @@
     "find": "    covered <= bucket && bucket <= now\n}",
     "replace": "    covered <= bucket\n}",
     "theorem": "link_settled_time"
+  },
+  {
+    "name": "insertion_point_opens_the_next_database",
+    "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "find": "Err(_insertion) => None",
+    "replace": "Err(_insertion) => Some(_insertion)",
+    "theorem": "link_found"
+  },
+  {
+    "name": "accepts_noncontiguous_witness",
+    "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "find": "out == !adjacent(before, position)",
+    "replace": "out == false",
+    "theorem": "link_suffix_gap"
   }
 ]

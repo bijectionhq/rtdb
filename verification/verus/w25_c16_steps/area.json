@@ -36,8 +36,8 @@
     "proof::verified_step::pair": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
     "proof::verified_step::restorable": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
     "proof::verified_step::with_census": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
-    "proof::verified_step::missing_image": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
-    "proof::verified_step::unique_bucket": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::verified_step::image": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "proof::cell_step::opening": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "proof::verified_step::manifest_position": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
     "proof::verified_step::suffix_gap": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
     "proof::held_units_step::has_evidence": "rust/crates/maintenance/src/held_units_step.rs",
@@ -78,6 +78,130 @@
     "proof::laws::separation_is_symmetric": "verification/verus/w25_c16_steps/laws.rs"
   },
   "controls": {
+    "recovery_accepts_the_first_duplicate": {
+      "defect": "A repeated live bucket is treated as unique.",
+      "mutate": [{"file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs", "find": "Some(_) if repeated => Opening::Repeated,", "replace": "Some(live) if repeated => Opening::Unique(live),"}],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs", "function": "opening", "category": "postcondition not satisfied"}]
+    },
+    "recovery_uses_insertion_point": {
+      "defect": "An insertion index selects a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Ok(index) => Some(index), Err(_) => None",
+          "replace": "Ok(index) => Some(index), Err(index) => Some(index)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_drops_a_present_pair": {
+      "defect": "A live cut has no bucket result.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "(Some(row), Some(verdict)) => Some((row, verdict)),",
+          "replace": "(Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_hides_recorded_refusal": {
+      "defect": "A stored refusal is mistaken for a missing image.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some((_, Err(reason))) => Image::Refused(reason),",
+          "replace": "Some((_, Err(_))) => Image::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_discloses_refused_cuts": {
+      "defect": "A refused cut can disclose a census time.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "matches!(end, Ok(_))",
+          "replace": "matches!(end, Err(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "restorable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_discards_time": {
+      "defect": "Even a certified cut with a time is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some(at) => Some((cut, at)), None => None",
+          "replace": "Some(_) => None, None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "with_census",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_reuses_manifest_position": {
+      "defect": "The manifest occupies its predecessor position.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "before.checked_add(1)",
+          "replace": "Some(before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "manifest_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_wraps_the_last_position": {
+      "defect": "A suffix can follow a terminal counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "find": "Some(next) => position != next,\n        None => true,",
+          "replace": "Some(next) => position != next,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+          "function": "suffix_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w25_c16_continuation_same_code": {
       "defect": "Accepts a different length as an exact match.",
       "mutate": [

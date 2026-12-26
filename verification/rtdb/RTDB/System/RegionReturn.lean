@@ -35,6 +35,24 @@ replacement holds what its image holds, which `RTDB.Recovery` and the tests of t
 
 namespace RTDB.System.RegionReturn
 
+def manifestSlot : Except Nat Nat → Option Nat
+  | .ok index => some index
+  | .error _ => none
+
+theorem a_manifest_slot_requires_an_exact_match (search : Except Nat Nat) (index : Nat) :
+    manifestSlot search = some index ↔ search = .ok index := by
+  cases search <;> simp [manifestSlot]
+
+def suffixGap (before position : Nat) : Prop := position ≠ before + 1
+
+theorem two_contiguous_links_advance_exactly_twice {first middle last : Nat}
+    (left : ¬ suffixGap first middle) (right : ¬ suffixGap middle last) : last = first + 2 := by
+  simp [suffixGap] at left right
+  omega
+
+#print axioms a_manifest_slot_requires_an_exact_match
+#print axioms two_contiguous_links_advance_exactly_twice
+
 /-- The matching live records of a certified bucket must form a singleton. -/
 def uniqueOpening {α : Type} (matchesForBucket : List α) : Prop :=
   matchesForBucket.length = 1
