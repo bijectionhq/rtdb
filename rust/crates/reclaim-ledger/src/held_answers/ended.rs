@@ -9,11 +9,13 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if same_provider && covered { Some(judge) } else { None },
 ))]
+// lean-link: answer_retirement = RTDB.Reclaim.AnswerRetirement.authority
 pub(super) fn authorize_purge<T>(same_provider: bool, covered: bool, judge: T) -> Option<T> {
     if same_provider && covered { Some(judge) } else { None }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: answer_retirement
 pub(super) enum Fate<T> {
     Retire,
     /// Read the answer at this cut and apply the purge's own predicate.
@@ -24,10 +26,38 @@ pub(super) enum Fate<T> {
     Leave,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: answer_retirement = RTDB.Reclaim.AnswerRetirement.action
+pub(super) open spec fn fate_spec<T>(cut: Option<u64>, floor: u64, purge: Option<T>) -> Fate<T> {
+    match purge {
+        None => match cut {
+            None => Fate::Leave,
+            Some(at) => if floor <= at { Fate::Keep } else { Fate::Retire },
+        },
+        Some(test) => match cut {
+            None => Fate::Retire,
+            Some(at) => if floor <= at { Fate::Ask(at, test) } else { Fate::Retire },
+        },
+    }
+}
+
+// lean-link: answer_retirement = RTDB.Reclaim.AnswerRetirement.expiry
+pub open spec fn ended_at_spec(position: u64, floor: u64) -> Option<u64> {
+    if floor <= position { None } else { Some(floor) }
+}
+
+// lean-link: answer_retirement = RTDB.Reclaim.AnswerRetirement.releasable
+pub open spec fn redeem_spec(position: u64, floor: u64, before: u64, after: u64, usable: bool, addressed: bool) -> bool {
+    before == after && floor <= position && addressed && usable
+}
+}
+
 /// A floor pass has no predicate and keeps each retained cut.
 /// A purge must judge every retained cut and remove even a fragment without a cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == fate_spec(cut, floor, purge),
         out is Retire <==> (match cut { Some(at) => at < floor, None => purge is Some }),
         out is Ask <==> purge is Some && (cut matches Some(at) && at >= floor),
         out matches Fate::Ask(at, judge) ==> cut == Some(at) && at >= floor && purge == Some(judge),
@@ -66,6 +96,7 @@ pub(super) fn lease_times(position: u64, floor: u64) -> Option<(i64, i64, i64)> 
 /// The first fence can refuse without reading and the second must check the cut again.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == ended_at_spec(position, floor),
         out is Some <==> position < floor,
         out matches Some(ended) ==> ended == floor,
 ))]
@@ -105,6 +136,7 @@ pub(super) enum Redemption<T> {
     (out == Redemption::Ended(floor)) <==> (position < floor),
     out is Invalid <==> (position >= floor && (before != after || !usable || body is None)),
     out is Return <==> (position >= floor && before == after && usable && body is Some),
+    out is Return <==> redeem_spec(position, floor, before, after, usable, body.is_some()),
     out matches Redemption::Return(bytes) ==> (body matches Some(checked) && checked.bytes() == bytes),
 ))]
 pub(super) fn redeem<T>(position: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<Addressed<T>>) -> Redemption<T> {

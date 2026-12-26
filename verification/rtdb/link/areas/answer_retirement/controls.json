@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_foreign_mount_can_judge",
+    "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "find": "out == if same_provider && covered { Some(judge) }",
+    "replace": "out == if same_provider { Some(judge) }",
+    "theorem": "link_authorize_purge"
+  },
+  {
+    "name": "a_retained_answer_hides_another_cut",
+    "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "find": "Fate::Ask(at, test)",
+    "replace": "Fate::Ask(floor, test)",
+    "theorem": "link_fate_spec"
+  },
+  {
+    "name": "floor_equality_refuses_the_read",
+    "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "find": "if floor <= position { None }",
+    "replace": "if floor < position { None }",
+    "theorem": "link_ended_at_spec"
+  },
+  {
+    "name": "a_refill_crosses_the_purge",
+    "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "find": "before == after && floor <= position && addressed && usable",
+    "replace": "floor <= position && addressed && usable",
+    "theorem": "link_redeem_spec"
+  },
+  {
+    "name": "a_lease_can_return_a_missing_body",
+    "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "find": "before == after && floor <= position && addressed && usable",
+    "replace": "before == after && floor <= position && usable",
+    "theorem": "link_redeem_spec"
+  }
+]
