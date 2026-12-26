@@ -32254,8 +32254,14 @@
         "lease_step_same_tick_retries": {
           "function": "rtdb_keys::keyrings::lease_step::shares_attempt",
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",
-          "find": "    asked <= given_up",
-          "replace": "    asked < given_up"
+          "find": "Some(given_up) => asked <= given_up",
+          "replace": "Some(given_up) => asked < given_up"
+        },
+        "lease_step_missing_attempt_skips_renewal": {
+          "function": "rtdb_keys::keyrings::lease_step::shares_attempt",
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "Some(given_up) => asked <= given_up,\n        None => false,",
+          "replace": "Some(given_up) => asked <= given_up,\n        None => true,"
         },
         "keyrings_step_batch_precheck_ignores_foreign": {
           "function": "rtdb_keys::keyrings::keyrings_step::batch_edit_precheck",

@@ -271,9 +271,8 @@ where
     /// Whether a renewal was given up since the caller came.
     fn tried_since(&self) -> bool {
         let state = self.cache.state.read();
-        state.entries.get(&self.key).and_then(|entry| entry.unanswered).is_some_and(|given_up| {
-            super::lease_step::shares_attempt(self.asked.as_nanos(), given_up.as_nanos())
-        })
+        let last = state.entries.get(&self.key).and_then(|entry| entry.unanswered);
+        super::lease_step::shares_attempt(self.asked.as_nanos(), last.map(|at| at.as_nanos()))
     }
 
     fn leave_unanswered(&self) {

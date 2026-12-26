@@ -48,7 +48,12 @@ pub(super) fn opens_another(now: u128, until: u128, term: u128) -> bool { now < 
 
 /// A failed renewal covers callers already waiting at the gate, including arrivals on the same tick.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !running(given_up as nat, asked as nat)))]
-pub(super) fn shares_attempt(asked: u128, given_up: u128) -> bool {
-    asked <= given_up
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match last { Some(at) => !running(at as nat, asked as nat), None => false },
+))]
+pub(super) fn shares_attempt(asked: u128, last: Option<u128>) -> bool {
+    match last {
+        Some(given_up) => asked <= given_up,
+        None => false,
+    }
 }

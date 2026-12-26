@@ -22,8 +22,8 @@
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",
-          "find": "    asked <= given_up",
-          "replace": "    asked < given_up"
+          "find": "Some(given_up) => asked <= given_up",
+          "replace": "Some(given_up) => asked < given_up"
         }
       ],
       "expect": [
