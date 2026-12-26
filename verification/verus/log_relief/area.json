@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::the_share_boundary_preserves_both_cuts": "verification/verus/log_relief/laws.rs",
     "proof::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::laws::a_pressed_roll_leaves_no_row_only_in_the_log": "verification/verus/log_relief/laws.rs",

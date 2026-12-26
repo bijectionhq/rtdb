@@ -11,6 +11,21 @@ proof fn a_pressed_roll_leaves_no_row_only_in_the_log(load: LoadFacts)
 {
 }
 
+/// At the share threshold, publishing a pending cut still leaves the newer live rows to cut.
+/// Projecting past publication must not let a roll overtake those rows.
+fn the_share_boundary_preserves_both_cuts(load: LoadFacts, segment: u64, quota: u64)
+    requires
+        load.cut, load.live, !load.flushed, load.work, load.noted,
+        segment > 0, segment >= quota / 16,
+{
+    let share = crate::relief_step::has_share(segment, Some(quota));
+    let observed = LoadFacts { share, ..load };
+    let now = crate::relief_step::projected_relief(observed, false);
+    let after = crate::relief_step::projected_relief(observed, true);
+    assert(now == Some(Relief::Publish));
+    assert(after == Some(Relief::Cut));
+}
+
 /// A pending cut is never superseded.
 proof fn a_pending_cut_is_published_first(load: LoadFacts)
     requires load.cut,
