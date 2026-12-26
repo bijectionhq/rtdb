@@ -7542,7 +7542,12 @@ rust/crates/effects/src/guidance.rs	write_record_json	shell	thin guidance wrappe
 rust/crates/effects/src/guidance.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/guidance.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
+rust/crates/effects/src/lib.rs	deadline_tick	shell	the deadline uses the wall and monotonic ports of the same host
+rust/crates/effects/src/lib.rs	elapsed	shell	elapsed samples the suspend counter before the tick and forwards both readings
+rust/crates/effects/src/lib.rs	now	shell	the start samples the tick before the suspend counter
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
+rust/crates/effects/src/manual.rs	at_micros	shell	the fixed clock wraps the supplied microseconds
+rust/crates/effects/src/manual.rs	now	shell	the shared wall clock wraps one sequentially consistent microsecond load
 rust/crates/effects/src/panics.rs	withhold_panic_values	shell	installs the stderr hook and asks constant_panic_text which payload text may be printed
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
