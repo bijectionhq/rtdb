@@ -81549,8 +81549,8 @@
         "missing_score_beats_the_prefix": {
           "function": "rtdb_text::score::counts::keeps_order",
           "file": "rust/crates/text/src/score/counts.rs",
-          "find": "tied || matches!(separated, Some(true))",
-          "replace": "tied || !matches!(separated, Some(false))"
+          "find": "None => tied,",
+          "replace": "None => true,"
         },
         "the_last_document_has_no_average": {
           "function": "rtdb_text::score::counts::TextStatistics::empty",

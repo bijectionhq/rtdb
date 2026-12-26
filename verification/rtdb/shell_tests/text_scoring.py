@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class TextScoringShellTests(ShellCase):
+    def test_rank_witnesses_compare_every_distinct_input_strictly(self):
+        size = "the actual candidate count caps the prefix before any box is selected"
+        order = "all outsiders face the last retained lower bound and every earlier winner supplies the next upper bound"
+        for law, original, mutant in (
+            (size, "retained(prefix, candidates.len())", "retained(prefix, prefix)"),
+            (size, "bounds.proves_order(candidates, prefix)", "bounds.proves_order(candidates, 0)"),
+            (order, "for outsider in outsiders {", "for outsider in outsiders.iter().take(1) {"),
+            (order, "lower > outside", "lower >= outside"),
+            (order, "low > upper, high", "low >= upper, high"),
+            (order, "Climb::Unproved => return false,", "Climb::Unproved => continue,"),
+            (order, "upper = high;", "upper = lower;"),
+            (order, "next = candidate;", "next = last;"),
+        ):
+            self.check_rejected_replacements("text-scoring", law, original, (mutant,))
+
     def test_scoring_uses_the_bound_term_and_its_own_weight(self):
         for law, original, mutant in (
             ("posting weights use the paired scoring flags and the same corpus average",

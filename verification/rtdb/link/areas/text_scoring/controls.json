@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_short_prefix_retains_all_candidates",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "    if prefix < candidates { prefix } else { candidates }",
+    "replace": "    if prefix < candidates { candidates } else { candidates }",
+    "theorem": "link_retained"
+  },
+  {
+    "name": "a_missing_interval_has_a_strict_gap",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "None => tied,",
+    "replace": "None => true,",
+    "theorem": "link_keeps_order"
+  },
+  {
+    "name": "a_strictly_separated_outsider_requires_a_tie",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "Some(above) => tied || above,",
+    "replace": "Some(above) => tied && above,",
+    "theorem": "link_keeps_order"
+  },
+  {
     "name": "excluded_terms_receive_the_absent_weight",
     "file": "rust/crates/text/src/score/score_step.rs",
     "find": "if scores { bits } else { 0 }",

@@ -4023,7 +4023,7 @@ rust/crates/text/src/query/expr.rs	rust/crates/text	kernel	2	1	0	0	0	0	0	0	0	1	1
 rust/crates/text/src/query/query_step.rs	rust/crates/text	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w18_c10_steps
 rust/crates/text/src/query/syntax.rs	rust/crates/text	kernel+test	46	0	0	0	0	0	0	36	7	3	0	0	-
 rust/crates/text/src/query/syntax/syntax_step.rs	rust/crates/text	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w16_c02_steps
-rust/crates/text/src/score/counts.rs	rust/crates/text	kernel	29	26	2	0	0	0	0	0	0	1	28	0	ranked_answer;text_counts;w21_c03_steps;w22_c14_steps;w23_c06_steps;w24_c06_steps;w24_c15_steps
+rust/crates/text/src/score/counts.rs	rust/crates/text	kernel	29	24	4	0	0	0	0	0	0	1	28	0	ranked_answer;text_counts;w21_c03_steps;w22_c14_steps;w23_c06_steps;w24_c06_steps;w24_c15_steps
 rust/crates/text/src/score/epoch.rs	rust/crates/text	kernel	1	0	0	1	0	0	0	0	0	0	0	0	-
 rust/crates/text/src/score/mod.rs	rust/crates/text	kernel+test	15	0	0	1	0	4	0	4	6	0	0	0	-
 rust/crates/text/src/score/score_step.rs	rust/crates/text	kernel	8	5	3	0	0	0	0	0	0	0	8	0	w24_c14_steps

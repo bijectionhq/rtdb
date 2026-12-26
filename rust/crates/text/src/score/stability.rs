@@ -255,6 +255,9 @@ mod tests {
         assert!(bounds.proves_order(&[last.clone(), last.clone()], 2));
         assert!(!bounds.proves_order(&[outsider.clone(), last.clone()], 2));
         assert!(!bounds.proves_order(&[last, outsider], 1));
+        assert!(keeps_order(true, None));
+        assert!(!keeps_order(false, None));
+        assert!(keeps_order(true, Some(false)));
         assert!(!keeps_order(false, Some(false)));
         assert!(keeps_order(false, Some(true)));
     }

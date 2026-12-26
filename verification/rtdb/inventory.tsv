@@ -6248,7 +6248,7 @@ rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Producti
 rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission, inclusive publication drift bands and stable BM25 length rounding [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w21_c03_steps	verus	keep	r-w1-core	Successive rank witnesses use nested bands, the retained prefix and every term of this query	design	active
 rust/crates/text/src/score/counts.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
-rust/crates/text/src/score/counts.rs	w23_c06_steps	verus	keep	r-w1-core	Rank witnesses take opposite corners for average length and term weights and check adjacent retained scores [spec/search.allium]	design	active
+rust/crates/text/src/score/counts.rs	w23_c06_steps	verus	keep	r-w1-core	Rank witnesses take opposite corners for average length and term weights and require identical inputs or strict separation for adjacent retained scores and outsiders [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w24_c06_steps	verus	keep	r-w1-core	BM25 mean and IDF inputs, valid rank centers and opposite score bounds [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w24_c15_steps	verus	keep	r-w1-core	BM25 length rounding, term position and signed zero weight exclusion [spec/search.allium]	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
@@ -11828,7 +11828,7 @@ verification/rtdb/shells/terminal-successor.json	-	shell	keep	eg-multi-route	a h
 verification/rtdb/shells/terraform-outputs.json	-	shell	keep	r-w0-infra	Terraform output boundaries match their consumers [RTDB Terraform modules]	design	active
 verification/rtdb/shells/text-labels.json	-	shell	keep	r-shard-xact	a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1) [rtdb-tx]	design	active
 verification/rtdb/shells/text-partials.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/text-scoring.json	-	shell	keep	r-w4-query	Scoring uses each term's selected weight and frequency in the supplied corpus [rtdb-text]	design	active
+verification/rtdb/shells/text-scoring.json	-	shell	keep	r-w4-query	Scoring uses each term's selected weight and frequency in the supplied corpus and checks the retained prefix against every outsider [rtdb-text]	design	active
 verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	a routed share stages correction authoring at its own predecessor [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-typed, rtdb-text, rtdb-query, rtdb-writer]	design	active
 verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	a threshold root needs k distinct signers [rtdb-adapter-server, rtdb-trust, rtdb-grpc]	design	active
 verification/rtdb/shells/ticket-lapse.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
