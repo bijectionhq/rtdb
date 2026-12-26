@@ -11,6 +11,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_step::usable_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::opens_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::laws::the_opening_is_the_first_boundary": "verification/verus/history_page/laws.rs",
     "proof::page_step::begin": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::follows": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::ends": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -22,6 +25,40 @@
     "proof::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs"
   },
   "controls": {
+    "history_accepts_foreign_genesis": {
+      "defect": "A well-formed genesis for another database passes the anchor check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_database && well_formed\n}",
+          "replace": "    well_formed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "usable_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_opens_late": {
+      "defect": "A matching segment and chain hide a gap before the first frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    base == first && opens(same_segment, starts_chain)",
+          "replace": "    base >= first && opens(same_segment, starts_chain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "opens_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_marker_that_no_restore_wrote_is_taken": {
       "defect": "A page begins at a marker later than the last restore, as if that restore had been read.",
       "mutate": [

@@ -96,6 +96,22 @@ pub(super) fn opens(same_segment: bool, starts_chain: bool) -> bool {
     same_segment && starts_chain
 }
 
+/// A held seal and a new segment both need a sound genesis for this database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_database && well_formed,
+))]
+pub(super) fn usable_genesis(same_database: bool, well_formed: bool) -> bool {
+    same_database && well_formed
+}
+
+/// A genesis must open at the first requested frame, under the named segment and chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> base == first && same_segment && starts_chain,
+))]
+pub(super) fn opens_at(base: u64, first: u64, same_segment: bool, starts_chain: bool) -> bool {
+    base == first && opens(same_segment, starts_chain)
+}
+
 /// A new segment may take over only within the same database and feed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> same_database && well_formed && same_feed,

@@ -10152,6 +10152,8 @@
         "rtdb_cell_records::records::witness_step::resume_covers": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::records::witness_step::suspension_holds": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::registers_step::registers_next": "rust/crates/cell-records/src/registers_step.rs",
+        "rtdb_cell_records::seal_history::page_step::opens_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::usable_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -10199,6 +10201,18 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "history_opens_late": {
+          "function": "rtdb_cell_records::seal_history::page_step::opens_at",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    base == first && opens(same_segment, starts_chain)",
+          "replace": "    base >= first && opens(same_segment, starts_chain)"
+        },
+        "history_accepts_foreign_genesis": {
+          "function": "rtdb_cell_records::seal_history::page_step::usable_genesis",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "    same_database && well_formed\n}",
+          "replace": "    well_formed\n}"
+        },
         "a_birth_under_way_is_gone": {
           "function": "rtdb_cell_records::gone_answer::gone_answer",
           "file": "rust/crates/cell-records/src/gone_answer.rs",

@@ -201,8 +201,10 @@ impl SealHistory {
         archive: &Archive<'_>, log: &DatabaseLog, segment: SegmentId, chain: Digest32, position: Lsn,
     ) -> Result<SegmentGenesis, HistoryError> {
         let first = position.next().ok_or(HistoryError::Discontinuous)?;
-        let matches = |genesis: &SegmentGenesis| genesis.db.same_database(&log.db) && genesis.well_formed()
-            && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
+        let matches = |genesis: &SegmentGenesis| {
+            page_step::usable_genesis(genesis.db.same_database(&log.db), genesis.well_formed())
+                && page_step::opens_at(genesis.base.0, first.0, genesis.id() == segment, chain_base(segment) == chain)
+        };
         let archived = || async {
             Ok::<_, Anomaly>(archive.seals_after(position, first, 1).await?.pop().map(|entry| entry.into_parts().0.genesis))
         };
@@ -219,7 +221,7 @@ impl SealHistory {
 
     async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError> {
         let at = batch(after)?.last;
-        if !after.genesis.db.same_database(&log.db) || !after.genesis.well_formed() {
+        if !page_step::usable_genesis(after.genesis.db.same_database(&log.db), after.genesis.well_formed()) {
             return Err(HistoryError::Discontinuous);
         }
         let held = match archive.cut(at).await? {

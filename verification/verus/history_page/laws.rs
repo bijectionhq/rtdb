@@ -6,6 +6,15 @@ use crate::page_step::*;
 
 verus! {
 
+/// Checking the first frame of a nonempty genesis page and opening the page select the same position.
+fn the_opening_is_the_first_boundary(at: u64, through: u64, base: u64, same_segment: bool, starts_chain: bool)
+    requires 0 < at < through,
+{
+    let accepted = opens_at(base, at + 1, same_segment, starts_chain);
+    let asked = ends(true, at, through);
+    assert(accepted ==> asked.first == Some(base) && same_segment && starts_chain);
+}
+
 /// HISTORY-PAGE-1: two batches that are taken one after the other leave nothing out between them and move the reader on.
 fn nothing_is_left_out(at: u64, first: (u64, u64), second: (u64, u64)) {
     if let Some(middle) = follows(at, true, first.0, first.1) {
