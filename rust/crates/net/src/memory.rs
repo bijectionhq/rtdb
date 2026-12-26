@@ -15,8 +15,6 @@ use tokio::{io::DuplexStream, sync::mpsc};
 
 use crate::{BoundListener, NetAddress, NetStream, Network};
 
-const DUPLEX_CAPACITY_BYTES: usize = 64 * 1024;
-
 struct Incoming {
     stream: DuplexStream,
     peer: NetAddress,
@@ -114,7 +112,7 @@ impl Network for MemoryNetwork {
     }
 
     async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
-        if within.is_zero() || rtdb_effects::buggify!("net::memory_dial_timeout") {
+        if !crate::net_step::may_dial(within.as_nanos()) || rtdb_effects::buggify!("net::memory_dial_timeout") {
             return Err(Anomaly::from_code(crate::errors::DIAL_FAILED, format!("Dial to {addr} timed out")));
         }
         let name = match addr {
@@ -124,7 +122,7 @@ impl Network for MemoryNetwork {
         let tx = self.board.listeners.lock().get(&name).cloned().ok_or_else(|| {
             Anomaly::from_code(crate::errors::CONNECTION_REFUSED, format!("No memory listener bound at {addr}"))
         })?;
-        let capacity = if rtdb_effects::buggify!("net::tight_duplex_window") { 256 } else { DUPLEX_CAPACITY_BYTES };
+        let capacity = crate::net_step::duplex_window(rtdb_effects::buggify!("net::tight_duplex_window"));
         let (client_stream, server_stream) = tokio::io::duplex(capacity);
         let client_id = self.board.next_client.fetch_add(1, Ordering::Relaxed);
         let peer = NetAddress::Memory(format!("client-{client_id}"));
@@ -142,7 +140,7 @@ impl Network for MemoryNetwork {
     }
 
     async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
-        if !within.is_zero() {
+        if crate::net_step::may_dial(within.as_nanos()) {
             let name = format!("{host}:{port}");
             let listeners = self.board.listeners.lock();
             if listeners.contains_key(&name) {

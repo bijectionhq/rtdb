@@ -141,3 +141,13 @@ pub(crate) fn pem_width(remaining: usize) -> usize {
 pub(crate) fn has_leaf(certificates: usize) -> bool {
     certificates != 0
 }
+
+/// The constrained duplex window still holds a full 256-byte transfer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        tight ==> out == 256,
+        !tight ==> out == 65536,
+))]
+pub(crate) fn duplex_window(tight: bool) -> usize {
+    if tight { 256 } else { 64 * 1024 }
+}

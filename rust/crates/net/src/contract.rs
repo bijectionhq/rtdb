@@ -127,6 +127,24 @@ mod tests {
     }
 
     #[test]
+    fn memory_budget_expiry_precedes_lookup_and_delivery() {
+        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let mem = MemoryNetwork::new(Arc::clone(effects.monotonic()));
+            let addr = NetAddress::memory("local:1");
+            let mut listener = mem.bind(addr.clone()).await.unwrap();
+            assert!(mem.resolve("local", 1, Duration::ZERO).await.is_err());
+            assert!(mem.dial(&addr, Duration::ZERO).await.is_err());
+            let tick = Duration::from_nanos(1);
+            assert_eq!(mem.resolve("local", 1, tick).await.unwrap(), vec![addr.clone()]);
+            let mut client = mem.dial(&addr, tick).await.unwrap();
+            client.write_all(b"x").await.unwrap();
+            assert_eq!(listener.accept().await.unwrap().read_u8().await.unwrap(), b'x');
+        });
+    }
+
+    #[test]
     fn memory_network_and_undecorated_faulty_pass_contract_suite() {
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let effects = det.effects();

@@ -17660,7 +17660,9 @@ rust/crates/net/src/listen.rs	silent	shell	loads the silent connection metric
 rust/crates/net/src/listen.rs	unread	shell	loads the unread connection metric
 rust/crates/net/src/memory.rs	accept	shell	receives the queued duplex stream and wraps it with its peer address
 rust/crates/net/src/memory.rs	bind	shell	asks ephemeral for address allocation and registers the channel under the switchboard lock, refusing duplicate keys
+rust/crates/net/src/memory.rs	dial	shell	checks may_dial before the timeout fault hook and delivers a duplex_window pair through the registered channel
 rust/crates/net/src/memory.rs	drop	shell	removes the bound name under the switchboard lock
+rust/crates/net/src/memory.rs	resolve	shell	checks may_dial before looking up the formatted name under the switchboard lock
 rust/crates/net/src/tcp.rs	accept	shell	accepts a Tokio stream, requests TCP_NODELAY and wraps the peer address
 rust/crates/net/src/tcp.rs	bind	shell	applies the member family check and dispatches socket binding by address family
 rust/crates/net/src/tcp.rs	bind_ipv6	shell	configures an IPv6-only socket and hands the nonblocking listener to Tokio

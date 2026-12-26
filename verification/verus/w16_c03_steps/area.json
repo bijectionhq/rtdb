@@ -45,6 +45,7 @@
     "proof::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
     "proof::net_step::pem_width": "rust/crates/net/src/net_step.rs",
     "proof::net_step::has_leaf": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::duplex_window": "rust/crates/net/src/net_step.rs",
     "proof::net_step::may_dial": "rust/crates/net/src/net_step.rs",
     "proof::ast_step::slot": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::needed": "rust/crates/xtql/src/ast_step.rs",
@@ -515,6 +516,23 @@
         {
           "file": "rust/crates/net/src/net_step.rs",
           "function": "has_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_net_duplex_window": {
+      "defect": "The default duplex window holds only one KiB.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if tight { 256 } else { 64 * 1024 }",
+          "replace": "if tight { 256 } else { 1024 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "duplex_window",
           "category": "postcondition not satisfied"
         }
       ]
