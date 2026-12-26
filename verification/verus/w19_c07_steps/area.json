@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages.",
   "caller_sources": [
+    "rust/crates/sql/src/expression/sum_step.rs",
     "rust/crates/session/src/settings.rs",
     "rust/crates/cell-due/src/due_runner/ranges.rs",
     "rust/crates/plan/src/access.rs",

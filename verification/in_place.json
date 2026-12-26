@@ -82939,6 +82939,8 @@
         "rtdb_sql::expression::lowering_step::percentile_order": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
+        "rtdb_sql::expression::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
@@ -83563,6 +83565,18 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "    reachable && !selected\n",
           "replace": "    !selected\n"
+        },
+        "sql_sum_resets_after_promotion": {
+          "function": "rtdb_sql::expression::sum_step::include_scalar",
+          "file": "rust/crates/sql/src/expression/sum_step.rs",
+          "find": "Some(prior) => sum_widens(prior, next),",
+          "replace": "Some(prior) => next,"
+        },
+        "sql_sum_coerces_uniform_decimal": {
+          "function": "rtdb_sql::expression::sum_step::cast_shape",
+          "file": "rust/crates/sql/src/expression/sum_step.rs",
+          "find": "mixes_exact(inputs, decimal)",
+          "replace": "mixes_exact(SumInputs::Mixed, decimal)"
         },
         "sql_sum_loses_mixed_leg": {
           "function": "rtdb_sql::expression::expression_step::sum_widens",

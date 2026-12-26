@@ -1,6 +1,7 @@
 {
   "summary": "An aggregate over flat cells reads cells of the type of its argument, and an exact integer sum becomes an answer of the declared type once, or is refused where the type does not hold it.",
   "caller_sources": [
+    "rust/crates/sql/src/expression.rs",
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs"
   ],
@@ -8,12 +9,25 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::sum_step::include_scalar": "rust/crates/sql/src/expression/sum_step.rs",
+    "proof::sum_step::cast_shape": "rust/crates/sql/src/expression/sum_step.rs",
+    "proof::laws::mixed_sum_keeps_its_promoted_digits": "verification/verus/aggregate_types/laws.rs",
     "proof::aggregate_types::kind_of": "rust/crates/query-operators/src/aggregate_types.rs",
     "proof::aggregate_types::input_of": "rust/crates/query-operators/src/aggregate_types.rs",
     "proof::aggregate_types::integer_result": "rust/crates/query-operators/src/aggregate_types.rs",
     "proof::laws::an_aggregate_has_one_kind": "verification/verus/aggregate_types/laws.rs"
   },
   "controls": {
+    "an_unsigned_leg_is_admitted_as_signed": {
+      "defect": "Unsigned inputs enter the signed and decimal promotion path.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::I64 => SumInputs::Integers,","replace":"ScalarType::I64 | ScalarType::U64 => SumInputs::Integers,"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"include_scalar","category":"postcondition not satisfied"}]
+    },
+    "a_mixed_sum_forgets_its_scale": {
+      "defect": "The promoted decimal loses fractional digits before aggregation.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"Some((*precision, *scale))","replace":"Some((*precision, 0))"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/sum_step.rs","function":"cast_shape","category":"postcondition not satisfied"}]
+    },
     "a_sum_is_checked_against_the_wider_range": {
       "defect": "SUM over INTEGER with an INTEGER answer wraps 2147483648 to a negative number.",
       "mutate": [

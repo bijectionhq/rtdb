@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for SQL call arguments, wire forms of a loss, read leases, retained batches and member progress.",
   "caller_sources": [
+    "rust/crates/sql/src/expression/sum_step.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs",
     "rust/crates/blob/src/read_lease.rs",

@@ -28078,6 +28078,7 @@ rust/crates/sql/src/expression.rs	compared	shell	thin SQL planner/AST shell dele
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	contains_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars with include_scalar and promote_scalar and constructs the decimal cast selected by cast_shape when admission succeeds.
 rust/crates/sql/src/expression.rs	expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_bound	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

@@ -29,6 +29,8 @@ use call_step::{niladic_function, period_predicate, sql_rule, uri_component};
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lowering_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sum_step;
 use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
 use expression_step::{
     self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
@@ -1044,25 +1046,20 @@ fn exact_sum_input(input: Expr) -> Expr {
             LogicalType::Scalar(scalar) => scalar,
             _ => return input,
         };
-        let next = match scalar {
-            S::Decimal { .. } => SumInputs::Decimals,
-            S::I8 | S::I16 | S::I32 | S::I64 => SumInputs::Integers,
-            _ => return input,
+        let Some(inputs) = sum_step::include_scalar(common.as_ref().map(|(seen, _)| *seen), scalar) else {
+            return input;
         };
-        common = Some(match common {
-            None => (next, scalar.clone()),
-            Some((seen, prior)) => {
+        let promoted = match common {
+            None => scalar.clone(),
+            Some((_, prior)) => {
                 let Some(promoted) = rtdb_lang::promote_scalar(&prior, scalar) else { return input };
-                (step::sum_widens(seen, next), promoted)
+                promoted
             }
-        });
+        };
+        common = Some((inputs, promoted));
     }
     let Some((inputs, promoted)) = common else { return input };
-    let decimal = match promoted {
-        S::Decimal { precision, scale, .. } => Some((precision, scale)),
-        _ => None,
-    };
-    if let Some((precision, scale)) = lowering_step::mixes_exact(inputs, decimal)
+    if let Some((precision, scale)) = sum_step::cast_shape(inputs, &promoted)
         && let Ok(target) = CastTarget::decimal(Some(precision.into()), Some(scale.into()))
     {
         return Expr::cast_target(input, target);

@@ -16,6 +16,13 @@ pub mod time_unit;
 
 pub mod logical { pub use crate::{scalar_type::{IntervalUnit, ScalarType}, time_unit::TimeUnit}; }
 
+#[path = "../../../rust/crates/sql/src/expression/expression_step.rs"]
+mod expression_step;
+#[path = "../../../rust/crates/sql/src/expression/lowering_step.rs"]
+mod lowering_step;
+#[path = "../../../rust/crates/sql/src/expression/sum_step.rs"]
+mod sum_step;
+
 mod laws;
 
 fn main() {}
