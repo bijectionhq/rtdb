@@ -1,5 +1,5 @@
 {
-  "summary": "What a staged write keeps. A write moves to a later position only if the rebind hands on all that it carries beside its tables (loses_nothing, a_rebuilt_write_is_whole) and its events stand in their own order (stands_at, the_order_of_events_stays). Otherwise it is decided afresh. A table that has a placement class keeps it (placing, a_placed_table_never_moves).",
+  "summary": "What a staged write keeps. A write moves to a later position only if the rebind hands on all that it carries beside its tables (loses_nothing, a_rebuilt_write_is_whole) and its events stand in their own order (stands_at, the_order_of_events_stays). Otherwise it is decided afresh. A table that has a placement class keeps it (placing, a_placed_table_never_moves). Each patched column starts at the first aligned word and consecutive binary offsets preserve the length up to the signed limit.",
   "flags": [
     "--edition",
     "2024",
@@ -12,6 +12,10 @@
     "rust/crates/fold-persisted/src/live/transaction.rs"
   ],
   "required_functions": {
+    "proof::slab_step::padding": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+    "proof::slab_step::cell_end": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+    "proof::laws::alignment_skips_no_word": "verification/verus/staged_write/laws.rs",
+    "proof::laws::consecutive_offsets": "verification/verus/staged_write/laws.rs",
     "proof::rebind_step::loses_nothing": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
     "proof::rebind_step::stands_at": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
     "proof::placing_step::placing": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
@@ -21,6 +25,74 @@
     "proof::rebind_step::changes_catalog": "rust/crates/fold-persisted/src/live/state/rebind_step.rs"
   },
   "controls": {
+    "alignment_uses_the_wrong_column_length": {
+      "defect": "The slab uses the padding of an empty column at every length.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "find": "padding(bytes)",
+          "replace": "padding(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "function": "alignment_skips_no_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "aligned_columns_waste_a_word": {
+      "defect": "The slab inserts eight spare bytes before an aligned column.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+          "find": "if over == 0 { 0 } else { 8 - over }",
+          "replace": "8 - over"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+          "function": "padding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_representable_length_declined": {
+      "defect": "A first cell of exactly the largest representable length is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+          "find": "if len > i32::MAX as usize",
+          "replace": "if len >= i32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/slab_step.rs",
+          "function": "cell_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_offset_restarts_the_column": {
+      "defect": "The second cell overwrites the first offset.",
+      "mutate": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "find": "Some(next) => cell_end(next, second)",
+          "replace": "Some(_) => cell_end(start, second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/staged_write/laws.rs",
+          "function": "consecutive_offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rebind_drops_the_erased_series": {
       "defect": "A write moves and the reactions never hear which series lost a sample.",
       "mutate": [

@@ -2,9 +2,36 @@
 
 use crate::placing_step::{Placing, placing};
 use crate::rebind_step::{Beside, NOTHING, loses_nothing, stands_at};
+use crate::slab_step::{cell_end, padding};
 use vstd::prelude::*;
 
 verus! {
+
+/// A column starting at a word boundary uses no padding.
+/// Otherwise it starts at the very next word.
+fn alignment_skips_no_word(bytes: usize) -> (out: usize)
+    ensures
+        (bytes + out) % 8 == 0,
+        bytes + out <= bytes + 7,
+        bytes % 8 == 0 ==> out == 0,
+        bytes % 8 != 0 ==> bytes + out == bytes - bytes % 8 + 8,
+{
+    padding(bytes)
+}
+
+/// Two adjacent cells give exactly their combined length, including empty cells.
+/// Once a prefix overflows the offset, no suffix can restore it.
+fn consecutive_offsets(start: i32, first: usize, second: usize) -> (out: Option<i32>)
+    requires start >= 0,
+    ensures
+        out is None <==> start + first + second > i32::MAX,
+        out matches Some(end) ==> end == start + first + second && start <= end,
+{
+    match cell_end(start, first) {
+        Some(next) => cell_end(next, second),
+        None => None,
+    }
+}
 
 /// A write that is rebuilt from its tables alone carried nothing else: no erase, no table and no index edit goes missing.
 fn a_rebuilt_write_is_whole(carried: Beside) -> (out: bool)

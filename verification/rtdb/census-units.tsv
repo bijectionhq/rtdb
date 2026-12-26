@@ -32,7 +32,7 @@ rust/crates/eval	kernel	526	80	0	11	0	54	0	297	53	31	20.59	80	18.10	0
 rust/crates/ffi	out-of-scope	265	0	0	0	0	0	0	0	265	0	-	0	-	0
 rust/crates/flight-sql	kernel	403	45	0	31	0	46	5	214	43	19	22.29	45	13.20	0
 rust/crates/fold-core	kernel	611	176	24	60	0	1	0	173	153	24	59.91	200	46.08	0
-rust/crates/fold-persisted	kernel	6852	1242	72	577	0	489	7	2776	1449	240	36.63	1308	25.33	0
+rust/crates/fold-persisted	kernel	6852	1244	72	577	0	487	7	2776	1449	240	36.66	1310	25.37	0
 rust/crates/format	kernel	4217	1043	93	261	0	183	8	1624	837	168	43.49	1136	35.37	0
 rust/crates/gcs	out-of-scope	120	0	0	0	0	0	0	0	120	0	-	0	-	0
 rust/crates/geometry	kernel	1762	464	2	35	0	182	0	725	264	90	35.58	466	33.10	0
