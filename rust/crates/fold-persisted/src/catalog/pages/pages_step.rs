@@ -12,9 +12,25 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.sparseFrontier
+pub open spec fn sparse_frontier(frontier: u64, through: u64) -> Option<u64> {
+    if frontier == through { None } else { Some(frontier) }
+}
+
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.readFrontier
+pub open spec fn read_frontier(stored: Option<u64>, through: u64) -> u64 {
+    match stored { Some(version) => version, None => through }
+}
+
+}
+
 /// Records a catalog frontier only when it differs from the log position `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == sparse_frontier(frontier, through),
         out matches Some(v) ==> v == frontier && frontier != through,
         out is None ==> frontier == through,
 ))]
@@ -24,6 +40,11 @@ pub fn distinct_frontier(frontier: u64, through: u64) -> Option<u64> {
     } else {
         None
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == read_frontier(stored, through)))]
+pub fn frontier_at(stored: Option<u64>, through: u64) -> u64 {
+    match stored { Some(value) => value, None => through }
 }
 
 /// Clamps a `Duration::as_micros()` value into `i64` for history-floor folding.

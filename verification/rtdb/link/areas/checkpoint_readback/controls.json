@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_different_version_is_omitted",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "find": "if frontier == through { None } else { Some(frontier) }",
+    "replace": "if frontier != through { None } else { Some(frontier) }",
+    "theorem": "link_sparse_frontier"
+  },
+  {
+    "name": "a_missing_version_opens_at_zero",
+    "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "find": "Some(version) => version, None => through",
+    "replace": "Some(version) => version, None => 0",
+    "theorem": "link_read_frontier"
+  },
+  {
     "name": "accept_short_lookahead",
     "file": "rust/crates/tx/src/replay/checkpoint.rs",
     "find": "None => if last < target { Extent::Gap }",

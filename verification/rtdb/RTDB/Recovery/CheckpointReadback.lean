@@ -42,6 +42,24 @@ def sameImage [DecidableEq D] (observedTop observedFold top fold : D) : Bool :=
 def coveredHead (applied frontier : Nat) (recorded published : Int) : Bool :=
   decide (applied ≤ frontier ∧ recorded = published)
 
+def sparseFrontier (version through : Nat) : Option Nat :=
+  if version = through then none else some version
+
+def readFrontier (stored : Option Nat) (through : Nat) : Nat :=
+  stored.getD through
+
+theorem frontier_readback (version through : Nat) :
+    readFrontier (sparseFrontier version through) through = version := by
+  by_cases same : version = through <;> simp [same, readFrontier, sparseFrontier]
+
+theorem reopening_preserves_coverage (applied version through : Nat) (recorded published : Int) :
+    coveredHead applied (readFrontier (sparseFrontier version through) through) recorded published =
+      coveredHead applied version recorded published := by
+  rw [frontier_readback]
+
+#print axioms frontier_readback
+#print axioms reopening_preserves_coverage
+
 /-- `readback::admits_masking`, decided by `durable_roots::ColdImage` for every owned root on
 the writer's encoding and on recovery's decoding: the checkpoint names a masking position at
 least the root's own and at most its cut, and raises it only on non-committed (sealed)

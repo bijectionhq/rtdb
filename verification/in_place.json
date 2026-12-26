@@ -31194,6 +31194,7 @@
         "rtdb_fold_persisted::catalog::pages::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::frontier_at": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::erase_exceeds_catalog": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::file_is_tainted": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::horizon_check_needed": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -34019,6 +34020,12 @@
           "find": "    erase > at\n}",
           "replace": "    erase >= at\n}",
           "defect": "Rejects source erase at exact rebuilt catalog position."
+        },
+        "an_explicit_frontier_is_lost_on_open": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::frontier_at",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "Some(value) => value, None => through",
+          "replace": "Some(_) => through, None => through"
         },
         "w11_pg_frontier_always_some": {
           "function": "rtdb_fold_persisted::catalog::pages::pages_step::distinct_frontier",

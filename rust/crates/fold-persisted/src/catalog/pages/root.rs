@@ -250,7 +250,7 @@ impl RootImage {
         &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
         let Some(snapshots) = self.head_sections()? else { return Ok(None) };
-        let frontier = self.fold.frontier.unwrap_or(self.at);
+        let frontier = self.fold.frontier(Lsn(self.at.0));
         let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
         if crate::catalog::placed(admitted.schemas()) { return Err(retired_layout()); }
         let mut head = extension.open(&snapshots, inventory, frontier)?;

@@ -15,6 +15,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. A pruning section needs a positional tail even when the version uses the implicit position.
+fn catalog_frontier_round_trip(version: u64, through: u64, pruning: bool) {
+    let stored = pages_step::distinct_frontier(version, through);
+    let (tail, section) = pages_step::catalog_tail(stored.is_none(), !pruning);
+    let field = if tail { stored } else { None };
+    let opened = pages_step::frontier_at(field, through);
+    assert(opened == version);
+    assert(section == pruning);
+    assert(tail == (version != through || pruning));
+    let written_again = pages_step::distinct_frontier(opened, through);
+    assert(written_again == field);
+}
+
 /// Publication in a placed database preserves the owning share even
 /// when no live share remains. Inherited masks use the same signer.
 fn inherited_share(shares: bool, published: bool, placed: bool, labels: bool, owner: Option<u32>) {

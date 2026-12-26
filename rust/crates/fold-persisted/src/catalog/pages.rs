@@ -322,7 +322,9 @@ pub struct FoldImage {
 
 impl FoldImage {
     /// The version the image covers, for a root covering the log position `through`.
-    pub fn frontier(&self, through: Lsn) -> Version { self.frontier.unwrap_or(Version(through.0)) }
+    pub fn frontier(&self, through: Lsn) -> Version {
+        Version(pages_step::frontier_at(self.frontier.map(|version| version.0), through.0))
+    }
 
     /// The image recording that its root covers the version `frontier` at the log position `through`: recorded only
     /// where the two differ, so the image of a database of one stream records nothing.

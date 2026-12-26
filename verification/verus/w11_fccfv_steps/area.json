@@ -63,6 +63,8 @@
     "proof::pages_step::cold_target_matches": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::directory_is_valid": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::distinct_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::frontier_at": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::laws::catalog_frontier_round_trip": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::pages_step::erase_exceeds_catalog": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::file_is_tainted": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::horizon_check_needed": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -127,6 +129,11 @@
     "proof::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
   },
   "controls": {
+    "an_explicit_frontier_is_lost_on_open": {
+      "defect": "The reader replaces the split stream's version by its log position.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"Some(value) => value, None => through","replace":"Some(_) => through, None => through"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","function":"frontier_at","category":"postcondition not satisfied"}]
+    },
     "discard_published_share": {
       "defect": "A published place loses its owner split after the last live share disappears.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "find": "    shares || (published && placed)\n", "replace": "    shares\n"}],

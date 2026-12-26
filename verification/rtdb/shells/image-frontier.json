@@ -38,7 +38,24 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "the frontier defaults to the log position only where the two agree": "pub\\s+fn\\s+frontier\\(\\&self,\\s*through:\\s*Lsn\\)\\s*\\->\\s*Version\\s*\\{\\s*self\\.frontier\\.unwrap_or\\(Version\\(through\\.0\\)\\)\\s*\\}"
+        "the frontier defaults to the log position only where the two agree": "pub\\s+fn\\s+frontier\\(\\&self,\\s*through:\\s*Lsn\\)\\s*\\->\\s*Version\\s*\\{\\s*Version\\(pages_step::frontier_at\\(self\\.frontier\\.map\\(\\|version\\| version\\.0\\), through\\.0\\)\\)\\s*\\}",
+        "the image records a frontier only relative to the same log position": "Self \\{ frontier: pages_step::distinct_frontier\\(frontier\\.0, through\\.0\\)\\.map\\(Version\\), \\.\\.self\\.clone\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "the head opens at the frontier read from the top page": "let frontier = self\\.fold\\.frontier\\(Lsn\\(self\\.at\\.0\\)\\);[\\s\\S]*?extension\\.open\\(&snapshots, inventory, frontier\\)\\?;[\\s\\S]*?let frontier = top\\.tail\\.frontier\\.map\\(Version\\);[\\s\\S]*?fold: FoldImage \\{ frontier, \\.\\.top\\.fold \\}[\\s\\S]*?tail: TopTail::with_frontier\\(self\\.root\\.fold\\.frontier\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+      ],
+      "require": {
+        "the top page writes the tail before pruning and reads its frontier first": "let \\(tail, frontiers\\) = pages_step::catalog_tail\\(page\\.tail\\.is_empty\\(\\), page\\.pruning_frontiers\\.is_empty\\(\\)\\);\\s*if tail \\{\\s*bincode::serialize_into\\(&mut bytes, &page\\.tail\\)\\.map_err\\(fault\\)\\?;\\s*\\}\\s*if frontiers \\{\\s*bincode::serialize_into\\(&mut bytes, &page\\.pruning_frontiers\\)\\.map_err\\(fault\\)\\?;[\\s\\S]*?if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*page\\.tail\\.frontier = read\\(&mut rest\\)\\?;"
       }
     }
   ]

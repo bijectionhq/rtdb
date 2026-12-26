@@ -13,6 +13,17 @@ namespace RTDB.Link.checkpoint_readback
 
 open RTDB.Recovery
 
+theorem link_sparse_frontier (version through : Nat) :
+    sparse_frontier version through = CheckpointReadback.sparseFrontier version through := by
+  by_cases same : version = through <;> simp [sparse_frontier, CheckpointReadback.sparseFrontier, same]
+
+theorem link_read_frontier (stored : Option Nat) (through : Nat) :
+    read_frontier stored through = CheckpointReadback.readFrontier stored through := by
+  cases stored <;> rfl
+
+#print axioms link_sparse_frontier
+#print axioms link_read_frontier
+
 theorem link_extent (predecessor target count : Nat) (extension : Option Nat)
     (bounded : target < 2 ^ 64) :
     extent predecessor target count extension = Tail.extent predecessor target count extension := by

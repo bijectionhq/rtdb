@@ -1737,6 +1737,14 @@ class HistoryShellTests(ShellCase):
     def test_image_completeness_compares_versions_against_the_root_frontier(self):
         shell = "image-frontier"
         for law, original, replacement in (
+            ("the frontier defaults to the log position only where the two agree",
+             "pages_step::frontier_at(self.frontier.map(|version| version.0), through.0)", "through.0"),
+            ("the image records a frontier only relative to the same log position",
+             "pages_step::distinct_frontier(frontier.0, through.0)", "pages_step::distinct_frontier(through.0, through.0)"),
+            ("the head opens at the frontier read from the top page",
+             "let frontier = top.tail.frontier.map(Version);", "let frontier = None;"),
+            ("the top page writes the tail before pruning and reads its frontier first",
+             "page.tail.frontier = read(&mut rest)?;", "page.tail.frontier = None;"),
             ("image_complete compares versions against the root's frontier",
              "slot.scalars.flushed <= frontier)", "slot.scalars.flushed < frontier)"),
             ("parking judges the image against the newest root's frontier",

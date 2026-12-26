@@ -1322,6 +1322,28 @@ async fn a_home_catalog_writes_a_top_page_that_ends_after_its_positional_fields(
 }
 
 #[test]
+fn a_catalog_tail_round_trips_the_frontier_independently_of_pruning() {
+    for (through, version) in [(0, 0), (0, u64::MAX), (u64::MAX, 0), (u64::MAX, u64::MAX)] {
+        for pruning in [Vec::new(), vec![(7, Timestamp(-1))]] {
+            let fold = FoldImage::default().with_frontier(Version(version), Lsn(through));
+            let page = TopPage {
+                format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32],
+                at: through, next_page: 0, tail: TopTail::with_frontier(fold.frontier), fold,
+                head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
+                sketches: Vec::new(), tables: Vec::new(), pruning_frontiers: pruning, extension_refs: None,
+            };
+            let bytes = encode_top(&page).unwrap();
+            assert_eq!(bytes == encode(&page).unwrap(), through == version && page.pruning_frontiers.is_empty());
+            let read = decode_top(&bytes).unwrap();
+            assert_eq!(read.pruning_frontiers, page.pruning_frontiers);
+            assert_eq!(read.tail.frontier, (version != through).then_some(version));
+            let installed = FoldImage { frontier: read.tail.frontier.map(Version), ..read.fold };
+            assert_eq!(installed.frontier(Lsn(read.at)), Version(version));
+        }
+    }
+}
+
+#[test]
 fn the_first_publication_spends_one_name_per_stored_child() -> Result<()> {
     let store = rtdb_unit_store::memory::writer();
     let mut empty = BoundedCatalog::empty(
