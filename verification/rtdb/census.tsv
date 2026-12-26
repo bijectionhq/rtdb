@@ -5083,9 +5083,9 @@ rust/crates/value/src/order/settled.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	
 rust/crates/value/src/order/zeros.rs	rust/crates/value	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
 rust/crates/value/src/order_time.rs	rust/crates/value	kernel	3	0	0	3	0	0	0	0	0	0	0	0	-
 rust/crates/value/src/ordered.rs	rust/crates/value	kernel+test	56	0	0	9	0	0	0	44	3	0	0	0	-
-rust/crates/value/src/ordered_hex.rs	rust/crates/value	kernel+test	11	0	0	3	0	4	0	0	4	0	0	0	-
-rust/crates/value/src/ordered_hex/fixed.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ordered_number;page_reach;root_name;w22_c14_steps;witness_record
-rust/crates/value/src/ordered_hex/shortest.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	ordered_number
+rust/crates/value/src/ordered_hex.rs	rust/crates/value	kernel+test	12	0	0	3	0	1	0	3	5	0	0	0	-
+rust/crates/value/src/ordered_hex/fixed.rs	rust/crates/value	kernel	9	9	0	0	0	0	0	0	0	0	9	0	ordered_number;page_reach;root_name;w22_c14_steps;witness_record
+rust/crates/value/src/ordered_hex/shortest.rs	rust/crates/value	kernel	6	6	0	0	0	0	0	0	0	0	6	0	ordered_number
 rust/crates/value/src/ordered_step.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w11_fccfv_steps
 rust/crates/value/src/outcome.rs	rust/crates/value	kernel+test	22	6	6	0	0	0	0	0	2	8	12	0	analytical_admission;anomaly_kind;burst_step;error_codes;ingress_route;outcome;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;repeat_ask;retained_watch_ack;row_failure;seat_recovery;section_failure;segment_boundary;transaction_basis;w19_c06_steps
 rust/crates/value/src/page.rs	rust/crates/value	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	paging;whole_walk

@@ -41,18 +41,7 @@ pub fn parse_simple_uuid(text: &str) -> Option<uuid::Uuid> {
 }
 
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
-    let Some((length, digits)) = value.split_at_checked(1).filter(|_| value.bytes().all(|byte| byte.is_ascii_hexdigit())) else {
-        return Err(invalid_storage_key(value));
-    };
-    let expected = usize::from_str_radix(length, 16).map_err(|_| invalid_storage_key(value))? + 1;
-    if digits.len() != expected {
-        return Err(invalid_storage_key(value));
-    }
-    let number = u64::from_str_radix(digits, 16).map_err(|_| invalid_storage_key(value))?;
-    if lex_hex(number) != value.to_ascii_lowercase() {
-        return Err(invalid_storage_key(value));
-    }
-    Ok(number)
+    shortest::read_either_case(value.as_bytes()).ok_or_else(|| invalid_storage_key(value))
 }
 
 pub fn invalid_storage_key(value: &str) -> Anomaly {
@@ -68,6 +57,17 @@ mod tests {
         for value in (0..64).flat_map(|bit| [(1u64 << bit) - 1, 1 << bit]).chain([u64::MAX]) {
             let digits = format!("{value:x}");
             assert_eq!(lex_hex(value), format!("{:x}{digits}", digits.len() - 1));
+            let written = lex_hex(value);
+            assert_eq!(parse_lex_hex(&written).unwrap(), value);
+            assert_eq!(parse_lex_hex(&written.to_ascii_uppercase()).unwrap(), value);
+        }
+    }
+
+    #[test]
+    fn the_component_needs_exactly_the_advertised_significant_digits() {
+        assert_eq!(parse_lex_hex("1aF").unwrap(), 175);
+        for bad in ["", "0", "00f", "1f", "100", "10f", "1+f", "0g", "0é", "é0", "f0000000000000000", "f10000000000000000"] {
+            assert!(parse_lex_hex(bad).is_err(), "{bad}");
         }
     }
 

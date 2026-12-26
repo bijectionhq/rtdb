@@ -34777,6 +34777,9 @@ rust/crates/value/src/ordered.rs	stable_hash	shell	thin ordered-collection wrapp
 rust/crates/value/src/ordered.rs	table_bytes_bound	shell	thin ordered-collection wrapper over IndexMap/IndexSet delegating pure allocation bounds, slot/capacity guards, and sort/compare short-circuits to ordered_step
 rust/crates/value/src/ordered.rs	take	shell	thin ordered-collection wrapper over IndexMap/IndexSet delegating pure allocation bounds, slot/capacity guards, and sort/compare short-circuits to ordered_step
 rust/crates/value/src/ordered.rs	with_capacity	shell	thin ordered-collection wrapper over IndexMap/IndexSet delegating pure allocation bounds, slot/capacity guards, and sort/compare short-circuits to ordered_step
+rust/crates/value/src/ordered_hex.rs	fmt	shell	writes the exact sixteen bytes returned by fixed::encode through the UTF-8 formatter
+rust/crates/value/src/ordered_hex.rs	invalid_storage_key	shell	attaches the invalid key text to the fixed INVALID_KEY refusal
+rust/crates/value/src/ordered_hex.rs	parse_lex_hex	shell	shortest::read_either_case decides on every input byte and its absence maps to invalid_storage_key
 rust/crates/value/src/retry_identity.rs	bounded	shell	hands the horizon and the nonce to BoundedIdentity::new
 rust/crates/value/src/retry_identity.rs	cmp	shell	compares the canonical bytes
 rust/crates/value/src/retry_identity.rs	decode_ledger_bytes	shell	hands the bytes to decode of the ledger

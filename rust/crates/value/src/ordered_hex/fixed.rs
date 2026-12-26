@@ -40,7 +40,7 @@ verus! {
         }
     }
 
-    proof fn unique(a: u64, b: u64, size: int)
+    pub(super) proof fn unique(a: u64, b: u64, size: int)
         requires size >= 0, a < extent(size), b < extent(size), digits(a, size) == digits(b, size),
         ensures a == b,
         decreases size,
@@ -133,7 +133,7 @@ verus! {
     requires digit < 16,
     ensures out == ascii(digit as int), valid(out),
 ))]
-fn write_digit(digit: u8) -> u8 {
+pub(super) fn write_digit(digit: u8) -> u8 {
     if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }
 }
 
@@ -259,17 +259,28 @@ pub fn encode(value: u64) -> [u8; 16] {
 ))]
 pub fn decode(text: &[u8]) -> Option<u64> {
     if text.len() != 16 { return None; }
+    decode_digits(text)
+}
+
+/// Read up to sixteen digits. The caller checks the width of its particular component.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires text.len() <= 16,
+    ensures
+        out.is_some() == (forall|i: int| 0 <= i < text.len() ==> valid(#[trigger] text@[i])),
+        out matches Some(value) ==> value < extent(text.len() as int) && text@ == digits(value, text.len() as int),
+))]
+pub(super) fn decode_digits(text: &[u8]) -> Option<u64> {
     let mut value = 0u64;
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            text.len() == 16, i <= 16,
+            i <= text.len() <= 16,
             value < extent(i as int),
             text@.take(i as int) == digits(value, i as int),
             forall|j: int| 0 <= j < i ==> valid(#[trigger] text@[j]),
-        decreases 16 - i,
+        decreases text.len() - i,
     ))]
-    while i < 16 {
+    while i < text.len() {
         let byte = text[i];
         let Some(digit) = digit_of(byte) else {
             #[cfg(verus_keep_ghost)]
@@ -286,6 +297,8 @@ pub fn decode(text: &[u8]) -> Option<u64> {
         value = value * 16 + digit as u64;
         i += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(text@ =~= text@.take(i as int)); }
     Some(value)
 }
 

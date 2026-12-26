@@ -90,6 +90,7 @@
     "proof::fixed::same": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::names::component": "verification/verus/page_reach/names.rs",
@@ -2404,7 +2405,7 @@
       "expect": [
         {
           "file": "rust/crates/value/src/ordered_hex/fixed.rs",
-          "function": "decode",
+          "function": "decode_digits",
           "category": "postcondition not satisfied"
         }
       ]

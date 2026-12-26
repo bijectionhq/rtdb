@@ -5,9 +5,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-use super::fixed::push_digit;
+use super::fixed::{decode_digits, push_digit, write_digit};
 #[cfg(verus_keep_ghost)]
-use super::fixed::{ascii, digits, extent, spelling};
+use super::fixed::{ascii, digits, extent, spelling, unique, valid};
 #[cfg(verus_keep_ghost)]
 use crate::lex::{before, before_extends, shared, shifted, smaller};
 
@@ -43,6 +43,17 @@ proof fn a_number_is_short(value: u64)
 {
     assert(extent(16) == 18446744073709551616int) by (compute_only);
     sizes(value, 16);
+}
+
+proof fn text_size(value: u64)
+    ensures 2 <= text(value).len() <= 17, text(value).len() == size(value) + 1,
+{
+    a_number_is_short(value);
+    spelling(value, size(value));
+}
+
+pub open spec fn folded(bytes: Seq<u8>) -> Seq<u8> {
+    Seq::new(bytes.len(), |i: int| if 65 <= bytes[i] <= 70 { (bytes[i] + 32) as u8 } else { bytes[i] })
 }
 
 proof fn a_longer_number_is_greater(a: u64, b: u64)
@@ -169,4 +180,73 @@ pub fn lex_hex(value: u64) -> String {
     }
     append(&mut out, value);
     out
+}
+
+/// The unique number written by `lex_hex`, with exactly its length digit and no padding.
+#[allow(clippy::indexing_slicing, reason = "The size check leaves a header and one to sixteen digits.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(value) ==> input@ == text(value),
+        forall|v: u64| input@ == #[trigger] text(v) ==> out == Some(v),
+))]
+pub(crate) fn read(input: &[u8]) -> Option<u64> {
+    if input.len() < 2 || input.len() > 17 {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert forall|v: u64| input@ != #[trigger] text(v) by { text_size(v); } }
+        return None;
+    }
+    let tail = &input[1..];
+    let parsed = decode_digits(tail);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|v: u64| input@ == #[trigger] text(v) implies
+            parsed == Some(v) && input@.len() == size(v) + 1 && input@[0] == ascii(size(v) - 1) by {
+            a_number_is_short(v);
+            spelling(v, size(v));
+            assert(tail@ =~= digits(v, size(v)));
+            assert forall|i: int| 0 <= i < tail@.len() implies valid(#[trigger] tail@[i]) by {
+                assert(valid(digits(v, size(v))[i]));
+            }
+            assert(parsed is Some);
+            unique(parsed->Some_0, v, size(v));
+        }
+    }
+    let Some(value) = parsed else { return None; };
+    let width = count(value);
+    if input.len() != width as usize + 1 || input[0] != write_digit(width - 1) { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(input@ =~= seq![input@[0]] + tail@); }
+    Some(value)
+}
+
+/// The standalone component reader also accepts capitals in either the header or the digits.
+#[allow(clippy::indexing_slicing, reason = "The input fits the seventeen-byte scratch array.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(value) ==> folded(input@) == text(value),
+        forall|v: u64| folded(input@) == #[trigger] text(v) ==> out == Some(v),
+))]
+pub(super) fn read_either_case(input: &[u8]) -> Option<u64> {
+    if input.len() > 17 {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert forall|v: u64| folded(input@) != #[trigger] text(v) by { text_size(v); } }
+        return None;
+    }
+    let mut lower = [0u8; 17];
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= input.len() <= 17,
+            forall|j: int| 0 <= j < i ==> #[trigger] lower@[j] == folded(input@)[j],
+        decreases input.len() - i,
+    ))]
+    while i < input.len() {
+        let byte = input[i];
+        lower[i] = if b'A' <= byte && byte <= b'F' { byte + 32 } else { byte };
+        i += 1;
+    }
+    let component = &lower[..i];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(component@ =~= folded(input@)); }
+    read(component)
 }

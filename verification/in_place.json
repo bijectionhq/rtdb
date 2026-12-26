@@ -99802,6 +99802,7 @@
         "rtdb_value::ordered_hex::fixed::ascii_push": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::decode": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+        "rtdb_value::ordered_hex::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::encode": "rust/crates/value/src/ordered_hex/fixed.rs",
         "rtdb_value::ordered_hex::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
@@ -99820,9 +99821,12 @@
         "rtdb_value::ordered_hex::shortest::digits_are_sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::lex_hex": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::read": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::read_either_case": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::sizes": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::sorted": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_hex::shortest::sorted_with_tails": "rust/crates/value/src/ordered_hex/shortest.rs",
+        "rtdb_value::ordered_hex::shortest::text_size": "rust/crates/value/src/ordered_hex/shortest.rs",
         "rtdb_value::ordered_step::append_transfers_entries": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::capacity_nonzero": "rust/crates/value/src/ordered_step.rs",
         "rtdb_value::ordered_step::cmp_requires_ordering": "rust/crates/value/src/ordered_step.rs",
@@ -101209,6 +101213,12 @@
           "find": "if held {\n            return true;",
           "replace": "if held {\n            return false;"
         },
+        "a_short_number_accepts_a_wrong_header": {
+          "function": "rtdb_value::ordered_hex::shortest::read",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "input[0] != write_digit(width - 1)",
+          "replace": "input[0] != write_digit(0)"
+        },
         "a_short_number_counts_one_digit_too_few": {
           "function": "rtdb_value::ordered_hex::shortest::count",
           "file": "rust/crates/value/src/ordered_hex/shortest.rs",
@@ -101226,6 +101236,12 @@
           "file": "rust/crates/value/src/ordered_hex/shortest.rs",
           "find": "push_digit(out, n - 1);",
           "replace": "push_digit(out, 0);"
+        },
+        "a_short_number_ignores_case_folding": {
+          "function": "rtdb_value::ordered_hex::shortest::read_either_case",
+          "file": "rust/crates/value/src/ordered_hex/shortest.rs",
+          "find": "    read(component)",
+          "replace": "    read(input)"
         },
         "a_short_number_is_always_zero": {
           "function": "rtdb_value::ordered_hex::shortest::lex_hex",
