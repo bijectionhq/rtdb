@@ -1,8 +1,33 @@
 // A read moves forward only over decisions that are all kept and in order.
 use crate::kept_run::{after, required_count, suffix_start};
+use crate::window_step::{allow_rebind, window_verdict};
 use vstd::prelude::*;
 
 verus! {
+
+/// Exact composition of the retained-history read, receipt conflict check and visibility update.
+/// A header error matters only when the receipt is the sole read needing an update.
+fn receipt_admission(
+    kept: Option<u64>, adrift: bool, placed: bool, touched: Option<bool>, written: Result<bool, u8>, empty: bool,
+) {
+    let drift = |_h: &u64| -> (b: bool) ensures b == adrift { adrift };
+    let placement = |_h: &u64| -> (b: bool) ensures b == placed { placed };
+    let reads = |_h: &u64| -> (b: Option<bool>) ensures b == touched { touched };
+    let receipt = |_h: &u64| -> (b: Result<bool, u8>) ensures b == written { written };
+    let advance = || -> (b: bool) ensures b == empty { empty };
+    let judgment = window_verdict(kept, drift, placement, reads, receipt);
+    let accepted = allow_rebind(judgment, advance);
+    assert(accepted == if kept is None || adrift || placed || touched is None {
+        Ok::<bool, u8>(false)
+    } else if touched == Some(false) {
+        Ok::<bool, u8>(true)
+    } else {
+        match written {
+            Ok(hit) => Ok::<bool, u8>(!hit && empty),
+            Err(error) => Err::<bool, u8>(error),
+        }
+    });
+}
 
 /// The selected suffix is exactly as long as the requested interval, even at either integer limit.
 fn retained_span(same_generation: bool, from: u64, through: u64, end: usize) {

@@ -19,6 +19,17 @@ pub(crate) enum WindowVerdict {
     Conflict,
 }
 
+/// A write of the receipts table excludes a conflict only with a batch that misses this iid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> batch_hit == Some(false),
+))]
+pub(super) fn receipt_conflict(batch_hit: Option<bool>) -> bool {
+    match batch_hit {
+        None => true,
+        Some(hit) => hit,
+    }
+}
+
 /// The verdict over `kept`, the decisions between the two heads, or nothing if one of them is missing.
 ///
 /// `adrift` says that no decision lies between and the reads are still not of the later head, `placed` that one of them
@@ -38,6 +49,15 @@ pub(crate) enum WindowVerdict {
         out matches Ok(WindowVerdict::Clean) ==> (kept matches Some(history) && call_ensures(touched, (&history,), Some(false))),
         out matches Ok(WindowVerdict::AdvanceReceipt) ==> (kept matches Some(history)
             && call_ensures(touched, (&history,), Some(true)) && call_ensures(rewritten, (&history,), Ok::<bool, E>(false))),
+        out matches Ok(WindowVerdict::Conflict) ==> (kept matches Some(history) ==> (
+            call_ensures(adrift, (&history,), true)
+            || call_ensures(placed, (&history,), true)
+            || call_ensures(touched, (&history,), None::<bool>)
+            || (call_ensures(touched, (&history,), Some(true)) && call_ensures(rewritten, (&history,), Ok::<bool, E>(true)))
+        )),
+        out matches Err(error) ==> (kept matches Some(history)
+            && call_ensures(adrift, (&history,), false) && call_ensures(placed, (&history,), false)
+            && call_ensures(touched, (&history,), Some(true)) && call_ensures(rewritten, (&history,), Err::<bool, E>(error))),
 ))]
 pub(super) fn window_verdict<H, E, A, P, T, R>(
     kept: Option<H>, adrift: A, placed: P, touched: T, rewritten: R,
@@ -59,5 +79,23 @@ where
             Ok(false) => Ok(WindowVerdict::AdvanceReceipt),
             Err(error) => Err(error),
         },
+    }
+}
+
+/// Rebinding after a receipt-only verdict still depends on the advanced lookup being empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires judgment matches Ok(WindowVerdict::AdvanceReceipt) ==> call_requires(advance, ()),
+    ensures
+        judgment matches Err(error) ==> out == Err::<bool, E>(error),
+        judgment matches Ok(WindowVerdict::Conflict) ==> out == Ok::<bool, E>(false),
+        judgment matches Ok(WindowVerdict::Clean) ==> out == Ok::<bool, E>(true),
+        judgment matches Ok(WindowVerdict::AdvanceReceipt) ==> (out matches Ok(accepted) && call_ensures(advance, (), accepted)),
+))]
+pub(super) fn allow_rebind<E, F: FnOnce() -> bool>(judgment: Result<WindowVerdict, E>, advance: F) -> Result<bool, E> {
+    match judgment {
+        Err(error) => Err(error),
+        Ok(WindowVerdict::Conflict) => Ok(false),
+        Ok(WindowVerdict::Clean) => Ok(true),
+        Ok(WindowVerdict::AdvanceReceipt) => Ok(advance()),
     }
 }

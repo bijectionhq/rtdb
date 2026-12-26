@@ -32656,6 +32656,8 @@ rust/crates/writer/src/speculation.rs	update_staged_meta	shell	Speculative head 
 rust/crates/writer/src/speculation.rs	withdraw	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation/candidate.rs	materialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	passes the call on with its own arguments; open callees: settle_erased_staging (writer/src/pipeline/writer/publication.rs or writer/src/speculation.rs)
+rust/crates/writer/src/speculation/conflict_window.rs	admit_conflict_window	shell	connects the judgment to allow_rebind with a lazy lookup on the candidate anchor, key and predecessor
+rust/crates/writer/src/speculation/conflict_window.rs	has_receipt_iid_conflict	shell	scans the receipts table headers for the iid and passes batch evidence to receipt_conflict
 rust/crates/writer/src/speculation/conflict_window.rs	has_retained_range	shell	reports whether retained_range returned an iterator
 rust/crates/writer/src/speculation/conflict_window.rs	retained_interval	shell	unzips the footprints and writes from the same retained_range iterator
 rust/crates/writer/src/speculation/conflict_window.rs	retained_range	shell	locates the deque end and folds its requested suffix through KeptRun, with required_count, suffix_start and finish deciding admission

@@ -1305,7 +1305,7 @@ The table says what is registered. A run record says what passed.
 | [`kept_arm`](../verus/kept_arm/area.json) | 8 | 4 | `rust/crates/tx/src/family/request/kept_arm.rs` |
 | [`kept_ending`](../verus/kept_ending/area.json) | 3 | 2 | `rust/crates/index/src/kept_total/ending.rs` |
 | [`kept_page`](../verus/kept_page/area.json) | 1 | 2 | `rust/crates/fold-persisted/src/catalog/pages/kept_page.rs` |
-| [`kept_run`](../verus/kept_run/area.json) | 10 | 10 | `rust/crates/writer/src/speculation/conflict_window/kept_run.rs`, `rust/crates/writer/src/speculation/conflict_window/window_step.rs` |
+| [`kept_run`](../verus/kept_run/area.json) | 13 | 13 | `rust/crates/writer/src/speculation/conflict_window/kept_run.rs`, `rust/crates/writer/src/speculation/conflict_window/window_step.rs` |
 | [`kept_stock`](../verus/kept_stock/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs` |
 | [`kept_votes`](../verus/kept_votes/area.json) | 4 | 4 | `rust/crates/log/src/held_votes/quorum_step.rs` |
 | [`key_answer`](../verus/key_answer/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/key_answer.rs` |

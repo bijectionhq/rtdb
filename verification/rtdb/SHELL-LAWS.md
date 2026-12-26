@@ -98,7 +98,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed` |
 | [`deadline-copies`](shells/deadline-copies.json) | 71 | 2 | - | `cell-due`, `cell`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
-| [`decision-lookup`](shells/decision-lookup.json) | 12 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
+| [`decision-lookup`](shells/decision-lookup.json) | 14 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-server`, `query`, `resolve`, `session`, `tx`, `typed`, `value` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
 | [`deletion-sites`](shells/deletion-sites.json) | 17 | 5 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |

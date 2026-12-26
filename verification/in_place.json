@@ -74496,6 +74496,8 @@
         "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::then": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
         "rtdb_writer::speculation::conflict_window::kept_run::required_count": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
         "rtdb_writer::speculation::conflict_window::kept_run::suffix_start": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+        "rtdb_writer::speculation::conflict_window::window_step::allow_rebind": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "rtdb_writer::speculation::conflict_window::window_step::receipt_conflict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::conflict_window::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
         "rtdb_writer::speculation::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs",

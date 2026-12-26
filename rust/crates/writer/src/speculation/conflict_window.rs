@@ -206,7 +206,9 @@ impl ConflictWindow {
     ) -> bool {
         history.into_iter().any(|decision| {
             decision.write.tables().get(table).is_some_and(|ledger| {
-                ledger.batch().is_none_or(|batch| batch.headers().iter().any(|event| event.iid == receipt_iid))
+                window_step::receipt_conflict(ledger.batch().map(|batch| {
+                    batch.headers().iter().any(|event| event.iid == receipt_iid)
+                }))
             })
         })
     }
@@ -241,16 +243,14 @@ impl ConflictWindow {
     /// Validates the conflict window for `premise` and advances an untouched receipt in `reads` if required.
     /// Returns `true` iff the candidate may proceed to order rebinding.
     pub(crate) fn admit_conflict_window(&self, premise: &WindowPremise<'_>, reads: &mut ReadSet) -> Result<bool> {
-        match self.judge_window(premise, reads)? {
-            WindowVerdict::Conflict => Ok(false),
-            WindowVerdict::Clean => Ok(true),
-            WindowVerdict::AdvanceReceipt => Ok(reads.advance_untouched_receipt(
+        window_step::allow_rebind(self.judge_window(premise, reads), || {
+            reads.advance_untouched_receipt(
                 premise.anchor,
                 premise.identity.namespace,
                 premise.identity.key.as_bytes(),
                 premise.predecessor,
-            )),
-        }
+            )
+        })
     }
 
     #[cfg(test)]
@@ -549,6 +549,14 @@ mod tests {
 
     #[tokio::test]
     async fn only_receipt_touched_advances_untouched_receipt_and_rejects_receipt_iid_conflict() {
+        assert!(window_step::receipt_conflict(None));
+        assert!(window_step::receipt_conflict(Some(true)));
+        assert!(!window_step::receipt_conflict(Some(false)));
+        assert_eq!(window_step::allow_rebind::<u8, _>(Ok(WindowVerdict::AdvanceReceipt), || false), Ok(false));
+        assert_eq!(window_step::allow_rebind(Err(7u8), || unreachable!()), Err(7));
+        assert_eq!(window_step::allow_rebind::<u8, _>(Ok(WindowVerdict::Conflict), || unreachable!()), Ok(false));
+        assert_eq!(window_step::allow_rebind::<u8, _>(Ok(WindowVerdict::Clean), || unreachable!()), Ok(true));
+
         let memory = MemoryBudget::new(1 << 22);
         let table = docs_table();
         let identity_a = tx_key(None, 11);

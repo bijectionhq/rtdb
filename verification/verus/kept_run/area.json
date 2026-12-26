@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::window_step::allow_rebind": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::window_step::receipt_conflict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::laws::receipt_admission": "verification/verus/kept_run/laws.rs",
     "proof::kept_run::required_count": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::suffix_start": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::KeptRun::finish": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
@@ -19,6 +22,57 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "a_whole_table_write_is_disjoint": {
+      "defect": "The writer treats the lack of a row batch as proof that the receipt iid was untouched.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "receipt_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_header_errors_are_dropped": {
+      "defect": "An unreadable receipt header silently becomes a normal conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "            Err(error) => Err(error),",
+          "replace": "            Err(_) => Ok(WindowVerdict::Conflict),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "window_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_visible_receipt_is_reused": {
+      "defect": "Rebinding proceeds even though the advanced lookup no longer finds an empty slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "Ok(WindowVerdict::AdvanceReceipt) => Ok(advance()),",
+          "replace": "Ok(WindowVerdict::AdvanceReceipt) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "function": "allow_rebind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_past_generation_still_counts": {
       "defect": "A replacement window accepts a snapshot taken in an ended generation.",
       "mutate": [
