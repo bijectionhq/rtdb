@@ -79387,7 +79387,9 @@
         "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::idf_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::inhabited": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::mean": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::valid": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::climb": "rust/crates/text/src/score/counts.rs",
@@ -79395,7 +79397,9 @@
         "rtdb_text::score::counts::floor_length": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::retained": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::term_index": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::within_bands": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
@@ -79451,6 +79455,30 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "    best\n}",
           "replace": "    0\n}"
+        },
+        "a_mean_uses_the_wrong_divisor": {
+          "function": "rtdb_text::score::counts::TextStatistics::mean",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if self.empty() { None } else { Some((self.length, self.documents)) }",
+          "replace": "if self.empty() { None } else { Some((self.length, self.length)) }"
+        },
+        "a_weight_loses_its_actual_frequency": {
+          "function": "rtdb_text::score::counts::TextStatistics::idf_counts",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if self.inhabited() { Some((self.documents, frequency)) }",
+          "replace": "if self.inhabited() { Some((self.documents, 0)) }"
+        },
+        "a_single_occurrence_disappears": {
+          "function": "rtdb_text::score::counts::term_index",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if frequency == 0 { None } else { Some(term) }\n}",
+          "replace": "if frequency <= 1 { None } else { Some(term) }\n}"
+        },
+        "a_negative_zero_is_scored": {
+          "function": "rtdb_text::score::counts::nonzero_weight",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if bits == 0 || bits == 1u64 << 63",
+          "replace": "if bits == 0"
         },
         "a_box_widens_again": {
           "function": "rtdb_text::score::counts::divisors",

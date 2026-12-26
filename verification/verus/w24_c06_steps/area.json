@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::stability_box_step::mean": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::idf_counts": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::centering": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::every_count": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::average_corners": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::lowest_counts": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::highest_counts": "rust/crates/text/src/score/stability_box_step.rs",
-    "proof::stability_box_step::climb": "rust/crates/text/src/score/stability_box_step.rs",
+    "proof::counts::TextStatistics::mean": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::idf_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::can_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::average_corners": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::lowest_idf_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::highest_idf_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::climb": "rust/crates/text/src/score/counts.rs",
     "proof::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
     "proof::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
@@ -74,6 +74,21 @@
     "proof::laws::the_ids_of_an_interest_take_four_postings": "verification/verus/w24_c06_steps/laws.rs"
   },
   "controls": {
+    "a_mean_uses_the_wrong_divisor": {
+      "defect": "The scorer divides the corpus length by itself.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if self.empty() { None } else { Some((self.length, self.documents)) }","replace":"if self.empty() { None } else { Some((self.length, self.length)) }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"mean","category":"postcondition not satisfied"}]
+    },
+    "a_weight_loses_its_actual_frequency": {
+      "defect": "The scorer treats every nonempty corpus as missing the term.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if self.inhabited() { Some((self.documents, frequency)) }","replace":"if self.inhabited() { Some((self.documents, 0)) }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"idf_counts","category":"postcondition not satisfied"}]
+    },
+    "a_lower_weight_uses_the_wrong_corner": {
+      "defect": "The lower weight uses the highest document count.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Some((self.documents.min, band.max))","replace":"Some((self.documents.max, band.max))"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"lowest_idf_counts","category":"postcondition not satisfied"}]
+    },
     "w24_c06_family_is_blank": {
       "defect": "Takes a tab for a part of a name.",
       "mutate": [

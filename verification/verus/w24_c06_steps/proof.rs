@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
 #[path = "../../../rust/crates/adapter-server/src/ingress/family_step.rs"]
 mod family_step;
 #[path = "../../../rust/crates/host/src/health_step.rs"]

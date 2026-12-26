@@ -232,6 +232,22 @@ pub(super) fn floor_length(grid: &[u32], tokens: usize) -> u32 {
     best
 }
 
+/// A term absent from the document needs no lookup, even for an empty list of weights.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if frequency == 0 { None } else { Some(term) },
+))]
+pub(super) fn term_index(term: usize, frequency: u32) -> Option<usize> {
+    if frequency == 0 { None } else { Some(term) }
+}
+
+/// Both signs of zero suppress the contribution. Carry every other weight bit for bit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bits == 0 || bits == 0x8000_0000_0000_0000u64 { None } else { Some(bits) },
+))]
+pub(super) fn nonzero_weight(bits: u64) -> Option<u64> {
+    if bits == 0 || bits == 1u64 << 63 { None } else { Some(bits) }
+}
+
 /// Published axes can drift independently. The IDF numerator uses at least the term frequency.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -293,6 +309,20 @@ impl TextStatistics {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.documents > 0)))]
     pub(super) fn inhabited(&self) -> bool { self.documents > 0 }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.documents == 0 { None } else { Some((self.length, self.documents)) },
+    ))]
+    pub(super) fn mean(&self) -> Option<(i128, i128)> {
+        if self.empty() { None } else { Some((self.length, self.documents)) }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.documents > 0 { Some((self.documents, frequency)) } else { None },
+    ))]
+    pub(super) fn idf_counts(&self, frequency: i128) -> Option<(i128, i128)> {
+        if self.inhabited() { Some((self.documents, frequency)) } else { None }
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid(self)))]
     pub(super) fn valid(&self) -> bool {

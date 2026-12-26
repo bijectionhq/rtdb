@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use crate::{
     family_step as family, health_step as health, held_judgement_step as held, place_step as place,
-    route_view_step as route, stability_box_step as stability,
+    route_view_step as route, counts as stability,
 };
 use vstd::prelude::*;
 
@@ -14,8 +14,11 @@ verus! {
 proof fn a_weight_is_bounded_from_opposite_corners(documents: (i128, i128), frequencies: (i128, i128))
     requires documents.0 <= documents.1, frequencies.0 <= frequencies.1,
     ensures
-        stability::lowest(documents, frequencies).0 <= stability::highest(documents, frequencies).0,
-        stability::highest(documents, frequencies).1 <= stability::lowest(documents, frequencies).1,
+        stability::corners(documents, frequencies).0.0 <= stability::highest(documents.1, frequencies).0,
+        stability::highest(documents.1, frequencies).1 <= stability::corners(documents, frequencies).0.1,
+        stability::lowest(documents.0, frequencies) == if frequencies.0 == 0 { None }
+            else { Some(stability::corners(documents, frequencies).0) },
+        stability::highest(documents.1, frequencies) == stability::corners(documents, frequencies).1,
 {
 }
 

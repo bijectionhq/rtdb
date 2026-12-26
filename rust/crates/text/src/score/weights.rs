@@ -69,7 +69,11 @@ impl Weights {
     /// The contribution of one term at its index in query-term order.
     #[allow(clippy::indexing_slicing, reason = "Callers pass the index of a term in the scoring order that these weights were built for.")]
     pub fn term_score(&self, term: usize, frequency: u32, length: u32) -> f64 {
-        if frequency == 0 || self.idfs[term] == 0.0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
+        let Some(index) = super::counts::term_index(term, frequency) else { return 0.0; };
+        match super::counts::nonzero_weight(self.idfs[index].to_bits()) {
+            None => 0.0,
+            Some(bits) => contribution(f64::from_bits(bits), self.average, frequency, length),
+        }
     }
 }
 
@@ -91,6 +95,17 @@ mod tests {
         ] {
             assert_eq!(idf(documents, frequency).to_bits(), bits, "idf({documents}, {frequency})");
         }
+    }
+
+    #[test]
+    fn an_absent_term_skips_lookup_and_both_signs_of_zero_skip_scoring() {
+        let weights = Weights::new(None, vec![0.0, -0.0, 0.5]);
+        assert_eq!(weights.term_score(usize::MAX, 0, 1).to_bits(), 0);
+        assert_eq!(weights.term_score(0, 1, 1).to_bits(), 0);
+        assert_eq!(weights.term_score(1, 1, 1).to_bits(), 0);
+        assert_eq!(weights.term_score(2, 1, 1), contribution(0.5, None, 1, 1));
+        assert_eq!(super::super::counts::nonzero_weight(1), Some(1));
+        assert_eq!(super::super::counts::nonzero_weight(u64::MAX), Some(u64::MAX));
     }
 
     #[test]

@@ -24,11 +24,17 @@ const LOG_SLACK: f64 = 4.0 * f64::EPSILON;
 
 impl TextStatistics {
     pub fn average(&self) -> f64 {
-        if self.empty() { 0.0 } else { self.length as f64 / self.documents as f64 }
+        match self.mean() {
+            None => 0.0,
+            Some((length, documents)) => length as f64 / documents as f64,
+        }
     }
 
     pub(super) fn term_idf(&self, frequency: i128) -> f64 {
-        if self.inhabited() { idf(self.documents, frequency) } else { 0.0 }
+        match self.idf_counts(frequency) {
+            None => 0.0,
+            Some((documents, held)) => idf(documents, held),
+        }
     }
 
     pub fn accumulate(&mut self, part: Self) {
@@ -205,6 +211,19 @@ mod tests {
         assert!(!bounds.inside_box(&center, 3, false));
         assert!(!bounds.inside_box(&center, 2, true));
         assert!(!exact.contains(&TextStatistics { length: 10_001, ..center }));
+    }
+
+    #[test]
+    fn averages_and_term_weights_take_their_own_counts() {
+        let mut totals = TextStatistics { documents: 0, length: 10, frequencies: vec![] };
+        assert_eq!(totals.mean(), None);
+        assert_eq!(totals.idf_counts(3), None);
+        totals.documents = -2;
+        assert_eq!(totals.mean(), Some((10, -2)));
+        assert_eq!(totals.idf_counts(3), None);
+        totals.documents = 4;
+        assert_eq!(totals.average(), 2.5);
+        assert_eq!(totals.term_idf(3), idf(4, 3));
     }
 
     #[test]

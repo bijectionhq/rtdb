@@ -1,9 +1,35 @@
 //! Composition laws for the production decisions.
 
+use crate::{author_step, counts, node_step, pending_step, selector_step, tla_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// Reading the length recorded in a posting cannot move it to another bucket.
+fn rounding_twice_keeps_the_bucket(grid: &[u32], tokens: usize) -> (out: (u32, u32))
+    requires counts::ordered_grid(grid@),
+    ensures out.0 == out.1, out.0 <= tokens,
+{
+    let stored = counts::floor_length(grid, tokens);
+    let read = counts::floor_length(grid, stored as usize);
+    if stored > 0 {
+        proof {
+            let i = choose|i: int| 0 <= i < grid@.len() && grid@[i] == stored;
+            assert(grid@[i] <= read);
+        }
+    }
+    (stored, read)
+}
+
+fn only_a_present_term_with_weight_contributes(term: usize, frequency: u32, bits: u64) -> (out: Option<(usize, u64)>)
+    ensures
+        out is None <==> frequency == 0 || bits == 0 || bits == 0x8000_0000_0000_0000u64,
+        out is Some ==> out == Some((term, bits)),
+{
+    let Some(index) = counts::term_index(term, frequency) else { return None; };
+    let Some(weight) = counts::nonzero_weight(bits) else { return None; };
+    Some((index, weight))
+}
 
 proof fn the_length_test_never_decides_equal_for_distinct_names(a: Seq<u8>, b: Seq<u8>)
     requires

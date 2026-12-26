@@ -16,14 +16,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::weights_step::token_count": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::exact_length": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::midpoint": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::fits": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::narrow": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::floor_index": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::term_index": "rust/crates/text/src/score/weights_step.rs",
-    "proof::weights_step::nonzero_weight": "rust/crates/text/src/score/weights_step.rs",
+    "proof::counts::floor_length": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::term_index": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
     "proof::node_step::field_name": "rust/crates/value/src/order/node_step.rs",
     "proof::node_step::overrides": "rust/crates/value/src/order/node_step.rs",
     "proof::node_step::decided": "rust/crates/value/src/order/node_step.rs",
@@ -65,6 +61,7 @@
     "proof::selector_step::same_size": "rust/crates/value/src/place/selector_step.rs",
     "proof::selector_step::same_family": "rust/crates/value/src/place/selector_step.rs",
     "proof::laws::rounding_twice_keeps_the_bucket": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::only_a_present_term_with_weight_contributes": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::the_length_test_never_decides_equal_for_distinct_names": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_new_number_fits_the_reachable_set": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::exactly_one_batch_path_applies": "verification/verus/w24_c15_steps/laws.rs",
@@ -73,6 +70,31 @@
     "proof::laws::a_valid_family_ends_at_its_full_length": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "a_length_loses_its_bucket": {
+      "defect": "A lookup always returns zero instead of the greatest length on the grid that fits.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"    best\n}","replace":"    0\n}"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"floor_length","category":"postcondition not satisfied"}]
+    },
+    "a_posting_forgets_its_length": {
+      "defect": "The stored length is dropped when the posting is read back.",
+      "mutate": [{"file":"verification/verus/w24_c15_steps/laws.rs","find":"(stored, read)","replace":"(stored, 0)"}],
+      "expect": [{"file":"verification/verus/w24_c15_steps/laws.rs","function":"rounding_twice_keeps_the_bucket","category":"postcondition not satisfied"}]
+    },
+    "a_single_occurrence_disappears": {
+      "defect": "A document containing a term only once gives it no score.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if frequency == 0 { None } else { Some(term) }\n}","replace":"if frequency <= 1 { None } else { Some(term) }\n}"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"term_index","category":"postcondition not satisfied"}]
+    },
+    "a_negative_zero_is_scored": {
+      "defect": "The sign bit alone turns a zero into a contributing weight.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if bits == 0 || bits == 1u64 << 63","replace":"if bits == 0"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"nonzero_weight","category":"postcondition not satisfied"}]
+    },
+    "a_weight_is_sent_to_the_first_term": {
+      "defect": "Every term uses the first query position.",
+      "mutate": [{"file":"verification/verus/w24_c15_steps/laws.rs","find":"Some((index, weight))","replace":"Some((0, weight))"}],
+      "expect": [{"file":"verification/verus/w24_c15_steps/laws.rs","function":"only_a_present_term_with_weight_contributes","category":"postcondition not satisfied"}]
+    },
     "w24_c15_node_field_name": {
       "defect": "Reads the field name after its value.",
       "mutate": [
