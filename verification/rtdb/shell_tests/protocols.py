@@ -108,6 +108,17 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
+    def test_census_register_projection_keeps_the_canonical_declaration(self):
+        law = "The canonical census declaration retains its version, ordered selector groups, tables and counter fields"
+        for original, mutant in (
+            ("register.groups().iter().map(|group|", "register.groups().iter().rev().map(|group|"),
+            ("ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family))",
+             "ValueSelector::Family(family) => Kind::Family(Bytes::new())"),
+            ("key: Bytes::copy_from_slice(&counter.key), field: counter.field.clone()", "key: Bytes::new(), field: counter.field.clone()"),
+            ("version: register.version(), groups, counters", "version: 0, groups, counters"),
+        ):
+            self.check_rejected_replacements("history-evidence-requests", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

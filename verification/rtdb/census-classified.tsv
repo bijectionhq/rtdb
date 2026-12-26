@@ -377,6 +377,7 @@ rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exch
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	bound_group_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	census_register_to_wire	shell	Projects the validated census declaration into ordered protobuf groups, selector oneofs and exact counter keys.
 rust/crates/adapter-api/src/typed.rs	change_projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	change_selection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	check_cursor_cut_selector	shell	thin wire-codec wrapper delegating pure validation to typed_step
