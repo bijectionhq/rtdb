@@ -123,8 +123,8 @@ impl ExpressionBinder<'_, '_> {
         } else {
             self.relational_expr(&order.expr, input, replacements)?
         };
-        let descending = order.descending.unwrap_or(false);
-        Ok(SortExpr { expr, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+        let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
+        Ok(SortExpr { expr, descending, nulls_first })
     }
 
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
@@ -930,7 +930,7 @@ impl ExpressionBinder<'_, '_> {
         let [order] = within_group else {
             return Err(error("Percentile requires WITHIN GROUP with exactly one ORDER BY expression"));
         };
-        let descending = order.descending.unwrap_or(false);
+        let (descending, _) = sql_step::sort_flags(order.descending, order.nulls_first);
         let mut argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
         if !matches!(argument, Expr::Column { .. }) {
             let field = self.state.ids.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;

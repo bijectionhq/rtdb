@@ -23,6 +23,7 @@
     "rust/crates/flight-sql/src/actions.rs",
     "rust/crates/flight-sql/src/state.rs",
     "rust/crates/sql/src/lib.rs",
+    "rust/crates/sql/src/bind/query.rs",
     "rust/crates/sql/src/types.rs",
     "rust/crates/sql/src/period.rs",
     "rust/crates/sql/src/window.rs",
@@ -111,6 +112,7 @@
     "proof::flight_step::set_session_option_error": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
@@ -141,6 +143,57 @@
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
   },
   "controls": {
+    "sql_sort_null_override": {
+      "defect": "Ignore explicit NULL placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(first) => first,",
+          "replace": "Some(first) => descending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sort_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_sort_null_default": {
+      "defect": "Reverse implicit NULL placement.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => descending,",
+          "replace": "None => !descending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sort_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_sort_direction_default": {
+      "defect": "Order descending when the direction is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "let descending = match direction {\n        Some(value) => value,\n        None => false,",
+          "replace": "let descending = match direction {\n        Some(value) => value,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "sort_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "epochs_entry_header_ignores_at": {
       "defect": "Entry header check ignores commit version mismatch.",
       "mutate": [

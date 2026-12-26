@@ -483,3 +483,31 @@ pub(crate) fn report_bypassed(
 ) -> bool {
     has_terminal && (!terminal_is_caller_error || terminal_stands_alone)
 }
+
+/// SQL orders ascending by default. An explicit NULLS clause overrides either direction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <==> direction == Some(true),
+    out.1 <==> (placement == Some(true) || (placement is None && out.0)),
+))]
+pub(crate) fn sort_flags(direction: Option<bool>, placement: Option<bool>) -> (bool, bool) {
+    let descending = match direction {
+        Some(value) => value,
+        None => false,
+    };
+    let nulls_first = match placement {
+        Some(first) => first,
+        None => descending,
+    };
+    (descending, nulls_first)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn explicit_null_placement_overrides_both_sort_directions() {
+    for direction in [None, Some(false), Some(true)] {
+        let descending = direction == Some(true);
+        assert_eq!(sort_flags(direction, None), (descending, descending));
+        assert_eq!(sort_flags(direction, Some(false)), (descending, false));
+        assert_eq!(sort_flags(direction, Some(true)), (descending, true));
+    }
+}

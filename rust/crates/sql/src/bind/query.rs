@@ -324,8 +324,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let order = expressions.iter().map(|order| {
             if let Some(index) = ordinal(&order.expr)? {
                 let expr = fields.get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression();
-                let descending = order.descending.unwrap_or(false);
-                Ok(SortExpr { expr, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+                let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
+                Ok(SortExpr { expr, descending, nulls_first })
             } else {
                 self.expression_binder().relational_sort_expr(order, &mut input, &BTreeMap::new())
             }
@@ -770,8 +770,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             };
             self.expression_binder().expr_bound(&expression.expr, &mut expression_input, order_replacements)?
         };
-        let descending = expression.descending.unwrap_or(false);
-        Ok(SortExpr { expr, descending, nulls_first: expression.nulls_first.unwrap_or(descending) })
+        let (descending, nulls_first) = crate::sql_step::sort_flags(expression.descending, expression.nulls_first);
+        Ok(SortExpr { expr, descending, nulls_first })
     }
 
     fn prepare_select_order_context(

@@ -263,12 +263,12 @@ pub(crate) fn bind_window(
                 return Err(error("Subqueries are not allowed in this context"));
             }
             let expr = expressions.projected_expr(&order.expr, input, replacements)?;
-            let descending = order.descending.unwrap_or(false);
+            let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;
             let key = field.expression();
             keys.push(NamedExpr { field, expr });
-            Ok(SortExpr { expr: key, descending, nulls_first: order.nulls_first.unwrap_or(descending) })
+            Ok(SortExpr { expr: key, descending, nulls_first })
         })
         .collect::<Result<Vec<_>>>()?;
     let field = expressions.internal_field(result_name, function.result_type(input.relational_schema()?)?)?;
