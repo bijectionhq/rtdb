@@ -5554,7 +5554,7 @@ rust/crates/writer/src/pipeline/writer/publication_step.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/writer/publication_told.rs	rust/crates/writer	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	publication_told
 rust/crates/writer/src/pipeline/writer/publication_turn.rs	rust/crates/writer	kernel	11	10	0	0	0	0	0	0	0	1	10	0	publication_turn
 rust/crates/writer/src/pipeline/writer/publish_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	publish_run
-rust/crates/writer/src/pipeline/writer/record_sections.rs	rust/crates/writer	kernel	6	0	0	2	0	3	0	1	0	0	0	0	-
+rust/crates/writer/src/pipeline/writer/record_sections.rs	rust/crates/writer	kernel	6	0	0	2	0	0	0	4	0	0	0	0	-
 rust/crates/writer/src/pipeline/writer/recovery.rs	rust/crates/writer	kernel+test	59	0	0	4	0	5	2	32	16	0	0	0	-
 rust/crates/writer/src/pipeline/writer/recovery/answers.rs	rust/crates/writer	kernel+test	9	3	0	0	0	0	0	0	3	3	3	0	seat_recovery
 rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	rust/crates/writer	kernel	23	18	4	0	0	0	0	0	0	1	21	0	fold;receipt_evidence;restore_spans;seat_serving;segment_boundary;system_time

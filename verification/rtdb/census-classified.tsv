@@ -37651,7 +37651,7 @@ rust/crates/writer/src/pipeline/writer/publication.rs	settle_earlier_decision	sh
 rust/crates/writer/src/pipeline/writer/publication.rs	settle_erased_staging	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
 rust/crates/writer/src/pipeline/writer/publication.rs	upload	shell	Staging custody, upload, and publication IO wrapper delegating lease, custody, and ordering decisions to publication_flow_step, publication_step, and publish_run
-rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	gives each entry of the claimed files the claim's end; open callees: claimed (this file)
+rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed
 rust/crates/writer/src/pipeline/writer/recovery.rs	advice	shell	recovery_step::advised decides; one text for each answer
 rust/crates/writer/src/pipeline/writer/recovery.rs	append_failed	shell	sends an equivocation to its incident and any other error to begin_write_recovery
 rust/crates/writer/src/pipeline/writer/recovery.rs	ask	shell	recovery_step::still_fails decides; passes a failing recovery to judge again
@@ -39012,6 +39012,9 @@ rust/crates/writer/src/pipeline/writer/leave.rs	ask	shell	Publishes leave_step::
 rust/crates/writer/src/pipeline/writer/leave.rs	asked	shell	Waits for a positive command count and remains pending after sender closure.
 rust/crates/writer/src/pipeline/writer/leave.rs	default	shell	Opens the watch channel at leave_step::initial.
 rust/crates/writer/src/pipeline/writer/leave.rs	drop	shell	Publishes leave_step::finish when the command guard drops.
+rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
+rust/crates/writer/src/pipeline/writer/record_sections.rs	plain	shell	Projects Entry::any_in over SectionFamily::names_stored_objects into RECORD_NAMES_UNSTORED or the unchanged entry
+rust/crates/writer/src/pipeline/writer/record_sections.rs	root	shell	Binds AdmittedRoot::record_at to the exact claimed object by equality, serializes it and forwards the claim deadline
 rust/crates/writer/src/pipeline/writer/stages.rs	answer	shell	Returns the current answer or checks the unappended receipt against the acknowledged end
 rust/crates/writer/src/pipeline/writer/stages.rs	awaits	shell	Reads the acknowledged prefix for a pending original receipt and applies the wait decision
 rust/crates/writer/src/pipeline/writer/stages.rs	confirm	shell	Hands off acknowledged frames or returns every waiter with the order error
