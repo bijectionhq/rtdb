@@ -575,7 +575,7 @@ rust/crates/cell-records/src/records/rebuildable.rs	rust/crates/cell-records	ker
 rust/crates/cell-records/src/records/receipt_clock.rs	rust/crates/cell-records	kernel+test	21	0	0	1	0	6	1	4	8	1	0	0	-
 rust/crates/cell-records/src/records/receipt_reclamation.rs	rust/crates/cell-records	kernel+test	79	0	0	13	0	1	0	37	26	2	0	0	-
 rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs	rust/crates/cell-records	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w17_c04_steps
-rust/crates/cell-records/src/records/receipt_write_step.rs	rust/crates/cell-records	kernel+test	8	3	4	0	0	0	0	0	1	0	7	0	receipt_write
+rust/crates/cell-records/src/records/receipt_write_step.rs	rust/crates/cell-records	kernel+test	8	3	4	0	0	0	0	0	1	0	7	0	receipt_write;w22_c14_steps
 rust/crates/cell-records/src/records/receipts.rs	rust/crates/cell-records	kernel	9	0	0	0	0	0	0	7	0	2	0	0	-
 rust/crates/cell-records/src/records/records_step.rs	rust/crates/cell-records	kernel	19	19	0	0	0	0	0	0	0	0	19	0	cell_idx_engine_steps
 rust/crates/cell-records/src/records/replace_step.rs	rust/crates/cell-records	kernel+test	7	3	1	0	0	0	0	0	1	2	4	0	record_replace
@@ -3840,7 +3840,7 @@ rust/crates/store/src/fork_upload/staging_step.rs	rust/crates/store	kernel+test	
 rust/crates/store/src/object.rs	rust/crates/store	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/store/src/register.rs	rust/crates/store	kernel+test	189	0	0	36	0	0	1	113	27	12	0	0	-
 rust/crates/store/src/register/answer_step.rs	rust/crates/store	kernel+test	24	12	0	0	0	0	0	0	2	10	12	0	register_answer
-rust/crates/store/src/register/exchange.rs	rust/crates/store	kernel+test	16	8	0	0	0	0	0	0	3	5	8	0	receipt_published;register_exchange
+rust/crates/store/src/register/exchange.rs	rust/crates/store	kernel+test	16	8	0	0	0	0	0	0	3	5	8	0	receipt_published;register_exchange;w22_c14_steps
 rust/crates/store/src/register/family.rs	rust/crates/store	kernel	14	12	0	0	0	0	0	0	0	2	12	0	control_family
 rust/crates/store/src/register/key_step.rs	rust/crates/store	kernel+test	11	9	0	0	0	0	0	0	2	0	9	0	register_key
 rust/crates/store/src/register/numbered_edit.rs	rust/crates/store	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	numbered_edit
@@ -4857,7 +4857,7 @@ rust/crates/value/src/order/zeros.rs	rust/crates/value	kernel	3	0	0	0	0	2	0	0	0	
 rust/crates/value/src/order_time.rs	rust/crates/value	kernel	3	0	0	3	0	0	0	0	0	0	0	0	-
 rust/crates/value/src/ordered.rs	rust/crates/value	kernel+test	56	0	0	9	0	0	0	44	3	0	0	0	-
 rust/crates/value/src/ordered_hex.rs	rust/crates/value	kernel+test	11	0	0	3	0	4	0	0	4	0	0	0	-
-rust/crates/value/src/ordered_hex/fixed.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ordered_number;page_reach;root_name;witness_record
+rust/crates/value/src/ordered_hex/fixed.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ordered_number;page_reach;root_name;w22_c14_steps;witness_record
 rust/crates/value/src/ordered_hex/shortest.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	ordered_number
 rust/crates/value/src/ordered_step.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w11_fccfv_steps
 rust/crates/value/src/outcome.rs	rust/crates/value	kernel+test	22	6	6	0	0	0	0	0	2	8	12	0	analytical_admission;anomaly_kind;burst_step;error_codes;ingress_route;outcome;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;repeat_ask;retained_watch_ack;row_failure;seat_recovery;section_failure;segment_boundary;transaction_basis

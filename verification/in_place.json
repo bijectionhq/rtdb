@@ -14934,6 +14934,12 @@
           "find": "    decoded == recorded\n",
           "replace": "    decoded <= recorded\n"
         },
+        "w22_c14_backdated_reservation": {
+          "function": "rtdb_cell_records::records::receipt_write_step::same_fork_stamp",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    decoded == recorded\n",
+          "replace": "    decoded >= recorded\n"
+        },
         "a_retired_epoch_is_continued": {
           "function": "rtdb_cell_records::standing::continuation::continuation",
           "file": "rust/crates/cell-records/src/standing/continuation.rs",

@@ -1,5 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_store;
+
+#[path = "../../../rust/crates/store/src/register/exchange.rs"]
+mod exchange;
+pub mod register {
+    pub use crate::exchange::Ruling;
+}
+#[path = "../../../rust/crates/value/src/ordered_hex/fixed.rs"]
+mod fixed;
+#[path = "../../../rust/crates/cell-records/src/records/receipt_write_step.rs"]
+mod receipt_write_step;
 #[path = "../../../rust/crates/tx/src/transact/checked_step.rs"]
 mod checked_step;
 #[path = "../../../rust/crates/blob/src/publish_step.rs"]

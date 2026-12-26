@@ -24,14 +24,15 @@
     "proof::checked_step::writer_message": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::contradiction_message": "rust/crates/tx/src/transact/checked_step.rs",
     "proof::checked_step::evidence_message": "rust/crates/tx/src/transact/checked_step.rs",
-    "proof::receipts_step::admits_child": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::valid_issue": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::reservation_width": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::reservation_time": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::decode_digit": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::decode_pair": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::lower_digit": "rust/crates/cell-records/src/records/receipts_step.rs",
-    "proof::receipts_step::lower_pair": "rust/crates/cell-records/src/records/receipts_step.rs",
+    "proof::receipt_write_step::reserved_child": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::same_fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::append": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::equal_bytes": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::width": "rust/crates/value/src/ordered_hex/fixed.rs",
     "proof::append_capacity_step::whole_nanos": "rust/crates/log/src/append_capacity_step.rs",
     "proof::append_capacity_step::clock_ticks": "rust/crates/log/src/append_capacity_step.rs",
     "proof::append_capacity_step::clamp_ticks": "rust/crates/log/src/append_capacity_step.rs",
@@ -68,6 +69,7 @@
     "proof::laws::unnamed_tables_have_the_same_subject": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::later_census_floors_preserve_an_early_report": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::a_lower_digit_round_trips": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::a_reservation_recovers_all_its_bytes": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::one_reservation_cannot_have_two_times": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::reported_time_recovers_the_pacing_clock": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::a_later_tick_cannot_reduce_the_budget_clock": "verification/verus/w22_c14_steps/laws.rs",
@@ -80,6 +82,23 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "w22_c14_backdated_reservation": {
+      "defect": "A reservation accepts a recorded time earlier than the issue time in the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    decoded == recorded\n",
+          "replace": "    decoded >= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "same_fork_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c14_checked_early": {
       "defect": "Reports an on-time commit as early.",
       "mutate": [

@@ -2,7 +2,7 @@
 
 use crate::{
     append_capacity_step as clock, checked_step as checked, global_generations_step as globals,
-    publish_step as publish, receipts_step as receipts, rank_stability_step as stability,
+    fixed, publish_step as publish, receipt_write_step as receipts, rank_stability_step as stability,
 };
 use vstd::prelude::*;
 
@@ -21,16 +21,35 @@ proof fn later_census_floors_preserve_an_early_report(commit: i64, old_floor: i6
 {
 }
 
-proof fn a_lower_digit_round_trips(n: u8)
+proof fn a_lower_digit_round_trips(n: u8, recovered: u8)
     requires n < 16,
-    ensures receipts::nibble(receipts::digit(n as int)) == Some(n),
+    ensures
+        fixed::valid(fixed::ascii(n as int)),
+        recovered < 16 && fixed::ascii(n as int) == fixed::ascii(recovered as int) ==> recovered == n,
 {
 }
 
-proof fn one_reservation_cannot_have_two_times(wire: i64, first: i64, second: i64)
-    requires receipts::same_issue(wire, first), receipts::same_issue(wire, second),
-    ensures first == second, receipts::issued(first),
+fn a_reservation_recovers_all_its_bytes(text: &[u8], original: &[u8; 32])
+    requires text@ == fixed::hex(original@),
 {
+    proof { fixed::width(original@); }
+    let decoded = fixed::decode_bytes::<32>(text);
+    assert(decoded is Some);
+    if let Some(bytes) = decoded {
+        proof { fixed::equal_bytes(bytes@, original@); }
+        assert(bytes@ == original@);
+    }
+}
+
+fn one_reservation_cannot_have_two_times(word: u64, first: i64, second: i64) {
+    if let Some(wire) = receipts::fork_stamp(word) {
+        let accepts_first = receipts::same_fork_stamp(wire, first);
+        let accepts_second = receipts::same_fork_stamp(wire, second);
+        assert(accepts_first && accepts_second ==> first == second && first >= 0);
+        assert(accepts_first <==> word as int == first as int);
+    } else {
+        assert(word as int > i64::MAX as int);
+    }
 }
 
 proof fn reported_time_recovers_the_pacing_clock(nanos: u64)
