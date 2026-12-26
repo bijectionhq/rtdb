@@ -9,6 +9,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "number_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number_step;
+use number_step as step;
+
 use super::key::DecimalCoeff;
 use crate::{decimal_order, float_as_decimal, native_order, scalar_order, truth::Order};
 #[cfg(verus_keep_ghost)]
@@ -291,7 +296,7 @@ fn beside_double(unscaled: &DecimalCoeff<'_>, places: i32, bits: u64) -> Option<
         integers_beside_doubles_go_by_height(worth(*unscaled), bits);
     }
     let decided = float_as_decimal::by_sign(native_order::read(unscaled.sign()), bits);
-    if decided.is_some() { return decided; }
+    if step::decided(&decided) { return decided; }
     if places != 0 { return None; }
     match unscaled.as_i128() {
         Some(integer) => Some(scalar_order::int_float(integer, bits)),
@@ -327,12 +332,11 @@ fn written<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8>>(number: Number<'k, 'a>, write
     proof! { assert(ten_to(0) == 1); }
     match number {
         Number::Integer(value) => (write(Part::Integer(value)), 0),
-        Number::Decimal(unscaled, places) => (write(Part::Coefficient(unscaled)), places as i64),
+        Number::Decimal(unscaled, places) => (write(Part::Coefficient(unscaled)), step::decimal_scale(places)),
         Number::Double(bits) => {
-            let negative = bits >= 0x8000_0000_0000_0000;
             let (significand, place) = float_as_decimal::parts(bits);
-            if place >= 1_074 {
-                let times = place - 1_074;
+            let (negative, of_five, times) = step::product(bits, place);
+            if !of_five {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     scale_adds(times as nat, 1074);
@@ -343,7 +347,6 @@ fn written<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8>>(number: Number<'k, 'a>, write
                 }
                 (write(Part::Product { significand, negative, of_five: false, times }), 0)
             } else {
-                let times = 1_074 - place;
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     scale_adds(place as nat, times as nat);
@@ -391,7 +394,7 @@ pub fn compare<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8> + Copy>(left: Number<'k, '
             None => None,
         },
     };
-    if decided.is_some() { return decided; }
+    if step::decided(&decided) { return decided; }
     let (one, one_places) = written(left, write);
     let (other, other_places) = written(right, write);
     #[cfg(verus_keep_ghost)]
@@ -407,4 +410,13 @@ pub fn compare<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8> + Copy>(left: Number<'k, '
         level_heights_stand_alike(b, height(right), height(left));
     }
     decimal_order::numerals(one.as_slice(), one_places, other.as_slice(), other_places)
+}
+
+#[cfg(test)]
+#[test]
+fn binary_products_change_radix_at_the_integral_boundary() {
+    assert_eq!(step::product(1, 0), (false, true, 1074));
+    assert_eq!(step::product((-0.5f64).to_bits(), 1073), (true, true, 1));
+    assert_eq!(step::product(1f64.to_bits(), 1074), (false, false, 0));
+    assert_eq!(step::product(2f64.to_bits(), 1075), (false, false, 1));
 }

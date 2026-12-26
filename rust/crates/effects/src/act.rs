@@ -18,6 +18,10 @@ use std::{
 
 use bijection_effects::Monotonic;
 
+#[path = "act_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod act_step;
+
 #[derive(Default)]
 struct Asks {
     asked: AtomicBool,
@@ -82,11 +86,12 @@ impl ActWatch {
 
 /// Whether this act was asked to stop. An act that gets `true` stops here and leaves the rest owed.
 pub fn stops() -> bool {
-    WATCHED.try_with(|act| {
+    let asked = WATCHED.try_with(|act| {
         let asked = act.asks.asked.load(Ordering::Relaxed);
-        if asked { act.asks.short.store(true, Ordering::Relaxed); }
+        if act_step::marks_short(asked, act.asks.short.load(Ordering::Relaxed)) { act.asks.short.store(true, Ordering::Relaxed); }
         asked
-    }).unwrap_or(false)
+    });
+    act_step::stops_here(asked.ok())
 }
 
 /// Whether this act has stopped short already ([`stops`]).

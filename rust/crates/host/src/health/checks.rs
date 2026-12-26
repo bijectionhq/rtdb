@@ -1,3 +1,7 @@
+#[path = "checks_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checks_step;
+
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,7 +17,8 @@ impl HealthChecks {
     pub(super) fn new(shutdown: CancellationToken) -> Self { Self { shutdown } }
 
     pub fn started(&self) -> HealthResponse {
-        HealthResponse { status: 200, body: "Started." }
+        let (status, body) = checks_step::response(checks_step::Probe::Started, false);
+        HealthResponse { status, body }
     }
 
     pub fn alive(&self) -> HealthResponse {
@@ -32,6 +37,22 @@ impl HealthChecks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_probes_follow_the_verified_responses() {
+        let shutdown = CancellationToken::new();
+        let checks = HealthChecks::new(shutdown.clone());
+        for cancelled in [false, true] {
+            if cancelled { shutdown.cancel(); }
+            for (probe, reply) in [
+                (checks_step::Probe::Started, checks.started()),
+                (checks_step::Probe::Alive, checks.alive()),
+                (checks_step::Probe::Ready, checks.ready()),
+            ] {
+                assert_eq!((reply.status, reply.body), checks_step::response(probe, cancelled));
+            }
+        }
+    }
 
     #[test]
     fn public_readiness_follows_the_listener_lifecycle() {

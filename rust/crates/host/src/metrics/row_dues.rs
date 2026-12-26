@@ -5,10 +5,9 @@ use rtdb_cell_due::due_runner::{DueRunner, late::RowDueReading, limits::longest_
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
-/// `monitoring/rtdb-alerts.yml` names both series and the label `waits`.
-const LATE_AGE_SECONDS: &str = "rtdb_row_due_late_oldest_age_seconds";
-const IDLE_SECONDS: &str = "rtdb_due_shards_idle_seconds";
-const LONGEST_STEP_SECONDS: &str = "rtdb_due_longest_step_seconds";
+#[path = "row_dues_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_dues_step;
 
 struct RowDueMetrics {
     runner: Arc<DueRunner>,
@@ -27,11 +26,12 @@ pub(crate) fn register_row_dues(
 
 impl CatalogMetrics for RowDueMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve(8192)?;
+        let reservation = self.memory.reserve(row_dues_step::scrape_bytes())?;
         let mut rows = gauges(self.runner.row_dues());
         rows.extend(longest_steps().map(|(kind, millis)| CatalogMetric::Gauge {
-            name: LONGEST_STEP_SECONDS.into(), tags: BTreeMap::from([("kind".into(), kind.into())]), unit: None,
-            value: millis as f64 / 1_000.0,
+            name: row_dues_step::longest_name().into(),
+            tags: BTreeMap::from([(row_dues_step::kind_key().into(), kind.into())]), unit: None,
+            value: millis as f64 / f64::from(row_dues_step::millis_per_second()),
         }));
         Ok(CatalogRows::new(rows, reservation))
     }
@@ -39,12 +39,13 @@ impl CatalogMetrics for RowDueMetrics {
 
 fn gauges(reading: RowDueReading) -> Vec<CatalogMetric> {
     let gauge = |name: &str, tags: BTreeMap<String, String>, millis: i64| {
-        CatalogMetric::Gauge { name: name.into(), tags, unit: None, value: millis as f64 / 1_000.0 }
+        CatalogMetric::Gauge { name: name.into(), tags, unit: None, value: millis as f64 / f64::from(row_dues_step::millis_per_second()) }
     };
-    let mut gauges = vec![gauge(IDLE_SECONDS, BTreeMap::new(), reading.idle_millis)];
+    let mut gauges = vec![gauge(row_dues_step::idle_name(), BTreeMap::new(), reading.idle_millis)];
     if let Some(late) = reading.late {
-        for (waits, age) in [("false", late.oldest_age_millis), ("true", late.oldest_waiting_age_millis)] {
-            gauges.push(gauge(LATE_AGE_SECONDS, BTreeMap::from([("waits".into(), waits.into())]), age));
+        for (waits, age) in row_dues_step::late_samples(late.oldest_age_millis, late.oldest_waiting_age_millis) {
+            let tags = BTreeMap::from([(row_dues_step::waits_key().into(), row_dues_step::waits_label(waits).into())]);
+            gauges.push(gauge(row_dues_step::late_name(), tags, age));
         }
     }
     gauges

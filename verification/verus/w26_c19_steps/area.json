@@ -1,0 +1,815 @@
+{
+  "summary": "Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals.",
+  "caller_sources": [
+    "rust/crates/cell/src/seat.rs",
+    "rust/crates/columnar/src/float_vectors.rs",
+    "rust/crates/host/src/metric_export/cloudwatch.rs",
+    "rust/crates/host/src/metrics/key_home.rs",
+    "rust/crates/typed-memory/src/memory/reads.rs",
+    "rust/crates/typed/src/errors.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::seat_step::after_fence": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::after_move": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::must_stop": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::maintenance": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::binding": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::shutdown": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::end": "rust/crates/cell/src/seat_step.rs",
+    "proof::seat_step::before_park": "rust/crates/cell/src/seat_step.rs",
+    "proof::float_vectors_step::fixed_width": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::float_leg": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::accepted": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::padding": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::row_length": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::add_children": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::valid_cell": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::leg_id": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::pad_single": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::null_count": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::float_vectors_step::narrow_width": "rust/crates/columnar/src/float_vectors_step.rs",
+    "proof::cloudwatch_step::publisher_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::namespace_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::metric_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::dimension_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::metric_strings": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::tag_strings": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::request_bytes": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::batch_end": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::point_cap": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::nonempty": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::cloudwatch_step::first_failure": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+    "proof::key_home_step::repair_counter": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::failure_counter": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::series_name": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::counter_name": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::sample": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::silence_charge": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::single_row": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::key_home_step::registrations": "rust/crates/host/src/metrics/key_home_step.rs",
+    "proof::reads_step::plan_basis": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::governed": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::may_describe": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::definition_key": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::validated": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::read_limits": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::unbounded_page": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::reads_step::disclose_work": "rust/crates/typed-memory/src/memory/reads_step.rs",
+    "proof::errors_step::private_page": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::first_row": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::page_limit": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::row_bytes": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::limit_entry": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::needed_entry": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::field_name": "rust/crates/typed/src/errors_step.rs",
+    "proof::errors_step::read_limit": "rust/crates/typed/src/errors_step.rs",
+    "proof::laws::only_an_unsent_fence_keeps_jobs": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::a_variable_null_leaves_the_offset_unchanged": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::fixed_null_padding_matches_an_explicit_row": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::an_admitted_batch_has_a_representable_size": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::batch_grouping_preserves_the_first_failure": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::a_page_limit_does_not_change_scan_funding": "verification/verus/w26_c19_steps/laws.rs",
+    "proof::laws::either_refusal_reports_the_requested_ceiling": "verification/verus/w26_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c19_seat_after_fence": {
+      "defect": "Stops jobs even when the fence was never sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    match fence {\n        Fence::NotSent => Jobs::Keep,\n        Fence::Confirmed | Fence::Unknown => Jobs::Stop,\n    }\n",
+          "replace": "    match fence {\n        Fence::NotSent => Jobs::Stop,\n        Fence::Confirmed | Fence::Unknown => Jobs::Stop,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "after_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_after_move": {
+      "defect": "Keeps jobs after a failed move call.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    match reply {\n        Some(fence) => after_fence(fence),\n        None => Jobs::Stop,\n    }\n",
+          "replace": "    match reply {\n        Some(fence) => after_fence(fence),\n        None => Jobs::Keep,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "after_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_must_stop": {
+      "defect": "Ignores a stop instruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    match action { Jobs::Stop => true, Jobs::Keep => false }\n",
+          "replace": "    match action { Jobs::Stop => false, Jobs::Keep => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "must_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_maintenance": {
+      "defect": "Grants maintenance to a follower.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    match writer { true => Admission::Bind, false => Admission::NoWriter }\n",
+          "replace": "    match writer { true => Admission::Bind, false => Admission::Bind }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_binding": {
+      "defect": "Refuses an admitted maintenance binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    match admission { Admission::Bind => Some(()), Admission::NoWriter => None }\n",
+          "replace": "    match admission { Admission::Bind => None, Admission::NoWriter => None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_shutdown": {
+      "defect": "Leaves tasks bound during shutdown.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    (Jobs::Stop, Close::Shutdown)\n",
+          "replace": "    (Jobs::Keep, Close::Shutdown)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "shutdown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_end": {
+      "defect": "Shuts down without releasing the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    (Jobs::Stop, Close::End)\n",
+          "replace": "    (Jobs::Stop, Close::Shutdown)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_seat_before_park": {
+      "defect": "Leaves tasks bound during a cold park.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "find": "    Jobs::Stop\n",
+          "replace": "    Jobs::Keep\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/seat_step.rs",
+          "function": "before_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_publisher_bytes": {
+      "defect": "Reduces the publisher reservation by one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = namespace.checked_mul(8) else { return None };\n    text.checked_add(65_536)\n",
+          "replace": "    let Some(text) = namespace.checked_mul(8) else { return None };\n    text.checked_add(65_535)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "publisher_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_namespace_bytes": {
+      "defect": "Undercounts the namespace overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = namespace.checked_mul(6) else { return None };\n    text.checked_add(4096)\n",
+          "replace": "    let Some(text) = namespace.checked_mul(6) else { return None };\n    text.checked_add(4095)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "namespace_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_metric_bytes": {
+      "defect": "Underestimates encoded metric names.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = name.checked_mul(6) else { return None };\n    text.checked_add(2048)\n",
+          "replace": "    let Some(text) = name.checked_mul(5) else { return None };\n    text.checked_add(2048)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "metric_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_dimension_bytes": {
+      "defect": "Undercounts each encoded dimension.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = key.checked_add(value) else { return None };\n    let Some(encoded) = text.checked_mul(6) else { return None };\n    let Some(extra) = encoded.checked_add(512) else { return None };\n    bound.checked_add(extra)\n",
+          "replace": "    let Some(text) = key.checked_add(value) else { return None };\n    let Some(encoded) = text.checked_mul(6) else { return None };\n    let Some(extra) = encoded.checked_add(511) else { return None };\n    bound.checked_add(extra)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "dimension_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_metric_strings": {
+      "defect": "Underfunds metric string storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = name.checked_add(namespace) else { return None };\n    text.checked_add(2048)\n",
+          "replace": "    let Some(text) = name.checked_add(namespace) else { return None };\n    text.checked_add(2047)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "metric_strings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_tag_strings": {
+      "defect": "Underfunds tag storage.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(text) = held.checked_add(key) else { return None };\n    let Some(both) = text.checked_add(value) else { return None };\n    both.checked_add(512)\n",
+          "replace": "    let Some(text) = held.checked_add(key) else { return None };\n    let Some(both) = text.checked_add(value) else { return None };\n    both.checked_add(511)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "tag_strings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_request_bytes": {
+      "defect": "Undercharges request strings.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(bytes) = strings.checked_mul(32) else { return None };\n    held.checked_add(bytes)\n",
+          "replace": "    let Some(bytes) = strings.checked_mul(31) else { return None };\n    held.checked_add(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "request_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_batch_end": {
+      "defect": "Rejects exactly full requests.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    let Some(end) = used.checked_add(point) else { return None };\n    if end <= 1_048_576 { Some(end) } else { None }\n",
+          "replace": "    let Some(end) = used.checked_add(point) else { return None };\n    if end < 1_048_576 { Some(end) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "batch_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_point_cap": {
+      "defect": "Ignores the thousand point limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    if remaining <= 1000 { remaining } else { 1000 }\n",
+          "replace": "    remaining\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "point_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_nonempty": {
+      "defect": "Allows an empty batch with no progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    if count > 0 { Some(count) } else { None }\n",
+          "replace": "    Some(count)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_cloudwatch_first_failure": {
+      "defect": "Lets a later batch erase the first failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "find": "    match held { Some(error) => Some(error), None => next }\n",
+          "replace": "    next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/cloudwatch_step.rs",
+          "function": "first_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_repair_counter": {
+      "defect": "Registers stuck repairs as failed requests.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    Counter::Repairs\n",
+          "replace": "    Counter::Failures\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "repair_counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_failure_counter": {
+      "defect": "Registers failed requests as stuck repairs.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    Counter::Failures\n",
+          "replace": "    Counter::Repairs\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "failure_counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_series_name": {
+      "defect": "Uses the failure counter name for the silence gauge.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    match series {\n        Series::Total(counter) => match counter {\n            Counter::Repairs => repairs,\n            Counter::Failures => failures,\n        },\n        Series::Silence => silence,\n    }\n",
+          "replace": "    match series {\n        Series::Total(counter) => match counter {\n            Counter::Repairs => repairs,\n            Counter::Failures => failures,\n        },\n        Series::Silence => failures,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "series_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_counter_name": {
+      "defect": "Reverses the two counter names.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    series_name(Series::Total(counter), repairs, failures, silence)\n",
+          "replace": "    series_name(Series::Total(counter), failures, repairs, silence)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "counter_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_sample": {
+      "defect": "Drops nonzero counter readings.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    [total]\n",
+          "replace": "    [0]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_silence_charge": {
+      "defect": "Underfunds the gauge row.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    1024\n",
+          "replace": "    512\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "silence_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_single_row": {
+      "defect": "Publishes an empty series list.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    let mut rows = Vec::with_capacity(1);\n    rows.push(row);\n    rows\n",
+          "replace": "    Vec::with_capacity(1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "single_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_key_home_registrations": {
+      "defect": "Swaps the provider and counter registrations.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "find": "    [failures, silence]\n",
+          "replace": "    [silence, failures]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/key_home_step.rs",
+          "function": "registrations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_plan_basis": {
+      "defect": "Plans a historical query at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    match at { None => Basis::Head, Some(version) => Basis::Exact(version) }\n",
+          "replace": "    Basis::Head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "plan_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_governed": {
+      "defect": "Treats a missing table as governed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    match visibility { None => false, Some(governed) => governed }\n",
+          "replace": "    match visibility { None => true, Some(governed) => governed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "governed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_may_describe": {
+      "defect": "Withholds key types from label readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    match access { Access::Whole | Access::Labels => true, Access::Hidden => false }\n",
+          "replace": "    match access { Access::Whole => true, Access::Labels | Access::Hidden => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "may_describe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_definition_key": {
+      "defect": "Looks up a hidden table for a diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    if may_describe(access) { Some(table) } else { None }\n",
+          "replace": "    Some(table)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "definition_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_validated": {
+      "defect": "Returns a plan that failed validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    match check { Err(error) => Err(error), Ok(()) => Ok(choice) }\n",
+          "replace": "    Ok(choice)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "validated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_read_limits": {
+      "defect": "Removes an explicit page ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    Limits { scan, page }\n",
+          "replace": "    Limits { scan, page: None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "read_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_unbounded_page": {
+      "defect": "Gives an ordinary read a zero page ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    read_limits(scan, None)\n",
+          "replace": "    read_limits(scan, Some(0))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "unbounded_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_reads_disclose_work": {
+      "defect": "Exposes detailed work counts to public readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "find": "    match reader { Reader::Unrestricted => true, Reader::Public | Reader::Scoped => false }\n",
+          "replace": "    match reader { Reader::Unrestricted | Reader::Public => true, Reader::Scoped => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
+          "function": "disclose_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_private_page": {
+      "defect": "Makes a first-row claim for an undisclosed page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    Page::Ceiling(limit)\n",
+          "replace": "    Page::FirstRow { limit, needed: limit }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "private_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_first_row": {
+      "defect": "Confuses the required bytes with the requested limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    Page::FirstRow { limit, needed }\n",
+          "replace": "    Page::FirstRow { limit: needed, needed: limit }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "first_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_page_limit": {
+      "defect": "Forgets the requested ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    match page {\n        Page::Ceiling(limit) | Page::FirstRow { limit, .. } => limit,\n    }\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_row_bytes": {
+      "defect": "Omits a visible row's byte count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    match page {\n        Page::Ceiling(_) => None,\n        Page::FirstRow { needed, .. } => Some(needed),\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_limit_entry": {
+      "defect": "Writes the limit under the required-size key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    (Field::Limit, page_limit(page))\n",
+          "replace": "    (Field::Needed, page_limit(page))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "limit_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_needed_entry": {
+      "defect": "Drops the first row's context entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    match row_bytes(page) {\n        Some(bytes) => Some((Field::Needed, bytes)),\n        None => None,\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "needed_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_field_name": {
+      "defect": "Swaps context keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    match field { Field::Limit => limit, Field::Needed => needed }\n",
+          "replace": "    match field { Field::Limit => needed, Field::Needed => limit }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "field_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c19_errors_read_limit": {
+      "defect": "Reports missing context as a zero limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "find": "    match field { None => None, Some(value) => value }\n",
+          "replace": "    match field { None => Some(0), Some(value) => value }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/errors_step.rs",
+          "function": "read_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

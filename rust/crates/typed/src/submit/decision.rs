@@ -9,6 +9,10 @@ use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
 
 use super::{Refusal, WindowSide};
 
+#[path = "decision_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod decision_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 mod leaf;
@@ -25,8 +29,7 @@ impl RefusalClass {
             Refusal::OutsideWindow(WindowSide::Late) => Some(Self::OutsideLate),
             Refusal::ClockExhausted => Some(Self::ClockExhausted),
             Refusal::Fence(_) => Some(Self::Fence),
-            Refusal::Reaction(error) if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired)) => Some(Self::SourcesRetired),
-            refusal if refusal.bound_denial().is_some() => Some(Self::Capacity),
+            Refusal::Reaction(error) => Self::of_cause(error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired)), refusal),
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
             | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
@@ -42,25 +45,27 @@ impl RefusalClass {
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. } | Refusal::HoldDestinationsUnread(_)
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
             | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_)
-            | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
-            | Refusal::HoldUnfound { .. } => None,
+            | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
+            | Refusal::HoldUnfound { .. } => Self::of_cause(false, refusal),
+        }
+    }
+
+    fn of_cause(sources_retired: bool, refusal: &Refusal) -> Option<Self> {
+        match decision_step::recorded(sources_retired, refusal.bound_denial().is_some()) {
+            decision_step::Recorded::SourcesRetired => Some(Self::SourcesRetired),
+            decision_step::Recorded::Capacity => Some(Self::Capacity),
+            decision_step::Recorded::Never => None,
         }
     }
 }
 
 impl Binding {
     pub fn to_bytes(self) -> [u8; 64] {
-        let mut bytes = [0; 64];
-        bytes[..32].copy_from_slice(&self.salt);
-        bytes[32..].copy_from_slice(&self.request);
-        bytes
+        decision_step::joined(&self.salt, &self.request)
     }
 
     pub fn from_bytes(bytes: &[u8; 64]) -> Self {
-        let mut binding = Self { salt: [0; 32], request: [0; 32] };
-        binding.salt.copy_from_slice(&bytes[..32]);
-        binding.request.copy_from_slice(&bytes[32..]);
-        binding
+        Self { salt: decision_step::salt_of(bytes), request: decision_step::request_of(bytes) }
     }
 }
 

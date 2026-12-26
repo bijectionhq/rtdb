@@ -9,6 +9,10 @@ use tokio_util::sync::CancellationToken;
 use super::{DeliveryGrant, RegionServed, RelayWitness};
 use crate::feeds::AdapterReadDelivery;
 
+#[path = "cleared_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cleared_step;
+
 /// A computed answer together with the view it was read from. Only [`Self::clear`] turns it into something a transport
 /// takes, so a value cannot be paired with the check of another read.
 #[must_use = "an answer leaves only after its closure check"]
@@ -31,7 +35,8 @@ impl<T> Answer<T> {
     /// Rechecks the closure of the view the answer was read from and takes the custody its delivery needs.
     pub async fn clear(self, cancellation: &CancellationToken) -> Result<Cleared<T>> {
         let grant = self.delivery.grant(cancellation).await?.into_transport();
-        Ok(Cleared { value: self.value, grants: vec![grant] })
+        let (value, grants) = cleared_step::clear(self.value, grant);
+        Ok(Cleared { value, grants })
     }
 }
 
@@ -114,7 +119,8 @@ impl<T> Cleared<T> {
     /// A value computed at the recorded head `reader` was opened at, once the masks it read under still hold every
     /// committed erase of its family. `None` where an erase is ahead of them or of the head.
     pub async fn under_recorded_masks(value: T, reader: &rtdb_writer::WriterHandle, recorded: u64) -> Result<Option<Self>> {
-        Ok(reader.confirm_recorded_masks(recorded).await?.map(|region| Self::checked(value, region)))
+        let region = reader.confirm_recorded_masks(recorded).await?;
+        Ok(cleared_step::confirmed(value, region).map(|(answer, witness)| Self::checked(answer, witness)))
     }
 
     /// An answer another node cleared before it sent it, under the keeper witness it carries. The release minted from
@@ -135,7 +141,8 @@ impl<T> Cleared<T> {
 
     /// The value, and its passed check for the reply built from it ([`Cleared::over`]).
     pub fn split(self) -> (T, Cleared<()>) {
-        (self.value, Cleared { value: (), grants: self.grants })
+        let (value, grants) = cleared_step::split(self.value, self.grants);
+        (value, Cleared { value: (), grants })
     }
 
     /// The value and the custody its transport holds and checks until the handoff.
@@ -146,26 +153,32 @@ impl<T> Cleared<T> {
 
 impl Cleared<()> {
     /// The checks of both values, for a reply that holds both.
-    pub fn and(mut self, other: Self) -> Self {
-        self.grants.extend(other.grants);
-        self
+    pub fn and(self, other: Self) -> Self {
+        Self { value: (), grants: cleared_step::joined(self.grants, other.grants) }
     }
 
     /// The earliest transport deadline of the custody the check left.
     pub fn transport_deadline(&self) -> Option<super::DeliveryCutoff> {
-        self.grants.iter().filter_map(DeliveryGrant::transport_deadline).reduce(|earliest, next| earliest.earlier(&next))
+        self.grants.iter().fold(None, |held, grant| {
+            match cleared_step::deadline(held, grant.transport_deadline()) {
+                cleared_step::Deadline::Ready(deadline) => deadline,
+                cleared_step::Deadline::Compare(a, b) => Some(a.earlier(&b)),
+            }
+        })
     }
 
     /// The reply built from the value this check covered.
     pub fn over<U>(self, reply: U) -> Cleared<U> {
-        Cleared { value: reply, grants: self.grants }
+        let (value, grants) = cleared_step::over(self.grants, reply);
+        Cleared { value, grants }
     }
 }
 
 impl<T, E> Cleared<std::result::Result<T, E>> {
     /// The cleared answer of a read that produced one, or the read's refusal.
     pub fn transpose(self) -> std::result::Result<Cleared<T>, E> {
-        Ok(Cleared { value: self.value?, grants: self.grants })
+        let (value, grants) = cleared_step::transpose(self.value, self.grants)?;
+        Ok(Cleared { value, grants })
     }
 }
 

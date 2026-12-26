@@ -4,6 +4,11 @@
 //! votes, and a Beacon that was never sealed is in no log at all, so the votes are kept here. The first record of a position
 //! stays as it is. No step of RTDB removes it: an operator does, after the two keepers were compared.
 
+#[path = "split_history_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod split_history_step;
+use split_history_step as step;
+
 use super::*;
 
 const RECORD_FORMAT: u8 = 1;
@@ -33,7 +38,8 @@ pub struct SplitHistory {
 }
 
 fn incident_key(database: Uuid, segment: Uuid, position: u64) -> Result<ObjectKey> {
-    let name = format!("{}/split-history/{}-{position:020}", database.simple(), segment.simple());
+    let (high, low) = step::key_digits(position);
+    let name = format!("{}/split-history/{}-{high:010}{low:010}", database.simple(), segment.simple());
     Ok(Passthrough::register_entry(Register::Lineage, &name)?.key().clone())
 }
 
@@ -42,7 +48,10 @@ impl SplitHistory {
     pub async fn of(store: &UnitStore, database: Uuid, segment: Uuid, position: u64) -> Result<Option<Self>> {
         let key = incident_key(database, segment, position)?;
         let Some((record, _)) = unread::read_record::<Self>(store, &key, RECORD_FORMAT).await? else { return Ok(None) };
-        if (record.database, record.segment, record.position) != (database, segment, position) { return Err(malformed()); }
+        let found = (record.database.as_u128(), record.segment.as_u128(), record.position);
+        if !step::identifies(found, (database.as_u128(), segment.as_u128(), position)) {
+            return Err(malformed());
+        }
         Ok(Some(record))
     }
 
@@ -51,6 +60,18 @@ impl SplitHistory {
         let bytes = framed(RECORD_FORMAT, &serde_json::to_vec(self).map_err(|_| malformed())?);
         store.create(&incident_key(self.database, self.segment, self.position)?, bytes).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn incident_positions_keep_the_full_twenty_digit_suffix() {
+    let database = Uuid::from_u128(1);
+    let segment = Uuid::from_u128(2);
+    for position in [0, 9_999_999_999, 10_000_000_000, u64::MAX] {
+        let name = format!("{}/split-history/{}-{position:020}", database.simple(), segment.simple());
+        let expected = Passthrough::register_entry(Register::Lineage, &name).unwrap();
+        assert_eq!(&incident_key(database, segment, position).unwrap(), expected.key());
     }
 }
 

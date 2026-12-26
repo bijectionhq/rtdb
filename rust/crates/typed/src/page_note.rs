@@ -8,6 +8,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "page_note_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_note_step;
+use page_note_step as step;
+
 use rtdb_index::spatial::{LeafRange, clip};
 use rtdb_index_witness::clipped;
 use rtdb_value::index_key::successor;
@@ -250,7 +255,7 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {
     fn note(self, first: Option<&'p [u8]>) -> Vec<(Vec<u8>, Vec<u8>)> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost whole = self; }
-        let Some(prefix) = first else { return self.ranges };
+        let Some(prefix) = step::boundary(self.ranges.len(), first) else { return self.ranges };
         let part = (Vec::new(), successor(prefix));
         let out = clipped(&self.ranges, &part);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -271,10 +276,31 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl PagedRead<Vec<LeafRange>, u64> for LeavesRead {
+    #[allow(clippy::indexing_slicing, reason = "The single-range path checks the length before taking its only leaf.")]
     fn note(self, first: Option<u64>) -> Vec<LeafRange> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost whole = self; }
-        let out = match first {
+        let out = match step::boundary(self.leaves.len(), first) {
+            Some(last) if step::single(self.leaves.len()) => {
+                let range = self.leaves[0];
+                if step::fully_covered(range.first, range.last, last) { return self.leaves; }
+                let mut part = Vec::new();
+                if let Some((lo, hi)) = step::intersection(range.first, range.last, last) {
+                    part.push(LeafRange { first: lo, last: hi });
+                }
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    assert forall|item: Item| #[trigger] owed(whole, first, item) implies
+                        Reading::<Vec<LeafRange>, u64>::holds(&whole, part, item) by {
+                        let cell = item->Cell_0;
+                        let i = choose|i: int| 0 <= i < whole.leaves@.len()
+                            && rtdb_index::spatial::holds(#[trigger] whole.leaves@[i], cell);
+                        assert(i == 0);
+                        assert(rtdb_index::spatial::holds(part@[0], cell));
+                    }
+                }
+                part
+            }
             Some(last) => clip(self.leaves, Some(LeafRange { first: 0, last })),
             None => self.leaves,
         };
@@ -289,13 +315,19 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'
     fn note(self, first: Option<(&'p [u8], &'p [u8])>) -> Vec<(Vec<u8>, Vec<u8>)> {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost whole = self; }
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof_decl! { let ghost requested = first; }
+        let first = step::run_end(self.runs.len(), first);
         let out = observed(self.runs, self.reverse, first);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert forall|item: Item| #[trigger] owed(whole, first, item) implies
+            assert forall|item: Item| #[trigger] owed(whole, requested, item) implies
                 Reading::<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])>::holds(&whole, out, item) by {
                 let key = item->Key_0;
                 let end = position(first);
+                assert(whole.runs@.len() > 0) by {
+                    if whole.runs@.len() == 0 { assert(!whole.opened(item)); }
+                }
                 assert(met(whole.runs@, whole.reverse, end, key));
                 let (i, suffix, tail) = choose|i: int, suffix: Seq<u8>, tail: Seq<u8>|
                     #[trigger] stands(whole.runs@, whole.reverse, end, i, suffix, tail, key);
@@ -309,6 +341,17 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_leaf_range_includes_the_first_cell_left() {
+        let read = || LeavesRead { leaves: vec![LeafRange { first: 3, last: 9 }] };
+        assert!(end_page(read(), Some(2)).is_empty());
+        for last in [3, 5, 9] {
+            assert_eq!(end_page(read(), Some(last)), [LeafRange { first: 3, last }]);
+        }
+        assert_eq!(end_page(read(), Some(u64::MAX)), read().leaves);
+        assert!(end_page(LeavesRead { leaves: vec![] }, Some(0)).is_empty());
+    }
 
     #[test]
     fn a_page_notes_the_first_item_that_it_left() {

@@ -2,6 +2,11 @@
 
 use super::{*, predecessor_step::{ends_in, sought_ends}};
 
+#[path = "expiry_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expiry_step;
+use expiry_step as step;
+
 pub(super) fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let Some(deadline) = cells::expiry(stored)?.filter(|expiry| !rtdb_typed::model::expiry_live_at(Some(*expiry), at.0)) else { return Ok(None); };
@@ -59,12 +64,15 @@ pub(super) fn expiring_keys(
 ) -> Result<BTreeSet<Vec<u8>>> {
     let mut keys = BTreeSet::new();
     let through = through.map(|through| through.0);
-    let Some((from, to)) = sought_ends(after.0, through) else { return Ok(keys) };
-    let ranges = PlaceSeeks::of(predicate).expiry_ranges(Some(from), to);
+    let Some((from, to)) = step::scan_bounds(sought_ends(after.0, through)) else { return Ok(keys) };
+    let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, to);
     for (entry, _) in seeks(view, &Index::Expires.of(table), ranges)?.into_iter().flatten() {
-        let (place, expires, _) = index::split_expires_key(entry).ok_or_else(invalid_record)?;
-        if !ends_in(expires, after.0, through) || !predicate.admits_place(&place) { continue; }
-        keys.insert(super::rows::expiry_address(entry)?);
+        let (place, expires, id) = step::decoded(index::split_expires_key(entry)).map_err(|()| invalid_record())?;
+        let admitted = ends_in(expires, after.0, through).then(|| predicate.admits_place(&place));
+        let plan = step::entry_plan(admitted, place.len(), id.len());
+        if let Some((place, id)) = step::take_address(plan, place, id).map_err(|()| invalid_record())? {
+            keys.insert(rtdb_value::place::row_key(&place, id));
+        }
     }
     Ok(keys)
 }

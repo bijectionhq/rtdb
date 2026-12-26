@@ -13,12 +13,22 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::{Aggregate, CensusFold, CensusSummary, summary::{self, Missing}, register::{aggregate_from_proto, aggregate_to_proto, invalid}};
 use crate::{proto, schemas::{LIVE_ROWS_SNAPSHOT_ID, LIVE_ROWS_SNAPSHOT_NAME}};
 
+#[path = "live_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod live_step;
+
 #[derive(Clone, Debug)]
 pub struct LiveRows(Arc<CensusFold>);
 
 impl Default for LiveRows {
     /// The live rows of a database that holds none, counted under the ungrouped declaration in force from genesis.
-    fn default() -> Self { Self::new(CensusFold::empty(CensusRegister::ungrouped())) }
+    fn default() -> Self {
+        let aggregate = Aggregate::empty(CensusRegister::ungrouped());
+        let (time, moment_time, aggregate) = live_step::genesis(aggregate);
+        Self::new(CensusFold::from(CensusSummary {
+            time: Timestamp(time), moment_time: Timestamp(moment_time), aggregate,
+        }))
+    }
 }
 
 impl LiveRows {
@@ -32,9 +42,13 @@ impl LiveRows {
 
     pub fn aggregate(&self) -> &Aggregate { self.0.aggregate() }
 
-    pub fn time(&self) -> Timestamp { self.0.time() }
+    fn clocks(&self) -> live_step::Clocks {
+        live_step::clocks(self.0.time().0, self.0.moment_time().0)
+    }
 
-    pub fn moment_time(&self) -> Timestamp { self.0.moment_time() }
+    pub fn time(&self) -> Timestamp { Timestamp(live_step::time(self.clocks())) }
+
+    pub fn moment_time(&self) -> Timestamp { Timestamp(live_step::moment_time(self.clocks())) }
 }
 
 impl PartialEq for LiveRows {
@@ -72,6 +86,12 @@ impl Schema for LiveRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn genesis_matches_an_empty_ungrouped_fold() {
+        assert_eq!(LiveRows::default(), LiveRows::new(CensusFold::empty(CensusRegister::ungrouped())));
+    }
+
 
     #[test]
     fn both_live_clocks_survive_and_each_summary_field_is_required() {

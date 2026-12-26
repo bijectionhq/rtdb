@@ -23,6 +23,10 @@ use cohort_step::{self as step, Action};
 mod visit_step;
 use visit_step as visit;
 
+#[path = "merge_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merge_step;
+
 pub(crate) struct MergeStep {
     states: EntityState<AdmittedPolygonCalculator>,
     last_prunable_time: Option<i64>,
@@ -90,10 +94,8 @@ struct SameTimeState {
 
 pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
     let ordered = events.is_sorted_by(|left, right| left.iid < right.iid);
-    let exceptional = resolution::inspect_exceptions(ordered, events.len()) && events.iter().any(|event| step::exceptional(
-        event.op == EventOp::Erase, event.valid_time.is_empty(), visit::at_last_time(event.system_from.0),
-    ));
-    step::needs_scan(ordered, exceptional)
+    if let Some(scan) = merge_step::scan_without_visiting(ordered, events.len()) { return scan; }
+    events.iter().any(|event| merge_step::needs_resolution(event.op, event.valid_time.is_empty(), event.system_from.0))
 }
 
 /// `stays` counts each event by what the newer ones of its time leave of it: no row, itself or several parts. An erase that
@@ -111,16 +113,12 @@ pub(crate) fn resolve_same_time(
             calculator: AdmittedPolygonCalculator::new(None, Arc::clone(memory)),
             cohort: resolution::fresh(),
         });
-        let erase = event.op == EventOp::Erase;
-        let action = step::action(state.cohort.erased, erase);
-        let at = event.system_from.0;
-        let changed = step::reset_time(state.cohort.time, at);
-        let (next, reset) = resolution::advance(state.cohort, at, changed, erase);
+        let (action, next, reset) = merge_step::transition(state.cohort, event.op, event.system_from.0);
         if reset { state.calculator.reset(); }
         state.cohort = next;
         match action {
             Action::Behind => {
-                let (behind, whole, parts) = resolution::same_time(true, false, 0);
+                let (behind, whole, parts) = merge_step::hidden();
                 stays(Found::SameTime { behind, whole, parts });
             }
             Action::Erase => {
@@ -152,7 +150,7 @@ fn resolve_row(
     charges: &mut Vec<Arc<MemoryReservation>>,
 ) -> Result<Found> {
     let header = event.header();
-    let whole = stays_whole(header.position.is_some(), header.commit_position, header.op == EventOp::Redacted);
+    let whole = stays_whole(header.position.is_some(), header.commit_position, merge_step::redacted(header.op));
     let mut parts = PartsSeen::none(event.system_from.0);
     calculator.visit(&header, |polygon| {
         if whole {
@@ -176,6 +174,6 @@ fn resolve_row(
         }
         Ok(())
     })?;
-    let (behind, whole, parts) = resolution::same_time(false, whole, parts.staying());
+    let (behind, whole, parts) = merge_step::resolved(whole, parts.staying());
     Ok(Found::SameTime { behind, whole, parts })
 }

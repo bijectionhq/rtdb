@@ -4,6 +4,10 @@
 //! segment holds as one. Only [`super::PreparedPlain::finish_frame`] makes a [`SealedRecord`], from the frame it sealed,
 //! and [`super::SeatedLog`] and [`crate::seat::Seat`] send nothing else.
 
+#[path = "sealed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sealed_step;
+
 use std::ops::{Deref, Range};
 
 use bytes::Bytes;
@@ -45,9 +49,9 @@ pub struct SealedRows(Vec<(Lsn, Record)>);
 impl SealedRows {
     pub fn with_capacity(rows: usize) -> Self { Self(Vec::with_capacity(rows)) }
 
-    pub fn one(at: Lsn, record: SealedRecord) -> Self { Self(vec![(at, record.0)]) }
+    pub fn one(at: Lsn, record: SealedRecord) -> Self { Self(sealed_step::one(at, record.0)) }
 
-    pub fn push(&mut self, at: Lsn, record: SealedRecord) { self.0.push((at, record.0)); }
+    pub fn push(&mut self, at: Lsn, record: SealedRecord) { sealed_step::push(&mut self.0, at, record.0) }
 
     pub fn as_slice(&self) -> &[(Lsn, Record)] { &self.0 }
 

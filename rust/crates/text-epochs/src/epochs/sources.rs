@@ -1,5 +1,9 @@
 //! Numeric source-version history for cut-bound text statistics.
 
+#[path = "sources_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sources_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
@@ -85,8 +89,7 @@ impl Sources {
     }
 
     pub(super) fn due_rows(&self, time: i64) -> BTreeSet<[u8; 16]> {
-        self.0.iter().filter(|(_, source)| source.current()
-            .and_then(|image| image.expiries.first_key_value()).is_some_and(|(&boundary, _)| boundary <= time))
+        self.0.iter().filter(|(_, source)| sources_step::is_due(source.first_boundary(), time))
             .map(|(version, _)| version.iid).collect()
     }
 
@@ -153,15 +156,7 @@ impl Sources {
                 || Source { label: *label, images: OrdMap::new() },
                 |source| source.as_ref().clone(),
             );
-            if source.label != *label || source.images.get_max().is_some_and(|(previous, _)| *previous >= at) {
-                return Err(invalid());
-            }
-            let previous = source.current();
-            let mut image = previous.cloned().unwrap_or_default();
-            image.accumulate(delta.clone());
-            image.remove_zeros();
-            if !scope.valid_image(&image) { return Err(invalid()); }
-            if previous.map_or_else(|| image != PartitionDelta::default(), |previous| *previous != image) {
+            if let Some(image) = source.changed_by(at, *label, delta, scope)? {
                 source.images.insert(at, image);
                 self.0.insert(version, Arc::new(source));
             }
@@ -205,9 +200,10 @@ impl Sources {
 
     pub(super) fn valid(&self, since: Version, through: Version, labelled: bool) -> bool {
         self.0.values().all(|source| {
-            (labelled || source.label.is_none())
-                && !source.images.is_empty()
-                && source.images.iter().all(|(at, image)| (since..=through).contains(at) && SourceScope::Whole.valid_image(image))
+            sources_step::may_stand(labelled, source.label.is_some(), !source.images.is_empty())
+                && source.images.iter().all(|(at, image)| {
+                    sources_step::covers(since.0, through.0, at.0) && SourceScope::Whole.valid_image(image)
+                })
         })
     }
 }
@@ -230,6 +226,23 @@ impl PartitionDelta {
 impl Source {
     fn current(&self) -> Option<&PartitionDelta> {
         self.images.get_max().map(|(_, image)| image)
+    }
+
+    fn first_boundary(&self) -> Option<i64> {
+        self.current().and_then(|image| image.expiries.first_key_value()).map(|(&boundary, _)| boundary)
+    }
+
+    /// The image that `delta` makes of the current one at `at`, where it differs from it.
+    fn changed_by(&self, at: Version, label: TextLabel, delta: &PartitionDelta, scope: SourceScope) -> Result<Option<PartitionDelta>> {
+        let last = self.images.get_max().map(|(previous, _)| previous.0);
+        if !sources_step::takes_record(self.label == label, last, at.0) { return Err(invalid()); }
+        let previous = self.current();
+        let mut image = previous.cloned().unwrap_or_default();
+        image.accumulate(delta.clone());
+        image.remove_zeros();
+        if !scope.valid_image(&image) { return Err(invalid()); }
+        let unchanged = previous.map(|previous| *previous == image);
+        Ok(sources_step::changes_image(unchanged, image == PartitionDelta::default()).then_some(image))
     }
 }
 
@@ -255,11 +268,9 @@ impl SourceScope {
 
     fn valid_image(self, image: &PartitionDelta) -> bool {
         let CorpusDelta { documents, length, frequencies } = &image.corpus;
-        let sign = documents.signum();
-        (-1..=1).contains(documents)
-            && (sign == 0 || self.admits_count(sign))
-            && (*length == 0 || length.signum() == sign)
-            && frequencies.iter().all(|(term, count)| term.len() == 32 && *count == sign && sign != 0)
+        sources_step::counts_one_document(*documents, self.admits_count(sources_step::sign(*documents)))
+            && sources_step::length_agrees(*length, *documents)
+            && frequencies.iter().all(|(term, count)| sources_step::term_agrees(term.len(), *count, *documents))
             // Future valid-time boundaries are separate from the source's live document at this clock.
             && image.expiries.values().all(|&count| self.admits_count(count))
     }

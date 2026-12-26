@@ -2,6 +2,10 @@ use crate::{error::{Anomaly, Result}, timestamp::{EpochError, Timestamp}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[path = "epoch_timestamp_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod epoch_timestamp_step;
+
 impl Timestamp {
     pub const MIN: Self = Self(i64::MIN);
     pub const MAX: Self = Self(i64::MAX);
@@ -24,7 +28,7 @@ impl Timestamp {
             if 0 <= nanos < 1_000_000_000 { crate::errors::TIME_OVERFLOW } else { crate::errors::INVALID_INSTANT }),
     ))]
     pub fn from_epoch_parts(seconds: i64, nanos: i32) -> Result<Self> {
-        match Self::epoch_micros(seconds, nanos) {
+        match epoch_timestamp_step::from_parts(seconds, nanos) {
             Ok(at) => Ok(at),
             Err(EpochError::InvalidNanos) => Err(Anomaly::from_code(crate::errors::INVALID_INSTANT, "Nanoseconds must be within one second")),
             Err(EpochError::Overflow) => Err(Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Instant exceeds microsecond timestamp range")),
@@ -35,4 +39,16 @@ impl Timestamp {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::TIME_OVERFLOW)))]
 fn no_following_chronon() -> Anomaly {
     Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Timestamp has no following chronon")
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn epoch_floor_preserves_both_limits_and_refusal_priority() {
+    for at in [Timestamp::MIN, Timestamp(-1), Timestamp(0), Timestamp::MAX] {
+        let (seconds, nanos) = at.epoch_parts();
+        assert_eq!(Timestamp::from_epoch_parts(seconds, nanos + 999).unwrap(), at);
+    }
+    assert_eq!(Timestamp::from_epoch_parts(i64::MAX, -1).unwrap_err().code, crate::errors::INVALID_INSTANT);
+    assert_eq!(Timestamp::from_epoch_parts(i64::MIN, 1_000_000_000).unwrap_err().code, crate::errors::INVALID_INSTANT);
+    assert_eq!(Timestamp::from_epoch_parts(i64::MAX, 0).unwrap_err().code, crate::errors::TIME_OVERFLOW);
 }

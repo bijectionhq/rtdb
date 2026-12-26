@@ -12,6 +12,10 @@ use vstd::prelude::*;
 use crate::filter::instants::meets;
 use crate::model::ValidTime;
 
+#[path = "replaced_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replaced_step;
+
 /// A version that stands at the key of an edit.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
@@ -54,7 +58,7 @@ pub(super) open spec fn takes_from(edit: Edit, held: Standing) -> bool {
 fn takes(edit: Edit, held: Standing) -> bool {
     match edit {
         Edit::OverLive(over) => held.live && held.valid.overlaps(&over),
-        Edit::OverEvery(over) => held.valid.overlaps(&over),
+        Edit::OverEvery(over) => replaced_step::delete_overlaps(held.valid.from, held.valid.to, over.from, over.to),
     }
 }
 
@@ -69,19 +73,19 @@ pub(super) fn label<'a>(by_place: bool, place: &'a [u8], stated: Option<&'a [u8]
     ensures out == (forall|i: int| 0 <= i < held@.len() && takes_from(edit, #[trigger] held@[i]) ==> held@[i].writable),
 ))]
 pub(super) fn may_edit(edit: Edit, held: &[Standing]) -> bool {
-    let mut next = 0;
+    let mut next = replaced_step::first_version();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= held@.len(),
             forall|i: int| 0 <= i < next && takes_from(edit, #[trigger] held@[i]) ==> held@[i].writable,
         decreases held@.len() - next,
     ))]
-    while next < held.len() {
-        let one = held[next];
+    while replaced_step::has_version(next, held.len()) {
+        let one = replaced_step::version_at(held, next);
         if takes(edit, one) && !one.writable { return false; }
-        next += 1;
+        next = replaced_step::advance(next, held.len());
     }
-    true
+    replaced_step::all_checked(next, held.len())
 }
 
 #[cfg(test)]

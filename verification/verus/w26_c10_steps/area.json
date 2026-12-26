@@ -1,0 +1,138 @@
+{
+  "summary": "Pure decisions for looks at a stop request, the parts an event projection reads and the table of erased-unit markers.",
+  "caller_sources": [
+    "rust/crates/effects/src/act.rs",
+    "rust/crates/format/src/ipc/event_projection.rs",
+    "rust/crates/tx/src/erased_units.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::act_step::marks_short": "rust/crates/effects/src/act_step.rs",
+    "proof::act_step::stops_here": "rust/crates/effects/src/act_step.rs",
+    "proof::event_projection_step::reading": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::event_projection_step::leaves_out": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::event_projection_step::is_asked_for": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::event_projection_step::places_within": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::marker_step::is_reserved_schema": "rust/crates/tx/src/erased_units/marker_step.rs",
+    "proof::marker_step::is_marker_name": "rust/crates/tx/src/erased_units/marker_step.rs",
+    "proof::marker_step::is_marker": "rust/crates/tx/src/erased_units/marker_step.rs",
+    "proof::marker_step::listed_units": "rust/crates/tx/src/erased_units/marker_step.rs",
+    "proof::laws::no_look_marks_an_act_that_was_not_asked": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::an_act_that_stopped_short_stays_so": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::two_marker_tables_are_one": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::a_table_without_twelve_letters_holds_no_marker": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::an_unreadable_cell_names_what_an_empty_one_does": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::parts_are_read_only_of_their_form": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::a_wider_page_keeps_the_wanted_places": "verification/verus/w26_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c10_act_marks_short": {
+      "defect": "Marks an act that nobody asked to stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/act_step.rs",
+          "find": "    asked && !short\n",
+          "replace": "    !short\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/act_step.rs",
+          "function": "marks_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c10_act_stops_here": {
+      "defect": "Stops an act that was watched and not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/act_step.rs",
+          "find": "        Some(asked) => asked,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/act_step.rs",
+          "function": "stops_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c10_marker_is_reserved_schema": {
+      "defect": "Takes any schema of two letters that starts with x for the reserved one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "find": "schema.len() == 2 && schema[0] == 120 && schema[1] == 116",
+          "replace": "schema.len() == 2 && schema[0] == 120"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "function": "is_reserved_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c10_marker_is_marker_name": {
+      "defect": "Takes a name with another last letter for that of the markers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "find": "\n        && table[11] == 115\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "function": "is_marker_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c10_marker_is_marker": {
+      "defect": "Finds the markers in a table of that name in any schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "find": "    is_reserved_schema(schema) && is_marker_name(table)\n",
+          "replace": "    is_marker_name(table)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "function": "is_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c10_marker_listed_units": {
+      "defect": "Forgets the units that a cell lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "find": "        Some(units) => units,\n    ",
+          "replace": "        Some(_) => Vec::new(),\n    "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/erased_units/marker_step.rs",
+          "function": "listed_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

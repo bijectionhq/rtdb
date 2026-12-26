@@ -7,10 +7,20 @@ use rtdb_grpc::login::{self, Credentials};
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::sessions::FlightSessionKeyring;
 
+#[path = "auth_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod auth_step;
+use auth_step::Owner;
+
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";
 
 pub(crate) fn cookie<T>(request: &Request<T>) -> Option<&str> {
-    request.metadata().get_all("cookie").iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(';')).filter_map(|part| part.trim().split_once('=')).find_map(|(name, value)| (name == COOKIE && !value.is_empty()).then_some(value))
+    request.metadata().get_all("cookie").iter().find_map(|header| session_in(header.to_str().ok()?))
+}
+/// The session that one header names. A header has visible ASCII, blanks and tabs only, so a place in it parts no character.
+fn session_in(header: &str) -> Option<&str> {
+    let (start, end) = auth_step::first_value(header.as_bytes(), COOKIE.as_bytes())?;
+    header.get(start..end)
 }
 pub(crate) fn equal(left: &[u8], right: &[u8]) -> bool { bool::from(left.ct_eq(right)) }
 pub(crate) struct Authentication {
@@ -24,10 +34,9 @@ impl Authentication {
 
     pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = login::configured(&self.authenticator, listener, credentials, peer, "Flight SQL").await?;
-        let owner = if matches!(credentials, Credentials::None) {
-            CallerOwner::Anonymous
-        } else {
-            CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))
+        let owner = match auth_step::owner_of(matches!(credentials, Credentials::None)) {
+            Owner::Nobody => CallerOwner::Anonymous,
+            Owner::Drawn => CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }

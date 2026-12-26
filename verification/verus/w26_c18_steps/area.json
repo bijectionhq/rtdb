@@ -1,0 +1,983 @@
+{
+  "summary": "Mark frame admission, keyed message parts, listener probes, row due gauges, decimal cells and held version accounting.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/mark_codec.rs",
+    "rust/crates/crypto/src/keyed_message.rs",
+    "rust/crates/host/src/health/checks.rs",
+    "rust/crates/host/src/metrics/row_dues.rs",
+    "rust/crates/tx/src/typed/cells/common.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::mark_codec_step::empty_frame": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::copy_length": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::field_fault": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::checked_frame": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::item": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::delivered": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::rejected": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::mark_codec_step::finish": "rust/crates/cell/src/peer/mark_codec_step.rs",
+    "proof::keyed_message_step::part_length": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::tag_fits": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::tag_byte": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::range_header": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::finish_range": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::leading_pair": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::second_word": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::keyed_message_step::third_word": "rust/crates/crypto/src/keyed_message_step.rs",
+    "proof::checks_step::started_body": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::alive_body": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::ready_body": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::draining_body": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::is_available": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::status": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::body": "rust/crates/host/src/health/checks_step.rs",
+    "proof::checks_step::response": "rust/crates/host/src/health/checks_step.rs",
+    "proof::row_dues_step::idle_name": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::late_name": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::longest_name": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::waits_key": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::kind_key": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::waits_label": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::scrape_bytes": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::millis_per_second": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::age_millis": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::row_dues_step::late_samples": "rust/crates/host/src/metrics/row_dues_step.rs",
+    "proof::common_step::scale_byte": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::precision_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::places_fit": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::scale_matches": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::decimal_exponent": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::above_minimum": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::below_limit": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::common_step::coefficient_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
+    "proof::held_account::held_account_step::needs_copy": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::counts_ahead": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::needs_put": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::counted": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::missing": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::must_report": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::has_room": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::report_unit": "rust/crates/typed/src/judge/held_account_step.rs",
+    "proof::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::met": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::copy_carries": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::laws::a_complete_frame_never_needs_more_bytes": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::the_tag_only_exceeds_the_largest_length": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::a_range_keeps_both_parts": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::only_readiness_drains": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::the_waiting_subset_cannot_raise_the_oldest_age": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::a_stored_scale_fits_the_column": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::more_digits_keep_an_admitted_coefficient": "verification/verus/w26_c18_steps/laws.rs",
+    "proof::laws::every_fresh_copy_has_one_destination": "verification/verus/w26_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c18_mark_codec_empty_frame": {
+      "defect": "Treats a one-byte frame as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "empty_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_copy_length": {
+      "defect": "Requests a copy for an empty frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    if empty_frame(remaining) { None } else { Some(remaining) }\n",
+          "replace": "    Some(remaining)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "copy_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_field_fault": {
+      "defect": "Suppresses unknown-field errors.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    match checked {\n        Ok(()) => None,\n        Err(fault) => Some(fault),\n    }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "field_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_checked_frame": {
+      "defect": "Passes a refused frame to Prost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    match field_fault(checked) {\n        Some(fault) => Err(fault),\n        None => Ok(bytes),\n    }\n",
+          "replace": "    Ok(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "checked_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_item": {
+      "defect": "Consumes a decoded item without returning it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    Some(message)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_delivered": {
+      "defect": "Reports an incomplete frame after a successful decode.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    Ok(item(message))\n",
+          "replace": "    Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "delivered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_rejected": {
+      "defect": "Turns a decoding error into an incomplete frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    Err(error)\n",
+          "replace": "    Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "rejected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_mark_codec_finish": {
+      "defect": "Silently consumes a malformed message.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "find": "    Err(error) => rejected(error),",
+          "replace": "    Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/mark_codec_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_part_length": {
+      "defect": "Describes every part as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    part.len() as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "part_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_tag_fits": {
+      "defect": "Counts a tag beyond the length field.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    length < u64::MAX\n",
+          "replace": "    length <= u64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "tag_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_tag_byte": {
+      "defect": "Drops the kind of a nonzero tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    [tag]\n",
+          "replace": "    [0]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "tag_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_range_header": {
+      "defect": "Omits the start length from a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    let mut header = Vec::new();\n    header.extend_from_slice(length);\n    header\n",
+          "replace": "    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "range_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_finish_range": {
+      "defect": "Omits the upper bound of a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    let mut payload = prefix;\n    payload.extend_from_slice(end);\n    payload\n",
+          "replace": "    prefix\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "finish_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_leading_pair": {
+      "defect": "Clears the bytes at digest offset 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    [digest[0], digest[1]]\n",
+          "replace": "    [0; 2]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "leading_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_second_word": {
+      "defect": "Clears the bytes at digest offset 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    [digest[4], digest[5], digest[6], digest[7]]\n",
+          "replace": "    [0; 4]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "second_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_keyed_message_third_word": {
+      "defect": "Clears the bytes at digest offset 8.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "find": "    [digest[8], digest[9], digest[10], digest[11]]\n",
+          "replace": "    [0; 4]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message_step.rs",
+          "function": "third_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_started_body": {
+      "defect": "Mislabels the started response.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    \"Started.\"\n",
+          "replace": "    \"Ready.\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "started_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_alive_body": {
+      "defect": "Mislabels the alive response.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    \"Alive.\"\n",
+          "replace": "    \"Ready.\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "alive_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_ready_body": {
+      "defect": "Mislabels the ready response.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    \"Ready.\"\n",
+          "replace": "    \"Draining.\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "ready_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_draining_body": {
+      "defect": "Mislabels the draining response.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    \"Draining.\"\n",
+          "replace": "    \"Ready.\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "draining_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_is_available": {
+      "defect": "Admits traffic during shutdown.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    Probe::Ready => !cancelled,",
+          "replace": "    Probe::Ready => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "is_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_status": {
+      "defect": "Answers success while draining.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    if available { 200 } else { 503 }\n",
+          "replace": "    200\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_body": {
+      "defect": "Confuses liveness and startup.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    Probe::Alive => alive_body(),",
+          "replace": "    Probe::Alive => started_body(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_checks_response": {
+      "defect": "Ignores shutdown when choosing the HTTP status.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "find": "    (status(is_available(probe, cancelled)), body(probe, cancelled))\n",
+          "replace": "    (status(is_available(probe, false)), body(probe, cancelled))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/health/checks_step.rs",
+          "function": "response",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_idle_name": {
+      "defect": "Changes the exported name rtdb_due_shards_idle_seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    \"rtdb_due_shards_idle_seconds\"\n",
+          "replace": "    \"rtdb_due_shards_idle_seconds_other\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "idle_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_late_name": {
+      "defect": "Changes the exported name rtdb_row_due_late_oldest_age_seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    \"rtdb_row_due_late_oldest_age_seconds\"\n",
+          "replace": "    \"rtdb_row_due_late_oldest_age_seconds_other\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "late_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_longest_name": {
+      "defect": "Changes the exported name rtdb_due_longest_step_seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    \"rtdb_due_longest_step_seconds\"\n",
+          "replace": "    \"rtdb_due_longest_step_seconds_other\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "longest_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_waits_key": {
+      "defect": "Changes the exported name waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    \"waits\"\n",
+          "replace": "    \"waits_other\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "waits_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_kind_key": {
+      "defect": "Changes the exported name kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    \"kind\"\n",
+          "replace": "    \"kind_other\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "kind_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_waits_label": {
+      "defect": "Labels a waiting age as the overall age.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    if waits { \"true\" } else { \"false\" }\n",
+          "replace": "    \"false\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "waits_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_scrape_bytes": {
+      "defect": "Reserves only half the scrape budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    8192\n",
+          "replace": "    4096\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "scrape_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_millis_per_second": {
+      "defect": "Scales milliseconds as centiseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    1_000\n",
+          "replace": "    100\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "millis_per_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_age_millis": {
+      "defect": "Exports the overall age for waiting rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "fn age_millis(waits: bool, oldest: i64, waiting: i64) -> i64 {\n    if waits { waiting } else { oldest }\n}\n",
+          "replace": "fn age_millis(waits: bool, oldest: i64, waiting: i64) -> i64 {\n    oldest\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "age_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_row_dues_late_samples": {
+      "defect": "Reverses the two confirmed late series.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "find": "    [(false, age_millis(false, oldest, waiting)), (true, age_millis(true, oldest, waiting))]\n",
+          "replace": "    [(true, waiting), (false, oldest)]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/row_dues_step.rs",
+          "function": "late_samples",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_scale_byte": {
+      "defect": "Discards every fractional scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    if stored < 0 || stored > u8::MAX as i32 { None } else { Some(stored as u8) }\n",
+          "replace": "    if stored < 0 || stored > u8::MAX as i32 { None } else { Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "scale_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_precision_fits": {
+      "defect": "Accepts a zero digit precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    precision != 0 && precision <= maximum\n",
+          "replace": "    precision <= maximum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "precision_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_places_fit": {
+      "defect": "Loses columns with only fractional digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    declared <= precision\n",
+          "replace": "    declared < precision\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "places_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_scale_matches": {
+      "defect": "Accepts fewer places than declared.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    Some(scale) => scale == declared,",
+          "replace": "    Some(scale) => scale <= declared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "scale_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_decimal_exponent": {
+      "defect": "Bounds the coefficient by scale instead of precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    Some(precision as u32)\n",
+          "replace": "    Some(declared as u32)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "decimal_exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_above_minimum": {
+      "defect": "Accepts the negative power of ten.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    value > -limit\n",
+          "replace": "    value >= -limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "above_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_below_limit": {
+      "defect": "Accepts the positive power of ten.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    value < limit\n",
+          "replace": "    value <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "below_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_common_coefficient_fits": {
+      "defect": "Ignores the lower coefficient bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "find": "    limit > 0 && above_minimum(value, limit) && below_limit(value, limit)\n",
+          "replace": "    limit > 0 && below_limit(value, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/cells/common_step.rs",
+          "function": "coefficient_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_needs_copy": {
+      "defect": "Copies a version taken from the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    !taken && !repeated\n",
+          "replace": "    !repeated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "needs_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_counts_ahead": {
+      "defect": "Counts a repeated copy twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    fresh_copy && ahead\n",
+          "replace": "    ahead\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "counts_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_needs_put": {
+      "defect": "Puts a copy already recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    fresh_copy && !ahead\n",
+          "replace": "    fresh_copy\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "needs_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_counted": {
+      "defect": "Drops a counted version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    if include { count + 1 } else { count }\n",
+          "replace": "    count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_missing": {
+      "defect": "Reports carried units as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    !carried\n",
+          "replace": "    carried\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_must_report": {
+      "defect": "Refuses a unit that need not stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    missing(carried) && stands\n",
+          "replace": "    missing(carried)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "must_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_has_room": {
+      "defect": "Exceeds the reporting bound by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    reported < most\n",
+          "replace": "    reported <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account_report_unit": {
+      "defect": "Ignores the reporting bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "find": "    must_report(carried, stands) && has_room(reported, most)\n",
+          "replace": "    must_report(carried, stands)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "function": "report_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_account": {
+      "defect": "Exchanges ahead and lost counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
+          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { puts: out.puts, ahead: out.lost, lost: out.ahead }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "function": "account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_met": {
+      "defect": "Accepts a missing standing unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }",
+          "replace": "Ok(unfound)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "function": "met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c18_held_copy_carries": {
+      "defect": "Keeps the generation being closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "find": "{ !generation || !closing }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "function": "copy_carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

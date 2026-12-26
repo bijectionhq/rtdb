@@ -2,22 +2,41 @@
 //! and builds the log tier from the providers' keeper boundary. No caller chooses engine parts; [`Providers`] is the
 //! only variation between production and test.
 
+#[cfg(feature = "servers")]
 use std::sync::Arc;
 
 use rtdb_identity::ProcessKind;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::driver::HostDriver;
+use crate::driver::{HostDriver, Supervision};
 use crate::handle::HostHandle;
 #[cfg(feature = "servers")]
 use crate::health::{HealthConfig, HealthDriver};
 use crate::providers::Providers;
 use crate::spec::{ProcessSpec, Role};
 
+#[path = "assemble_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod assemble_step;
+
 /// Assembles the process `spec` describes over `providers`. Run the returned driver to run the process.
 pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHandle, HostDriver)> {
     certified_as(&spec.role, &providers)?;
-    match &spec.role {
+    validate_listeners(&spec.role)?;
+    validate_configuration(&spec.role)?;
+    let supervision = HostDriver::supervise();
+    let address = assemble_step::probe(spec.probe, cfg!(feature = "servers")).map_err(|()| {
+        Anomaly::from_code(crate::errors::NOT_SERVING, "Health probe server requires the rtdb-host `servers` feature")
+    })?;
+    #[cfg(feature = "servers")]
+    let supervision = bind_probe(supervision, address, &spec.role, &providers).await?;
+    #[cfg(not(feature = "servers"))]
+    let _ = address;
+    start(spec.role, providers, supervision).await
+}
+
+fn validate_listeners(role: &Role) -> Result<()> {
+    match role {
         Role::Node(sections) => {
             sections.configuration.validate_client_auth()?;
             sections.configuration.require_bound_local_root_loopback(Some(sections.client))?;
@@ -29,47 +48,56 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         }
         _ => {}
     }
-    match &spec.role {
-        Role::Node(sections) => {
-            sections.configuration.validate_analytical()?;
-            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
-        }
-        Role::Follower(sections) => {
-            sections.configuration.validate_analytical()?;
-            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
-        }
-        Role::Worker(sections) => {
-            let _ = sections.configuration.domain_storage.cold_tier.to_policy()?;
-        }
-        _ => {}
+    Ok(())
+}
+
+fn validate_configuration(role: &Role) -> Result<()> {
+    let checks = match role {
+        Role::Node(s) => assemble_step::node(&s.configuration),
+        Role::Follower(s) => assemble_step::follower(&s.configuration),
+        Role::Worker(s) => assemble_step::worker(&s.configuration),
+        Role::Ingress(_) | Role::Control(_) => assemble_step::Checks::Neither,
+    };
+    if let Some(config) = assemble_step::analytical(&checks) {
+        config.validate_analytical()?;
     }
-    let mut supervision = HostDriver::supervise();
-    #[cfg(feature = "servers")]
-    if let Some(address) = spec.probe {
-        let network = match &providers {
-            Providers::Node(p) => &p.network,
-            Providers::Worker(p) => &p.network,
-            Providers::Ingress(p) => &p.network,
-            Providers::Control(p) => &p.network,
-            Providers::Follower(p) => &p.network,
-        };
+    if let Some(config) = assemble_step::cold_tier(checks) {
+        config.domain_storage.cold_tier.to_policy()?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "servers")]
+fn probe_network(providers: &Providers) -> &Arc<dyn rtdb_net::Network> {
+    match providers {
+        Providers::Node(p) => &p.network,
+        Providers::Worker(p) => &p.network,
+        Providers::Ingress(p) => &p.network,
+        Providers::Control(p) => &p.network,
+        Providers::Follower(p) => &p.network,
+    }
+}
+
+#[cfg(feature = "servers")]
+async fn bind_probe(
+    mut supervision: Supervision, address: Option<std::net::SocketAddr>, role: &Role, providers: &Providers,
+) -> Result<Supervision> {
+    if let Some(address) = address {
         let config = HealthConfig { address: address.into(), ..Default::default() };
-        let memory = match &spec.role {
+        let memory = match role {
             Role::Node(s) => Arc::clone(&s.memory),
             Role::Worker(s) => Arc::clone(&s.memory),
             Role::Follower(s) => Arc::clone(&s.memory),
             Role::Control(_) | Role::Ingress(_) => config.connection_budget(),
         };
+        let network = probe_network(providers);
         supervision.driver.probe = Some(HealthDriver::bind(config, network.as_ref(), memory, &supervision.driver.cancellation()).await?);
     }
-    #[cfg(not(feature = "servers"))]
-    if spec.probe.is_some() {
-        return Err(Anomaly::from_code(
-            crate::errors::NOT_SERVING,
-            "Health probe server requires the rtdb-host `servers` feature",
-        ));
-    }
-    match (spec.role, providers) {
+    Ok(supervision)
+}
+
+async fn start(role: Role, providers: Providers, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
+    match (role, providers) {
         (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers, supervision).await,
         (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers, supervision).await,
         #[cfg(feature = "servers")]
@@ -89,7 +117,8 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
 }
 
 fn mismatched(role: &Role, providers: &Providers) -> Anomaly {
-    Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {} does not match {} providers", role.name(), providers.role_name()))
+    let (process, supplied) = assemble_step::mismatch_names(role.name(), providers.role_name());
+    Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {process} does not match {supplied} providers"))
 }
 
 /// A process runs as what its certificate names it, never as what its configuration asks: a read follower's

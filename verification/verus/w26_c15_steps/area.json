@@ -1,0 +1,897 @@
+{
+  "summary": "Copy publication, credential lifetimes, routed origins, successor replacement, peer framing and ranked join prefixes.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/copy_export.rs",
+    "rust/crates/deploy/src/aws_credentials/mod.rs",
+    "rust/crates/grpc/src/origin.rs",
+    "rust/crates/keys/src/keyrings/keyring/rotation.rs",
+    "rust/crates/tx/src/transact/peer.rs",
+    "rust/crates/typed/src/maintained/joined_buckets.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::copy_export_step::same_target": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::has_birth": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::key_agrees": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::actor_agrees": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::before_expiry": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::proof_fresh": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::observation_live": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::copy_export_step::may_publish": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+    "proof::credential_step::nonempty": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::valid_keys": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::fits_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::exact_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::ttl_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::provider_lifetime": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::expose": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::file_window": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::has_address": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::key_width": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::key_bytes": "rust/crates/grpc/src/origin_step.rs",
+    "proof::origin_step::read_key": "rust/crates/grpc/src/origin_step.rs",
+    "proof::rotation_step::punctured": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::needs_leaf": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::rejected_patch": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::prefix_length": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::stored_count": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::complete": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::replacement": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::rotation_step::admit_one": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+    "proof::peer_step::marker": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::read_marker": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::frame_width": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::digest_frame": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::reserve": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::put_digest": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::evidence_present": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::peer_step::recorded_matches": "rust/crates/tx/src/transact/peer_step.rs",
+    "proof::joined_buckets_step::has_partner_count": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::prefix_length": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::remaining": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::needs_partner": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::exhausted": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::append": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::bucket_at": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::joined_buckets_step::can_page": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+    "proof::laws::publication_needs_both_clocks": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::retargeting_cannot_preserve_consent": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::provider_and_cache_share_the_expiry": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::longer_reuse_cannot_shorten_a_file_window": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::a_routed_value_needs_the_ingress": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::rejection_leaves_exactly_the_earlier_successors": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::an_empty_replacement_removes_the_leaf": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::a_digest_marker_round_trips": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::a_supplied_tag_needs_evidence": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::a_positive_limit_observes_every_nonempty_bucket": "verification/verus/w26_c15_steps/laws.rs",
+    "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c15_copy_export_same_target": {
+      "defect": "Allows a different reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    child && name && receipt\n",
+          "replace": "    child && name\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "same_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_has_birth": {
+      "defect": "Accepts an empty child feed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "has_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_key_agrees": {
+      "defect": "Denies members that name no capability key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    match key { None => true, Some(equal) => equal }\n",
+          "replace": "    match key { None => false, Some(equal) => equal }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "key_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_actor_agrees": {
+      "defect": "Ignores the reservation principal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    principal && key_agrees(key)\n",
+          "replace": "    key_agrees(key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "actor_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_before_expiry": {
+      "defect": "Accepts the expiry instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    now < expiry\n",
+          "replace": "    now <= expiry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "before_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_proof_fresh": {
+      "defect": "Keeps the proof at its freshness boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    tick < until\n",
+          "replace": "    tick <= until\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "proof_fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_observation_live": {
+      "defect": "Trusts a lost root observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    within && !lost\n",
+          "replace": "    within\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "observation_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_copy_export_may_publish": {
+      "defect": "Allows publication after revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "find": "    !revoked && live\n",
+          "replace": "    live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
+          "function": "may_publish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_nonempty": {
+      "defect": "Refuses a one-byte field.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    length > 0\n",
+          "replace": "    length > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_valid_keys": {
+      "defect": "Accepts an empty secret.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    nonempty(id) && nonempty(secret)\n",
+          "replace": "    nonempty(id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "valid_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_fits_micros": {
+      "defect": "Excludes the largest exact whole-second lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    seconds <= u64::MAX / 1_000_000\n",
+          "replace": "    seconds < u64::MAX / 1_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "fits_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_exact_micros": {
+      "defect": "Converts seconds into milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    seconds * 1_000_000\n",
+          "replace": "    seconds * 1_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "exact_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_ttl_micros": {
+      "defect": "Wraps an oversized file lifetime to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    if fits_micros(seconds) { exact_micros(seconds) } else { u64::MAX }\n",
+          "replace": "    if fits_micros(seconds) { exact_micros(seconds) } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "ttl_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_provider_lifetime": {
+      "defect": "Treats provider expiry as a local reread deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "        Some(instant) => CredentialLifetime::ExpiresAt(instant),\n",
+          "replace": "        Some(instant) => CredentialLifetime::ReadAgainAt(instant),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "provider_lifetime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_expose": {
+      "defect": "Hides the expiry of a bounded credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "    (life_step::end(life), life)\n",
+          "replace": "    (None, life)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "expose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_credential_file_window": {
+      "defect": "Drops the file expiry from the credential while keeping the cache deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "find": "        Some(life) => Some(expose(life)),\n",
+          "replace": "        Some(life) => Some((None, life)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "function": "file_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_forged": {
+      "defect": "Refuses direct clients without a header.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    !ingress && header\n",
+          "replace": "    !ingress\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "forged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_route_header": {
+      "defect": "Ignores a routed header on an ordinary connection.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    if forged(connection.is_some(), header) { None } else { Some(connection) }\n",
+          "replace": "    if forged(connection.is_some(), header) { Some(None) } else { Some(connection) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "route_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_one_value": {
+      "defect": "Allows repeated ingress metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    !another && first\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "one_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_unique": {
+      "defect": "Selects the first of duplicate values.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    if one_value(first.is_some(), another) { first } else { None }\n",
+          "replace": "    if one_value(first.is_some(), another) { None } else { first }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "unique",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_has_address": {
+      "defect": "Parses the absent address sentinel as a socket.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "has_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_key_width": {
+      "defect": "Permits trailing key bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    bytes == 32\n",
+          "replace": "    bytes >= 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "key_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_key_bytes": {
+      "defect": "Drops the certified key from the header.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    key.as_slice().to_vec()\n",
+          "replace": "    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "key_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_origin_read_key": {
+      "defect": "Rejects a correctly sized certified key.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "    Some(key)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "read_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_punctured": {
+      "defect": "Reports successful derivation as punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    match failure { Some(gone) => gone, None => false }\n",
+          "replace": "    match failure { Some(gone) => gone, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "punctured",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_needs_leaf": {
+      "defect": "Skips the leaf check for a single replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    total > 0\n",
+          "replace": "    total > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "needs_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_rejected_patch": {
+      "defect": "Ignores an invalid patch name.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    if keyring_step::names_object(bytes) { None } else { Some(index) }\n",
+          "replace": "    if keyring_step::names_object(bytes) { None } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "rejected_patch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_prefix_length": {
+      "defect": "Drops every patch in a valid replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "        None => total,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "prefix_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_stored_count": {
+      "defect": "Installs an empty successor set.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    if count > 0 { Some(count) } else { None }\n",
+          "replace": "    Some(count)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "stored_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_complete": {
+      "defect": "Reports a partial installation as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    count == total\n",
+          "replace": "    count != total\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_replacement": {
+      "defect": "Silences the first patch failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    (stored_count(count), complete(count, total))\n",
+          "replace": "    (stored_count(count), true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_rotation_admit_one": {
+      "defect": "Inverts single-patch admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "find": "    rejected_patch(0, bytes).is_none()\n",
+          "replace": "    rejected_patch(0, bytes).is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/rotation_step.rs",
+          "function": "admit_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_marker": {
+      "defect": "Swaps the two digest markers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    if present { 1 } else { 0 }\n",
+          "replace": "    if present { 0 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_read_marker": {
+      "defect": "Accepts unknown digest markers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    match byte { 0 => Some(false), 1 => Some(true), _ => None }\n",
+          "replace": "    match byte { 0 => Some(false), 1 => Some(true), _ => Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "read_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_frame_width": {
+      "defect": "Omits the marker from the length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    if present { 33 } else { 1 }\n",
+          "replace": "    if present { 32 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "frame_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_digest_frame": {
+      "defect": "Rejects an exact-length frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "        Some(has) => if frame_width(has) <= available { Some(has) } else { None },\n",
+          "replace": "        Some(has) => if frame_width(has) < available { Some(has) } else { None },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "digest_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_reserve": {
+      "defect": "Omits the canonical bytes from the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    if canonical > usize::MAX - header { None } else { Some(header + canonical) }\n",
+          "replace": "    if canonical > usize::MAX - header { None } else { Some(header) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_put_digest": {
+      "defect": "Reverses the marker on an encoded fingerprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    let tag = marker(digest.is_some());\n",
+          "replace": "    let tag = marker(digest.is_none());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "put_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_evidence_present": {
+      "defect": "Refuses a tag backed by a permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    !tag || admission\n",
+          "replace": "    !tag\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "evidence_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_peer_recorded_matches": {
+      "defect": "Allows conflicting admission commitments.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "find": "    if recorded { supplied && equal } else { !supplied }\n",
+          "replace": "    if recorded { supplied } else { !supplied }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/peer_step.rs",
+          "function": "recorded_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_has_partner_count": {
+      "defect": "Treats a singleton bucket as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    available != 0\n",
+          "replace": "    available > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "has_partner_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_prefix_length": {
+      "defect": "Chooses the larger bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    if available < most { available } else { most }\n",
+          "replace": "    if available < most { most } else { available }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "prefix_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_remaining": {
+      "defect": "Leaves room in a full prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    if count >= limit { 0 } else { limit - count }\n",
+          "replace": "    if count >= limit { 1 } else { limit - count }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_needs_partner": {
+      "defect": "Skips the final partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    remaining(count, limit) > 0\n",
+          "replace": "    remaining(count, limit) > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "needs_partner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_exhausted": {
+      "defect": "Reports more partners after exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    (found, false)\n",
+          "replace": "    (found, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_append": {
+      "defect": "Discards the partner just visited.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    extended.push(partner);\n",
+          "replace": "    let _missing = partner;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_bucket_at": {
+      "defect": "Loses a present bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    lefts[left]\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "bucket_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c15_joined_buckets_can_page": {
+      "defect": "Rejects a single-pair page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "find": "    limit != 0\n",
+          "replace": "    limit > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/joined_buckets_step.rs",
+          "function": "can_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

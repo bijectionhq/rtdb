@@ -10,6 +10,10 @@ use rustls::pki_types::CertificateDer;
 
 use crate::{Certificate, Certified, NodeKey};
 
+#[path = "port_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod port_step;
+
 #[async_trait]
 pub trait IdentityPort: Send + Sync {
     /// A first certificate over `key`. The issuance provider attests to the names.
@@ -21,17 +25,23 @@ pub trait IdentityPort: Send + Sync {
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified>;
 }
 
+async fn issue<P: IdentityPort + ?Sized>(port: &P, request: port_step::Issue<&NodeKey>) -> Result<Certificate> {
+    let (renewing, key) = port_step::dispatch(request);
+    if renewing { port.renew(key).await } else { port.obtain(key).await }
+}
+
 #[async_trait]
 impl<P: IdentityPort + ?Sized> IdentityPort for std::sync::Arc<P> {
     async fn obtain(&self, key: &NodeKey) -> Result<Certificate> {
-        (**self).obtain(key).await
+        issue(self.as_ref(), port_step::obtain_request(key)).await
     }
 
     async fn renew(&self, key: &NodeKey) -> Result<Certificate> {
-        (**self).renew(key).await
+        issue(self.as_ref(), port_step::renew_request(key)).await
     }
 
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified> {
+        let (chain, now) = port_step::verification(chain, now);
         (**self).verify(chain, now)
     }
 }

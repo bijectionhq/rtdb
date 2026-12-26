@@ -1,6 +1,9 @@
 //! AWS credential sources for the S3 provider, refreshed using the injected wall clock.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod credential_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod life_step;
 mod refresh;
 
@@ -17,7 +20,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use refresh::{Refreshing, micros};
+use refresh::Refreshing;
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
@@ -42,15 +45,16 @@ impl S3CredentialPort for AwsBoundCredentials {
                 let creds = self.provider.provide_credentials().await.map_err(|error| {
                     Anomaly::from_code(crate::errors::AWS_CREDENTIALS, format!("AWS credential provider failed: {error}"))
                 })?;
-                let expires_at = creds.expiry().map(WallTime::from_system_time);
+                let expiry = creds.expiry().map(|time| WallTime::from_system_time(time).as_micros());
+                let (end, lifetime) = credential_step::expose(credential_step::provider_lifetime(expiry));
                 Ok((
                     S3Credential {
                         access_key_id: creds.access_key_id().to_owned(),
                         secret_access_key: creds.secret_access_key().to_owned(),
                         session_token: creds.session_token().map(str::to_owned),
-                        expires_at,
+                        expires_at: end.map(WallTime::from_micros),
                     },
-                    expires_at.into(),
+                    lifetime,
                 ))
             })
             .await
@@ -72,15 +76,15 @@ struct AwsTokenFilePayload {
 pub struct AwsTokenFileSource {
     path: PathBuf,
     wall: Arc<dyn WallClock>,
-    ttl: Duration,
+    ttl_micros: u64,
     cache: Refreshing<S3Credential>,
 }
 
 impl AwsTokenFileSource {
     /// `ttl_secs` bounds reuse of files that omit an absolute expiration.
     pub fn new(path: PathBuf, wall: Arc<dyn WallClock>, ttl_secs: NonZeroU64) -> Self {
-        let ttl = Duration::from_secs(ttl_secs.get());
-        Self { path, ttl, cache: Refreshing::new(Arc::clone(&wall), REFRESH_MARGIN), wall }
+        let ttl_micros = credential_step::ttl_micros(ttl_secs.get());
+        Self { path, ttl_micros, cache: Refreshing::new(Arc::clone(&wall), REFRESH_MARGIN), wall }
     }
 }
 
@@ -97,11 +101,11 @@ impl S3CredentialPort for AwsTokenFileSource {
                     Anomaly::from_code(crate::errors::TOKEN_FILE,
                         format!("Invalid AWS token file JSON at line {} column {}", error.line(), error.column()))
                 })?;
-                if payload.access_key_id.is_empty() || payload.secret_access_key.is_empty() {
+                if !credential_step::valid_keys(payload.access_key_id.len(), payload.secret_access_key.len()) {
                     return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file must contain non-empty access_key_id and secret_access_key"));
                 }
-                let lifetime = life_step::of_file(
-                    payload.expires_at_unix_secs, self.wall.now().as_micros(), micros(self.ttl),
+                let (end, lifetime) = credential_step::file_window(
+                    payload.expires_at_unix_secs, self.wall.now().as_micros(), self.ttl_micros,
                 ).ok_or_else(|| {
                     Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file expiration must be live and within the clock range")
                 })?;
@@ -110,7 +114,7 @@ impl S3CredentialPort for AwsTokenFileSource {
                         access_key_id: payload.access_key_id,
                         secret_access_key: payload.secret_access_key,
                         session_token: payload.session_token,
-                        expires_at: life_step::end(lifetime).map(WallTime::from_micros),
+                        expires_at: end.map(WallTime::from_micros),
                     },
                     lifetime,
                 ))

@@ -1,0 +1,634 @@
+{
+  "summary": "Control leases, retained file stamps, certificate routing, span windows, receipt projection and Stage rights.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/control_entries.rs",
+    "rust/crates/database/src/place_census.rs",
+    "rust/crates/history/src/certificate.rs",
+    "rust/crates/index-witness/src/spans.rs",
+    "rust/crates/tx/src/transact/receipts/vacant.rs",
+    "rust/crates/typed/src/judge/stage_rights.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::control_entries_step::read_mode": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::needs_roster": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::entry_deadline": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::roster_deadline": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::budget_nanos": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::unspent": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::age_allows": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::control_entries_step::cache_age": "rust/crates/cell/src/peer/control_entries_step.rs",
+    "proof::place_census_step::length_word": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::data_tag": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::time_word": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::join_words": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::cap_head": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::valid_word": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::cap_tag": "rust/crates/database/src/place_census_step.rs",
+    "proof::place_census_step::cap_fields": "rust/crates/database/src/place_census_step.rs",
+    "proof::certificate_step::same_segment": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::wire_segment": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::first_batch": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::predecessor_allowed": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::plain_read": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::frame_route": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::embedded_allowed": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::anomaly_kind": "rust/crates/history/src/certificate_step.rs",
+    "proof::spans_step::has_ranges": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::needs_sort": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::has_work": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::has_pair": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::bounded": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::shared_window": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::width": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::spans_step::skip_take": "rust/crates/index-witness/src/spans_step.rs",
+    "proof::vacant_step::taken_receipt": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
+    "proof::stage_rights_step::names_units": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::names_bound_units": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::unit_write": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::place_allowed": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::standing": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::put_allowed": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::delete_allowed": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::stage_rights_step::retract_allowed": "rust/crates/typed/src/judge/stage_rights_step.rs",
+    "proof::laws::a_fresh_request_cannot_skip_the_roster": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::an_expired_entry_cannot_become_usable_again": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::the_cap_tag_announces_exactly_the_extra_word": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::a_plain_reply_never_uses_an_owner_certificate": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::a_scan_cannot_downgrade_to_plain_evidence": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::a_shared_window_selects_exactly_the_skipped_prefix_remainder": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::empty_footprints_have_no_work": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::only_a_taken_slot_can_replay": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::a_binding_alone_requires_stage_review": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::swapping_units_and_bindings_preserves_selection": "verification/verus/w26_c16_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c16_control_entries_read_mode": {
+      "defect": "Allows an uncertified sender to request a roster read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "    if certified { Some(cached) } else { None }\n",
+          "replace": "    if certified { Some(cached) } else { Some(false) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "read_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_needs_roster": {
+      "defect": "Refreshes a cache hit and accepts a refused entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "        Some(admitted) => !admitted,\n",
+          "replace": "        Some(admitted) => admitted,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "needs_roster",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_entry_deadline": {
+      "defect": "Treats a missing lease as a recorded deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "        None => Err(Failure::Missing),\n",
+          "replace": "        None => Ok(0),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "entry_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_roster_deadline": {
+      "defect": "Reports an unavailable roster as an absent entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "        Err(()) => Err(Failure::Unread),\n",
+          "replace": "        Err(()) => Err(Failure::Missing),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "roster_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_budget_nanos": {
+      "defect": "Interprets the lease budget as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "    (millis as u128) * 1_000_000\n",
+          "replace": "    (millis as u128) * 1_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "budget_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_unspent": {
+      "defect": "Returns a nanosecond of credit after expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "    if elapsed < budget { budget - elapsed } else { 0 }\n",
+          "replace": "    if elapsed < budget { budget - elapsed } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "unspent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_age_allows": {
+      "defect": "Accepts a request requiring its own fresh read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "age_allows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_control_entries_cache_age": {
+      "defect": "Makes a fresh-only request appear to have just read a lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "find": "    if cached { Some(elapsed()) } else { None }\n",
+          "replace": "    if cached { Some(elapsed()) } else { Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/control_entries_step.rs",
+          "function": "cache_age",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_same_segment": {
+      "defect": "Accepts a substituted segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "same_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_wire_segment": {
+      "defect": "Accepts a segment identifier of the wrong width.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "wire_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_first_batch": {
+      "defect": "Ignores the preceding batch boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base && previous == predecessor\n",
+          "replace": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "first_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_predecessor_allowed": {
+      "defect": "Rejects a creation on an empty predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "    !created || empty\n",
+          "replace": "    !created && empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "predecessor_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_plain_read": {
+      "defect": "Allows a scan to rely on plain evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "    !(owner || scan)\n",
+          "replace": "    !owner\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "plain_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_frame_route": {
+      "defect": "Answers a strict scan with a plain single-log frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "        Route::Downgrade\n",
+          "replace": "        Route::Frame\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "frame_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_embedded_allowed": {
+      "defect": "Allows embedded evidence for an owner page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "    plain_read(owner, scan)\n",
+          "replace": "    plain_read(false, scan)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "embedded_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_anomaly_kind": {
+      "defect": "Turns a replication policy difference into invalid evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "find": "    else if replication { AnomalyKind::Replication }\n",
+          "replace": "    else if replication { AnomalyKind::Invalid }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_step.rs",
+          "function": "anomaly_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_has_ranges": {
+      "defect": "Treats a singleton as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "has_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_needs_sort": {
+      "defect": "Skips sorting a reversed pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    count > 1\n",
+          "replace": "    count > 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "needs_sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_has_work": {
+      "defect": "Requests a comparison with an empty side.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    has_ranges(ranges) && writes != 0\n",
+          "replace": "    has_ranges(ranges) || writes != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "has_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_has_pair": {
+      "defect": "Leaves an eligible pair unexamined.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    count >= 2\n",
+          "replace": "    count >= 3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "has_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_bounded": {
+      "defect": "Moves an interior endpoint to the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    if index > limit { limit } else { index }\n",
+          "replace": "    if index > limit { limit } else { limit }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_shared_window": {
+      "defect": "Includes ranges before the first matching range.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    (bounded(first, stop), stop)\n",
+          "replace": "    (0, stop)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "shared_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_width": {
+      "defect": "Counts the skipped prefix in the result.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    end - start\n",
+          "replace": "    end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_spans_skip_take": {
+      "defect": "Drops every nonempty intersection.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "find": "    (start, width(start, stop))\n",
+          "replace": "    (start, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/spans_step.rs",
+          "function": "skip_take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_vacant_taken_receipt": {
+      "defect": "Drops a retained receipt during replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
+          "find": "        Lookup::Taken(stored) => Some(stored),\n",
+          "replace": "        Lookup::Taken(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
+          "function": "taken_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_names_units": {
+      "defect": "Skips the rights check for one unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    units != 0\n",
+          "replace": "    units > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "names_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_names_bound_units": {
+      "defect": "Ignores a binding without an explicit unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    names_units(units) || bindings != 0\n",
+          "replace": "    names_units(units)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "names_bound_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_unit_write": {
+      "defect": "Selects writes with no unit references.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if check { Some(write) } else { None }\n",
+          "replace": "    if !check { Some(write) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "unit_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_place_allowed": {
+      "defect": "Refuses an independent label before examining its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if by_place { writable() } else { true }\n",
+          "replace": "    if by_place { writable() } else { false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "place_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_standing": {
+      "defect": "Treats an out-of-interval version as standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if valid { live() } else { false }\n",
+          "replace": "    if valid { live() } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_put_allowed": {
+      "defect": "Allows a put that cannot write its stated label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if stated { replacements() } else { false }\n",
+          "replace": "    if stated { replacements() } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "put_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_delete_allowed": {
+      "defect": "Refuses a delete when there is no standing version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if present { ended() } else { true }\n",
+          "replace": "    if present { ended() } else { false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "delete_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_stage_rights_retract_allowed": {
+      "defect": "Lets a retract erase a version it cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "find": "    if readable { writable() } else { false }\n",
+          "replace": "    if readable { writable() } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/stage_rights_step.rs",
+          "function": "retract_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

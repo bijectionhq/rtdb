@@ -1,10 +1,15 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::paid::PaidVec;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, RowExpansion, expanded_column, poll_nested_batch, size_error as column_size_error};
 
 use crate::{batch_shape::cross_pair, batches_step::nonempty, invalid};
+
+#[path = "cross_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cross_step;
+use cross_step::{Expansion, Failure};
 
 enum State {
     Pending { left: BoxBatchCursor,right: BoxBatchCursor },
@@ -24,46 +29,69 @@ impl<W> CrossBatchJoin<W> {
 impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.work.check_cancelled()?;
-        let state = std::mem::replace(&mut self.state,State::Done);
-        if let State::Pending { mut left,mut right } = state {
-            let mut pages = PaidVec::new(self.work.memory());
-            loop {
-                let page = match poll_nested_batch(left.as_mut()).await {
-                    Ok(Some(page)) => page,
-                    Ok(None) => break,
-                    // The product is empty without a right row, whatever the left side is.
-                    Err(error) => {
-                        while let Some(page) = poll_nested_batch(right.as_mut()).await? {
-                            if nonempty(page.len) { return Err(error); }
-                        }
-                        self.work.check_cancelled()?;
-                        return Ok(None);
-                    }
-                };
-                self.work.check_cancelled()?;
-                pages.push(page)?;
+        self.state = match std::mem::replace(&mut self.state, State::Done) {
+            State::Pending { mut left, mut right } => {
+                let Some(pages) = left_pages(&mut left, &mut right, &self.work).await? else { return Ok(None); };
+                State::Ready { left: pages, right, current: None, next_left: 0 }
             }
-            self.state = State::Ready { left: pages,right,current: None,next_left: 0 };
-        } else {
-            self.state = state;
-        }
-        let State::Ready { left,right,current,next_left } = &mut self.state else { return Ok(None); };
+            state => state,
+        };
+        let State::Ready { left, right, current, next_left } = &mut self.state else { return Ok(None); };
         let (advance, pair) = cross_pair(left, *next_left, current.is_some());
         if advance {
             *current = None;
-            *current = match poll_nested_batch(right.as_mut()).await {
-                Err(_) if !left.iter().any(|page| nonempty(page.len)) => {
-                    self.work.check_cancelled()?;
-                    None
-                }
-                page => page?,
-            };
+            *current = right_page(poll_nested_batch(right.as_mut()).await, left, &self.work)?;
             *next_left = 0;
         }
-        let (Some((left, next)), Some(right)) = (pair, current.as_ref()) else { self.state = State::Done; return Ok(None); };
-        let output = cross_batch(left, right, &self.work)?;
+        let Some((left, right, next)) = cross_step::pair(pair, current.as_ref()) else {
+            self.state = State::Done;
+            return Ok(None);
+        };
+        let (output, next) = cross_step::delivered(cross_batch(left, right, &self.work), next)?;
         *next_left = next;
         Ok(Some(output))
+    }
+}
+
+async fn left_pages<W: BatchWork + Send>(
+    left: &mut BoxBatchCursor, right: &mut BoxBatchCursor, work: &Arc<W>,
+) -> Result<Option<PaidVec<ColumnBatch>>> {
+    let mut pages = PaidVec::new(work.memory());
+    loop {
+        let page = match poll_nested_batch(left.as_mut()).await {
+            Ok(Some(page)) => page,
+            Ok(None) => return Ok(Some(pages)),
+            Err(error) => return left_failed(error, right, work).await.map(|()| None),
+        };
+        work.check_cancelled()?;
+        pages.push(page)?;
+    }
+}
+
+async fn left_failed<W: BatchWork + Send>(error: Anomaly, right: &mut BoxBatchCursor, work: &Arc<W>) -> Result<()> {
+    loop {
+        let page = poll_nested_batch(right.as_mut()).await?;
+        match cross_step::left_failure(page.as_ref().map(|page| nonempty(page.len))) {
+            Failure::ReadMore => continue,
+            Failure::Propagate => return Err(error),
+            Failure::Empty => return work.check_cancelled(),
+        }
+    }
+}
+
+fn right_page<W: BatchWork + Send>(
+    page: Result<Option<ColumnBatch>>, left: &PaidVec<ColumnBatch>, work: &Arc<W>,
+) -> Result<Option<ColumnBatch>> {
+    let Err(error) = page else { return page; };
+    cross_step::right_failure(left.iter().any(|page| nonempty(page.len)), error)?;
+    work.check_cancelled()?;
+    Ok(None)
+}
+
+fn expansion(plan: Expansion) -> RowExpansion {
+    match plan {
+        Expansion::Each(stride) => RowExpansion::RepeatEach(stride),
+        Expansion::Page(stride) => RowExpansion::RepeatPage(stride),
     }
 }
 
@@ -71,9 +99,11 @@ pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, context: &dyn
     let rows = product(left.len, right.len)?;
     let memory = context.memory();
     let width = crate::batch_shape::joined_width(left.columns.len(), right.columns.len()).ok_or_else(column_size_error)?;
-    if !nonempty(rows) { return ColumnBatch::empty_with_width(width, memory); }
+    let Some((each, page)) = cross_step::product_layout(nonempty(rows), right.len) else {
+        return ColumnBatch::empty_with_width(width, memory);
+    };
     let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
-    for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
+    for (batch, expansion) in [(left, expansion(each)), (right, expansion(page))] {
         for (position, column) in batch.columns.iter().enumerate() {
             context.check_cancelled()?;
             let (column, custody) = expanded_column(column, batch.column_reservation(position), &expansion, rows, memory)?;

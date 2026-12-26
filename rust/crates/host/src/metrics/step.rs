@@ -13,11 +13,14 @@ mod counter_step;
 #[path = "sample_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sample_step;
+#[path = "read_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_step;
 
-use counter_step::reader_rolls;
+use read_step::{Reading, read};
 use rollover_step::wrapping_sum;
-use sample_step::{Meter, credited, shown, started, stepped, tally_credited, tally_shown, tally_started, tally_stepped};
-use turn_step::{Observation, Turn, observation};
+use sample_step::{Meter, credited, started, stepped, tally_credited, tally_started};
+use turn_step::Turn;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Counter { meter: Meter<f64> }
@@ -28,8 +31,9 @@ impl Counter {
     }
     pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.meter = stepped(self.meter, now, closing, 0.0); }
     pub(crate) fn value(&mut self, now: i64, step: bool) -> f64 {
-        if reader_rolls(step, self.meter.position) { self.poll(now, false); }
-        shown(self.meter, step)
+        let Reading { meter, value } = read(self.meter, now, step, 0.0);
+        self.meter = meter;
+        value
     }
 }
 
@@ -37,9 +41,12 @@ impl Counter {
 #[derive(Clone, Copy)]
 pub(crate) struct ObservedCounter { observed: u64, counter: Counter }
 impl ObservedCounter {
-    pub(crate) fn new(now: i64) -> Self { Self { observed: 0, counter: Counter::new(now) } }
+    pub(crate) fn new(now: i64) -> Self {
+        let (observed, meter) = read_step::initial_observation(now, 0.0);
+        Self { observed, counter: Counter { meter } }
+    }
     pub(crate) fn observe(&mut self, total: u64) {
-        let Observation { grown, highest } = observation(self.observed, total);
+        let (grown, highest) = read_step::observed_change(self.observed, total);
         self.counter.add(grown);
         self.observed = highest;
     }
@@ -54,16 +61,29 @@ pub(crate) struct Pair<T> { turn: Turn<(i64, T)> }
 impl<T: Number> Pair<T> {
     pub(crate) fn new(now: i64) -> Self { Self { turn: tally_started(now, T::default()) } }
     pub(crate) fn add(&mut self, value: T) { self.turn = tally_credited(&self.turn, self.turn.current.1.add(value)); }
-    pub(crate) fn poll(&mut self, now: i64, closing: bool) { self.turn = tally_stepped(&self.turn, now, closing, T::default()); }
+    pub(crate) fn poll(&mut self, now: i64, closing: bool) -> (i64, T) {
+        let (turn, value) = read_step::read_tally(&self.turn, now, closing, T::default());
+        self.turn = turn;
+        value
+    }
     pub(crate) fn value(&mut self, now: i64) -> (i64, T) {
-        self.poll(now, false);
-        tally_shown(&self.turn)
+        self.poll(now, false)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_totals_does_not_consume_a_pending_step() {
+        let mut counter = Counter::new(0);
+        counter.add(7);
+        assert_eq!(counter.value(120_000, false), 7.0);
+        assert_eq!(counter.value(60_000, true), 7.0);
+        assert_eq!(counter.value(60_000, true), 7.0);
+    }
+
     #[test]
     fn step_value_resets_on_missed_poll_while_step_tuple_retains_its_supplier_values() {
         let mut counter = Counter::new(0); let mut pair = Pair::<i64>::new(0);

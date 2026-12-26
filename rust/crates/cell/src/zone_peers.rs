@@ -6,6 +6,11 @@
 //! the object's published digest or opened under its keys, so a stale roster, a wrong zone or a forged member record costs a
 //! slower read, never a wrong one.
 
+#[path = "zone_peers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_peers_step;
+use zone_peers_step as step;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -29,15 +34,22 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// exclusive lock on `root` keeps a second process from advertising the same id.
 pub fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> Result<NodeId> {
     let path = root.join(CACHE_LIFETIME);
-    match std::fs::read_to_string(&path) {
+    let record = match std::fs::read_to_string(&path) {
         Ok(text) => {
-            if let Some(id) = Uuid::try_parse(text.trim()).ok().and_then(|id| NodeId::new(id).ok()) {
-                return Ok(id);
-            }
+            let parsed = step::decoded(Uuid::try_parse(text.trim()));
+            Some(step::record_id(parsed.map(NodeId::new)))
+        }
+        Err(error) => {
+            step::read_failure(error.kind() == std::io::ErrorKind::NotFound, error).map_err(io)?;
+            None
+        }
+    };
+    match step::lifetime(record) {
+        step::Lifetime::Reuse(id) => return Ok(id),
+        step::Lifetime::Replace => {
             tracing::warn!(path = %path.display(), "The disk cache's lifetime file is malformed; starting a new lifetime");
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io(error)),
+        step::Lifetime::Create => {}
     }
     let bytes = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
     let id = NodeId::new(Uuid::from_bytes(bytes))?;
@@ -52,8 +64,7 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn bijection_effects::Entropy) -> 
     // anew: the next start draws another id, and this node's place in the ranks moves once. No record needs the old id.
     #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "a lost cache lifetime only costs its place in the ranks"))]
     let named = std::fs::rename(&staged, &path);
-    named.map_err(io)?;
-    Ok(id)
+    step::published(id, named).map_err(io)
 }
 
 /// The zone's peer-cache addresses from the pool's current membership version.
@@ -75,21 +86,23 @@ impl RosterPeers {
     /// Whether the pool's current membership holds `peer` as a live writer or worker. Without a current view it holds nobody,
     /// so an asker reads the provider.
     pub fn admits(&self, peer: &rtdb_identity::Certified) -> bool {
-        self.membership.pool(&self.pool).is_some_and(|view| {
+        step::admitted(self.membership.pool(&self.pool).map(|view| {
             view.admits_member(&self.cell, &self.pool, peer, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
-        })
+        }))
     }
 
     pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {
-        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+        step::routed(self.membership.pool(&self.pool).map(|view| {
+            view.cache_route(&self.zone, cache, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
+        }))
     }
 }
 
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<NodeId> {
-        self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
+        step::roster(self.membership.pool(&self.pool).map(|snapshot| {
             snapshot.cache_peers(&self.zone, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
-        })
+        }))
     }
 }
 

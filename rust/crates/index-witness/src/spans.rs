@@ -1,5 +1,10 @@
 //! The key ranges of a footprint, in the one form that a lookup by bisection reads.
 
+#[path = "spans_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spans_step;
+use spans_step as step;
+
 use rtdb_value::index_key::KeyRange;
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +21,9 @@ pub(crate) struct Spans(Vec<KeyRange>);
 impl From<Vec<KeyRange>> for Spans {
     fn from(mut ranges: Vec<KeyRange>) -> Self {
         if is_separated(&ranges) { return Self(ranges); }
-        ranges.sort_unstable_by(|left, right| right.cmp(left));
+        if step::needs_sort(ranges.len()) {
+            ranges.sort_unstable_by(|left, right| right.cmp(left));
+        }
         Self(merged(ranges))
     }
 }
@@ -26,22 +33,31 @@ impl Spans {
 
     pub(crate) fn len(&self) -> usize { self.0.len() }
 
-    pub(crate) fn contains(&self, key: &[u8]) -> bool { contains(&self.0, key) }
+    pub(crate) fn contains(&self, key: &[u8]) -> bool {
+        step::has_ranges(self.len()) && contains(&self.0, key)
+    }
 
     /// Whether a commit wrote one of these keys.
-    pub(crate) fn met_by(&self, written: &[Written<'_>]) -> bool { meets(&self.0, written) }
+    pub(crate) fn met_by(&self, written: &[Written<'_>]) -> bool {
+        step::has_work(self.len(), written.len()) && meets(&self.0, written)
+    }
 
     /// The sum `total` over these keys after a commit, or none where it does not fit.
-    pub(crate) fn totalled(&self, total: i128, written: &[Written<'_>], by: Measure) -> Option<i128> { totalled(total, &self.0, written, by) }
+    pub(crate) fn totalled(&self, total: i128, written: &[Written<'_>], by: Measure) -> Option<i128> {
+        if !step::has_work(self.len(), written.len()) { return Some(total); }
+        totalled(total, &self.0, written, by)
+    }
 
     /// The ranges that can share a key with `range`.
     pub(crate) fn sharing<'a>(&'a self, range: &KeyRange) -> impl Iterator<Item = &'a KeyRange> + use<'a> {
         let (start, end) = sharing(&self.0, range);
-        self.0.iter().take(end).skip(start)
+        let (skip, take) = step::skip_take(start, end, self.len());
+        self.0.iter().skip(skip).take(take)
     }
 
     /// Each second range joined with the one before it where `joins` allows it.
     pub(crate) fn paired(&self, joins: impl Fn(&KeyRange, &KeyRange) -> bool) -> Self {
+        if !step::has_pair(self.len()) { return self.clone(); }
         Self(paired(self.0.iter().rev().cloned().collect(), joins))
     }
 }
@@ -54,6 +70,13 @@ mod tests {
 
     fn read(ranges: &[KeyRange]) -> Spans {
         witness_encoding().deserialize(&witness_encoding().serialize(ranges).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn sharing_an_inverted_window_yields_no_ranges() {
+        let spans = Spans::from(vec![(vec![1], vec![3]), (vec![5], vec![7])]);
+        assert_eq!(spans.sharing(&(vec![7], vec![1])).count(), 0);
+        assert_eq!(spans.sharing(&(vec![3], vec![6])).collect::<Vec<_>>(), vec![&spans.0[1]]);
     }
 
     #[test]

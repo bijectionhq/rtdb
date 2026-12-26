@@ -1,3 +1,8 @@
+#[path = "admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
+use admission_step as step;
+
 use std::num::NonZeroU64;
 
 use rtdb_value::{admission::ClientAdmissionTag, error::{Anomaly, IncorrectKind, Kind, Result}, hash::Digest as Coordinate};
@@ -5,7 +10,7 @@ use rtdb_value::{admission::ClientAdmissionTag, error::{Anomaly, IncorrectKind, 
 use crate::{names::CellName, tenant::{self, AccountIncarnation, RecordedActor, TenantSelector}};
 
 /// A sampled point in the authority's authenticated stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct AuthorityPosition {
     epoch: NonZeroU64,
     source: Coordinate,
@@ -13,7 +18,19 @@ pub struct AuthorityPosition {
     version: u64,
 }
 
+impl PartialEq for AuthorityPosition {
+    fn eq(&self, other: &Self) -> bool {
+        let stream = step::same_stream(
+            step::same_source(self.source, other.source),
+            step::same_incarnation(self.incarnation, other.incarnation),
+        );
+        step::same_position(self.clock(), other.clock(), stream)
+    }
+}
+
 impl AuthorityPosition {
+    fn clock(&self) -> (u64, u64) { step::clock(self.epoch.get(), self.version) }
+
     pub fn from_coordinates(epoch: u64, source: Coordinate, incarnation: [u8; 16], version: u64) -> Result<Self> {
         let epoch = NonZeroU64::new(epoch).ok_or_else(invalid_provenance)?;
         if !tenant::position_stands(&source, &incarnation) {
@@ -22,13 +39,13 @@ impl AuthorityPosition {
         Ok(Self { epoch, source, incarnation, version })
     }
 
-    pub fn epoch(&self) -> u64 { self.epoch.get() }
+    pub fn epoch(&self) -> u64 { step::epoch(self.clock()) }
 
     pub fn source(&self) -> &Coordinate { &self.source }
 
     pub fn incarnation(&self) -> &[u8; 16] { &self.incarnation }
 
-    pub fn version(&self) -> u64 { self.version }
+    pub fn version(&self) -> u64 { step::version(self.clock()) }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +129,19 @@ mod tests {
         assert!(position(1, source, [0; 16]).is_err());
         let held = position(1, source, incarnation).unwrap();
         assert_eq!((held.epoch(), held.source(), held.incarnation(), held.version()), (1, &source, &incarnation, 0));
+    }
+
+    #[test]
+    fn a_position_distinguishes_every_coordinate() {
+        let sample = |epoch, source, incarnation, version| {
+            AuthorityPosition::from_coordinates(epoch, [source; 32], [incarnation; 16], version).unwrap()
+        };
+        let position = sample(1, 2, 3, 4);
+        assert_eq!(position, sample(1, 2, 3, 4));
+        assert_ne!(position, sample(5, 2, 3, 4));
+        assert_ne!(position, sample(1, 5, 3, 4));
+        assert_ne!(position, sample(1, 2, 5, 4));
+        assert_ne!(position, sample(1, 2, 3, 5));
     }
 
     #[test]

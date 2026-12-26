@@ -1,0 +1,894 @@
+{
+  "summary": "Pure decisions for recovery peers, delivery custody, host assembly, identity forwarding, branch order and edit coverage.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/image_holders.rs",
+    "rust/crates/database/src/delivery/cleared.rs",
+    "rust/crates/host/src/assemble.rs",
+    "rust/crates/identity/src/port.rs",
+    "rust/crates/tx/src/transaction_api/request.rs",
+    "rust/crates/typed/src/judge/replaced.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::image_holders_step::holder_or_unknown": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::candidates": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::shipment": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::stop_refresh": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::failure": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::peer_refusal": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::transport_failure": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::image_holders_step::acknowledgement": "rust/crates/cell/src/peer/image_holders_step.rs",
+    "proof::cleared_step::single": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::confirmed": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::split": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::over": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::joined": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::deadline": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::transpose": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::cleared_step::clear": "rust/crates/database/src/delivery/cleared_step.rs",
+    "proof::assemble_step::node": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::follower": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::worker": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::analytical": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::cold_tier": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::probe_supported": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::probe": "rust/crates/host/src/assemble_step.rs",
+    "proof::assemble_step::mismatch_names": "rust/crates/host/src/assemble_step.rs",
+    "proof::port_step::initial": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::renewal": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::bind": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::obtain_request": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::renew_request": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::dispatch": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::presented": "rust/crates/identity/src/port_step.rs",
+    "proof::port_step::verification": "rust/crates/identity/src/port_step.rs",
+    "proof::request_step::same_table": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::has_rows": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::has_declarations": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::empty": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::append_declaration": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::append_write": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::request_step::parts": "rust/crates/tx/src/transaction_api/request_step.rs",
+    "proof::replaced_step::before_limit": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::before_end": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::delete_overlaps": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::first_version": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::has_version": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::version_at": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::advance": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::replaced_step::all_checked": "rust/crates/typed/src/judge/replaced_step.rs",
+    "proof::laws::only_a_peer_can_stop_refresh": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::recomposition_keeps_both_grants": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::analytical_check_also_checks_the_same_storage": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::issuance_dispatch_preserves_operation_and_key": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::writing_another_schema_does_not_bar_a_declaration": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::writing_a_table_bars_reordering_its_declaration": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::touching_windows_do_not_replace_each_other": "verification/verus/w26_c17_steps/laws.rs",
+    "proof::laws::delete_overlap_is_symmetric": "verification/verus/w26_c17_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c17_image_holders_holder_or_unknown": {
+      "defect": "Loses a completed holder lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "        Some(found) => found,",
+          "replace": "        Some(_) => Ok(unknown),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "holder_or_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_candidates": {
+      "defect": "Discards every published candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "        Some(answer) => answer,",
+          "replace": "        Some(_) => Ok(Vec::new()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "candidates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_shipment": {
+      "defect": "Turns a peer refusal into a protocol error.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "        Shipment::Refused(error) => Some(Err(error)),\n        Shipment::Unexpected => None,\n    }\n}",
+          "replace": "        Shipment::Refused(_) => None,\n        Shipment::Unexpected => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "shipment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_stop_refresh": {
+      "defect": "Stops on any peer refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "    peer && moved\n",
+          "replace": "    peer || moved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "stop_refresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_failure": {
+      "defect": "Retries a terminal head change.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "if stop_refresh(peer, moved)",
+          "replace": "if !stop_refresh(peer, moved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_peer_refusal": {
+      "defect": "Loses the peer's head change.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "    failure(error, true, moved)",
+          "replace": "    failure(error, false, moved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "peer_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_transport_failure": {
+      "defect": "Treats a dial failure as a terminal refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "    failure(error, false, false)",
+          "replace": "    failure(error, true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "transport_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_image_holders_acknowledgement": {
+      "defect": "Accepts the answer to another request.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "find": "    if done { Refresh::Done }",
+          "replace": "    if !done { Refresh::Done }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/image_holders_step.rs",
+          "function": "acknowledgement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_single": {
+      "defect": "Drops the transport grant on clearance.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    grants.push(grant);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_confirmed": {
+      "defect": "Discards an answer whose masks were confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "Some(r) => Some((value, r)),\n",
+          "replace": "Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_split": {
+      "defect": "Drops custody while separating the value.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    (value, grants)\n}\n\n#[cfg_attr",
+          "replace": "    (value, Vec::new())\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_over": {
+      "defect": "Reconstructs a reply without its grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    (reply, grants)\n",
+          "replace": "    (reply, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_joined": {
+      "defect": "Drops the second answer's grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    left.append(&mut right);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_deadline": {
+      "defect": "Forgets a previous cutoff at an unbounded grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "        (Some(a), None) => Deadline::Ready(Some(a)),\n        (None, b) => Deadline::Ready(b),\n    }\n}",
+          "replace": "        (Some(a), None) => Deadline::Ready(None),\n        (None, b) => Deadline::Ready(b),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_transpose": {
+      "defect": "Forgets grants when a read succeeds.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "Ok(value) => Ok((value, grants)),",
+          "replace": "Ok(value) => Ok((value, Vec::new())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "transpose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_cleared_clear": {
+      "defect": "Clears the value with no custody.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "find": "    (value, single(grant))",
+          "replace": "    (value, Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/cleared_step.rs",
+          "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_node": {
+      "defect": "Skips configuration checks for a node.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "fn node<C>(config: C) -> Checks<C> {\n    Checks::Analytical(config)",
+          "replace": "fn node<C>(config: C) -> Checks<C> {\n    Checks::Neither"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_follower": {
+      "defect": "Skips configuration checks for a follower.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "fn follower<C>(config: C) -> Checks<C> {\n    Checks::Analytical(config)",
+          "replace": "fn follower<C>(config: C) -> Checks<C> {\n    Checks::Neither"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "follower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_worker": {
+      "defect": "Skips configuration checks for a worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "fn worker<C>(config: C) -> Checks<C> {\n    Checks::Storage(config)",
+          "replace": "fn worker<C>(config: C) -> Checks<C> {\n    Checks::Neither"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "worker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_analytical": {
+      "defect": "Omits analytical validation for a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "        Checks::Analytical(config) => Some(*config),",
+          "replace": "        Checks::Analytical(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "analytical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_cold_tier": {
+      "defect": "Omits the cold tier policy check.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "        Checks::Analytical(config) | Checks::Storage(config) => Some(config),",
+          "replace": "        Checks::Analytical(config) | Checks::Storage(config) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "cold_tier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_probe_supported": {
+      "defect": "Refuses a configured probe on a server build.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "    !requested || servers",
+          "replace": "    !requested && servers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "probe_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_probe": {
+      "defect": "Loses a requested listener.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "if probe_supported(address.is_some(), servers) { Ok(address) }",
+          "replace": "if probe_supported(address.is_some(), servers) { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_assemble_mismatch_names": {
+      "defect": "Swaps the process and provider names in a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "find": "    (role, providers)\n",
+          "replace": "    (providers, role)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/assemble_step.rs",
+          "function": "mismatch_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_initial": {
+      "defect": "Routes a first request to renewal.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    Issue::Obtain(key)\n",
+          "replace": "    Issue::Renew(key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_renewal": {
+      "defect": "Routes a renewal to first issuance.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    Issue::Renew(key)\n",
+          "replace": "    Issue::Obtain(key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "renewal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_bind": {
+      "defect": "Exchanges the two issuance routes.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    if renewing { renewal(key) }",
+          "replace": "    if !renewing { renewal(key) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_obtain_request": {
+      "defect": "Asks to replace a certificate during first issuance.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    bind(false, key)\n",
+          "replace": "    bind(true, key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "obtain_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_renew_request": {
+      "defect": "Forgets that the key is being renewed.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    bind(true, key)\n",
+          "replace": "    bind(false, key)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "renew_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_dispatch": {
+      "defect": "Invokes the wrong method for a renewal.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "        Issue::Renew(key) => (true, key),\n    }\n}\n\n#[cfg_attr",
+          "replace": "        Issue::Renew(key) => (false, key),\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_presented": {
+      "defect": "Drops the presented chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    chain\n}",
+          "replace": "    &[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "presented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_port_verification": {
+      "defect": "Binds the observation time to an empty chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "find": "    (presented(chain), now)",
+          "replace": "    (&[], now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/port_step.rs",
+          "function": "verification",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_same_table": {
+      "defect": "Confuses equally named tables across schemas.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    schema == other_schema && table == other_table",
+          "replace": "    table == other_table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "same_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_declaration": {
+      "defect": "Allows a declaration to move ahead of its own rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "if written { Err(table) }",
+          "replace": "if !written { Err(table) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_has_rows": {
+      "defect": "Ignores a lone row write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    rows != 0\n",
+          "replace": "    rows > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "has_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_has_declarations": {
+      "defect": "Ignores a lone declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    declarations != 0\n",
+          "replace": "    declarations > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "has_declarations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_empty": {
+      "defect": "Treats a declaration-only branch as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "!has_declarations(declarations) && !has_rows(rows)",
+          "replace": "!has_declarations(declarations) || !has_rows(rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_append_declaration": {
+      "defect": "Clears earlier declarations instead of appending.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    declarations.push(item);",
+          "replace": "    declarations.clear();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "append_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_append_write": {
+      "defect": "Clears earlier writes instead of appending.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    rows.push(write);",
+          "replace": "    rows.clear();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "append_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_request_parts": {
+      "defect": "Drops writes when consuming a branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "find": "    (declarations, rows)\n",
+          "replace": "    (declarations, Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transaction_api/request_step.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_before_limit": {
+      "defect": "Includes the endpoint of a half-open interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    start < limit\n",
+          "replace": "    start <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "before_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_before_end": {
+      "defect": "Rejects an unbounded interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    None => true,",
+          "replace": "    None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "before_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_delete_overlaps": {
+      "defect": "Ignores the delete's upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    before_end(since, to) && before_end(from, until)",
+          "replace": "    before_end(since, to)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "delete_overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_first_version": {
+      "defect": "Skips the first version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    0\n}",
+          "replace": "    1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "first_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_has_version": {
+      "defect": "Treats the end of the slice as a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    index < count\n",
+          "replace": "    index <= count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "has_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_version_at": {
+      "defect": "Checks the first version repeatedly.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    held[index]\n",
+          "replace": "    held[0]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "version_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_advance": {
+      "defect": "Stops the scan from progressing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    index + 1\n",
+          "replace": "    index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c17_replaced_all_checked": {
+      "defect": "Denies a completely checked edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "find": "    checked == count\n",
+          "replace": "    checked != count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/replaced_step.rs",
+          "function": "all_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,9 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
+#[path = "errors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod errors_step;
+
 use rtdb_value::error::{Anomaly, BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 /// The code of stored bytes that do not decode, or that differ from what is recorded of them. Its kind is always the damage
@@ -21,9 +25,9 @@ impl Damage {
     /// `error` of a read of a stored object through a decoder that ingested bytes pass too. The codes of such a decoder blame
     /// the caller that gave the bytes, and here nobody gave them. Any other error is unchanged.
     pub fn stored(self, mut error: Anomaly) -> Anomaly {
-        if ![INVALID_EVENT_DATA, rtdb_columnar::errors::INVALID_ARROW, rtdb_columnar::errors::RTDB_INVALID_ARROW].contains(&error.code) {
-            return error;
-        }
+        let is = |code: Code| error.code == code;
+        let (event, arrow) = (is(INVALID_EVENT_DATA), is(rtdb_columnar::errors::INVALID_ARROW));
+        if !errors_step::blames_caller(event, arrow, is(rtdb_columnar::errors::RTDB_INVALID_ARROW)) { return error; }
         let context = std::mem::take(&mut error.context);
         let mut damage = self.because(error);
         damage.context.extend(context);
@@ -38,8 +42,10 @@ impl Damage {
 pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -> Anomaly) -> Anomaly {
     match error.downcast::<Anomaly>() {
         Ok(anomaly) => anomaly,
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => short(error),
-        Err(error) => Anomaly::from_code(READ_FAILED, error.to_string()),
+        Err(error) => match errors_step::failed_read(error.kind() == std::io::ErrorKind::UnexpectedEof) {
+            errors_step::FailedRead::Short => short(error),
+            errors_step::FailedRead::Unseen => Anomaly::from_code(READ_FAILED, error.to_string()),
+        },
     }
 }
 

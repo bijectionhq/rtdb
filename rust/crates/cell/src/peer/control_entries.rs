@@ -3,7 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
+
+#[path = "control_entries_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_entries_step;
+use control_entries_step::{self as step, Failure};
 
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_membership::membership::Membership;
@@ -21,7 +27,7 @@ struct Entry {
     expires_at: Millis,
     read: HeldSince,
     /// What the lease had left at the read.
-    left: Duration,
+    left_ns: u128,
 }
 
 /// Passive Object: the roster entries that this node has read. A read of Control uses an entry again until the lease that it
@@ -41,31 +47,32 @@ impl ControlEntries {
 
     /// Admits a request of `peer` as one of a live Control process of this cell.
     pub(crate) async fn require(&self, peer: &Certified, seen: Seen) -> Result<()> {
-        if !Membership::certified_control(&self.cell, peer) {
-            return Err(super::unauthenticated());
-        }
+        let cached = step::read_mode(Membership::certified_control(&self.cell, peer), permits_cache(seen))
+            .ok_or_else(super::unauthenticated)?;
         let node = NodeId::new(peer.node.to_string());
-        if self.holds(&node, peer, seen) {
+        if !step::needs_roster(self.held_admission(&node, peer, cached)) {
             return Ok(());
         }
         let read = HeldSince::now(&self.monotonic);
         let now = wall_millis(self.wall.as_ref());
         let lease = Membership::control_lease(&self.records, &self.cell, self.wall.as_ref(), peer).await.map_err(|error| {
             tracing::warn!(node = node.as_str(), code = %error.code, "The Control roster could not be read, so an order of Control was refused");
-            unseen("The Control roster cannot be read; retry")
+        });
+        let expires_at = step::roster_deadline(lease).map_err(|failure| match failure {
+            Failure::Unread => unseen("The Control roster cannot be read; retry"),
+            Failure::Missing => unseen("The Control roster holds no live entry of the sender; retry once it is registered"),
         })?;
-        let expires_at = lease.ok_or_else(|| unseen("The Control roster holds no live entry of the sender; retry once it is registered"))?;
-        let left = Duration::from_millis(remaining_millis(expires_at, now));
+        let left_ns = step::budget_nanos(remaining_millis(expires_at, now));
         let mut held = self.held.lock();
-        held.retain(|_, entry| within_lifetime(entry.read.elapsed(&self.monotonic).as_nanos(), entry.left.as_nanos()));
-        held.insert(node, Entry { expires_at, read, left });
+        held.retain(|_, entry| within_lifetime(entry.read.elapsed(&self.monotonic).as_nanos(), entry.left_ns));
+        held.insert(node, Entry { expires_at, read, left_ns });
         Ok(())
     }
 
-    fn holds(&self, node: &NodeId, peer: &Certified, seen: Seen) -> bool {
-        self.held.lock().get(node).is_some_and(|entry| {
-            let within_read = permits_cache(seen)
-                && within_lifetime(entry.read.elapsed(&self.monotonic).as_nanos(), entry.left.as_nanos());
+    fn held_admission(&self, node: &NodeId, peer: &Certified, cached: bool) -> Option<bool> {
+        self.held.lock().get(node).map(|entry| {
+            let age = step::cache_age(cached, || entry.read.elapsed(&self.monotonic).as_nanos());
+            let within_read = step::age_allows(age, entry.left_ns);
             Membership::held_entry_admits(&self.cell, peer, entry.expires_at, wall_millis(self.wall.as_ref()), within_read)
         })
     }

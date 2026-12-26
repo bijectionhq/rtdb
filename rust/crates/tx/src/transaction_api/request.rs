@@ -7,6 +7,10 @@ use {
     rtdb_keys::claims::Claim,
 };
 
+#[path = "request_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_step;
+
 /// A native guarded write as a client states it: guards, then the `then` [`Branch`] when they hold and the `otherwise`
 /// [`Branch`] when they do not.
 pub struct ClientWrite {
@@ -77,20 +81,24 @@ impl Branch {
     /// Appends a declaration, refused [`DEFINITION_AFTER_ROWS`] when this branch already writes rows of its table:
     /// declarations apply before rows, so applying it would reorder the client's branch.
     pub fn declare(&mut self, table: TableRef, change: Declaration) -> Result<()> {
-        if self.rows.iter().any(|row| row.table() == &table) {
-            return Err(Anomaly::from_code(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows were written to it")));
-        }
-        self.declarations.push(Declare { table, change });
+        let written = self.rows.iter().any(|row| {
+            let other = row.table();
+            request_step::same_table(&table.schema, &table.table, &other.schema, &other.table)
+        });
+        let (table, change) = request_step::declaration(table, change, written).map_err(|table| {
+            Anomaly::from_code(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows were written to it"))
+        })?;
+        request_step::append_declaration(&mut self.declarations, Declare { table, change });
         Ok(())
     }
 
     /// Appends a row write.
-    pub fn write(&mut self, row: RowWrite) { self.rows.push(row); }
+    pub fn write(&mut self, row: RowWrite) { request_step::append_write(&mut self.rows, row); }
 
-    pub fn is_empty(&self) -> bool { self.declarations.is_empty() && self.rows.is_empty() }
+    pub fn is_empty(&self) -> bool { request_step::empty(self.declarations.len(), self.rows.len()) }
 
     /// The branch's declarations, then its row writes.
-    pub fn into_parts(self) -> (Vec<Declare>, Vec<RowWrite>) { (self.declarations, self.rows) }
+    pub fn into_parts(self) -> (Vec<Declare>, Vec<RowWrite>) { request_step::parts(self.declarations, self.rows) }
 }
 
 pub struct Declare {

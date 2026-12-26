@@ -20,6 +20,8 @@ mod execution;
 mod cursor;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod definition_step;
 mod operators;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limit_bounds;
@@ -61,7 +63,8 @@ fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wordi
 
 /// The one lease of a charge that its page has not shared yet.
 fn owned_charge(charge: &mut Arc<MemoryReservation>) -> rtdb_value::error::Result<&mut MemoryReservation> {
-    Arc::get_mut(charge).ok_or_else(|| invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared"))
+    definition_step::exclusive(Arc::get_mut(charge))
+        .map_err(|()| invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared"))
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
@@ -71,7 +74,11 @@ pub fn definition_ordinal(
 ) -> rtdb_value::error::Result<Option<u32>> {
     use rtdb_plan::Catalog;
     let database = context.catalog.database(context.catalog.default_database())?;
-    Ok(database.snapshots().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
+    let partitions = database.partitions();
+    Ok(definition_step::first_ordinal(partitions.len(), |index| {
+        definition_step::partition(partitions, index)
+            .and_then(|part| part.snapshot().table_catalog().definition_ordinal(key))
+    }))
 }
 
 mod index_source;

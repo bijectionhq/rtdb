@@ -1,0 +1,407 @@
+{
+  "summary": "Pure decisions for BM25 corpus numbers, held plaintext, stored damage, sealed rows, source versions and recorded refusals.",
+  "caller_sources": [
+    "rust/crates/effects/src/plaintext_hold.rs",
+    "rust/crates/format/src/errors.rs",
+    "rust/crates/log/src/segment_log/sealed.rs",
+    "rust/crates/text/src/score/weights.rs",
+    "rust/crates/text-epochs/src/epochs/sources.rs",
+    "rust/crates/typed/src/submit/decision.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::plaintext_hold_step::counted_after": "rust/crates/effects/src/plaintext_hold_step.rs",
+    "proof::plaintext_hold_step::redates": "rust/crates/effects/src/plaintext_hold_step.rs",
+    "proof::plaintext_hold_step::looks_at_end": "rust/crates/effects/src/plaintext_hold_step.rs",
+    "proof::errors_step::blames_caller": "rust/crates/format/src/errors_step.rs",
+    "proof::errors_step::failed_read": "rust/crates/format/src/errors_step.rs",
+    "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
+    "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
+    "proof::weights_step::sign_clear": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::magnitude": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::is_number": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::is_zero": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::is_above_zero": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::norm_average": "rust/crates/text/src/score/weights_step.rs",
+    "proof::weights_step::absent_documents": "rust/crates/text/src/score/weights_step.rs",
+    "proof::sources_step::sign": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::counts_one_document": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::length_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::term_agrees": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::takes_record": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::changes_image": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::is_due": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::covers": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::sources_step::may_stand": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+    "proof::decision_step::recorded": "rust/crates/typed/src/submit/decision_step.rs",
+    "proof::decision_step::joined": "rust/crates/typed/src/submit/decision_step.rs",
+    "proof::decision_step::half_from": "rust/crates/typed/src/submit/decision_step.rs",
+    "proof::decision_step::salt_of": "rust/crates/typed/src/submit/decision_step.rs",
+    "proof::decision_step::request_of": "rust/crates/typed/src/submit/decision_step.rs"
+  },
+  "controls": {
+    "w26_c09_hold_counted_after": {
+      "defect": "Lets a read without a later count date the rows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "find": "Some(held) => started > held,",
+          "replace": "Some(held) => started >= held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "counted_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_hold_redates": {
+      "defect": "Ignores the suspend count between two reads of one tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "find": "Ordering::Equal => counted_after(started, held),",
+          "replace": "Ordering::Equal => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "redates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_hold_looks_at_end": {
+      "defect": "Sleeps past the end of a hold that is over before the next look.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "find": "Ordering::Equal | Ordering::Less => true,",
+          "replace": "Ordering::Equal | Ordering::Less => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold_step.rs",
+          "function": "looks_at_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_errors_blames_caller": {
+      "defect": "Leaves the blame of an unreadable Arrow file on a reader that gave no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/errors_step.rs",
+          "find": "event || arrow || rtdb_arrow",
+          "replace": "event || arrow"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/errors_step.rs",
+          "function": "blames_caller",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_errors_failed_read": {
+      "defect": "Says that a file is damaged when the disk failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/errors_step.rs",
+          "find": "if ended_early { FailedRead::Short } else { FailedRead::Unseen }",
+          "replace": "FailedRead::Short"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/errors_step.rs",
+          "function": "failed_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sealed_one": {
+      "defect": "Drops the only record of a send.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
+          "find": "    rows\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
+          "function": "one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sealed_push": {
+      "defect": "Puts a later record before the earlier ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
+          "find": "    rows.push((at, record))\n}",
+          "replace": "    rows.insert(0, (at, record))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/sealed_step.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_sign": {
+      "defect": "Counts a retraction as nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "    } else if count < 0 {\n        -1\n",
+          "replace": "    } else if count < 0 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_counts_one_document": {
+      "defect": "Lets one image count any number of retracted documents.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "(admitted && -1 <= documents && documents <= 1)",
+          "replace": "(admitted && documents <= 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "counts_one_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_length_agrees": {
+      "defect": "Takes a length of either sign for any document.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "length == 0 || sign(length) == sign(documents)",
+          "replace": "length == 0 || documents != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "length_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_term_agrees": {
+      "defect": "Lets an image of no document have a term.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "width == 32 && documents != 0 && count == sign(documents)",
+          "replace": "width == 32 && count == sign(documents)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "term_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_takes_record": {
+      "defect": "Takes a second record at one version.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "Some(last) => same_label && last < at,",
+          "replace": "Some(last) => same_label && last <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "takes_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_changes_image": {
+      "defect": "Records a first image that counts nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "        None => !empty,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "changes_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_is_due": {
+      "defect": "Misses a boundary at the instant that it comes.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "Some(at) => at <= time,",
+          "replace": "Some(at) => at < time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_covers": {
+      "defect": "Admits a record before the start of the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "since <= at && at <= through",
+          "replace": "at <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_sources_may_stand": {
+      "defect": "Lets a labelled source stand in a place without labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "find": "has_record && (labelled || !has_label)",
+          "replace": "has_record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_decision_recorded": {
+      "defect": "Forgets a refusal that a bound caused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "find": "        Recorded::Capacity\n",
+          "replace": "        Recorded::Never\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_decision_joined": {
+      "defect": "Keeps neither the salt nor the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    [0u8; 64]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_decision_half_from": {
+      "defect": "Reads the first half whatever half is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "find": "if start <= 32 { start } else { 32 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "function": "half_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_decision_salt_of": {
+      "defect": "Gives the request for the salt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "find": "half_from(bytes, 0)",
+          "replace": "half_from(bytes, 32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "function": "salt_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c09_decision_request_of": {
+      "defect": "Gives the salt for the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "find": "half_from(bytes, 32)",
+          "replace": "half_from(bytes, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "function": "request_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

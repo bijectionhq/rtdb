@@ -1,0 +1,285 @@
+{
+  "summary": "Pure decisions for session cookies, bound parameters, counted tables and layout witnesses.",
+  "caller_sources": [
+    "rust/crates/flight-sql/src/auth.rs",
+    "rust/crates/pg-codec/src/bind.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/cells.rs",
+    "rust/crates/typed/src/submit/reaction/layout.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::auth_step::is_blank": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::sign_at": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::first_shown": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::last_shown": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::is_name": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::cookie_value": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::first_value": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::auth_step::owner_of": "rust/crates/flight-sql/src/auth_step.rs",
+    "proof::bind_step::clock_of": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::plain_of": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::reader_of": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::stamp_of": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::column_day": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::bind_step::unless_lost": "rust/crates/pg-codec/src/bind_step.rs",
+    "proof::cells_step::is_depended_on": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
+    "proof::cells_step::naming_of": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
+    "proof::cells_step::qualified": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
+    "proof::cells_step::is_bounded": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
+    "proof::layout_step::is_named": "rust/crates/typed/src/submit/reaction/layout_step.rs",
+    "proof::layout_step::is_seen": "rust/crates/typed/src/submit/reaction/layout_step.rs",
+    "proof::layout_step::is_admitted": "rust/crates/typed/src/submit/reaction/layout_step.rs",
+    "proof::laws::nothing_is_passed_before_the_header": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::a_value_ends_with_its_cookie": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::a_day_between_two_that_fit_fits": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::a_name_has_one_first_dot": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::a_later_cut_still_sees_a_layout": "verification/verus/w26_c05_steps/laws.rs",
+    "proof::laws::the_nil_id_names_no_enrollment": "verification/verus/w26_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c05_auth_is_blank": {
+      "defect": "Takes a tab for a part of a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "    byte == b' ' || byte == b'\\t'\n",
+          "replace": "    byte == b' '\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "is_blank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_sign_at": {
+      "defect": "Runs over the sign that it looks for.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "            return at;\n",
+          "replace": "            return limit;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "sign_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_first_shown": {
+      "defect": "Drops a cookie whose first byte is not blank.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "            return first;\n",
+          "replace": "            return limit;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "first_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_last_shown": {
+      "defect": "Drops the bytes before the last blank ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "            return last;\n",
+          "replace": "            return from;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "last_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_is_name": {
+      "defect": "Takes a name that differs in one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "            return false;\n        }\n        at += 1;",
+          "replace": "            return true;\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "is_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_cookie_value": {
+      "defect": "Loses the value of a cookie of the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "        Some((sign + 1, last))\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "cookie_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_first_value": {
+      "defect": "Says that no cookie states the session although one does.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "            return Some((start, end));\n",
+          "replace": "            return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "first_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_auth_owner_of": {
+      "defect": "Leaves an authenticated caller without an owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "find": "    if without_credentials { Owner::Nobody } else { Owner::Drawn }\n",
+          "replace": "    if without_credentials { Owner::Nobody } else { Owner::Nobody }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/auth_step.rs",
+          "function": "owner_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_clock_of": {
+      "defect": "Reads a binary duration as text.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "if text { Some(Clock::Duration) } else { None }",
+          "replace": "if text { Some(Clock::Duration) } else { Some(Clock::Duration) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "clock_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_plain_of": {
+      "defect": "Reads a REAL as a DOUBLE PRECISION.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "PgType::Float4 => Some(Plain::Real)",
+          "replace": "PgType::Float4 => Some(Plain::Double)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "plain_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_reader_of": {
+      "defect": "Sends a range of timestamps the common way.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "PgType::TsTzRange => Reader::Period",
+          "replace": "PgType::TsTzRange => Reader::Common"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "reader_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_stamp_of": {
+      "defect": "Puts a text that names its zone in UTC.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "    } else if text {\n        Stamp::Named\n",
+          "replace": "    } else if text {\n        Stamp::Utc\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "stamp_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_column_day": {
+      "defect": "Refuses the last day that a column holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "    if day < -2_147_483_648 || day > 2_147_483_647 { None }",
+          "replace": "    if day < -2_147_483_648 || day > 2_147_483_646 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "column_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c05_bind_unless_lost": {
+      "defect": "Binds a number that its text lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "find": "    if lost { None } else { Some(number) }\n",
+          "replace": "    if lost { Some(number) } else { Some(number) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/bind_step.rs",
+          "function": "unless_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

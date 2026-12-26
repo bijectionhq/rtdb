@@ -1,0 +1,117 @@
+{
+  "summary": "Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/sections/rows.rs",
+    "rust/crates/eval/src/run/column/scalars.rs",
+    "rust/crates/session/src/snapshot_token.rs",
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed/src/judge/stage_rights.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
+    "proof::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
+    "proof::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
+    "proof::rows_step::framing": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+    "proof::scalars_step::carries_prefix": "rust/crates/eval/src/run/column/scalars_step.rs",
+    "proof::snapshot_token_step::same_database": "rust/crates/session/src/snapshot_token_step.rs",
+    "proof::laws::a_later_delete_takes_from_an_open_put": "verification/verus/w26_c07_steps/laws.rs",
+    "proof::laws::the_only_version_meets_every_edit": "verification/verus/w26_c07_steps/laws.rs",
+    "proof::laws::a_put_after_its_commit_does_not_hold_before_it": "verification/verus/w26_c07_steps/laws.rs",
+    "proof::laws::a_kept_field_keeps_its_wire_type": "verification/verus/w26_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c07_edit_time_written": {
+      "defect": "A put without a start covers all time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "        None => time.0,\n    };",
+          "replace": "        None => i64::MIN,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c07_edit_time_deleted": {
+      "defect": "A delete in a table with valid time covers what ended before its commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "from: if valid_time { time } else { i64::MIN }, to: None",
+          "replace": "from: i64::MIN, to: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "deleted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c07_edit_time_or_always": {
+      "defect": "A Stage judges no version for an edit whose time is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "        None => ValidTime { from: i64::MIN, to: None },\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        None => ValidTime { from: i64::MAX, to: None },\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "function": "or_always",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c07_rows_framing": {
+      "defect": "Reads a group as a fixed32 field.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+          "find": "        5 => Framing::Fixed32,\n",
+          "replace": "        3 | 5 => Framing::Fixed32,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/rows_step.rs",
+          "function": "framing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c07_scalars_carries_prefix": {
+      "defect": "Drops a prefix of one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/run/column/scalars_step.rs",
+          "find": "    row > 0\n",
+          "replace": "    row > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/run/column/scalars_step.rs",
+          "function": "carries_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

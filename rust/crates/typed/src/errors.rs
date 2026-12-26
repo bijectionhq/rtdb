@@ -1,5 +1,10 @@
 //! Anomalies raised by the typed table engine.
 
+#[path = "errors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod errors_step;
+use errors_step as step;
+
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnsupportedKind};
 
 pub const ORDERED_SUMMARY: Code = Code::new(
@@ -37,25 +42,37 @@ pub const READ_PAGE_BYTES: Code = Code::new(
 /// Disclosure-safe refusal when a single indivisible hit or page metadata exceeds the
 /// caller's requested `max_page_bytes` ceiling. Reports only the caller's own ceiling; [`first_row_exceeds_page`] also names the size of a row page's first row.
 pub fn read_page_bytes_exceeded(limit: u64) -> Anomaly {
-    Anomaly::from_code(
-        READ_PAGE_BYTES,
-        "The read page exceeds the caller's max_page_bytes ceiling",
-    )
-    .with_context(MAX_PAGE_BYTES, limit.into())
+    page_refusal(step::private_page(limit))
 }
 
 /// The refusal of a page whose first row alone exceeds the caller's ceiling. The reader may see the row, so the refusal
 /// says how many bytes the page needs to hold it, and the caller can raise the ceiling once.
 pub fn first_row_exceeds_page(limit: u64, needed: u64) -> Anomaly {
-    Anomaly::from_code(
-        READ_PAGE_BYTES,
-        format!("The first row of the page needs {needed} bytes, and the caller's max_page_bytes is {limit}"),
-    )
-    .with_context(MAX_PAGE_BYTES, limit.into())
-    .with_context("needed-page-bytes", needed.into())
+    page_refusal(step::first_row(limit, needed))
+}
+
+fn context_key(field: step::Field) -> &'static str {
+    step::field_name(field, MAX_PAGE_BYTES, "needed-page-bytes")
+}
+
+fn page_refusal(page: step::Page) -> Anomaly {
+    let (field, limit) = step::limit_entry(page);
+    let refusal = match step::row_bytes(page) {
+        None => Anomaly::from_code(READ_PAGE_BYTES, "The read page exceeds the caller's max_page_bytes ceiling"),
+        Some(needed) => Anomaly::from_code(
+            READ_PAGE_BYTES,
+            format!("The first row of the page needs {needed} bytes, and the caller's max_page_bytes is {limit}"),
+        ),
+    }.with_context(context_key(field), limit.into());
+    match step::needed_entry(page) {
+        Some((key, bytes)) => refusal.with_context(context_key(key), bytes.into()),
+        None => refusal,
+    }
 }
 
 const MAX_PAGE_BYTES: &str = "max-page-bytes";
 
 /// The ceiling that [`read_page_bytes_exceeded`] reports.
-pub fn max_page_bytes(refusal: &Anomaly) -> Option<u64> { refusal.context.get(MAX_PAGE_BYTES)?.as_u64() }
+pub fn max_page_bytes(refusal: &Anomaly) -> Option<u64> {
+    step::read_limit(refusal.context.get(context_key(step::Field::Limit)).map(|value| value.as_u64()))
+}

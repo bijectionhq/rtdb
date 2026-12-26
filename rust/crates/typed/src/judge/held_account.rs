@@ -6,6 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "held_account_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod held_account_step;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -155,11 +159,10 @@ pub(super) fn account(versions: &[Covered]) -> Account {
             assert(longer.drop_last() =~= versions@.take(next as int));
             assert(longer.last() == version);
         }
-        if version.taken {
-            out.lost += 1;
-        } else if !version.repeated {
-            if version.ahead { out.ahead += 1; } else { out.puts.push(next); }
-        }
+        let fresh = held_account_step::needs_copy(version.taken, version.repeated);
+        out.lost = held_account_step::counted(out.lost, version.taken);
+        out.ahead = held_account_step::counted(out.ahead, held_account_step::counts_ahead(fresh, version.ahead));
+        if held_account_step::needs_put(fresh, version.ahead) { out.puts.push(next); }
         next += 1;
     }
     #[cfg(verus_keep_ghost)]
@@ -211,9 +214,9 @@ pub(super) fn met(units: &[HeldOn], most: usize) -> Result<Vec<u32>, Vec<u32>> {
             let ghost before = unmet(units@.take(next as int), true);
             let ghost told = standing@;
         }
-        if !unit.carried {
-            unfound.push(next as u32);
-            if unit.stands && standing.len() < most { standing.push(next as u32); }
+        if held_account_step::missing(unit.carried) { unfound.push(next as u32); }
+        if held_account_step::report_unit(unit.carried, unit.stands, standing.len(), most) {
+            standing.push(next as u32);
         }
         next += 1;
         #[cfg(verus_keep_ghost)]

@@ -1,7 +1,12 @@
 //! Positions in receipts refer to submitted slots. Erasure IDs are an exception:
 //! they address the physical decision log, including a terminal erase suffix.
-use super::{BoundCrossing, Evidence, Refusal, SubmitSite, order::{ArmSlots, submitted_slot}};
+use super::{BoundCrossing, Capacity, Evidence, Refusal, SubmitSite, order::{ArmSlots, submitted_slot}};
+use ordinal_step as step;
 use std::collections::BTreeSet;
+
+#[path = "ordinal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ordinal_step;
 
 pub struct SubmissionOrdinals(Layout);
 
@@ -34,14 +39,13 @@ impl<'a> SubmittedSlots<'a> {
     pub fn contributors(
         self, site: SubmitSite, mutations: &mut BTreeSet<u32>, crossing: &mut Option<BoundCrossing>,
     ) -> Option<()> {
-        if site == SubmitSite::Condition { return None; }
-        let mut first = *crossing;
-        if let Some(at) = &mut first {
-            if at.site != site { return None; }
-            at.mutation_index = self.mutation(site, at.mutation_index)?;
-        }
+        if !step::discloses(site == SubmitSite::Condition, crossing.map(|at| at.site == site)) { return None; }
+        let first = match *crossing {
+            Some(at) => Some(BoundCrossing { mutation_index: self.mutation(site, at.mutation_index)?, ..at }),
+            None => None,
+        };
         let projected = mutations.iter().map(|&i| self.mutation(site, i)).collect::<Option<BTreeSet<_>>>()?;
-        if projected.len() != mutations.len() { return None; }
+        if !step::keeps_each(mutations.len(), projected.len()) { return None; }
         *mutations = projected;
         *crossing = first;
         Some(())
@@ -67,33 +71,35 @@ impl SubmissionOrdinals {
     }
 
     pub fn refusal(&self, cause: &mut Refusal) -> Option<()> {
-        use Refusal::*;
         let (site, cause) = match cause {
-            At { site, cause } => (*site, cause.as_mut()),
+            Refusal::At { site, cause } => (*site, cause.as_mut()),
             cause => (SubmitSite::Primary, cause),
         };
         match cause {
-            At { .. } => return None,
-            CapacityExceeded(capacity) => {
-                if let Some(detail) = &mut capacity.disclosure {
-                    self.slots().contributors(site, &mut detail.contributors.mutations, &mut detail.first_crossing)?;
-                }
-            }
-            CounterBound { mutation } | CounterType { mutation } | ZeroVector { mutation }
-            | RowDeadline { mutation } | Expired { mutation } | RowAbsent { mutation }
-            | InvalidMutation { mutation } | IncompatibleDefinition { mutation, .. }
-            | IndexBuilding { mutation, .. } | StageHeld { mutation, .. }
-            | Erased { mutation, .. } | BindingClosed { mutation, .. }
-            | BindingConflict { mutation, .. } | BindingProposalExpired { mutation, .. }
-            | GenerationBelowFloor { mutation, .. } | Duplicate { mutation: Some(mutation), .. }
-            | HoldUnfound { mutation, .. } => {
-                // Conditions name their own add/guard sequence, never a mutation arm.
-                if site != SubmitSite::Condition {
-                    *mutation = self.slots().mutation(site, u32::try_from(*mutation).ok()?)? as usize;
-                }
-            }
-            _ => {}
+            Refusal::At { .. } => None,
+            Refusal::CapacityExceeded(capacity) => self.capacity(site, capacity),
+            cause => self.named(site, cause),
         }
+    }
+
+    fn capacity(&self, site: SubmitSite, capacity: &mut Capacity) -> Option<()> {
+        let Some(detail) = &mut capacity.disclosure else { return Some(()) };
+        self.slots().contributors(site, &mut detail.contributors.mutations, &mut detail.first_crossing)
+    }
+
+    /// Gives the mutation that a refusal names its submitted slot. Conditions name their own add/guard sequence, never a
+    /// mutation arm.
+    fn named(&self, site: SubmitSite, cause: &mut Refusal) -> Option<()> {
+        let Some(mutation) = named_mutation(cause) else { return Some(()) };
+        if step::names_mutation(site == SubmitSite::Condition) {
+            *mutation = step::index_of(self.slots().mutation(site, step::ordinal_of(*mutation)?)?);
+        }
+        Some(())
+    }
+
+    /// Gives each ordinal its submitted slot.
+    fn renumber<'e>(&self, site: SubmitSite, ordinals: impl Iterator<Item = &'e mut u32>) -> Option<()> {
+        for ordinal in ordinals { *ordinal = self.slots().mutation(site, *ordinal)?; }
         Some(())
     }
 
@@ -101,10 +107,9 @@ impl SubmissionOrdinals {
         match evidence {
             Evidence::Applied { branch, adds, row_deadlines, cancelled, .. } => {
                 let site = (*branch).into();
-                let original = |ordinal| self.slots().mutation(site, ordinal);
-                for add in adds.iter_mut() { add.mutation_ordinal = original(add.mutation_ordinal)?; }
-                for edit in row_deadlines.iter_mut() { edit.mutation_ordinal = original(edit.mutation_ordinal)?; }
-                for edit in cancelled.iter_mut() { edit.mutation_ordinal = original(edit.mutation_ordinal)?; }
+                self.renumber(site, adds.iter_mut().map(|add| &mut add.mutation_ordinal))?;
+                self.renumber(site, row_deadlines.iter_mut().map(|edit| &mut edit.mutation_ordinal))?;
+                self.renumber(site, cancelled.iter_mut().map(|edit| &mut edit.mutation_ordinal))?;
                 // A cancellation from an erase can precede a cancellation
                 // from an ordinary edit in the submitted arm.
                 if matches!(self.0, Layout::Permuted { .. }) {
@@ -117,6 +122,22 @@ impl SubmissionOrdinals {
             Evidence::Unrecorded(reason) | Evidence::Refused(reason) => self.refusal(reason),
             Evidence::Validated { .. } => Some(()),
         }
+    }
+}
+
+/// The index in a refusal that addresses a mutation of the selected arm.
+fn named_mutation(cause: &mut Refusal) -> Option<&mut usize> {
+    use Refusal::*;
+    match cause {
+        CounterBound { mutation } | CounterType { mutation } | ZeroVector { mutation }
+        | RowDeadline { mutation } | Expired { mutation } | RowAbsent { mutation }
+        | InvalidMutation { mutation } | IncompatibleDefinition { mutation, .. }
+        | IndexBuilding { mutation, .. } | StageHeld { mutation, .. }
+        | Erased { mutation, .. } | BindingClosed { mutation, .. }
+        | BindingConflict { mutation, .. } | BindingProposalExpired { mutation, .. }
+        | GenerationBelowFloor { mutation, .. } | Duplicate { mutation: Some(mutation), .. }
+        | HoldUnfound { mutation, .. } => Some(mutation),
+        _ => None,
     }
 }
 

@@ -4,6 +4,11 @@
 //! rights to the row are judged first, as the judge does before it looks at a unit: with the same gate, on the rows that stand
 //! now. The caller judges them whether or not a unit is closed, so that the refusal of a right says nothing of an erase.
 
+#[path = "stage_rights_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stage_rights_step;
+use stage_rights_step as step;
+
 use rtdb_value::{labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 
 use super::{replaced::{Edit, Standing, label, may_edit}, write_gate::{Written, may_change}};
@@ -29,20 +34,20 @@ impl<'a> UnitWrite<'a> {
     pub fn of(op: &'a Mutation) -> Option<Self> {
         match op {
             Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } =>
-                (!row.units.is_empty() || !op.binding_refs().is_empty())
-                    .then_some(Self { table, place: &row.place, id: &row.id, change: Change::Put(row) }),
+                step::unit_write(step::names_bound_units(row.units.len(), op.binding_refs().len()),
+                    Self { table, place: &row.place, id: &row.id, change: Change::Put(row) }),
             Mutation::Delete { table, place, id, units } =>
-                (!units.is_empty()).then_some(Self { table, place, id, change: Change::Delete }),
+                step::unit_write(step::names_units(units.len()), Self { table, place, id, change: Change::Delete }),
             Mutation::Retract { table, place, id, from, to, units } =>
-                (!units.is_empty()).then_some(Self { table, place, id, change: Change::Retract(*from, *to) }),
+                step::unit_write(step::names_units(units.len()), Self { table, place, id, change: Change::Retract(*from, *to) }),
             Mutation::Add(add) => Self::of_add(add),
             _ => None,
         }
     }
 
     pub fn of_add(add: &'a BoundedAdd) -> Option<Self> {
-        (!add.units_on_create.is_empty() || !add.bindings.is_empty())
-            .then_some(Self { table: &add.table, place: &add.place, id: &add.id, change: Change::Add })
+        step::unit_write(step::names_bound_units(add.units_on_create.len(), add.bindings.len()),
+            Self { table: &add.table, place: &add.place, id: &add.id, change: Change::Add })
     }
 
     pub fn key(&self) -> Vec<u8> { row_key(self.place, self.id) }
@@ -55,31 +60,35 @@ impl<'a> UnitWrite<'a> {
         let may = |label: Option<&[u8]>| {
             may_change(Written::Row(label), visibility.writes_every_label(), |label| visibility.admits_write_label(label))
         };
-        if column == PLACE && !may(Some(self.place)) { return false; }
+        if !step::place_allowed(column == PLACE, || may(Some(self.place))) { return false; }
         let allows = |edit: Edit, writable: &dyn Fn(Option<&[u8]>) -> bool| {
             let held: Vec<Standing> = stored.iter().map(|row| Standing {
                 valid: row.valid, live: row.live_at(time.0), writable: writable(row.visibility_label(column)),
             }).collect();
             may_edit(edit, &held)
         };
-        let standing = || stored.iter().find(|row| row.valid.contains(time.0) && row.live_at(time.0));
+        let standing = || standing_row(stored, time);
         match self.change {
             Change::Put(put) => {
                 let label = label(column == PLACE, self.place, super::stated_label(put, column));
                 let valid = or_always(written(def.valid_time(), put.valid_from, put.valid_to, time));
-                may(label) && allows(Edit::OverLive(valid), &may)
+                step::put_allowed(may(label), || allows(Edit::OverLive(valid), &may))
             }
             Change::Delete => {
                 let ended = DeleteValidTime::of(def.valid_time()).at(time.0);
-                standing().is_none() || allows(Edit::OverEvery(ended), &may)
+                step::delete_allowed(standing().is_some(), || allows(Edit::OverEvery(ended), &may))
             }
             Change::Retract(from, to) => {
                 let ended = or_always(Instant::retract_interval(from, to, time));
-                allows(Edit::OverLive(ended), &|label| visibility.require(true, label).is_ok() && may(label))
+                allows(Edit::OverLive(ended), &|label| step::retract_allowed(visibility.require(true, label).is_ok(), || may(label)))
             }
             Change::Add => may(label(column == PLACE, self.place, standing().and_then(|row| row.visibility_label(column)))),
         }
     }
+}
+
+fn standing_row(stored: &[Row], time: Timestamp) -> Option<&Row> {
+    stored.iter().find(|row| step::standing(row.valid.contains(time.0), || row.live_at(time.0)))
 }
 
 #[cfg(test)]

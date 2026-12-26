@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use logkeeper_contract::Head;
-use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HomeWriter, Membership}};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HomeWriter, Membership, WriterPeer}};
 use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
 use bijection_effects::WallClock;
 use rtdb_keys::family_head::recovery::cell::DatabaseCut;
@@ -19,6 +19,11 @@ use crate::lifecycle::region_recovery::{
     barrier::CellDatabaseLogs,
     shipping::{HeldShipment, ImageHolders},
 };
+
+#[path = "image_holders_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image_holders_step;
+use image_holders_step::{Refresh, Shipment};
 
 /// Passive Object: one shipment per call, each to the database's current holder.
 pub struct PeerImageHolders {
@@ -50,7 +55,39 @@ impl PeerImageHolders {
                 &self.records, &self.cell, &self.pool, &pool, writer, self.wall.as_ref(), budget,
             ).await
         };
-        budget.run(read).await.unwrap_or(Ok(HomeWriter::Unknown))
+        image_holders_step::holder_or_unknown(budget.run(read).await, HomeWriter::Unknown)
+    }
+
+    async fn park_candidates(&self, db: Db, budget: &DispatchBudget) -> Result<Vec<WriterPeer>> {
+        let lookup = async {
+            let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(Vec::new()) };
+            let pool = route.value.pool;
+            let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(Vec::new()) };
+            Ok::<_, Anomaly>(view.writer_peers(&self.cell, &pool, &db.to_string(), wall_millis(self.wall.as_ref()), None))
+        };
+        image_holders_step::candidates(budget.run(lookup).await)
+    }
+}
+
+fn shipped(answer: Answer) -> Result<DatabaseCut> {
+    let reply = match answer {
+        Answer::RecoveryImageShipped(cut) => Shipment::Shipped(cut),
+        Answer::Refused(error) => Shipment::Refused(error),
+        _ => Shipment::Unexpected,
+    };
+    image_holders_step::shipment(reply).unwrap_or_else(|| Err(Anomaly::from_code(
+        rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The holding node answered another request",
+    )))
+}
+
+fn refresh_result(answer: Result<Answer>) -> Refresh<Anomaly> {
+    match answer {
+        Ok(Answer::Refused(error)) => {
+            let moved = error.is(&Kind::Conflict(ConflictKind::HeadMoved));
+            image_holders_step::peer_refusal(error, moved)
+        }
+        Ok(reply) => image_holders_step::acknowledgement(matches!(reply, Answer::Done)),
+        Err(error) => image_holders_step::transport_failure(error),
     }
 }
 
@@ -65,35 +102,24 @@ impl ImageHolders for PeerImageHolders {
             ));
         };
         let request = Request::ShipRecoveryImage(shipment.clone());
-        match self.dialer.request_writer_peer(&holder, &request, budget).await? {
-            Answer::RecoveryImageShipped(cut) => Ok(cut),
-            Answer::Refused(error) => Err(error),
-            _ => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The holding node answered another request",
-            )),
-        }
+        shipped(self.dialer.request_writer_peer(&holder, &request, budget).await?)
     }
 
     async fn refresh_park(&self, db: Db, expected_version: u64) -> Result<()> {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), self.within);
-        let lookup = async {
-            let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(Vec::new()) };
-            let pool = route.value.pool;
-            let Some(view) = Membership::published(&self.records, &pool).await? else { return Ok(Vec::new()) };
-            Ok::<_, Anomaly>(view.writer_peers(&self.cell, &pool, &db.to_string(), wall_millis(self.wall.as_ref()), None))
-        };
-        let candidates = budget.run(lookup).await.transpose()?.unwrap_or_default();
+        let candidates = self.park_candidates(db, budget).await?;
         let request = Request::RefreshParkRecovery { db, expected_version };
         let mut refusal = Anomaly::from_code(
             Kind::Busy(BusyKind::UncertifiedCoverage).code(),
             format!("No live member can refresh the park recovery image for {db}"),
         );
         for candidate in candidates {
-            match self.dialer.request_writer_peer(&candidate, &request, budget).await {
-                Ok(Answer::Done) => return Ok(()),
-                Ok(Answer::Refused(error)) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => return Err(error),
-                Ok(Answer::Refused(error)) | Err(error) => refusal = error,
-                Ok(_) => return Err(Anomaly::from_code(
+            let answer = self.dialer.request_writer_peer(&candidate, &request, budget).await;
+            match refresh_result(answer) {
+                Refresh::Done => return Ok(()),
+                Refresh::Stop(error) => return Err(error),
+                Refresh::Next(error) => refusal = error,
+                Refresh::Unexpected => return Err(Anomaly::from_code(
                     rtdb_cell_records::errors::UNEXPECTED_ANSWER, "The routed node answered another request",
                 )),
             }

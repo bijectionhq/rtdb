@@ -7,6 +7,11 @@ use parking_lot::Mutex;
 use rtdb_cell_records::timing::{millis, wall_millis};
 use rtdb_store::register::Db;
 
+#[path = "awaited_births_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod awaited_births_step;
+use awaited_births_step as step;
+
 /// How long a review counts. The births of a shard that another node took over leave this gauge by it.
 const REVIEW_STANDS: std::time::Duration = super::UNBORN_REVIEW.saturating_mul(3);
 
@@ -40,10 +45,10 @@ impl AwaitedBirths {
     pub(crate) fn reviewed(&self, db: Db, asked_micros: Option<i64>) {
         let now = wall_millis(self.wall.as_ref());
         let mut births = self.births.lock();
-        births.retain(|id, birth| *id != db && stands(birth, now));
+        births.retain(|id, birth| step::retain_review(*id == db, stands(birth, now)));
         let Some(asked) = asked_micros else { return };
-        births.insert(db, Awaited { asked_millis: asked.div_euclid(1_000), reviewed_millis: now });
-        if births.len() > TRACKED
+        births.insert(db, Awaited { asked_millis: step::request_millis(asked), reviewed_millis: now });
+        if step::needs_eviction(births.len(), TRACKED)
             && let Some(youngest) = births.iter().max_by_key(|(_, birth)| birth.asked_millis).map(|(id, _)| *id)
         {
             births.remove(&youngest);
@@ -53,15 +58,15 @@ impl AwaitedBirths {
     pub fn reading(&self) -> AwaitedBirthsReading {
         let now = wall_millis(self.wall.as_ref());
         let births = self.births.lock();
-        let ages = births.values().filter(|birth| stands(birth, now)).map(|birth| now.saturating_sub(birth.asked_millis).max(0));
+        let ages = births.values().filter(|birth| stands(birth, now)).map(|birth| step::age(now, birth.asked_millis));
         ages.fold(AwaitedBirthsReading::default(), |reading, age| AwaitedBirthsReading {
-            births: reading.births + 1,
-            oldest_age_millis: reading.oldest_age_millis.max(age),
+            births: step::count_birth(reading.births),
+            oldest_age_millis: step::oldest(reading.oldest_age_millis, age),
         })
     }
 }
 
-fn stands(birth: &Awaited, now: i64) -> bool { now.saturating_sub(birth.reviewed_millis) < millis(REVIEW_STANDS) }
+fn stands(birth: &Awaited, now: i64) -> bool { step::fresh(step::elapsed(now, birth.reviewed_millis), millis(REVIEW_STANDS)) }
 
 #[cfg(test)]
 mod tests {
@@ -97,6 +102,15 @@ mod tests {
         assert_eq!(births.reading().births, 1);
         let births = at(births, START + millis(REVIEW_STANDS));
         assert_eq!(births.reading(), AwaitedBirthsReading::default());
+    }
+
+    #[test]
+    fn request_times_round_down_and_ages_stay_in_range() {
+        for micros in [i64::MIN, -1_001, -1_000, -1, 0, 999, 1_000, i64::MAX] {
+            assert_eq!(step::request_millis(micros), micros.div_euclid(1_000));
+        }
+        assert_eq!(step::age(i64::MAX, i64::MIN), i64::MAX);
+        assert_eq!(step::age(i64::MIN, i64::MAX), 0);
     }
 
     #[test]

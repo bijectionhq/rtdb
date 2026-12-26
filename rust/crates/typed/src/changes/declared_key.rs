@@ -1,3 +1,8 @@
+#[path = "declared_key_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod declared_key_step;
+use declared_key_step as step;
+
 use bincode::Options;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
@@ -12,10 +17,8 @@ pub struct DeclaredReactionKey {
 
 impl DeclaredReactionKey {
     pub fn bind(definition: &TableDef, name: &str) -> Result<Self> {
-        let column = definition.column(name).ok_or_else(|| Anomaly::from_code(
-            Kind::Incorrect(IncorrectKind::Invalid).code(), "The reaction key is not a declared column",
-        ))?;
-        Ok(Self { table: definition.table.clone(), column: column.clone() })
+        let (table, column) = step::binding(&definition.table, definition.column(name)).map_err(invalid)?;
+        Ok(Self { table: table.clone(), column: column.clone() })
     }
 
     pub fn table(&self) -> &TableName { &self.table }
@@ -26,18 +29,20 @@ impl DeclaredReactionKey {
     /// For valid-time rows the caller supplies the key evidence of every predecessor slice, including untouched slices.
     /// Deletes and erases use that same evidence to route changes before any images are removed.
     pub fn guard_put<'a>(&self, previous: impl IntoIterator<Item = &'a Row>, proposed: &Row) -> Result<Vec<u8>> {
-        let value = self.value(proposed)?;
+        let value = self.value(proposed).map_err(invalid)?;
         for row in previous {
-            if self.value(row)? != value {
-                return Err(self.changed());
-            }
+            let prior = self.value(row).map(|previous| previous == value);
+            step::predecessor(prior).map_err(|why| match why {
+                step::Violation::Changed => self.changed(),
+                step::Violation::Invalid(error) => invalid(error),
+            })?;
         }
         self.encode(value)
     }
 
     /// The canonical input to the lineage's declared-column coordinate.
     pub fn encode_row(&self, row: &Row) -> Result<Vec<u8>> {
-        self.encode(self.value(row)?)
+        self.encode(self.value(row).map_err(invalid)?)
     }
 
     pub(crate) fn changed(&self) -> Anomaly {
@@ -46,20 +51,26 @@ impl DeclaredReactionKey {
             .with_context("column", self.column.name.clone().into())
     }
 
-    fn value<'a>(&self, row: &'a Row) -> Result<&'a Value> {
-        let value = row.columns.get(&self.column.name).unwrap_or(&Value::Null);
-        if super::changes_step::projected_cell_valid(self.column.nullable, value.is_null(), self.column.ty.holds(value)) {
-            Ok(value)
-        } else {
-            Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The reaction key does not fit its declared column"))
-        }
+    fn value<'a>(&self, row: &'a Row) -> std::result::Result<&'a Value, step::Invalid> {
+        let value = step::cell_or_null(row.columns.get(&self.column.name), &Value::Null);
+        let fits = super::changes_step::projected_cell_valid(self.column.nullable, value.is_null(), self.column.ty.holds(value));
+        step::validated(value, fits)
     }
 
     fn encode(&self, value: &Value) -> Result<Vec<u8>> {
-        bincode::DefaultOptions::new().with_fixint_encoding().with_big_endian().serialize(value)
-            .map_err(|_| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The declared reaction key could not be encoded"))
+        let bytes = bincode::DefaultOptions::new().with_fixint_encoding().with_big_endian().serialize(value);
+        step::encoded(bytes).map_err(invalid)
     }
+}
+
+fn invalid(why: step::Invalid) -> Anomaly {
+    let message = step::message(
+        why,
+        "The reaction key is not a declared column",
+        "The reaction key does not fit its declared column",
+        "The declared reaction key could not be encoded",
+    );
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
 }
 
 #[cfg(test)]

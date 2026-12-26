@@ -1,3 +1,7 @@
+#[path = "rows_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_step;
+
 use prost::Message;
 use rtdb_format::table_keys::ObjectId;
 use rtdb_value::schema::{Schema, SchemaId};
@@ -51,6 +55,8 @@ pub(crate) mod outcome {
         encoding::{self, DecodeContext, WireType},
     };
 
+    use super::rows_step::{Framing, framing};
+
     /// A transaction record's fields, as rtdb-tx encoded them, kept field for field: a batch re-encodes exactly the
     /// fields it decoded, in their order, and refuses a field its wire type cannot frame.
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,29 +68,29 @@ pub(crate) mod outcome {
         }
 
         fn merge_field(&mut self, tag: u32, wire_type: WireType, buf: &mut impl Buf, ctx: DecodeContext) -> Result<(), DecodeError> {
-            match wire_type {
-                WireType::Varint => {
+            match framing(wire_type as u8) {
+                Framing::Varint => {
                     let mut value = 0u64;
                     encoding::uint64::merge(wire_type, &mut value, buf, ctx)?;
                     encoding::uint64::encode(tag, &value, &mut self.0);
                 }
-                WireType::SixtyFourBit => {
+                Framing::Fixed64 => {
                     let mut value = 0u64;
                     encoding::fixed64::merge(wire_type, &mut value, buf, ctx)?;
                     encoding::fixed64::encode(tag, &value, &mut self.0);
                 }
-                WireType::ThirtyTwoBit => {
+                Framing::Fixed32 => {
                     let mut value = 0u32;
                     encoding::fixed32::merge(wire_type, &mut value, buf, ctx)?;
                     encoding::fixed32::encode(tag, &value, &mut self.0);
                 }
-                WireType::LengthDelimited => {
+                Framing::Bytes => {
                     let mut value = Vec::new();
                     encoding::bytes::merge(wire_type, &mut value, buf, ctx)?;
                     encoding::bytes::encode(tag, &value, &mut self.0);
                 }
                 // A transaction record holds no group, so a group's wire type is refused as the length it is not.
-                WireType::StartGroup | WireType::EndGroup => encoding::check_wire_type(WireType::LengthDelimited, wire_type)?,
+                Framing::Refused => encoding::check_wire_type(WireType::LengthDelimited, wire_type)?,
             }
             Ok(())
         }

@@ -1,3 +1,7 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "driver_step.rs"]
+mod driver_step;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -36,10 +40,11 @@ pub struct CycleDriver {
 
 impl CycleDriver {
     pub fn new(worker: Arc<dyn CycleWorker>, enabled: bool, request_capacity: usize) -> Result<(Self, CycleHandle)> {
-        if request_capacity == 0 { return Err(crate::invalid("Maintenance request capacity must be positive")); }
-        let (signals, signal_receiver) = mpsc::channel(1);
-        let (requests, request_receiver) = mpsc::channel(request_capacity);
-        Ok((Self { worker, enabled, signals: signal_receiver, requests: request_receiver }, CycleHandle { signals, requests, capacity: Arc::new(Semaphore::new(request_capacity)) }))
+        if !driver_step::holds_waiters(request_capacity) { return Err(crate::invalid("Maintenance request capacity must be positive")); }
+        let (signals, signal_receiver) = mpsc::channel(driver_step::signal_capacity());
+        let (queue, permits) = driver_step::queue_and_permits(request_capacity);
+        let (requests, request_receiver) = mpsc::channel(queue);
+        Ok((Self { worker, enabled, signals: signal_receiver, requests: request_receiver }, CycleHandle { signals, requests, capacity: Arc::new(Semaphore::new(permits)) }))
     }
 
     /// Awaiters are acknowledged after a cycle started after their request was received.
@@ -58,13 +63,13 @@ impl CycleDriver {
                 let _ = self.signals.try_recv();
                 while let Ok(request) = self.requests.try_recv() { pending.push(request); }
                 let result = self.worker.collect(&cancellation).await;
-                if cancellation.is_cancelled() { break; }
-                let failed = result.is_err();
+                let end = driver_step::cycle_end(cancellation.is_cancelled(), result.is_err());
+                if !driver_step::answers(end) { break; }
                 for request in pending.drain(..) { request.send(result.clone()); }
-                if failed { break; }
-                let mut again = self.enabled && self.signals.try_recv().is_ok();
-                while let Ok(request) = self.requests.try_recv() { pending.push(request); again = true; }
-                if !again { break; }
+                let signalled = driver_step::take_signal(self.enabled, end) && self.signals.try_recv().is_ok();
+                if !driver_step::may_repeat(end) { break; }
+                while let Ok(request) = self.requests.try_recv() { pending.push(request); }
+                if !driver_step::asked_again(signalled, pending.len()) { break; }
             }
             if cancellation.is_cancelled() { break; }
         }

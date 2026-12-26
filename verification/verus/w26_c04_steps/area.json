@@ -1,0 +1,143 @@
+{
+  "summary": "Pure decisions for the order and the page that reach a side index, the gathering of point rows and the memory of damaged objects.",
+  "caller_sources": [
+    "rust/crates/plan/src/side_index.rs",
+    "rust/crates/query/src/point_read/gather.rs",
+    "rust/crates/unit-store/src/damaged.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "side_index_step",
+    "--verify-module",
+    "gather_step",
+    "--verify-module",
+    "damaged_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::side_index_step::order_beneath": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::rows_beneath": "rust/crates/plan/src/side_index_step.rs",
+    "proof::gather_step::scratch_bytes": "rust/crates/query/src/point_read/gather_step.rs",
+    "proof::gather_step::reads_file": "rust/crates/query/src/point_read/gather_step.rs",
+    "proof::gather_step::reads_origin": "rust/crates/query/src/point_read/gather_step.rs",
+    "proof::gather_step::names_row": "rust/crates/query/src/point_read/gather_step.rs",
+    "proof::damaged_step::remembering": "rust/crates/unit-store/src/damaged_step.rs",
+    "proof::damaged_step::names_object": "rust/crates/unit-store/src/damaged_step.rs",
+    "proof::laws::no_bound_reaches_an_input_without_an_order": "verification/verus/w26_c04_steps/laws.rs",
+    "proof::laws::a_projection_hands_on_the_page": "verification/verus/w26_c04_steps/laws.rs",
+    "proof::laws::a_filter_forgets_every_bound": "verification/verus/w26_c04_steps/laws.rs",
+    "proof::laws::an_origin_that_is_not_read_decides_nothing": "verification/verus/w26_c04_steps/laws.rs",
+    "proof::laws::more_rows_charge_no_less": "verification/verus/w26_c04_steps/laws.rs",
+    "proof::laws::the_memory_stays_within_its_limit": "verification/verus/w26_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c04_gather_scratch_bytes": {
+      "defect": "Charges nothing for a workspace that is too large to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "find": "{ bytes as usize } else { usize::MAX }",
+          "replace": "{ bytes as usize } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "function": "scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c04_gather_reads_file": {
+      "defect": "Leaves the pages unread that an earlier read did not keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "find": "    !kept || missing != 0\n",
+          "replace": "    !kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "function": "reads_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c04_gather_reads_origin": {
+      "defect": "Compares the origin of a row whose origin is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "find": "    same_version && put && told\n",
+          "replace": "    same_version && put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "function": "reads_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c04_gather_names_row": {
+      "defect": "Takes the row of another origin for the one that was resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "find": "Some(same_origin) => same_version && put && same_origin,",
+          "replace": "Some(_) => same_version && put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/gather_step.rs",
+          "function": "names_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c04_damaged_remembering": {
+      "defect": "Remembers one object more than the memory may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/damaged_step.rs",
+          "find": "} else if held >= limit {\n        Memory::StartsAnew",
+          "replace": "} else if held > limit {\n        Memory::StartsAnew"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/damaged_step.rs",
+          "function": "remembering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c04_damaged_names_object": {
+      "defect": "Replaces the name that an error already has.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/damaged_step.rs",
+          "find": "    damaged && !named\n",
+          "replace": "    damaged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/damaged_step.rs",
+          "function": "names_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,524 @@
+{
+  "summary": "Pure decisions for binary numerics, row masks, read rounds, OTLP publications, bound arguments and receipt ordinals.",
+  "caller_sources": [
+    "rust/crates/pg-codec/src/binary.rs",
+    "rust/crates/eval/src/selection.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
+    "rust/crates/host/src/metric_export/otlp/mod.rs",
+    "rust/crates/session/src/inputs.rs",
+    "rust/crates/typed/src/submit/ordinal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::binary_step::digits_truncated": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::exponent": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::rescale": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::sign_word": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::fraction_groups": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::zero_groups": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::leading": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::payload_size": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::count_word": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::weight_word": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::scale_word": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::zero_chunk": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::binary_step::has_months_alone": "rust/crates/pg-codec/src/binary_step.rs",
+    "proof::selection_step::whole_span": "rust/crates/eval/src/selection_step.rs",
+    "proof::selection_step::single_span": "rust/crates/eval/src/selection_step.rs",
+    "proof::selection_step::span_row": "rust/crates/eval/src/selection_step.rs",
+    "proof::selection_step::span_after": "rust/crates/eval/src/selection_step.rs",
+    "proof::selection_step::listed_row": "rust/crates/eval/src/selection_step.rs",
+    "proof::prefetch_step::history_from": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::earlier": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::checks_undone": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::is_resident": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::asked": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::with_more": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::coverage_bytes": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::within_cut": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::ledger_step::opened": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::settled": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::abandoned": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+    "proof::ledger_step::gained": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+    "proof::inputs_step::is_one_row": "rust/crates/session/src/inputs_step.rs",
+    "proof::ordinal_step::discloses": "rust/crates/typed/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::keeps_each": "rust/crates/typed/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::names_mutation": "rust/crates/typed/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::ordinal_of": "rust/crates/typed/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::index_of": "rust/crates/typed/src/submit/ordinal_step.rs",
+    "proof::laws::a_written_scale_reads_back_within_one_group": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::the_lift_fills_the_last_fraction_group": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::zero_groups_are_sized_like_digits": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::one_row_is_walked_once": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::complete_history_stays_complete": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::charges_join": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::no_answer_loses_a_point": "verification/verus/w26_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c06_binary_digits_truncated": {
+      "defect": "Refuses a message that ends exactly after its digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "count as usize > remaining / 2",
+          "replace": "count as usize >= remaining / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "digits_truncated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_exponent": {
+      "defect": "Places the digits one group too low.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "(weight as i32 - count as i32 + 1) * 4",
+          "replace": "(weight as i32 - count as i32) * 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "exponent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_rescale": {
+      "defect": "Refuses a value of exactly 64 digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "places as usize > 64 - digits",
+          "replace": "places as usize >= 64 - digits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "rescale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_sign_word": {
+      "defect": "Exchanges the signs.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "    if positive { 0 } else { 0x4000 }\n",
+          "replace": "    if positive { 0x4000 } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "sign_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_fraction_groups": {
+      "defect": "Drops the last group of a scale that is no multiple of four.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "((scale as u32 + 3) / 4)",
+          "replace": "(scale as u32 / 4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "fraction_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_zero_groups": {
+      "defect": "Counts the places that no whole group holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "(places / 4) as usize",
+          "replace": "(places % 4) as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "zero_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_leading": {
+      "defect": "Raises the lowest group by its own places.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "lift: 4 - low }",
+          "replace": "lift: low }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "leading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_payload_size": {
+      "defect": "Leaves the header out of the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "Some((groups, 8 + 2 * groups))",
+          "replace": "Some((groups, 2 * groups))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "payload_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_count_word": {
+      "defect": "Refuses the largest count that the header holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "if groups > 32_767",
+          "replace": "if groups >= 32_767"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "count_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_weight_word": {
+      "defect": "Refuses the largest weight that the header holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "weight > 32_767 { None }",
+          "replace": "weight >= 32_767 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "weight_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_scale_word": {
+      "defect": "Shows a digit after the point of a value without any.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "    if scale < 0 {\n        Some(0)\n",
+          "replace": "    if scale < 0 {\n        Some(1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "scale_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_zero_chunk": {
+      "defect": "Writes more zeros than are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "    if remaining < most { remaining } else { most }",
+          "replace": "    if remaining < most { most } else { remaining }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "zero_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_binary_has_months_alone": {
+      "defect": "Drops the time of an interval without days.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "find": "    days == 0 && nanoseconds == 0\n}",
+          "replace": "    days == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/binary_step.rs",
+          "function": "has_months_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_selection_whole_span": {
+      "defect": "Starts the walk over all rows at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "find": "    (0, len)\n",
+          "replace": "    (len, len)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "function": "whole_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_selection_single_span": {
+      "defect": "Gives no row for a mask of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "find": "{ (row, row + 1) }",
+          "replace": "{ (row, row) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "function": "single_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_selection_span_row": {
+      "defect": "Gives the row at the end of the span.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "find": "if at < end { Some(at) }",
+          "replace": "if at <= end { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "function": "span_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_selection_span_after": {
+      "defect": "Gives the same row for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "find": "if at < end { at + 1 }",
+          "replace": "if at < end { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "function": "span_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_selection_listed_row": {
+      "defect": "Gives the first listed row each time.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "find": "Some(rows[at])",
+          "replace": "Some(rows[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/selection_step.rs",
+          "function": "listed_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ledger_opened": {
+      "defect": "Opens a publication without its points.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "find": "remaining: rows as u64",
+          "replace": "remaining: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ledger_settled": {
+      "defect": "Forgets the points that a destination rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "find": "failed: held.failed + failed,",
+          "replace": "failed: held.failed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ledger_abandoned": {
+      "defect": "Forgets the points that were not sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "find": "failed: held.failed + held.remaining",
+          "replace": "failed: held.failed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "function": "abandoned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ledger_gained": {
+      "defect": "Tells no exported points.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "find": "(after.exported - before.exported, ",
+          "replace": "(0, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
+          "function": "gained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ordinal_discloses": {
+      "defect": "Tells a crossing of the other arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "find": "Some(same) => same && !condition,",
+          "replace": "Some(_) => !condition,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "function": "discloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ordinal_keeps_each": {
+      "defect": "Lets two mutations share a slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "find": "    physical == submitted\n}",
+          "replace": "    physical >= submitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "function": "keeps_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ordinal_names_mutation": {
+      "defect": "Moves the index of a condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "find": "    !condition\n}",
+          "replace": "    condition\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "function": "names_mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ordinal_ordinal_of": {
+      "defect": "Refuses the largest ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "find": "index as u64 > 0xffff_ffff",
+          "replace": "index as u64 >= 0xffff_ffff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "function": "ordinal_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c06_ordinal_index_of": {
+      "defect": "Tells the first slot for every mutation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "find": "    slot as usize\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/ordinal_step.rs",
+          "function": "index_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

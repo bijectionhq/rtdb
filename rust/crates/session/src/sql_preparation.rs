@@ -1,4 +1,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "sql_preparation_step.rs"]
+mod sql_preparation_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod charge_step;
 
 use std::sync::{Arc, OnceLock};
@@ -10,11 +14,27 @@ use serde::{Deserialize, Serialize};
 use crate::{AdmittedSqlControl, PreparedSql, connection::SessionControl, statement_batch::{BatchControl, StatementToPrepare}};
 
 /// The SQL and binding settings that an idle session hands off for a SQL PREPARE.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Eq, Serialize, Deserialize)]
 pub struct SqlPreparationImage {
     pub source: String,
     pub search_path: Vec<String>,
     pub timezone: String,
+}
+
+impl Clone for SqlPreparationImage {
+    fn clone(&self) -> Self {
+        let (source, search_path, timezone) = sql_preparation_step::copy_image(&self.source, &self.search_path, &self.timezone);
+        Self { source, search_path, timezone }
+    }
+}
+
+impl PartialEq for SqlPreparationImage {
+    fn eq(&self, other: &Self) -> bool {
+        sql_preparation_step::same_image(
+            (&self.source, &self.search_path, &self.timezone),
+            (&other.source, &other.search_path, &other.timezone),
+        )
+    }
 }
 
 /// A prepared session control, retaining the syntax admission of its original input.
@@ -75,4 +95,19 @@ impl SqlPreparation {
     pub fn remember_body(&self, body: SqlPreparedBody) {
         let _ = self.bound.set(body);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn restored_preparation_keeps_schema_order_and_duplicates() {
+    let image = SqlPreparationImage {
+        source: "SELECT 'é'".into(), search_path: vec!["a".into(), "b".into(), "a".into()], timezone: "UTC".into(),
+    };
+    let mut other = image.clone();
+    assert_eq!(image, other);
+    other.search_path.swap(0, 1);
+    assert_ne!(image, other);
+    other.search_path.swap(0, 1);
+    other.search_path.pop();
+    assert_ne!(image, other);
 }

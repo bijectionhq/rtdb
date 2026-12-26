@@ -2,6 +2,11 @@
 //! workspace taken by an executor have separate bounds. The row image is the RTDB projection,
 //! before a client hides generation units, strips witness columns or converts the result.
 
+#[path = "answer_charge_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod answer_charge_step;
+use answer_charge_step as step;
+
 use arrow_array::{Array, BinaryArray, ListArray, RecordBatch};
 use rtdb_value::error::Result;
 
@@ -17,7 +22,7 @@ impl AnswerCharge {
         if let Some(cursor) = resume { self.hold(query::checked_keyset_bytes(cursor)); }
     }
 
-    pub fn section(&mut self) { self.hold(Some(256)); }
+    pub fn section(&mut self) { self.hold(step::section_bytes(true)); }
 
     pub fn ranked<D>(&mut self, footprint: &ReadFootprint<D>, resume: Option<&RankedCursor>, meta: Option<&RankedPageMeta>) {
         if !self.limited() { return; }
@@ -26,11 +31,11 @@ impl AnswerCharge {
         if let Some(meta) = meta { self.hold(query::checked_ranked_page_meta_bytes(meta)); }
     }
 
-    pub fn vector_report(&mut self) { self.hold(Some(size_of::<query::VectorServed>() as u64)); }
+    pub fn vector_report(&mut self) { self.hold(step::held_bytes(size_of::<query::VectorServed>())); }
 
     pub fn join(&mut self, resume: Option<&JoinCursor>) {
         let Some(cursor) = resume else { return };
-        self.hold(Some(size_of::<JoinCursor>() as u64));
+        self.hold(step::held_bytes(size_of::<JoinCursor>()));
         for part in [&cursor.left, &cursor.right].into_iter().flatten() {
             self.hold(query::checked_ranked_cursor_bytes(part));
         }
@@ -49,18 +54,23 @@ impl AnswerCharge {
                 .ok_or("missing Arrow row units")?;
             for index in 0..batch.num_rows() {
                 if !self.fits() { return Ok(()); }
-                let mut fields = 0usize;
-                for column in &def.columns {
-                    let Some(array) = batch.column_by_name(&column.name) else { continue };
-                    if array.is_null(index) { continue; }
-                    let value = arrow_value_at(&column.ty, array.as_ref(), index)?;
-                    fields = fields.saturating_add(workspace::field_bytes(&column.name, &value));
-                }
+                let fields = Self::arrow_fields(def, batch, index)?;
                 let held = Row::image_bytes(ids.value(index).len(), places.value(index).len(), &row_units(units, index)?, fields);
                 self.hold(query::checked_row_image_bytes(held));
             }
         }
         Ok(())
+    }
+
+    fn arrow_fields(def: &TableDef, batch: &RecordBatch, index: usize) -> std::result::Result<usize, &'static str> {
+        let mut fields = 0usize;
+        for column in &def.columns {
+            let Some(array) = batch.column_by_name(&column.name) else { continue };
+            if array.is_null(index) { continue; }
+            let value = arrow_value_at(&column.ty, array.as_ref(), index)?;
+            fields = step::field_total(fields, workspace::field_bytes(&column.name, &value));
+        }
+        Ok(fields)
     }
 
     fn ranked_page<D>(&mut self, page: &RankedPage<AdapterRow, D>) {
@@ -70,16 +80,16 @@ impl AnswerCharge {
 
     fn aggregate(&mut self, fragment: &AggregateFragment) {
         match fragment {
-            AggregateFragment::Count(_) => self.hold(Some(size_of::<u64>() as u64)),
+            AggregateFragment::Count(_) => self.hold(step::count_bytes()),
             AggregateFragment::Groups(groups) => for group in groups {
-                self.hold(Some(size_of_val(group) as u64));
-                for key in &group.key { self.hold(u64::try_from(key.held_bytes()).ok()); }
+                self.hold(step::held_bytes(size_of_val(group)));
+                for key in &group.key { self.hold(step::held_bytes(key.held_bytes())); }
                 for measure in &group.measures {
-                    let heap = match measure {
-                        MeasureFragment::Value(value) => value.heap_bytes(),
-                        MeasureFragment::IntegerSum(_) => 0,
-                    };
-                    self.hold(size_of_val(measure).checked_add(heap).and_then(|bytes| u64::try_from(bytes).ok()));
+                    let heap = step::measure_heap(match measure {
+                        MeasureFragment::Value(value) => Some(value.heap_bytes()),
+                        MeasureFragment::IntegerSum(_) => None,
+                    });
+                    self.hold(step::measure_bytes(size_of_val(measure), heap));
                 }
             },
         }
@@ -89,47 +99,76 @@ impl AnswerCharge {
     pub fn materialized<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>, contributors: Option<&count_contributors::Page>) {
         if !self.limited() { return; }
         if let Some(page) = contributors { self.hold(Some(page.charge)); }
+        self.row_payload(answer);
+        self.summary_payload(answer);
+    }
+
+    fn row_payload<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>) {
         match answer {
             Answer::Rows { rows, resume } => {
                 self.ordered(resume.as_ref());
-                for (row, _) in rows { self.hold(query::checked_row_page_bytes(row)); }
+                self.rows_payload(rows);
             }
             Answer::SectionRows { rows, .. } => {
                 self.section();
-                for (row, _) in rows { self.hold(query::checked_row_page_bytes(row)); }
+                self.rows_payload(rows);
             }
             Answer::Ranked(page) => self.ranked_page(page),
             Answer::Nearest { page, .. } => {
                 self.ranked_page(page);
                 self.vector_report();
             }
-            Answer::Described(described) => self.hold(query::checked_described_bytes(described)),
-            Answer::Joined { left, right, resume, .. } => {
-                self.ranked_page(left);
-                for side in right { self.ranked_page(side); }
-                self.join(resume.as_ref());
-            }
-            Answer::Fused { page, footprints, served, truncated } => {
-                self.ranked(&page.footprint, page.resume.as_ref(), page.meta.as_ref());
-                self.hold(query::checked_fused_report_bytes(served, truncated));
-                for footprint in footprints { self.hold(query::checked_footprint_bytes(footprint)); }
-                for (hit, _) in &page.rows { self.hold(query::checked_row_page_bytes(&hit.row.0)); }
-            }
-            Answer::Count(value) => self.hold(Some(size_of_val(value) as u64)),
-            Answer::Groups(groups) => for group in groups {
-                self.hold(query::group_page::checked_group_bytes(group).ok());
-            },
-            Answer::SectionAggregate { fragment, resume } => {
-                if resume.is_some() { self.section(); }
-                self.aggregate(fragment);
-            }
-            Answer::Total { count, sums } => {
-                self.hold(Some(size_of_val(count) as u64));
-                self.hold(u64::try_from(size_of_val(sums.as_slice())).ok());
-            }
-            Answer::EmptyRange { first_occupied } => self.hold(Some(size_of_val(first_occupied) as u64)),
-            Answer::FirstExpiry(expiry) => self.hold(Some(size_of_val(expiry) as u64)),
+            Answer::Joined { left, right, resume, .. } => self.joined_pages(left, right, resume.as_ref()),
+            Answer::Fused { page, footprints, served, truncated } => self.fused_page(page, footprints, served, truncated),
+            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. }
+            | Answer::Described(_) | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => {}
         }
+    }
+
+    fn rows_payload(&mut self, rows: &[AdapterRow]) {
+        for (row, _) in rows { self.hold(query::checked_row_page_bytes(row)); }
+    }
+
+    fn joined_pages<D>(&mut self, left: &RankedPage<AdapterRow, D>, right: &[RankedPage<AdapterRow, D>], resume: Option<&JoinCursor>) {
+        self.ranked_page(left);
+        for side in right { self.ranked_page(side); }
+        self.join(resume);
+    }
+
+    fn fused_page<D>(
+        &mut self, page: &RankedPage<query::FusedHit<AdapterRow>, D>, footprints: &[ReadFootprint<D>],
+        served: &[Option<query::VectorServed>], truncated: &[bool],
+    ) {
+        self.ranked(&page.footprint, page.resume.as_ref(), page.meta.as_ref());
+        self.hold(query::checked_fused_report_bytes(served, truncated));
+        for footprint in footprints { self.hold(query::checked_footprint_bytes(footprint)); }
+        for (hit, _) in &page.rows { self.hold(query::checked_row_page_bytes(&hit.row.0)); }
+    }
+
+    fn summary_payload<C, D>(&mut self, answer: &Answer<AdapterRow, C, D>) {
+        match answer {
+            Answer::Described(described) => self.hold(query::checked_described_bytes(described)),
+            Answer::Count(_) => self.hold(step::count_bytes()),
+            Answer::Groups(groups) => self.group_page(groups),
+            Answer::SectionAggregate { fragment, resume } => self.section_fragment(fragment, resume.is_some()),
+            Answer::Total { sums, .. } => {
+                self.hold(step::count_bytes());
+                self.hold(step::sum_bytes(sums.len()));
+            }
+            Answer::EmptyRange { first_occupied } => self.hold(step::held_bytes(size_of_val(first_occupied))),
+            Answer::FirstExpiry(expiry) => self.hold(step::held_bytes(size_of_val(expiry))),
+            Answer::Rows { .. } | Answer::SectionRows { .. } | Answer::Ranked(_) | Answer::Nearest { .. }
+            | Answer::Joined { .. } | Answer::Fused { .. } => {}
+        }
+    }
+
+    fn group_page(&mut self, groups: &[query::Group]) {
+        for group in groups { self.hold(query::group_page::checked_group_bytes(group).ok()); }
+    }
+
+    fn section_fragment(&mut self, fragment: &AggregateFragment, resume: bool) {
+        if let Some(bytes) = step::section_bytes(resume) { self.hold(Some(bytes)); }
+        self.aggregate(fragment);
     }
 }
 
@@ -139,7 +178,10 @@ impl TypedAnswer {
         let Some(cap) = limit else { return Ok(()) };
         let mut charge = AnswerCharge::new(limit);
         charge.materialized(&self.answer, self.count_contributors.as_ref());
-        if charge.fits() { Ok(()) } else { Err(crate::errors::read_page_bytes_exceeded(cap)) }
+        match step::refused(cap, charge.fits()) {
+            Some(limit) => Err(crate::errors::read_page_bytes_exceeded(limit)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -184,6 +226,7 @@ mod tests {
         boundary(&A::Count(0), 8);
         boundary(&A::Total { count: 0, sums: vec![1, 2] }, 8 + 2 * 16);
         boundary(&A::SectionAggregate { fragment: AggregateFragment::Count(0), resume: Some(()) }, 256 + 8);
+        boundary(&A::SectionAggregate { fragment: AggregateFragment::Count(0), resume: None }, 8);
         let group = query::Group { key: vec![Value::Utf8("West".into())], measures: vec![] };
         let size = query::group_page::checked_group_bytes(&group).unwrap();
         boundary(&A::Groups(vec![group]), size);

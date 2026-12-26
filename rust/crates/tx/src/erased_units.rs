@@ -20,12 +20,16 @@ use rtdb_value::unit_digest::{UnitDigest, attached};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod posting;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod marker_step;
 
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 
 /// Whether `table` is [`marker_table`].
-pub(crate) fn is_marker_table(table: &TableRef) -> bool { table.schema == "xt" && table.table == "erased_units" }
+pub(crate) fn is_marker_table(table: &TableRef) -> bool {
+    marker_step::is_marker(table.schema.as_bytes(), table.table.as_bytes())
+}
 
 /// The marker row id of `unit`: its [`UnitDigest`].
 pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
@@ -33,7 +37,7 @@ pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit
 /// The units that the `_units` cell of a row in a record names. No record is appended with a cell of another form
 /// (`units_are_posted`), so a cell that lists no binaries names none here. A caller that decides by "no unit" asks
 /// [`names_no_unit`].
-pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> { attached(units, <[u8]>::to_vec).unwrap_or_default() }
+pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> { marker_step::listed_units(attached(units, <[u8]>::to_vec)) }
 
 /// Whether a `_units` cell says that its row carries no unit. A cell that is not a list of binaries does not say it.
 pub(crate) fn names_no_unit(units: Option<&Value>) -> bool {
@@ -79,6 +83,13 @@ mod tests {
             }
         }
         assert_eq!(check_units(&Unread, [&b"u"[..]]).unwrap_err().erased_unit(), None);
+    }
+
+    #[test]
+    fn only_the_marker_table_is_the_marker_table() {
+        assert!(is_marker_table(&marker_table()));
+        assert!(!is_marker_table(&TableRef::new("public", "erased_units")));
+        assert!(!is_marker_table(&TableRef::new("xt", "erased")));
     }
 
     #[test]

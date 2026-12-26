@@ -1,0 +1,371 @@
+{
+  "summary": "Pure decisions for pool-feed positions, seal routing and time scans, point-read paths, head comparison and recovery-point marks.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/compared.rs",
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/query/src/point_read/access_path.rs",
+    "rust/crates/unit-store/src/recovery_point.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::position_step::end_tag": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::end_follows": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::spread_us": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::first_seal": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::fires_rows": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::advances_horizon": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::scan_floor": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::read_whole_span": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::holds_record": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::position_step::still_writes": "rust/crates/pool-feed/src/position_step.rs",
+    "proof::access_path_step::infers": "rust/crates/query/src/point_read/access_path_step.rs",
+    "proof::access_path_step::path_with": "rust/crates/query/src/point_read/access_path_step.rs",
+    "proof::access_path_step::reads_points": "rust/crates/query/src/point_read/access_path_step.rs",
+    "proof::access_path_step::gathers": "rust/crates/query/src/point_read/access_path_step.rs",
+    "proof::compared_step::told_as": "rust/crates/fold-persisted/src/history/compared_step.rs",
+    "proof::compared_step::window_moved": "rust/crates/fold-persisted/src/history/compared_step.rs",
+    "proof::recovery_point_step::kind_of": "rust/crates/unit-store/src/recovery_point_step.rs",
+    "proof::recovery_point_step::digest_or": "rust/crates/unit-store/src/recovery_point_step.rs",
+    "proof::recovery_point_step::is_full": "rust/crates/unit-store/src/recovery_point_step.rs",
+    "proof::laws::a_written_end_is_read_back": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::only_written_tags_are_read": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::a_spread_is_symmetric_and_monotone": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::a_scan_is_whole_only_within_its_segment": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::a_mark_names_one_record": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::a_forgotten_set_has_room": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::every_other_difference_is_told": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::no_other_scan_becomes_one_of_points": "verification/verus/w26_c03_steps/laws.rs",
+    "proof::laws::a_gather_is_bounded": "verification/verus/w26_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c03_position_end_tag": {
+      "defect": "Writes a cursor with an end key as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether an end key",
+          "replace": "    if present { 0 } else { 0 }\n}\n\n/// Whether an end key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "end_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_end_follows": {
+      "defect": "Reads any other byte as a cursor with an end key.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "        Some(true)\n    } else {\n        None\n    }",
+          "replace": "        Some(true)\n    } else {\n        Some(true)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "end_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_spread_us": {
+      "defect": "Tells a spread that does not fit as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "(behind + ahead) as i64 } else { i64::MAX }",
+          "replace": "(behind + ahead) as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "spread_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_first_seal": {
+      "defect": "Takes a seal of another chain as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    } else if previous == start && same_chain {\n",
+          "replace": "    } else if previous == start {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "first_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_fires_rows": {
+      "defect": "Reports the same fired rows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    fired && !same_root\n}",
+          "replace": "    fired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "fires_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_advances_horizon": {
+      "defect": "Tells a page whose completeness is the one delivered last.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    !same && given\n}",
+          "replace": "    given\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "advances_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_scan_floor": {
+      "defect": "Scans below the start of the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    if before < start { start } else { before }\n}\n\n/// Whether a scan",
+          "replace": "    if before < start { before } else { before }\n}\n\n/// Whether a scan"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "scan_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_read_whole_span": {
+      "defect": "Says that there is no batch in a span that another segment holds in part.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    before == floor\n}\n\n/// Whether the answer",
+          "replace": "    before <= floor\n}\n\n/// Whether the answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "read_whole_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_holds_record": {
+      "defect": "Takes an empty answer for the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    from == asked && records > 0\n}",
+          "replace": "    from == asked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "holds_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_position_still_writes": {
+      "defect": "Follows the seals of a segment that was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    !lost && hot_here\n}",
+          "replace": "    hot_here\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "function": "still_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_access_path_infers": {
+      "defect": "Reads a relation that is not stored by key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "find": "    full && stored && permitted\n}",
+          "replace": "    full && permitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "function": "infers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_access_path_path_with": {
+      "defect": "Tells a scan with known keys as a full one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "find": "    if points { keyed } else { otherwise }\n}\n\n/// Whether a scan",
+          "replace": "    if points { otherwise } else { otherwise }\n}\n\n/// Whether a scan"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "function": "path_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_access_path_reads_points": {
+      "defect": "Leaves out what is pushed into the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "find": "    plain && !pushed && valid && system\n}\n\n/// Whether so many",
+          "replace": "    plain && valid && system\n}\n\n/// Whether so many"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "function": "reads_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_access_path_gathers": {
+      "defect": "Gathers no key at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "find": "    keys != 0 && keys <= 128\n}",
+          "replace": "    keys <= 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/access_path_step.rs",
+          "function": "gathers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_compared_told_as": {
+      "defect": "Does not tell a difference in the holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+          "find": "    } else if holds {\n        Told::Holds\n",
+          "replace": "    } else if holds {\n        Told::Nothing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+          "function": "told_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_compared_window_moved": {
+      "defect": "Tells only a window that grew shorter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+          "find": "    own != other\n}",
+          "replace": "    own > other\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
+          "function": "window_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_recovery_point_kind_of": {
+      "defect": "Marks an opened record as a stored one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "find": "        Recorded::Opened(_) => 1,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest",
+          "replace": "        Recorded::Opened(_) => 0,\n        Recorded::OpenedUntilErased(_) => 2,\n        Recorded::SealAlone => 3,\n    }\n}\n\n/// The recorded digest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_recovery_point_digest_or": {
+      "defect": "Marks every opened record alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "find": "        Recorded::Opened(digest) => *digest,\n",
+          "replace": "        Recorded::Opened(_) => none,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "function": "digest_or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c03_recovery_point_is_full": {
+      "defect": "Keeps one copy more than the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "find": "    held >= most\n}\n",
+          "replace": "    held > most\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/recovery_point_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

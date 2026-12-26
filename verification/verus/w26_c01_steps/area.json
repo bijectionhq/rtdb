@@ -1,0 +1,625 @@
+{
+  "summary": "Pure transitions for meter reads, live census clocks, staged selection keys, Arrow record and result funding, and epoch timestamp conversion.",
+  "caller_sources": [
+    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/fold-persisted/src/census/live.rs",
+    "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs",
+    "rust/crates/query-operators/src/record.rs",
+    "rust/crates/query-operators/src/result.rs",
+    "rust/crates/value/src/epoch_timestamp.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_step::looked_at": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::read": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::report": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::initial_observation": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::observed_change": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::tally_at": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::report_tally": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::read_step::read_tally": "rust/crates/host/src/metrics/read_step.rs",
+    "proof::live_step::clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::coordinate_at": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::time": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::moment_time": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::origin": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::initial_clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::summary_fields": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::live_step::genesis": "rust/crates/fold-persisted/src/census/live_step.rs",
+    "proof::staged_selection_step::keeps_selection": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::owns_filter": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::eligible": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::owned_filter": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::selection": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::destroyed": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::failed_puncture": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::staged_selection_step::punctured": "rust/crates/fold-persisted/src/durable_roots/staged_selection_step.rs",
+    "proof::record_step::one_field_each": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::opening_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::is_carried": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::direct": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::gathered": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::borrowed_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::owned_charge": "rust/crates/query-operators/src/record_step.rs",
+    "proof::record_step::row_count": "rust/crates/query-operators/src/record_step.rs",
+    "proof::result_step::admission": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::relaid": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::shared": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::copied": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::schema_base": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::type_charge": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::field_bound": "rust/crates/query-operators/src/result_step.rs",
+    "proof::result_step::source_index": "rust/crates/query-operators/src/result_step.rs",
+    "proof::epoch_timestamp_step::within_second": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::whole_micros": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::bucket_start": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::aligned_offset": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::canonical_parts": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::representable": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::checked_instant": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::epoch_timestamp_step::from_parts": "rust/crates/value/src/epoch_timestamp_step.rs",
+    "proof::laws::a_second_look_tells_the_same": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_closed_meter_tells_its_last_step": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::clocks_survive_projection": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_successor_never_uses_another_childs_key": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::an_empty_filter_has_no_key": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_failed_destruction_stands": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::an_owned_column_costs_no_less": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::an_opening_covers_the_schema": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::a_compared_input_is_paid_for": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::aligned_parts_keep_the_instant": "verification/verus/w26_c01_steps/laws.rs",
+    "proof::laws::negative_fraction_floors_before_zero": "verification/verus/w26_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c01_read_looked_at": {
+      "defect": "Closes the meter during a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "stepped(meter, now, false, zero)",
+          "replace": "stepped(meter, now, true, zero)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "looked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_read": {
+      "defect": "Exchanges total and step reports.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "report(after, step)",
+          "replace": "report(after, !step)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_report": {
+      "defect": "Reports the open interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "value: shown(meter, step)",
+          "replace": "value: meter.current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_initial_observation": {
+      "defect": "Begins at a nonzero high-water mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "(0, started(now, zero))",
+          "replace": "(1, started(now, zero))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "initial_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_observed_change": {
+      "defect": "Discards an increase in the observed total.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "(grown, highest)",
+          "replace": "(grown, previous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "observed_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_tally_at": {
+      "defect": "Reverses the request to close a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "tally_stepped(turn, now, closing, zero)",
+          "replace": "tally_stepped(turn, now, !closing, zero)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "tally_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_report_tally": {
+      "defect": "Reports the open pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "let value = tally_shown(&turn);",
+          "replace": "let value = turn.current;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "report_tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_read_read_tally": {
+      "defect": "Reads at a step number instead of the supplied time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "find": "report_tally(tally_at(turn, now, closing, zero))",
+          "replace": "report_tally(tally_at(turn, turn.position, closing, zero))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/read_step.rs",
+          "function": "read_tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_clocks": {
+      "defect": "Exchanges the two census coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "    Clocks { time, moment }\n",
+          "replace": "    Clocks { time: moment, moment: time }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "clocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_coordinate_at": {
+      "defect": "Selects the moment for the fold clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "Coordinate::Time => at.time,",
+          "replace": "Coordinate::Time => at.moment,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "coordinate_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_time": {
+      "defect": "Reports the moment as fold time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "coordinate_at(at, Coordinate::Time)",
+          "replace": "coordinate_at(at, Coordinate::Moment)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_moment_time": {
+      "defect": "Reports fold time as the moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "coordinate_at(at, Coordinate::Moment)",
+          "replace": "coordinate_at(at, Coordinate::Time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "moment_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_origin": {
+      "defect": "Begins at the Unix epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "    i64::MIN\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_initial_clocks": {
+      "defect": "Initializes only one clock at the origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "clocks(origin(), origin())",
+          "replace": "clocks(origin(), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "initial_clocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_summary_fields": {
+      "defect": "Drops the independent moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "(time(at), moment_time(at), aggregate)",
+          "replace": "(time(at), time(at), aggregate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "summary_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_live_genesis": {
+      "defect": "Installs epoch clocks at genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "find": "summary_fields(initial_clocks(), aggregate)",
+          "replace": "summary_fields(clocks(0, 0), aggregate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/live_step.rs",
+          "function": "genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_one_field_each": {
+      "defect": "Accepts a missing column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "    columns == fields\n",
+          "replace": "    columns <= fields\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "one_field_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_opening_charge": {
+      "defect": "Omits the record header.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "record_header(schema)",
+          "replace": "Some(schema)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "opening_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_is_carried": {
+      "defect": "Reverses physical layout admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "record_layout(description)",
+          "replace": "!record_layout(description)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "is_carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_direct": {
+      "defect": "Drops a direct column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "    Some((vector, None))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "direct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_gathered": {
+      "defect": "Discards the gathered column's scratch.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "    (vector, Some(scratch))",
+          "replace": "    (vector, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "gathered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_borrowed_charge": {
+      "defect": "Drops the borrowed reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "record_charge(field, RecordCharge::Borrowed(scratch))",
+          "replace": "record_charge(field, RecordCharge::Borrowed(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "borrowed_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_owned_charge": {
+      "defect": "Omits owned array bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "record_charge(field, RecordCharge::Owned(array))",
+          "replace": "record_charge(field, RecordCharge::Owned(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "owned_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_record_row_count": {
+      "defect": "Drops the explicit record length.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "find": "    Some(rows)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/record_step.rs",
+          "function": "row_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_within_second": {
+      "defect": "Rejects an exact second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "nanos >= 0 && nanos < 1_000_000_000",
+          "replace": "nanos > 0 && nanos < 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "within_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_whole_micros": {
+      "defect": "Drops a decimal digit of the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "nanos as u32 / 1_000",
+          "replace": "nanos as u32 / 10_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "whole_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_bucket_start": {
+      "defect": "Confuses microseconds with nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "(fraction * 1_000) as i32",
+          "replace": "fraction as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "bucket_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_aligned_offset": {
+      "defect": "Erases the entire valid fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "Some(bucket_start(whole_micros(nanos)))",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "aligned_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_canonical_parts": {
+      "defect": "Loses the whole seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "Some(start) => Some((seconds, start))",
+          "replace": "Some(start) => Some((0, start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "canonical_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_representable": {
+      "defect": "Discards a representable instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "Ok(at) => Some(at)",
+          "replace": "Ok(at) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "representable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_checked_instant": {
+      "defect": "Misreports overflow as an invalid offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "None => Err(EpochError::Overflow)",
+          "replace": "None => Err(EpochError::InvalidNanos)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "checked_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c01_epoch_timestamp_from_parts": {
+      "defect": "Misreports an invalid offset as overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "find": "None => Err(EpochError::InvalidNanos)",
+          "replace": "None => Err(EpochError::Overflow)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epoch_timestamp_step.rs",
+          "function": "from_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

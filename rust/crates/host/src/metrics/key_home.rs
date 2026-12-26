@@ -1,3 +1,8 @@
+#[path = "key_home_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_step;
+use key_home_step as step;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -11,12 +16,17 @@ const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total
 const SECONDARY_FAILURES_TOTAL: &str = "rtdb_key_home_secondary_failures_total";
 const SECONDARY_SILENT_SECONDS: &str = "rtdb_key_home_secondary_silent_seconds";
 
+fn counter_series(counter: step::Counter) -> Vec<crate::metrics::ObservedSeries> {
+    let name = step::counter_name(counter, SECONDARY_REPAIR_STUCK_TOTAL, SECONDARY_FAILURES_TOTAL, SECONDARY_SILENT_SECONDS);
+    step::single_row(crate::metrics::ObservedSeries { name, tags: Default::default() })
+}
+
 pub(crate) fn register_key_home(
     metrics: &crate::metrics::Registry, home: Arc<keyhome::KeyHome>,
 ) -> Result<crate::metrics::MetricRegistration> {
     metrics.register_observed_counters(
-        vec![crate::metrics::ObservedSeries { name: SECONDARY_REPAIR_STUCK_TOTAL, tags: Default::default() }],
-        Arc::new(move || vec![home.stuck_secondary_repairs()]),
+        counter_series(step::repair_counter()),
+        Arc::new(move || step::sample(home.stuck_secondary_repairs()).into()),
         crate::metrics::MetricScope::Process,
     )
 }
@@ -27,12 +37,13 @@ pub(crate) fn register_second_key_bucket(
 ) -> Result<[crate::metrics::MetricRegistration; 2]> {
     let counted = Arc::clone(second);
     let failures = metrics.register_observed_counters(
-        vec![crate::metrics::ObservedSeries { name: SECONDARY_FAILURES_TOTAL, tags: Default::default() }],
-        Arc::new(move || vec![counted.reading().failures]),
+        counter_series(step::failure_counter()),
+        Arc::new(move || step::sample(counted.reading().failures).into()),
         crate::metrics::MetricScope::Process,
     )?;
     let silence = SecondBucketSilence { second: Arc::clone(second), memory: Arc::clone(metrics.memory()) };
-    Ok([failures, metrics.register_provider(Arc::new(silence), crate::metrics::MetricScope::Process)?])
+    let provider = metrics.register_provider(Arc::new(silence), crate::metrics::MetricScope::Process)?;
+    Ok(step::registrations(failures, provider))
 }
 
 struct SecondBucketSilence {
@@ -42,11 +53,14 @@ struct SecondBucketSilence {
 
 impl CatalogMetrics for SecondBucketSilence {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve(1024)?;
-        Ok(CatalogRows::new(vec![CatalogMetric::Gauge {
-            name: SECONDARY_SILENT_SECONDS.into(), tags: BTreeMap::new(), unit: None,
+        let reservation = self.memory.reserve(step::silence_charge())?;
+        let name = step::series_name(
+            step::Series::Silence, SECONDARY_REPAIR_STUCK_TOTAL, SECONDARY_FAILURES_TOTAL, SECONDARY_SILENT_SECONDS,
+        );
+        Ok(CatalogRows::new(step::single_row(CatalogMetric::Gauge {
+            name: name.into(), tags: BTreeMap::new(), unit: None,
             value: self.second.reading().silent.as_secs_f64(),
-        }], reservation))
+        }), reservation))
     }
 }
 

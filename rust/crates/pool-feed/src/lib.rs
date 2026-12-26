@@ -61,6 +61,8 @@ mod following;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod position_step;
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -160,7 +162,7 @@ fn encode_cursors(out: &mut Vec<u8>, cursors: &[RangeCursor]) -> Result<()> {
     for RangeCursor { range_id, at } in cursors {
         out.put_u64(range_id.birth_view);
         encode_cursor_bytes(out, &range_id.interval.start)?;
-        out.put_u8(u8::from(range_id.interval.end.is_some()));
+        out.put_u8(position_step::end_tag(range_id.interval.end.is_some()));
         if let Some(end) = &range_id.interval.end {
             encode_cursor_bytes(out, end)?;
         }
@@ -205,11 +207,7 @@ fn take_u64(input: &mut &[u8]) -> Option<u64> {
 fn decode_one_cursor(input: &mut &[u8]) -> Option<RangeCursor> {
     let birth_view = take_u64(input)?;
     let start = decode_cursor_bytes(input)?;
-    let end = match take_u8(input)? {
-        0 => None,
-        1 => Some(decode_cursor_bytes(input)?),
-        _ => return None,
-    };
+    let end = if position_step::end_follows(take_u8(input)?)? { Some(decode_cursor_bytes(input)?) } else { None };
     let at = decode_cursor_bytes(input)?;
     Some(RangeCursor { range_id: RangeId { interval: FeedInterval { start, end }, birth_view }, at })
 }
@@ -463,7 +461,7 @@ pub fn classify_head(
     standing: &FeedStanding,
     previous_fired_root: Option<[u8; 32]>,
 ) -> Result<FeedChangeKind> {
-    let row_due = annex.row_deadlines.fired.is_some() && annex.row_deadlines.fired != previous_fired_root;
+    let row_due = position_step::fires_rows(annex.row_deadlines.fired.is_some(), annex.row_deadlines.fired == previous_fired_root);
     let change = feed_step::classify_head_step(head_shape(head), standing_tag(*standing), row_due)
         .ok_or_else(|| classify_head_error(head))?;
     if let feed_step::ClassifiedChange::RowDue = change {
@@ -1205,7 +1203,7 @@ async fn sleep_pause(config: SubscriptionConfig, refusals: u32) {
 impl<F> FeedDesk<F> {
     fn take_in(&mut self, page: FeedPage) -> FeedNews {
         let is_reset = matches!(page.continuity, Continuity::Reset { .. });
-        let horizon_advanced = page.horizons != self.horizons && page.horizons.values().any(OwnerWord::is_given);
+        let horizon_advanced = position_step::advances_horizon(page.horizons == self.horizons, page.horizons.values().any(OwnerWord::is_given));
         let feed_step::PageDisposition { tells, caught_up } = feed_step::page_disposition(
             page.changes.is_empty(),
             page.end == FeedPageEnd::CaughtUp,
@@ -1442,10 +1440,7 @@ impl PoolFeedVerifier {
     /// How far a time this node reads can lie from the one a keeper stamps at the same moment, in microseconds.
     pub fn clock_spread_us(&self) -> i64 {
         let bounds = self.log.fleet_clock_bounds();
-        match i64::try_from(bounds.max_behind_us.saturating_add(bounds.max_ahead_us)) {
-            Ok(spread) => spread,
-            Err(_) => i64::MAX,
-        }
+        position_step::spread_us(bounds.max_behind_us, bounds.max_ahead_us)
     }
 
     /// The last batch a keeper quorum holds committed in `genesis`'s segment, `None` when it holds none or was dropped.
@@ -1474,7 +1469,7 @@ impl PoolFeedVerifier {
             return Ok(Some(page));
         }
         match log.segments.read(segment, through, 1).await {
-            Ok(page) if page.from == through && !page.records.is_empty() => Ok(Some(page)),
+            Ok(page) if position_step::holds_record(page.from.0, through.0, page.records.len()) => Ok(Some(page)),
             Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(rtdb_log::log_anomaly(error)),
         }
@@ -1498,9 +1493,9 @@ impl PoolFeedVerifier {
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
-        let floor = before.max(genesis.predecessor_end());
+        let floor = position_step::scan_floor(before.0, genesis.predecessor_end().0);
         let mut through = at;
-        while let Some((from, count)) = feed_step::time_at_window(floor.0, through.0) {
+        while let Some((from, count)) = feed_step::time_at_window(floor, through.0) {
             let Some(page) = Self::read_time_window_page(&log, &segment, Lsn(from), count, through).await? else {
                 return Ok(WatchTime::Missing);
             };
@@ -1509,7 +1504,7 @@ impl PoolFeedVerifier {
                 return Ok(WatchTime::Batch(time));
             }
         }
-        Ok(if floor == before { WatchTime::NoBatch } else { WatchTime::Missing })
+        Ok(if position_step::read_whole_span(before.0, floor) { WatchTime::NoBatch } else { WatchTime::Missing })
     }
 }
 
@@ -1536,7 +1531,8 @@ fn non_hot_seal_step(
     seal: &BatchSeal,
 ) -> Option<SealStep> {
     let is_lost_end = matches!(current, Some(Head::End { cause: EndCause::Lost { .. }, .. }));
-    if !is_lost_end && matches!(current, Some(Head::Hot { segment, .. }) if *segment == segment_id) {
+    let is_hot_here = matches!(current, Some(Head::Hot { segment, .. }) if *segment == segment_id);
+    if position_step::still_writes(is_lost_end, is_hot_here) {
         return None;
     }
     let recorded_ge = current.as_ref().is_some_and(|head| head.recorded() >= seal.last);
@@ -1552,11 +1548,11 @@ fn genesis_seal_end(
     seal: &BatchSeal,
 ) -> ReadResult<SealInit> {
     let initial = BatchEnd::genesis(genesis);
-    if seal.previous_last == initial.last && seal.previous == initial.chain {
-        return Ok(SealInit::Done(SealStep::Advance));
+    match position_step::first_seal(seal.previous_last.0, initial.last.0, seal.previous == initial.chain) {
+        position_step::FirstSeal::Follows => Ok(SealInit::Done(SealStep::Advance)),
+        position_step::FirstSeal::Gap => Ok(SealInit::Bridge(initial)),
+        position_step::FirstSeal::Conflicts => Err(Refusal::Corrupted),
     }
-    if initial.last >= seal.previous_last { return Err(Refusal::Corrupted); }
-    Ok(SealInit::Bridge(initial))
 }
 
 pub enum WatchTime {

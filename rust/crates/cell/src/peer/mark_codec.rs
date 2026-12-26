@@ -1,6 +1,10 @@
 //! The codec of `Mark`, for both of its ends. A message with a field that this build does not have is refused, and never
 //! taken without it.
 
+#[path = "mark_codec_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mark_codec_step;
+
 use std::marker::PhantomData;
 
 use bytes::Buf as _;
@@ -31,8 +35,26 @@ impl<R: Name + Default> Decoder for MarkDecoder<R> {
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
-        let bytes = frame.copy_to_bytes(frame.remaining());
-        rtdb_wire::fields::check::<R>(&bytes).map_err(|fault| Status::invalid_argument(fault.to_string()))?;
-        R::decode(bytes).map(Some).map_err(|error| Status::invalid_argument(error.to_string()))
+        let bytes = match mark_codec_step::copy_length(frame.remaining()) {
+            Some(length) => frame.copy_to_bytes(length),
+            None => bytes::Bytes::new(),
+        };
+        let checked = rtdb_wire::fields::check::<R>(&bytes);
+        let bytes = mark_codec_step::checked_frame(bytes, checked)
+            .map_err(|fault| Status::invalid_argument(fault.to_string()))?;
+        mark_codec_step::finish(R::decode(bytes)).map_err(|error| Status::invalid_argument(error.to_string()))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_complete_mark_frame_delivers_one_message_or_its_error() {
+    use mark_codec_step::{checked_frame, copy_length, finish};
+
+    assert_eq!(copy_length(0), None);
+    assert_eq!(copy_length(1), Some(1));
+    assert_eq!(checked_frame((), Err(7)), Err(7));
+    assert_eq!(checked_frame(5, Ok::<(), u8>(())), Ok(5));
+    assert_eq!(finish::<u8, u8>(Ok(0)), Ok(Some(0)));
+    assert_eq!(finish::<u8, u8>(Err(9)), Err(9));
 }

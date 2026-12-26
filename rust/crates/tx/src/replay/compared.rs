@@ -3,6 +3,10 @@
 //! A writer folds the records that it decided itself, a follower and a recovery fold what the log holds. A difference found
 //! here is found before a root names it.
 
+#[path = "compared_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod compared_step;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -18,7 +22,7 @@ pub struct Served {
     through: Lsn,
     head: HeadState,
     /// The position of the erase whose notice is owed, and the newest erase that the head before it named.
-    owed: Option<(u64, Option<u64>)>,
+    owed: Option<compared_step::Notice>,
 }
 
 impl Committed {
@@ -57,15 +61,16 @@ impl Served {
         let read = |end, previous| Committed::read_through(db_log, catalogs, receipt_retention, end, previous);
         let newest = read(self.through, None).await.map_err(super::ReplayError::into_anomaly)?;
         let mut found = self.unlike("the newest root", &newest).await?;
-        let begin = newest.log_floor.min(self.through);
+        let begin = Lsn(compared_step::replay_start(newest.log_floor.0, self.through.0));
         let whole = match read(begin, None).await {
             Ok(first) => read(self.through, Some(first)).await,
             refused => refused,
         };
         match whole.map_err(super::ReplayError::into_anomaly) {
             Ok(whole) => found.extend(self.unlike("the beginning of the log", &whole).await?),
-            Err(refused) if refused.code == rtdb_fold_persisted::errors::ROOT_COLLECTED => {}
-            Err(refused) => return Err(refused),
+            Err(refused) => compared_step::replay_failure(
+                refused.code == rtdb_fold_persisted::errors::ROOT_COLLECTED, refused,
+            )?,
         }
         Ok(found)
     }
@@ -73,23 +78,36 @@ impl Served {
     async fn unlike(&self, opened: &str, replayed: &Committed) -> Result<Vec<String>> {
         let other = replayed.served();
         let mut parts = self.head.meta.differences(&other.head.meta)?;
-        if self.through != other.through { parts.push("the end of the log".to_owned()); }
-        if self.head.applied_version() != other.head.applied_version() { parts.push("the applied version".to_owned()); }
-        let erases = |head: &HeadState| head.catalog().last_erases().collect::<BTreeSet<_>>();
-        if erases(&self.head) != erases(&other.head) { parts.push("the last erase of a table".to_owned()); }
-        // A state that opened from a root above the erase owes no notice for it.
-        if let (Some(own), Some(replayed)) = (self.owed, other.owed) && own != replayed {
-            parts.push(format!("the owed erase: {own:?} and {replayed:?}"));
-        }
+        self.compare_head(&other, &mut parts);
         for table in self.head.snapshot().tables().union(&other.head.snapshot().tables()) {
             let (own, replay) = (versions(&self.head, &replayed.buffers, table).await?, versions(&other.head, &replayed.buffers, table).await?);
-            if own == replay { continue; }
-            let (extra, missing): (Vec<_>, Vec<_>) = (own.difference(&replay).collect(), replay.difference(&own).collect());
-            parts.push(format!("the rows of {table:?}: {} versions only here, as {:?}, and {} only in the replay, as {:?}",
-                extra.len(), extra.first(), missing.len(), missing.first()));
+            if let Some(part) = row_difference(table, &own, &replay) { parts.push(part); }
         }
         Ok(parts.into_iter().map(|part| format!("replayed from {opened}: {part}")).collect())
     }
+
+    fn compare_head(&self, other: &Self, parts: &mut Vec<String>) {
+        let position = |served: &Self| (served.through.0, served.head.applied_version().0);
+        let erases = |head: &HeadState| head.catalog().last_erases().collect::<BTreeSet<_>>();
+        let (end, applied, erased) = compared_step::head_differences(
+            position(self), position(other), erases(&self.head) == erases(&other.head),
+        );
+        if end { parts.push("the end of the log".to_owned()); }
+        if applied { parts.push("the applied version".to_owned()); }
+        if erased { parts.push("the last erase of a table".to_owned()); }
+        // A state that opened from a root above the erase owes no notice for it.
+        if let Some((own, replayed)) = compared_step::conflict(self.owed, other.owed) {
+            parts.push(format!("the owed erase: {own:?} and {replayed:?}"));
+        }
+    }
+}
+
+fn row_difference(table: &TableRef, own: &BTreeSet<String>, replay: &BTreeSet<String>) -> Option<String> {
+    if own == replay { return None; }
+    let extra: Vec<_> = own.difference(replay).collect();
+    let missing: Vec<_> = replay.difference(own).collect();
+    Some(format!("the rows of {table:?}: {} versions only here, as {:?}, and {} only in the replay, as {:?}",
+        extra.len(), extra.first(), missing.len(), missing.first()))
 }
 
 /// Every version of every row of `table` at `head`, each told by what it says.
@@ -99,4 +117,21 @@ async fn versions(head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef)
     Ok(reads.range(table, &[], &[])?.iter().flat_map(|(key, events)| events.iter().map(move |event| {
         format!("{key:?} {:?}", (event.iid, event.system_from, event.commit_position, &event.valid_time, &event.operation))
     })).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compared_step::{conflict, replay_failure, replay_start};
+
+    #[test]
+    fn only_jointly_owed_erases_are_compared() {
+        let own = (5, Some(2));
+        let other = (5, None);
+        assert_eq!(conflict(Some(own), None), None);
+        assert_eq!(conflict(Some(own), Some(own)), None);
+        assert_eq!(conflict(Some(own), Some(other)), Some((own, other)));
+        assert_eq!(replay_start(8, 3), 3);
+        assert_eq!(replay_failure(false, 7), Err(7));
+        assert_eq!(replay_failure(true, 7), Ok(()));
+    }
 }

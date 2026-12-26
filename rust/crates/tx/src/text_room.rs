@@ -3,6 +3,11 @@
 //!
 //! Only a report asks. No decision and no replay reads the answer.
 
+#[path = "text_room_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_room_step;
+use text_room_step as step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::history::DbHead;
@@ -15,10 +20,6 @@ use crate::{index_derive::{ROW_BYTES, TERM_BYTES}, index_settlement::FIRST_WRITE
 
 /// The places of text indexes whose counts a write changed.
 pub type TextPlaces = BTreeSet<(SectionKey, Vec<u8>)>;
-
-/// What a definition leaves for the counts of the rows that are there, so an index that could not be defined over these rows
-/// is told of here.
-const ROOM: usize = RecordRoom::STORED - FIRST_WRITE_BYTES;
 
 pub fn counted_places(tx: &ResolvedTransact) -> TextPlaces {
     let Some(updates) = tx.text_writes() else { return TextPlaces::new() };
@@ -36,19 +37,19 @@ pub fn outgrown(meta: &DbHead, places: &TextPlaces) -> BTreeMap<TableRef, usize>
     for (key, place) in places {
         let Some(epochs) = meta.text_epochs(key, place) else { continue };
         let size = sizes.entry((&key.table, place.as_slice())).or_default();
-        *size = size.saturating_add(bytes(epochs.counted()));
+        *size = step::combined(*size, bytes(epochs.counted()));
     }
+    let room = step::available(RecordRoom::STORED, FIRST_WRITE_BYTES);
     let mut tables = BTreeMap::<TableRef, usize>::new();
-    for ((table, _), size) in sizes.into_iter().filter(|(_, size)| *size > ROOM) {
+    for ((table, _), size) in sizes.into_iter().filter(|(_, size)| step::outgrown(*size, room)) {
         let largest = tables.entry(table.clone()).or_default();
-        *largest = size.max(*largest);
+        *largest = step::largest(*largest, size);
     }
     tables
 }
 
 fn bytes(counted: Counted) -> usize {
-    let part = |count: i128, each: usize| usize::try_from(count).unwrap_or(usize::MAX).saturating_mul(each);
-    part(counted.rows, ROW_BYTES).saturating_add(part(counted.terms, TERM_BYTES))
+    step::index_bytes(counted.rows, counted.terms, ROW_BYTES, TERM_BYTES)
 }
 
 #[cfg(test)]
@@ -59,5 +60,9 @@ mod tests {
     fn the_bytes_of_counts_never_wrap() {
         assert_eq!(bytes(Counted { rows: 2, terms: 5 }), 2 * ROW_BYTES + 5 * TERM_BYTES);
         assert_eq!(bytes(Counted { rows: i128::MAX, terms: i128::MAX }), usize::MAX);
+        assert_eq!(bytes(Counted { rows: -1, terms: 0 }), usize::MAX);
+        assert_eq!(bytes(Counted { rows: 0, terms: -1 }), usize::MAX);
+        assert!(!step::outgrown(64, 64));
+        assert!(step::outgrown(step::combined(64, 1), 64));
     }
 }

@@ -1,3 +1,7 @@
+#[path = "copy_export_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod copy_export_step;
+
 use std::sync::Arc;
 
 use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
@@ -63,7 +67,8 @@ impl CopyAttachPermit {
     pub(crate) fn source(
         &self, child: Db, name: Option<&DatabaseName>, reservation: &ReceiptKey, audience: &TenantSelectors, ceilings: &ExplicitCeilings,
     ) -> Result<&ExportedSource> {
-        if self.child != child || self.name.as_ref() != name || self.reservation != *reservation || self.audience != *audience
+        if !copy_export_step::same_target(self.child == child, self.name.as_ref() == name, self.reservation == *reservation)
+            || self.audience != *audience
             || self.ceilings != *ceilings
         {
             return Err(not_admitted());
@@ -118,7 +123,7 @@ impl LifecycleDesk {
 
         let prepared = records.named(cell, child).await.map_err(|_| not_admitted())?.map(|row| row.value).ok_or_else(not_admitted)?;
         let source = prepared.fork_source.ok_or_else(not_admitted)?;
-        if prepared.feed_key.is_empty() { return Err(not_admitted()); }
+        if !copy_export_step::has_birth(prepared.feed_key.len()) { return Err(not_admitted()); }
         let binding = records.binding(cell, source.parent).await.map_err(|_| not_admitted())?.ok_or_else(not_admitted)?;
         if !binding.access.admits(Some(member)) { return Err(not_admitted()); }
         let pool = records.read_route(cell, source.parent).await.map_err(|_| not_admitted())?
@@ -134,9 +139,11 @@ impl LifecycleDesk {
         let now = wall.now();
         let capability = current.admit(&chain, subject_key, now).map_err(|_| not_admitted())?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
-        if reservation.principal != actor::lifecycle_principal(assigned, &proof.actor)
-            || matches!(member, TenantMember::CapabilityKey { key_digest, .. } if assigned != key_digest)
-        {
+        let key = match member {
+            TenantMember::CapabilityKey { key_digest, .. } => Some(assigned == key_digest),
+            TenantMember::Local { .. } | TenantMember::Oidc { .. } => None,
+        };
+        if !copy_export_step::actor_agrees(reservation.principal == actor::lifecycle_principal(assigned, &proof.actor), key) {
             return Err(not_admitted());
         }
         let permit = capability.authorize_copy_export(pool.as_str(), source.parent.0.into_bytes(), &binding.birth.feed_key,
@@ -151,9 +158,11 @@ impl LifecycleDesk {
         let revocations = [actor::digest(Purpose::TerminalRevocation, &proof.actor), actor::authority_revocation(&realm, provenance.origin())];
 
         records.claim_with_terminal_revocations(cell, |snapshot| {
-            if wall.now() >= expiry || monotonic.now() >= fresh_until || current.observed().is_err()
-                || revocations.iter().any(|digest| snapshot.get(digest).is_some())
-            {
+            let within = copy_export_step::before_expiry(wall.now().as_micros(), expiry.as_micros())
+                && copy_export_step::proof_fresh(monotonic.now().as_nanos(), fresh_until.as_nanos());
+            let live = copy_export_step::observation_live(within, within && current.observed().is_err());
+            let revoked = live && revocations.iter().any(|digest| snapshot.get(digest).is_some());
+            if !copy_export_step::may_publish(live, revoked) {
                 return Err(not_admitted());
             }
             let provenance = rtdb_wire::admission::encode_write_admission(&WriteAdmission { provenance, client_tag: None });

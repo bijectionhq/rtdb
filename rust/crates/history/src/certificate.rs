@@ -14,6 +14,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "certificate_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_step;
+use certificate_step::{self as step, AnomalyKind, Route};
+
 pub use logkeeper_contract::EvidenceVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
@@ -63,11 +68,13 @@ pub enum Invalid {
 
 impl Invalid {
     pub fn anomaly(self) -> Anomaly {
-        if self == Self::FrameExtensionUnsupported { return crate::frame_header::extension_unsupported(); }
-        if self == Self::OtherReplication {
-            return Anomaly::from_code(crate::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the evidence");
+        match step::anomaly_kind(self == Self::FrameExtensionUnsupported, self == Self::OtherReplication) {
+            AnomalyKind::Extension => crate::frame_header::extension_unsupported(),
+            AnomalyKind::Replication => Anomaly::from_code(crate::errors::REPLICATION_DIFFERS,
+                "Another replication policy than this one wrote the evidence"),
+            AnomalyKind::Invalid => Anomaly::from_code(crate::errors::CERTIFICATE_INVALID,
+                format!("The cut evidence fails its check: {self:?}")),
         }
-        Anomaly::from_code(crate::errors::CERTIFICATE_INVALID, format!("The cut evidence fails its check: {self:?}"))
     }
 }
 
@@ -117,7 +124,7 @@ impl CertifiedSegment {
             return Err(Invalid::Malformed);
         }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
-        if genesis.id().0.to_be_bytes().as_slice() != id { return Err(Invalid::Malformed); }
+        if !step::wire_segment(genesis.id().0, id.try_into().ok().map(u128::from_be_bytes)) { return Err(Invalid::Malformed); }
         verify_writer(&genesis, trust)?;
         Ok(Self(genesis))
     }
@@ -215,7 +222,7 @@ impl SealedFrame {
             return Err(Invalid::Malformed);
         }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
-        if genesis.id() != segment {
+        if !step::same_segment(genesis.id().0, segment.0) {
             return Err(Invalid::Malformed);
         }
         let seal = BatchSeal::decode(seal).ok_or(Invalid::Malformed)?;
@@ -275,15 +282,16 @@ impl SealedFrame {
 
     /// `birth` is this segment's database's, alone in the first batch of the segment. A created database continues nothing.
     fn require_birth_place(&self, birth: crate::lineage::Birth) -> Result<(), Invalid> {
-        if self.seal.last != self.genesis.base || self.seal.previous_last != self.genesis.predecessor_end() {
+        if !step::first_batch(self.seal.last.0, self.genesis.base.0, self.seal.previous_last.0, self.genesis.predecessor_end().0) {
             return Err(Invalid::Seal);
         }
         if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &self.genesis.db.db.0.to_be_bytes()) {
             return Err(Invalid::Identity);
         }
-        if matches!(birth, crate::lineage::Birth::Created { .. })
-            && !matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-        {
+        if !step::predecessor_allowed(
+            matches!(birth, crate::lineage::Birth::Created { .. }),
+            matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+        ) {
             return Err(Invalid::Seal);
         }
         Ok(())
@@ -479,21 +487,17 @@ pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
     keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verdict, Invalid> {
+    let owner = matches!(kind, ReadKind::OwnerPage { .. });
+    let scan = matches!(kind, ReadKind::ScanPage { .. });
     match evidence {
-        CutEvidence::SingleLog { frame } => {
-            if matches!(kind, ReadKind::OwnerPage { .. }) {
-                return verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
-                    .map(Verdict::Certified);
-            }
-            if matches!(kind, ReadKind::ScanPage { .. }) {
-                return Err(Invalid::Downgrade);
-            }
-            let at = single_log(frame, database, v)?;
-            Ok(Verdict::SingleLog { at })
-        }
-        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. }) =>
-            Err(Invalid::Downgrade),
-        CutEvidence::Embedded => Ok(Verdict::Embedded),
+        CutEvidence::SingleLog { frame } => match step::frame_route(owner, scan) {
+            Route::Owner => verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
+                .map(Verdict::Certified),
+            Route::Frame => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
+            Route::Downgrade => Err(Invalid::Downgrade),
+        },
+        CutEvidence::Embedded if step::embedded_allowed(owner, scan) => Ok(Verdict::Embedded),
+        CutEvidence::Embedded => Err(Invalid::Downgrade),
     }
 }
 

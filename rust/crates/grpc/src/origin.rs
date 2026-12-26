@@ -3,6 +3,10 @@
 //! The accept loop records the [`RequestOrigin`] once.
 //! Every multiplexed call reads it from its request extensions.
 
+#[path = "origin_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod origin_step;
+
 use std::net::SocketAddr;
 
 use prost::Message;
@@ -43,7 +47,7 @@ pub fn set_routed_client(
     headers: &mut http::HeaderMap, pool: &PoolName, authorized_pool: &PoolName, key: KeyDigest, remote: Option<SocketAddr>,
 ) {
     let client = RoutedClient {
-        key: key.to_vec(),
+        key: origin_step::key_bytes(&key),
         address: remote.map(|address| address.to_string()).unwrap_or_default(),
         pool: pool.as_str().to_owned(),
         authorized_pool: authorized_pool.as_str().to_owned(),
@@ -54,21 +58,22 @@ pub fn set_routed_client(
 }
 
 pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Option<CellIngressConnection>) -> Result<Option<RequestOrigin>, Status> {
-    let Some(connection) = connection else {
-        if headers.contains_key(ROUTED_CLIENT_HEADER) {
-            return Err(routed_origin_refused());
-        }
-        return Ok(None);
-    };
+    let routed = origin_step::route_header(connection, headers.contains_key(ROUTED_CLIENT_HEADER))
+        .ok_or_else(routed_origin_refused)?;
+    let Some(connection) = routed else { return Ok(None) };
     let mut metadata = MetadataMap::from_headers(std::mem::take(headers));
     let values = metadata.get_all_bin(ROUTED_CLIENT_HEADER);
     let mut values = values.iter();
-    let value = values.next().ok_or_else(routed_origin_refused)?;
-    if values.next().is_some() {
-        return Err(routed_origin_refused());
-    }
+    let value = origin_step::unique(values.next(), values.next().is_some()).ok_or_else(routed_origin_refused)?;
     let encoded = value.to_bytes().map_err(|_| routed_origin_refused())?;
     let client = RoutedClient::decode(encoded).map_err(|_| routed_origin_refused())?;
+    let origin = certified_origin(client, connection)?;
+    metadata.remove_bin(ROUTED_CLIENT_HEADER);
+    *headers = metadata.into_headers();
+    Ok(Some(origin))
+}
+
+fn certified_origin(client: RoutedClient, connection: CellIngressConnection) -> Result<RequestOrigin, Status> {
     if client.pool != connection.0.as_str() {
         return Err(routed_origin_refused());
     }
@@ -77,14 +82,12 @@ pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Opti
     } else {
         Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)
     };
-    let key = client.key.try_into().map_err(|_| routed_origin_refused())?;
-    let remote = if client.address.is_empty() { None } else {
+    let key = origin_step::read_key(&client.key).ok_or_else(routed_origin_refused)?;
+    let remote = if origin_step::has_address(client.address.len()) {
         Some(client.address.parse().map_err(|_| routed_origin_refused())?)
-    };
-    metadata.remove_bin(ROUTED_CLIENT_HEADER);
-    *headers = metadata.into_headers();
+    } else { None };
     // The cell ingress itself terminates client TLS. A same-pool member relay cannot assert this origin.
-    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool }))
+    Ok(RequestOrigin { proof: ConnectionProof::Keyed(key), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool })
 }
 
 pub(crate) fn routed_origin_refused() -> Status {
@@ -95,6 +98,15 @@ pub(crate) fn routed_origin_refused() -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_certified_key_must_have_exactly_the_digest_width() {
+        let pool = PoolName::try_from("orders".to_owned()).unwrap();
+        for width in [0, 31, 33] {
+            let client = RoutedClient { key: vec![7; width], pool: pool.as_str().to_owned(), ..Default::default() };
+            assert!(certified_origin(client, CellIngressConnection(pool.clone())).is_err());
+        }
+    }
 
     #[test]
     fn cell_ingress_rpc_origin_requires_the_trusted_channel_and_its_exact_pool() {

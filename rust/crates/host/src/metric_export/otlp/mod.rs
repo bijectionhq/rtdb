@@ -1,6 +1,8 @@
 //! One cumulative stream per configured destination. No work or backlog on instrument callers.
 mod wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ledger_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod otlp_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;
@@ -16,7 +18,7 @@ use std::{
 
 use prost::Message;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use bijection_effects::{Monotonic, WallClock};
+use bijection_effects::{Monotonic, Tick, WallClock};
 use rtdb_observe::{CatalogMetric, CatalogMetricUnit, CatalogMetrics};
 use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::Result;
@@ -28,6 +30,7 @@ use crate::metrics::{
     trace::{OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, nanos, string_attribute},
 };
 use crate::otlp::Payload;
+use ledger_step::Ledger;
 use wire::*;
 
 const BATCH_POINTS: usize = 256;
@@ -62,6 +65,11 @@ impl Stats {
             }),
             MetricScope::Process,
         )
+    }
+
+    fn add(&self, (exported, failed): (u64, u64)) {
+        self.exported.fetch_add(exported, Ordering::Relaxed);
+        self.failed.fetch_add(failed, Ordering::Relaxed);
     }
 }
 
@@ -124,24 +132,29 @@ impl Publisher {
             tokio::select! {
                 biased;
                 _ = stop.cancelled() => return,
-                result = self.publish(metrics.as_ref(), clock.as_ref(), wall.as_ref()) => {
-                    if let Err(error) = result {
-                        self.stats.errors.fetch_add(1, Ordering::Relaxed);
-                        tracing::warn!(code = %error.code.name, "OTLP metric export failed");
-                    }
-                }
+                result = self.publish(metrics.as_ref(), clock.as_ref(), wall.as_ref()) => self.note(result),
             }
-            // Skip missed ticks. A slow destination never queues snapshots.
-            let now = clock.now();
-            let next = match publication_step::pending_tick(next, next <= now) {
-                Some(pending) => pending,
-                None => now.saturating_add(self.interval),
-            };
+            let next = self.next_tick(next, clock.now());
             tokio::select! {
                 biased;
                 _ = stop.cancelled() => return,
                 _ = clock.sleep_until(next) => (),
             }
+        }
+    }
+
+    fn note(&self, result: Result<()>) {
+        if let Err(error) = result {
+            self.stats.errors.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(code = %error.code.name, "OTLP metric export failed");
+        }
+    }
+
+    /// Skips missed ticks. A slow destination never queues snapshots.
+    fn next_tick(&self, next: Tick, now: Tick) -> Tick {
+        match publication_step::pending_tick(next, next <= now) {
+            Some(pending) => pending,
+            None => now.saturating_add(self.interval),
         }
     }
 
@@ -158,7 +171,7 @@ impl Publisher {
             sample = metrics.sample() => sample?,
         };
         let time = nanos(wall.now());
-        let mut remaining = rows.rows().len() as u64;
+        let mut ledger = ledger_step::opened(rows.rows().len());
         for batch in rows.rows().chunks(BATCH_POINTS) {
             let send = async {
                 let payload = encode(batch, &self.resource, self.start, time, &self.memory)?;
@@ -172,26 +185,24 @@ impl Publisher {
                 )
                 .await
             };
-            let result = tokio::select! {
+            let answer = tokio::select! {
                 biased;
                 _ = clock.sleep_until(deadline) => Err(invalid("OTLP metric publication deadline expired")),
                 result = send => result,
             };
-            let count = batch.len() as u64;
-            match result {
-                Ok(rejected) => {
-                    let (exported, failed) = otlp_step::delivered(count, rejected);
-                    self.stats.exported.fetch_add(exported, Ordering::Relaxed);
-                    self.stats.failed.fetch_add(failed, Ordering::Relaxed);
-                    remaining = otlp_step::left_after(remaining, count);
-                }
-                Err(error) => {
-                    self.stats.failed.fetch_add(remaining, Ordering::Relaxed);
-                    return Err(error);
-                }
-            }
+            ledger = self.settle(ledger, batch.len() as u64, answer)?;
         }
         Ok(())
+    }
+
+    /// Counts what one batch of `count` points came to. An error ends the publication.
+    fn settle(&self, held: Ledger, count: u64, answer: Result<u64>) -> Result<Ledger> {
+        let (next, answer) = match answer {
+            Ok(rejected) => (ledger_step::settled(&held, count, rejected), Ok(())),
+            Err(error) => (ledger_step::abandoned(&held), Err(error)),
+        };
+        self.stats.add(ledger_step::gained(&held, &next));
+        answer.map(|()| next)
     }
 }
 

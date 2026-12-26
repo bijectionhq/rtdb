@@ -5,6 +5,10 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
+#[path = "peer_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_step;
+
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{ClientAdmission, ClientAdmissionTag, GuardedWrite};
@@ -17,12 +21,10 @@ const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/3\0";
 /// `request` for a peer to decode with [`decode`].
 pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
     let canonical = request.canonical_request()?;
-    let mut bytes = Vec::with_capacity(DOMAIN.len() + 33 + canonical.as_bytes().len());
+    let capacity = peer_step::reserve(DOMAIN.len(), canonical.as_bytes().len()).ok_or_else(invalid)?;
+    let mut bytes = Vec::with_capacity(capacity);
     bytes.extend_from_slice(DOMAIN);
-    match request.request_digest {
-        Some(digest) => { bytes.push(1); bytes.extend_from_slice(&digest); }
-        None => bytes.push(0),
-    }
+    bytes = peer_step::put_digest(bytes, request.request_digest);
     let tag = match &request.client_admission_tag {
         None => None,
         Some(ClientAdmission::Payload(tag)) => Some(tag.payload()),
@@ -37,14 +39,7 @@ pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
 /// The request [`encode`] encoded, fingerprint included.
 pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
     let rest = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
-    let (digest, tail) = match rest.split_first() {
-        Some((0, tail)) => (None, tail),
-        Some((1, rest)) => {
-            let (digest, tail) = rest.split_first_chunk().ok_or_else(invalid)?;
-            (Some(*digest), tail)
-        }
-        _ => return Err(invalid()),
-    };
+    let (digest, tail) = read_digest(rest)?;
     let (payload, tail) = part::take(tail).ok_or_else(invalid)?;
     let tag = match payload {
         None => None,
@@ -56,19 +51,30 @@ pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
         Some(encoded) => {
             let decoded = rtdb_wire::admission::decode_write_admission(encoded).map_err(|_| invalid())?;
             let recorded_tag = decoded.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
-            if recorded_tag.as_ref().map(ClientAdmissionTag::commitment) != tag.as_ref().map(ClientAdmission::digest) {
+            let recorded = recorded_tag.as_ref().map(ClientAdmissionTag::commitment);
+            let supplied = tag.as_ref().map(ClientAdmission::digest);
+            if !peer_step::recorded_matches(recorded.is_some(), supplied.is_some(), recorded == supplied) {
                 return Err(invalid());
             }
             Some(rtdb_format::event::EventAdmission::from_encoded(encoded)?)
         }
     };
-    if tag.is_some() && admission.is_none() { return Err(invalid()); }
+    if !peer_step::evidence_present(tag.is_some(), admission.is_some()) { return Err(invalid()); }
     let mut request = GuardedWrite::decode_canonical_request(canonical)?;
     if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest) { return Err(invalid()); }
     request.client_admission_tag = tag;
     request.write_admission = admission;
     request.request_digest = digest;
     Ok(request)
+}
+
+fn read_digest(bytes: &[u8]) -> Result<(Option<[u8; 32]>, &[u8])> {
+    let (&marker, rest) = bytes.split_first().ok_or_else(invalid)?;
+    if !peer_step::digest_frame(marker, bytes.len()).ok_or_else(invalid)? {
+        return Ok((None, rest));
+    }
+    let (digest, tail) = rest.split_first_chunk().ok_or_else(invalid)?;
+    Ok((Some(*digest), tail))
 }
 
 fn invalid() -> Anomaly {
@@ -137,6 +143,17 @@ mod tests {
     fn a_forwarded_untagged_write_keeps_its_permit_evidence() {
         let sent = request(None).with_permit_provenance(Some(provenance())).unwrap();
         assert_eq!(decode(&encode(&sent).unwrap()).unwrap().write_admission, sent.write_admission);
+    }
+
+    #[test]
+    fn a_digest_consumes_exactly_its_frame_and_rejects_unknown_markers() {
+        assert_eq!(read_digest(&[0, 9]).unwrap(), (None, &[9][..]));
+        let mut bytes = vec![1; 33];
+        assert!(read_digest(&bytes[..32]).is_err());
+        bytes.push(9);
+        assert_eq!(read_digest(&bytes).unwrap(), (Some([1; 32]), &[9][..]));
+        bytes[0] = 2;
+        assert!(read_digest(&bytes).is_err());
     }
 
     #[test]

@@ -17,12 +17,25 @@ use rtdb_keys::StorageDomain;
 use crate::deployment::RetiredCa;
 use super::evidence::TrustedCas;
 
+#[path = "keepers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keepers_step;
+use keepers_step as step;
+
+fn missing(reason: step::Missing) -> Anomaly {
+    match reason {
+        step::Missing::Cell => Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"),
+        step::Missing::Clock => Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range"),
+        step::Missing::Zones => Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's regional Availability Zone IDs"),
+    }
+}
+
 /// The regional AZ IDs a node reads keeper hints in.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
-    let invalid = || Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's regional Availability Zone IDs");
+    let invalid = || missing(step::Missing::Zones);
     let zones = zones.into_iter().map(|name| AvailabilityZoneId::parse(&name).map(|_| name).ok_or_else(invalid))
         .collect::<Result<Vec<_>>>()?;
-    Zones::new(zones).ok_or_else(invalid)
+    step::required(Zones::new(zones), step::Missing::Zones).map_err(missing)
 }
 
 /// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
@@ -43,31 +56,34 @@ impl KeeperTransport {
 pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones, replication: Replication,
 ) -> Result<(KeeperBoundary, Option<KeeperTransport>)> {
-    if identity.certified().domain().map(rtdb_domain::names::DomainName::as_str) != Some(domain.as_str()) {
+    let certified = identity.certified();
+    let cert = certified.domain().map(|name| name.as_str().as_bytes());
+    if !step::scope_matches(cert, domain.as_str().as_bytes()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
-    let cell = CellId::new(identity.scope().cell)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
+    let cell = step::required(CellId::new(identity.scope().cell), step::Missing::Cell).map_err(missing)?;
     let directory = Arc::new(KeeperDirectory::new(
         hints, cell, zones.names().to_vec(), scale.node_buckets, rtdb_effects::system::wall(), [],
     ).map_err(tier_error)?);
-    Ok(match replication {
-        Replication::Standard => {
+    let standard = match replication {
+        Replication::Standard => true,
+        Replication::LocalSingleKeeper => false,
+    };
+    Ok(match step::transport_plan(standard, transport_identity) {
+        step::Plan::Connect(transport_identity) => {
             let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
             let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
-            (KeeperBoundary::Standard { port, placement: Placement::Hints(directory) }, Some(KeeperTransport(transport)))
+            step::renewable(KeeperBoundary::Standard { port, placement: Placement::Hints(directory) }, KeeperTransport(transport))
         }
-        Replication::LocalSingleKeeper => (KeeperBoundary::LocalSingleKeeper { identity: transport_identity, directory }, None),
+        step::Plan::Local(transport_identity) => (KeeperBoundary::LocalSingleKeeper { identity: transport_identity, directory }, None),
     })
 }
 
 /// The verifier of keepers' replies and of retained evidence over the cell's trust anchors, the anchors the node's own
 /// identity and its peer TLS chain to, and over the `retired` CAs, which certify older evidence and no connection.
 pub(super) fn ca_verifier(trust: &Trust, retired: &[RetiredCa], wall: &dyn WallClock) -> Result<Arc<dyn EvidenceVerifier>> {
-    let now = wall.now().to_system_time().ok_or_else(|| {
-        Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment clock is outside its supported range")
-    })?;
+    let now = step::required(wall.now().to_system_time(), step::Missing::Clock).map_err(missing)?;
     TrustedCas::open(trust, crate::deployment::retired_anchors(retired)?, now)
 }
 
@@ -78,9 +94,9 @@ pub(super) fn transport_identity(identity: &NodeIdentity) -> io::Result<logkeepe
 }
 
 fn tier_error(error: io::Error) -> Anomaly {
-    let code = match error.kind() {
-        io::ErrorKind::InvalidInput => crate::errors::LOG_TIER_INVALID,
-        _ => crate::errors::LOG_TIER,
+    let code = match step::tier_failure(error.kind() == io::ErrorKind::InvalidInput) {
+        step::Tier::Invalid => crate::errors::LOG_TIER_INVALID,
+        step::Tier::Unavailable => crate::errors::LOG_TIER,
     };
     Anomaly::from_code(code, error.to_string())
 }

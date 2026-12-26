@@ -12,6 +12,11 @@
 //! that equal to Lean `PlaintextPlaces.seconds`, for every place that Lean gives a bound.
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[path = "plaintext_hold_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plaintext_hold_step;
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::time::Duration;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -133,9 +138,9 @@ impl LastSeen {
 
     /// A read that began at `started` showed the owner every erase before it. An earlier read moves nothing.
     pub fn saw(&mut self, started: HeldSince) {
-        if (started.tick(), started.counted()) > (self.at.tick(), self.at.counted()) {
-            self.at = started;
-        }
+        let ticks = started.tick().cmp(&self.at.tick());
+        let count = |at: HeldSince| at.counted().map(|counted| counted.as_nanos());
+        if plaintext_hold_step::redates(ticks, count(started), count(self.at)) { self.at = started; }
     }
 
     /// Whether the last such read began less than `period` ago on `clock`, the port it was dated by.
@@ -149,7 +154,8 @@ impl LastSeen {
 
     /// The next instant at which an owner looks: the end of the hold if the host is not suspended before it.
     fn next_look(&self, now: Tick) -> Tick {
-        self.at.tick().saturating_add(self.hold).min(now.saturating_add(Self::LOOK_EVERY))
+        let (end, look) = (self.at.tick().saturating_add(self.hold), now.saturating_add(Self::LOOK_EVERY));
+        if plaintext_hold_step::looks_at_end(end.cmp(&look)) { end } else { look }
     }
 
     /// Waits until [`Self::holds`] says no.

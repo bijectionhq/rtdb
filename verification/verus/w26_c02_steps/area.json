@@ -1,0 +1,466 @@
+{
+  "summary": "Compaction events, rebuilt row coverage, partition ordinals and cross-join delivery.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/head/rewritten.rs",
+    "rust/crates/maintenance/src/compact/step.rs",
+    "rust/crates/query/src/lib.rs",
+    "rust/crates/query-operators/src/cross.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::rewritten_step::holds_every_row": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::has_no_row": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::set_bytes": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::counted_at": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::asks_file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::asks_mask": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::missing_time": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::rewritten_step::oldest_lacking": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+    "proof::merge_step::erases": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::redacted": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::scan_without_visiting": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::needs_resolution": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::next_cohort": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::transition": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::hidden": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::merge_step::resolved": "rust/crates/maintenance/src/compact/merge_step.rs",
+    "proof::definition_step::exclusive": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::in_bounds": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::partition": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::successor": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::located": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::first_match": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::ordinal": "rust/crates/query/src/definition_step.rs",
+    "proof::definition_step::first_ordinal": "rust/crates/query/src/definition_step.rs",
+    "proof::cross_step::left_failure": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::right_failure": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::pair": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::delivered": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::left_expansion": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::right_expansion": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::expansions": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::cross_step::product_layout": "rust/crates/query-operators/src/cross_step.rs",
+    "proof::laws::an_erase_needs_resolution_and_hides_later_visits": "verification/verus/w26_c02_steps/laws.rs",
+    "proof::laws::an_erased_entity_never_restarts": "verification/verus/w26_c02_steps/laws.rs",
+    "proof::laws::a_claim_survives_a_later_cut": "verification/verus/w26_c02_steps/laws.rs",
+    "proof::laws::an_unpositioned_row_is_claimed_at_every_cut": "verification/verus/w26_c02_steps/laws.rs",
+    "proof::laws::a_first_match_survives_more_partitions": "verification/verus/w26_c02_steps/laws.rs",
+    "proof::laws::a_populated_product_has_a_right_witness_and_a_common_stride": "verification/verus/w26_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c02_merge_erases": {
+      "defect": "Treats an erase as a normal visit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "        EventOp::Erase => true,",
+          "replace": "        EventOp::Erase => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_redacted": {
+      "defect": "Allows a redacted row to be split.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "        EventOp::Redacted => true,",
+          "replace": "        EventOp::Redacted => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "redacted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_scan_without_visiting": {
+      "defect": "Skips resolution on an unordered page.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "else { Some(cohort::needs_scan(ordered, false)) }",
+          "replace": "else { Some(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "scan_without_visiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_needs_resolution": {
+      "defect": "Ignores the last representable time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "cohort::exceptional(erases(op), empty, visit::at_last_time(at))",
+          "replace": "cohort::exceptional(erases(op), empty, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "needs_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_next_cohort": {
+      "defect": "Suppresses the reset on a change of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "resolution::advance(held, at, changed, erase)",
+          "replace": "resolution::advance(held, at, false, erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "next_cohort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_transition": {
+      "defect": "Hides the first erase behind itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "(cohort::action(held.erased, erase), next, reset)",
+          "replace": "(cohort::action(next.erased, erase), next, reset)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_hidden": {
+      "defect": "Reports a hidden event as visible.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "resolution::same_time(true, false, 0)",
+          "replace": "resolution::same_time(false, false, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_merge_resolved": {
+      "defect": "Loses the surviving pieces of a split row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "find": "resolution::same_time(false, whole, staying)",
+          "replace": "resolution::same_time(false, whole, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/merge_step.rs",
+          "function": "resolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_exclusive": {
+      "defect": "Refuses an exclusive reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "        Some(charge) => Ok(charge),",
+          "replace": "        Some(_) => Err(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "exclusive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_in_bounds": {
+      "defect": "Admits the end of the partition slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "    index < count\n}",
+          "replace": "    index <= count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "in_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_partition": {
+      "defect": "Loses every in-bounds partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "{ Some(&partitions[index]) } else { None }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_successor": {
+      "defect": "Keeps the previous partition after a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "{ index + 1 } else { count }",
+          "replace": "{ index } else { count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_located": {
+      "defect": "Attributes a match to the first partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "        Some(n) => Some((index, n)),",
+          "replace": "        Some(n) => Some((0, n)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "located",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_first_match": {
+      "defect": "Discards a witnessed match.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "if hit.is_some() { return hit; }",
+          "replace": "if hit.is_some() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "first_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_ordinal": {
+      "defect": "Loses a nonzero ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "        Some((_, n)) => Some(n),",
+          "replace": "        Some((_, n)) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_definition_first_ordinal": {
+      "defect": "Reports a matching partition as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "find": "    ordinal(hit)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/definition_step.rs",
+          "function": "first_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_left_failure": {
+      "defect": "Ends the search after a single empty right page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "        Some(false) => Failure::ReadMore,",
+          "replace": "        Some(false) => Failure::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "left_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_right_failure": {
+      "defect": "Masks a right failure despite a left row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "    if any_left { Err(error) } else { Ok(()) }",
+          "replace": "    Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "right_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_pair": {
+      "defect": "Resets the pair successor on every page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "        (Some((l, next)), Some(r)) => Some((l, r, next)),\n        _ => None,\n    }\n}",
+          "replace": "        (Some((l, next)), Some(r)) => Some((l, r, 0)),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_delivered": {
+      "defect": "Resets replay after a successful delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "        Ok(page) => Ok((page, next)),\n        Err(error) => Err(error),\n    }\n}",
+          "replace": "        Ok(page) => Ok((page, 0)),\n        Err(error) => Err(error),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "delivered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_left_expansion": {
+      "defect": "Repeats a whole left page instead of each row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "    Expansion::Each(stride)\n}",
+          "replace": "    Expansion::Page(stride)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "left_expansion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_right_expansion": {
+      "defect": "Repeats each right row instead of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "    Expansion::Page(stride)\n}",
+          "replace": "    Expansion::Each(stride)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "right_expansion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_expansions": {
+      "defect": "Exchanges the expansion plans.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "    (left_expansion(stride), right_expansion(stride))",
+          "replace": "    (right_expansion(stride), left_expansion(stride))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "expansions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c02_cross_product_layout": {
+      "defect": "Expands even an empty product.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "find": "    if populated { Some(expansions(stride)) } else { None }",
+          "replace": "    Some(expansions(stride))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cross_step.rs",
+          "function": "product_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,625 @@
+{
+  "summary": "Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses.",
+  "caller_sources": [
+    "rust/crates/typed/src/judge/removals.rs",
+    "rust/crates/domain/src/rendezvous.rs",
+    "rust/crates/geometry/src/binding.rs",
+    "rust/crates/log/src/database_scope/head_acts.rs",
+    "rust/crates/tx/src/replay/compared.rs",
+    "rust/crates/typed/src/read/empty_range.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::removals_step::row_hidden": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::row_lookup": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::due": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::single_deadline": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::empty_sweep": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::short_sweep": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::pending": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::removals_step::advance": "rust/crates/typed/src/judge/removals_step.rs",
+    "proof::rendezvous_step::common": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::byte_order": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::length_order": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::first_difference": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::compare": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::descending": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::score_order": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::rendezvous_step::preference": "rust/crates/domain/src/rendezvous_step.rs",
+    "proof::binding_step::add": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::storage": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::encoded_width": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::encoding_room": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::encoding_steps": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::point_limit": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::geodesic_steps": "rust/crates/geometry/src/binding_step.rs",
+    "proof::binding_step::accuracy_bits": "rust/crates/geometry/src/binding_step.rs",
+    "proof::head_acts_step::wake": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::move_pool": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::park": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::end": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::held": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::cold": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::direct": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::head_acts_step::writer": "rust/crates/log/src/database_scope/head_acts_step.rs",
+    "proof::compared_step::replay_start": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::end_differs": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::version_differs": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::prior_differs": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::notice_differs": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::conflict": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::head_differences": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::compared_step::replay_failure": "rust/crates/tx/src/replay/compared_step.rs",
+    "proof::empty_range_step::authorized": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::bound": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::empty": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::witness": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::initial_scan": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::commit_bytes": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::reservation": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::empty_range_step::net_rows": "rust/crates/typed/src/read/empty_range_step.rs",
+    "proof::laws::removing_a_row_or_its_table_stops_every_later_lookup": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::equal_identifiers_tie_at_the_end": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::encoding_reserves_the_fixed_room_even_for_no_bytes": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::a_full_buffer_cannot_lose_its_charge_to_overhead": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::no_held_successor_is_a_cold_transition": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::a_recovery_and_a_held_end_are_exclusive": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::replaying_to_an_earlier_cut_never_advances_the_start": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs",
+    "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c11_removals_row_hidden": {
+      "defect": "Keeps a row visible after the table is removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    table_gone || row_gone\n}",
+          "replace": "    row_gone\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "row_hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_row_lookup": {
+      "defect": "Looks up a removed row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    if row_hidden(table_gone, row_gone) { nothing } else { row }\n}",
+          "replace": "    row\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "row_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_due": {
+      "defect": "Excludes deadlines equal to the commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    deadline <= now\n}",
+          "replace": "    deadline < now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_single_deadline": {
+      "defect": "Misses the single-entry sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    if deadlines.len() == 1 { Some(deadlines[0]) } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "single_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_empty_sweep": {
+      "defect": "Misses a completed empty sweep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    if count == 0 { Some(true) } else { None }\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "empty_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_short_sweep": {
+      "defect": "Inverts the singleton decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "Some(end) => Some(due(end, now)),",
+          "replace": "Some(end) => Some(!due(end, now)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "short_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_pending": {
+      "defect": "Runs past the last entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    next < count\n}",
+          "replace": "    next <= count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_removals_advance": {
+      "defect": "Rechecks the same entry indefinitely.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "find": "    next + 1\n}",
+          "replace": "    next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/removals_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_common": {
+      "defect": "Overstates the shared length for a shorter second identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "    if left < right { left } else { right }\n}",
+          "replace": "    left\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "common",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_byte_order": {
+      "defect": "Ranks the smaller differing byte last.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "if one < other { Relation::Before }",
+          "replace": "if one < other { Relation::After }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "byte_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_length_order": {
+      "defect": "Breaks equality even with equal lengths.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "if left == right { Relation::Equal }",
+          "replace": "if left == right { Relation::After }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "length_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_first_difference": {
+      "defect": "Skips the first byte on which the keys differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "if a[i] != b[i] { return i; }",
+          "replace": "if a[i] != b[i] { return limit; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "first_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_compare": {
+      "defect": "Puts a proper prefix last.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "        length_order(a.len(), b.len())",
+          "replace": "        length_order(b.len(), a.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_descending": {
+      "defect": "Keeps a smaller score first.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "        Relation::Before => Relation::After,\n        Relation::Equal",
+          "replace": "        Relation::Before => Relation::Before,\n        Relation::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "descending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_score_order": {
+      "defect": "Orders scores from low to high.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "    descending(compare(a, b))\n}",
+          "replace": "    compare(a, b)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "score_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_rendezvous_preference": {
+      "defect": "Treats distinct workers as equal on a tied score.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "find": "Relation::Equal => compare(one, other),",
+          "replace": "Relation::Equal => Relation::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/rendezvous_step.rs",
+          "function": "preference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_add": {
+      "defect": "Records no cost on addition overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "{ usize::MAX } else { left + right }",
+          "replace": "{ 0 } else { left + right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_storage": {
+      "defect": "Accepts a wrapped array size.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_encoded_width": {
+      "defect": "Omits each raw byte alongside its JSON value.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    add(1, value)\n}",
+          "replace": "    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "encoded_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_encoding_room": {
+      "defect": "Omits fixed encoding overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    add(storage(bytes, encoded_width(value)), 256)\n}",
+          "replace": "    storage(bytes, encoded_width(value))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "encoding_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_encoding_steps": {
+      "defect": "Skips the component walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    add(bytes, parts)\n}",
+          "replace": "    bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "encoding_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_point_limit": {
+      "defect": "Drops the requested trajectory size.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    points as usize\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "point_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_geodesic_steps": {
+      "defect": "Charges interpolation as an inverse bearing.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    if interpolate { 3 } else { 1 }\n}",
+          "replace": "    1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "geodesic_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_binding_accuracy_bits": {
+      "defect": "Lets negative zero escape into a position reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "find": "    if bits == 0x8000_0000_0000_0000 { 0 } else { bits }\n}",
+          "replace": "    bits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/binding_step.rs",
+          "function": "accuracy_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_replay_start": {
+      "defect": "Starts beyond the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "    if floor < through { floor } else { through }\n}",
+          "replace": "    floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "replay_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_end_differs": {
+      "defect": "Misses a shorter replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "    own != replay\n}",
+          "replace": "    own < replay\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "end_differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_version_differs": {
+      "defect": "Misses an applied version ahead in the replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "    applied != restored\n}",
+          "replace": "    applied > restored\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "version_differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_prior_differs": {
+      "defect": "Disagrees on two missing predecessors.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "(None, None) => false,",
+          "replace": "(None, None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "prior_differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_notice_differs": {
+      "defect": "Ignores the predecessor of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "    own.0 != other.0 || prior_differs(own.1, other.1)\n}",
+          "replace": "    own.0 != other.0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "notice_differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_conflict": {
+      "defect": "Reverses the two notices in the diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "if notice_differs(a, b) { Some((a, b)) }",
+          "replace": "if notice_differs(a, b) { Some((b, a)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_head_differences": {
+      "defect": "Reports matching erase sets.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "replay.1), !same_erases)",
+          "replace": "replay.1), same_erases)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "head_differences",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c11_compared_replay_failure": {
+      "defect": "Silences replay failures other than a collected root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "find": "    if collected { Ok(()) } else { Err(failure) }\n}",
+          "replace": "    Ok(())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/compared_step.rs",
+          "function": "replay_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

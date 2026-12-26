@@ -5,6 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "keyed_message_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_message_step;
+
 use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -158,7 +162,7 @@ mod believed {
     forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
 ))]
 fn take_framed<R: Running>(run: &mut R, bytes: &[u8]) {
-    let length = big_endian::encode(bytes.len() as u64);
+    let length = big_endian::encode(keyed_message_step::part_length(bytes));
     run.take(&length);
     run.take(bytes);
     #[cfg(verus_keep_ghost)]
@@ -170,10 +174,10 @@ fn take_framed<R: Running>(run: &mut R, bytes: &[u8]) {
     forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
 ))]
 fn take_tagged<R: Running>(run: &mut R, tag: u8, payload: &[u8]) {
-    let length = payload.len() as u64;
+    let length = keyed_message_step::part_length(payload);
     // No slice is that long.
-    let length = big_endian::encode(if length == u64::MAX { 0 } else { length + 1 });
-    let kind = [tag];
+    let length = big_endian::encode(if !keyed_message_step::tag_fits(length) { 0 } else { length + 1 });
+    let kind = keyed_message_step::tag_byte(tag);
     run.take(&length);
     run.take(&kind);
     run.take(payload);
@@ -232,10 +236,10 @@ pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], tab
 /// The payload that names the key range from `start` to `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == range_payload(start@, end@)))]
 pub(crate) fn range(start: &[u8], end: &[u8]) -> Vec<u8> {
-    let mut payload = Vec::new();
-    payload.extend_from_slice(&big_endian::encode(start.len() as u64));
+    let length = big_endian::encode(keyed_message_step::part_length(start));
+    let mut payload = keyed_message_step::range_header(&length);
     payload.extend_from_slice(start);
-    payload.extend_from_slice(end);
+    let payload = keyed_message_step::finish_range(payload, end);
     #[cfg(verus_keep_ghost)]
     proof! { assert(payload@ =~= range_payload(start@, end@)); }
     payload
@@ -244,9 +248,12 @@ pub(crate) fn range(start: &[u8], end: &[u8]) -> Vec<u8> {
 /// The first sixteen bytes of a digest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digest@.take(16)))]
 pub(crate) fn first_sixteen(digest: [u8; 32]) -> [u8; 16] {
+    let one = first_four(digest);
+    let two = keyed_message_step::second_word(&digest);
+    let three = keyed_message_step::third_word(&digest);
     let first = [
-        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
-        digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15],
+        one[0], one[1], one[2], one[3], two[0], two[1], two[2], two[3],
+        three[0], three[1], three[2], three[3], digest[12], digest[13], digest[14], digest[15],
     ];
     #[cfg(verus_keep_ghost)]
     proof! { assert(first@ =~= digest@.take(16)); }
@@ -256,7 +263,8 @@ pub(crate) fn first_sixteen(digest: [u8; 32]) -> [u8; 16] {
 /// The first four bytes of a digest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digest@.take(4)))]
 pub fn first_four(digest: [u8; 32]) -> [u8; 4] {
-    let first = [digest[0], digest[1], digest[2], digest[3]];
+    let pair = keyed_message_step::leading_pair(&digest);
+    let first = [pair[0], pair[1], digest[2], digest[3]];
     #[cfg(verus_keep_ghost)]
     proof! { assert(first@ =~= digest@.take(4)); }
     first

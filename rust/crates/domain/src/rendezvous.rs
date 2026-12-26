@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-FSL-1.1-Apache-2.0
 //! Generic rendezvous hashing with caller-owned domain separators.
 
+#[allow(clippy::indexing_slicing, reason = "The shared prefix bounds both byte slices.")]
+#[path = "rendezvous_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rendezvous_step;
+
+use std::cmp::Ordering;
+
+use rendezvous_step::Relation;
 use sha2::{Digest, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -23,15 +31,35 @@ pub fn score(domain: &[u8], key: &str, worker: &str) -> [u8; 32] {
     hasher.finalize().into()
 }
 
+#[derive(Eq, PartialEq)]
+struct Preference {
+    score: [u8; 32],
+    worker: String,
+}
+
+impl Ord for Preference {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match rendezvous_step::preference(&self.score, &other.score, self.worker.as_bytes(), other.worker.as_bytes()) {
+            Relation::Before => Ordering::Less,
+            Relation::Equal => Ordering::Equal,
+            Relation::After => Ordering::Greater,
+        }
+    }
+}
+
+impl PartialOrd for Preference {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// Every worker, most preferred first. Ties break on the worker identity so the order is total
 /// and deterministic regardless of input order.
 pub fn rank<'a, W>(domain: &[u8], key: &str, workers: &'a [W], id: impl Fn(&W) -> &str) -> Vec<&'a W> {
     let mut ranked: Vec<_> = workers.iter().collect();
-    ranked.sort_by_cached_key(|worker| {
-        (
-            std::cmp::Reverse(score(domain, key, id(worker))),
-            id(worker).to_owned(),
-        )
+    ranked.sort_by_cached_key(|worker| Preference {
+        score: score(domain, key, id(worker)),
+        worker: id(worker).to_owned(),
     });
     ranked
 }
@@ -60,6 +88,15 @@ mod tests {
         assert_ne!(score(b"rtdb.ring.a\0", "k", "w"), score(b"rtdb.ring.b\0", "k", "w"));
         assert_ne!(score(TEST_DOMAIN, "ab", "c"), score(TEST_DOMAIN, "a", "bc"));
         assert_eq!(score(TEST_DOMAIN, "tenant", "worker-a"), score(TEST_DOMAIN, "tenant", "worker-a"));
+    }
+
+    #[test]
+    fn cached_preferences_reverse_only_the_score() {
+        let key = |score, worker: &str| Preference { score: [score; 32], worker: worker.to_owned() };
+        assert!(key(9, "z") < key(8, "a"));
+        assert!(key(8, "a") < key(8, "ab"));
+        assert!(key(8, "ab") < key(8, "é"));
+        assert!(key(8, "a") == key(8, "a"));
     }
 
     #[test]

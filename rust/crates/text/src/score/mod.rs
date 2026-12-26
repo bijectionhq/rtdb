@@ -7,6 +7,9 @@ mod score_step;
 #[allow(clippy::indexing_slicing, reason = "The exact operand is an index into the query terms.")]
 mod operand_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tally_step;
+
 use std::collections::BTreeMap;
 
 use crate::query::Query;
@@ -87,8 +90,21 @@ impl Scorer {
     fn score_document(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
         match &self.query.expanded_idfs {
             Some(terms) => self.score_patterns(terms, visit),
-            None => self.score_exact(visit),
+            None => match tally_step::inline_width(self.query().terms().len()) {
+                Some(width) => self.score_inline(width, visit),
+                None => self.score_exact(visit),
+            },
         }
+    }
+
+    /// Small exact queries need only a stack buffer. Scoring sees precisely the query's slots.
+    fn score_inline(&self, width: usize, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
+        let query = self.query();
+        let mut counts = tally_step::empty();
+        let length = stored_length(visit(&mut |token| {
+            tally_step::tally(&mut counts, width, query.exact_operand(token));
+        }));
+        self.score(tally_step::frequencies(&counts, width), length)
     }
 
     fn score_patterns(&self, terms: &BTreeMap<String, f64>, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
@@ -131,6 +147,16 @@ mod tests {
         }
         assert_eq!(score_step::increment(u32::MAX), u32::MAX);
         assert_eq!(score_step::first_match(false), None);
+    }
+
+    #[test]
+    fn inline_and_vector_scores_agree_at_the_slot_boundary() {
+        for query in ["!!", "a", "a b c d e f g h", "a b c d e f g h i"] {
+            let scored = scorer(query, 10, 70, &[("a", 3), ("h", 1)]);
+            let text = "h absent a h i";
+            let expected = scored.score_exact(|count| scored.query().analyzer().visit_counted_tokens(text, count).len());
+            assert_eq!(scored.bm25_text(text).to_bits(), expected.to_bits());
+        }
     }
 
     fn scorer(query: &str, documents: i128, length: i128, counts: &[(&str, i128)]) -> Scorer {

@@ -1,3 +1,8 @@
+#[path = "incidents_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod incidents_step;
+use incidents_step as step;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, atomic::{AtomicU64, Ordering}},
@@ -28,9 +33,9 @@ struct RegisteredIncidents {
 impl RegisteredIncidents {
     #[allow(clippy::indexing_slicing, reason = "The registration puts the fallback last, so the list is never empty.")]
     fn counted(&self, incident: &Incident) -> &Series {
-        let (registered, fallback) = self.series.split_at(self.series.len() - 1);
+        let (registered, fallback) = self.series.split_at(step::fallback_index(self.series.len()));
         registered.iter()
-            .find(|series| (series.kind, series.code) == (incident.kind, incident.code))
+            .find(|series| step::same_key(series.kind == incident.kind, series.code == incident.code))
             .unwrap_or(&fallback[0])
     }
 }
@@ -45,7 +50,7 @@ impl IncidentSink for RegisteredIncidents {
             code = incident.code,
             database = incident.database.as_deref(),
             detail = %incident.detail,
-            registered = series.kind != UNREGISTERED_INCIDENT_TOTAL,
+            registered = step::registered(series.kind == UNREGISTERED_INCIDENT_TOTAL),
             "incident",
         );
     }
@@ -59,17 +64,18 @@ impl Registry {
         &self, keys: impl IntoIterator<Item = (&'static str, Code)>,
     ) -> Result<Arc<dyn IncidentSink>> {
         let keys: BTreeSet<_> = keys.into_iter().map(|(kind, code)| (kind, code.name)).collect();
-        let count = keys.len().checked_add(1).ok_or_else(overflow)?;
-        let reservation = self.memory().reserve(
-            count.checked_mul(std::mem::size_of::<Series>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?,
-        )?;
+        let bytes = step::reservation(keys.len(), std::mem::size_of::<Series>()).ok_or_else(overflow)?;
+        let reservation = self.memory().reserve(bytes)?;
         let fallback = Series { kind: UNREGISTERED_INCIDENT_TOTAL, code: "", total: AtomicU64::new(0) };
         let series: Arc<[Series]> = keys.into_iter().map(|(kind, code)| {
             Series { kind, code, total: AtomicU64::new(0) }
         }).chain([fallback]).collect::<Vec<_>>().into();
         let observed = series.iter().map(|series| ObservedSeries {
             name: series.kind,
-            tags: if series.kind == UNREGISTERED_INCIDENT_TOTAL { BTreeMap::new() } else { BTreeMap::from([("code".into(), series.code.into())]) },
+            tags: match step::code_tag(series.kind == UNREGISTERED_INCIDENT_TOTAL, series.code) {
+                Some(code) => BTreeMap::from([("code".into(), code.into())]),
+                None => BTreeMap::new(),
+            },
         }).collect();
         let totals = Arc::clone(&series);
         let registration = self.register_observed_counters(

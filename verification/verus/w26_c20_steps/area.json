@@ -1,0 +1,622 @@
+{
+  "summary": "Cache lifetimes and peer admission, stored columns, incident and wall metrics, declared keys and dated expiry.",
+  "caller_sources": [
+    "rust/crates/cell/src/zone_peers.rs",
+    "rust/crates/columnar/src/documents/stored.rs",
+    "rust/crates/host/src/metrics/incidents.rs",
+    "rust/crates/host/src/metrics/keeper_premises.rs",
+    "rust/crates/typed/src/changes/declared_key.rs",
+    "rust/crates/typed/src/erase/dated_work.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::zone_peers_step::read_failure": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::decoded": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::record_id": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::lifetime": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::published": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
+    "proof::stored_step::needs_copy": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::with_cell": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::copy_cell": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::copy_rows": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::keep_declared": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::masked": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::owns_items": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::stored_step::item_width": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::incidents_step::series_count": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::series_bytes": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::with_overhead": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::reservation": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::fallback_index": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::same_key": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::registered": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::incidents_step::code_tag": "rust/crates/host/src/metrics/incidents_step.rs",
+    "proof::keeper_premises_step::single": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::pair": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::incident_totals": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::gauge_budget": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::micros_per_second": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::direction": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::gauge": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::keeper_premises_step::wall_gauges": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+    "proof::declared_key_step::declared": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::binding": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::cell_or_null": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::validated": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::unchanged": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::predecessor": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::encoded": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::declared_key_step::message": "rust/crates/typed/src/changes/declared_key_step.rs",
+    "proof::dated_work_step::after_minimum": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::before_maximum": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::finite": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::window_end": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::representable": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::narrow": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::finite_end": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::dated_work_step::fixed_expiry": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::laws::a_published_identity_is_reused": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::copy_charges_do_not_depend_on_row_order": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::the_fallback_follows_every_registered_key": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::registration_overhead_is_part_of_the_charge": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::each_wall_reading_keeps_its_label": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::a_bad_cell_is_never_an_immutable_key": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::a_fixed_window_ends_strictly_after_mint": "verification/verus/w26_c20_steps/laws.rs",
+    "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c20_zone_peers_read_failure": {
+      "defect": "Restarts the cache on a read failure other than a missing file.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    if missing { Ok(()) } else { Err(error) }\n",
+          "replace": "    if missing { Err(error) } else { Ok(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "read_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_decoded": {
+      "defect": "Discards every successfully parsed UUID.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match parsed { Ok(id) => Some(id), Err(_) => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "decoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_record_id": {
+      "defect": "Drops a valid node identity after validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match checked { Some(result) => decoded(result), None => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "record_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_lifetime": {
+      "defect": "Reports an absent cache file as corrupt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    None => Lifetime::Create,\n        Some(None)",
+          "replace": "    None => Lifetime::Replace,\n        Some(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "lifetime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_published": {
+      "defect": "Advertises an identity even after a failed rename.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match named { Ok(()) => Ok(id), Err(error) => Err(error) }\n",
+          "replace": "    Ok(id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_admitted": {
+      "defect": "Admits a peer without a current membership view.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match member { Some(live) => live, None => false }\n",
+          "replace": "    match member { Some(live) => live, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_routed": {
+      "defect": "Drops a route supplied by current membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match view { Some(route) => route, None => None }\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "routed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_zone_peers_roster": {
+      "defect": "Drops all current peers from a nonempty roster.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "find": "    match view { Some(peers) => peers, None => Vec::new() }\n",
+          "replace": "    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/zone_peers_step.rs",
+          "function": "roster",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_series_count": {
+      "defect": "Forgets the fallback slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    keys.checked_add(1)\n",
+          "replace": "    Some(keys)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "series_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_series_bytes": {
+      "defect": "Reserves only one series.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    count.checked_mul(size)\n",
+          "replace": "    Some(size)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "series_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_with_overhead": {
+      "defect": "Omits registration overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    bytes.checked_add(256)\n",
+          "replace": "    Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "with_overhead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_reservation": {
+      "defect": "Returns only the payload charge after sizing all slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    with_overhead(bytes)\n",
+          "replace": "    Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_fallback_index": {
+      "defect": "Routes unknown incidents to the first registered series.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    count - 1\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "fallback_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_same_key": {
+      "defect": "Matches a series by just one of its labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    kind && code\n",
+          "replace": "    kind || code\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "same_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_registered": {
+      "defect": "Marks fallback events as registered.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    !fallback\n",
+          "replace": "    fallback\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_incidents_code_tag": {
+      "defect": "Attaches a code label to the fallback total.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "find": "    if registered(fallback) { Some(code) } else { None }\n",
+          "replace": "    Some(code)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/incidents_step.rs",
+          "function": "code_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_single": {
+      "defect": "Omits the destroyed-store counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    row\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_pair": {
+      "defect": "Reverses the two samples.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    rows.push(first);\n    rows.push(second);",
+          "replace": "    rows.push(second);\n    rows.push(first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_incident_totals": {
+      "defect": "Reports clock lag under the beyond-reach counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    pair(beyond, behind)\n",
+          "replace": "    pair(behind, beyond)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "incident_totals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_gauge_budget": {
+      "defect": "Funds only one of the two gauges.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    1_024\n",
+          "replace": "    512\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "gauge_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_micros_per_second": {
+      "defect": "Converts milliseconds instead of microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    1_000_000\n",
+          "replace": "    1_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "micros_per_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_direction": {
+      "defect": "Selects the opposite side of the wall error.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    if behind { pair.0 } else { pair.1 }\n",
+          "replace": "    if behind { pair.1 } else { pair.0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "direction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_gauge": {
+      "defect": "Pairs a gauge name with the opposite measurement.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "    (direction(behind, names), direction(behind, gap))\n",
+          "replace": "    (direction(behind, names), direction(!behind, gap))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "gauge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_keeper_premises_wall_gauges": {
+      "defect": "Publishes the behind gauge twice after a reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "find": "        Some(gap) => Some((gauge(true, names, gap), gauge(false, names, gap))),",
+          "replace": "        Some(gap) => Some((gauge(true, names, gap), gauge(true, names, gap))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
+          "function": "wall_gauges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_declared": {
+      "defect": "Rejects an existing column as undeclared.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    match column { Some(found) => Ok(found), None => Err(Invalid::Undeclared) }\n",
+          "replace": "    Err(Invalid::Undeclared)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_binding": {
+      "defect": "Refuses a table with a declared reaction key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    Ok(found) => Ok((table, found)),",
+          "replace": "    Ok(found) => Err(Invalid::Undeclared),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_cell_or_null": {
+      "defect": "Treats a supplied key as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    match cell { Some(value) => value, None => null }\n",
+          "replace": "    null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "cell_or_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_validated": {
+      "defect": "Accepts a key outside its declared type.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    if fits { Ok(value) } else { Err(Invalid::Cell) }\n",
+          "replace": "    Ok(value)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "validated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_unchanged": {
+      "defect": "Accepts a changed predecessor key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    if equal { Ok(()) } else { Err(Violation::Changed) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_predecessor": {
+      "defect": "Skips comparison of a well-typed predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    Ok(same) => unchanged(same),",
+          "replace": "    Ok(same) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_encoded": {
+      "defect": "Discards successful key encodings.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    match bytes { Ok(data) => Ok(data), Err(_) => Err(Invalid::Encoding) }\n",
+          "replace": "    Err(Invalid::Encoding)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "encoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c20_declared_key_message": {
+      "defect": "Misreports an encoding failure as a type mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "find": "    Invalid::Encoding => encoding,\n",
+          "replace": "    Invalid::Encoding => cell,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
+          "function": "message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

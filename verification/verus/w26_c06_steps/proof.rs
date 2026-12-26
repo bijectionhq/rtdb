@@ -1,0 +1,16 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/pg-codec/src/binary_step.rs"]
+mod binary_step;
+#[path = "../../../rust/crates/eval/src/selection_step.rs"]
+mod selection_step;
+#[path = "../../../rust/crates/host/src/metric_export/otlp/ledger_step.rs"]
+mod ledger_step;
+#[path = "../../../rust/crates/typed/src/submit/ordinal_step.rs"]
+mod ordinal_step;
+#[path = "../../../rust/crates/host/src/metric_export/otlp/otlp_step.rs"]
+mod otlp_step;
+
+mod laws;
+
+fn main() {}

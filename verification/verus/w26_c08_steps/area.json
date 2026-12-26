@@ -1,0 +1,759 @@
+{
+  "summary": "Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes.",
+  "caller_sources": [
+    "rust/crates/text/src/score/mod.rs",
+    "rust/crates/erasure/src/passes/erasure/retractions.rs",
+    "rust/crates/format/src/batch/columns.rs",
+    "rust/crates/maintenance/src/driver.rs",
+    "rust/crates/session/src/sql_preparation.rs",
+    "rust/crates/typed/src/submit/decision/leaf.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::tally_step::bounded_width": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::inline_width": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::empty": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::slot": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::next_frequency": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::count_at": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::tally": "rust/crates/text/src/score/tally_step.rs",
+    "proof::tally_step::frequencies": "rust/crates/text/src/score/tally_step.rs",
+    "proof::retraction_step::initial_bounds": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::retain_file": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::same_view": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::same_mark": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::retract": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::shown_before": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::add_view": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::retraction_step::starts_at": "rust/crates/erasure/src/passes/erasure/retraction_step.rs",
+    "proof::columns_step::plan_bytes": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::can_gather": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::covers_column": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::complete_keys": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::takes_absent": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::source_fits": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::source_layout": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::fixed_span": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::driver_step::signal_capacity": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::queue_and_permits": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::take_signal": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::holds_waiters": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::cycle_end": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::answers": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::may_repeat": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::driver_step::asked_again": "rust/crates/maintenance/src/driver_step.rs",
+    "proof::sql_preparation_step::copy_text": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::append_schema": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::copy_path": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::copy_image": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::same_text": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::same_schema": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::same_path": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::sql_preparation_step::same_image": "rust/crates/session/src/sql_preparation_step.rs",
+    "proof::leaf_step::utf8": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::row_bytes": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::event_bytes": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::single_word": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::double_word": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::raised_word": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::append_entry": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::leaf_step::append_field": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+    "proof::laws::tokens_of_two_terms_commute": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::a_token_never_lowers_a_count": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::the_active_prefix_counts_the_same_token": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::a_view_is_kept_once": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::a_kept_view_is_never_overlooked": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::spans_of_two_rows_never_meet": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::a_repeated_cycle_has_answered": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::repeated_handoff_preserves_search_order": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::laws::ordered_fields_keep_their_values": "verification/verus/w26_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c08_tally_bounded_width": {
+      "defect": "Drops the last slot of a full buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "if width > 8 { 8 } else { width }",
+          "replace": "if width > 8 { 7 } else { width }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "bounded_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_inline_width": {
+      "defect": "Rejects even a fitting query.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "if terms == bounded_width(terms) { Some(terms) }",
+          "replace": "if terms == bounded_width(terms) { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "inline_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_empty": {
+      "defect": "Starts every term with a phantom hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "    [0u32; 8]",
+          "replace": "    [1u32; 8]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_slot": {
+      "defect": "Discards a valid operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "if i < bounded_width(width) { Some(i) }",
+          "replace": "if i < bounded_width(width) { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_next_frequency": {
+      "defect": "Leaves a matched term uncounted.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "    increment(counts[i])",
+          "replace": "    counts[i]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "next_frequency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_count_at": {
+      "defect": "Clears the matched counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "    counts[i] = next;",
+          "replace": "    counts[i] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "count_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_tally": {
+      "defect": "Ignores hits in the first slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "        count_at(counts, i);",
+          "replace": "        if i != 0 { count_at(counts, i); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_tally_frequencies": {
+      "defect": "Scores unused slots as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "find": "    &counts[..width]",
+          "replace": "    &counts[..]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/tally_step.rs",
+          "function": "frequencies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_plan_bytes": {
+      "defect": "Leaves the schema out of the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    Some(rows + schema)\n",
+          "replace": "    Some(rows)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "plan_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_can_gather": {
+      "defect": "Gathers an encoded column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    present && plain",
+          "replace": "    present || plain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "can_gather",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_covers_column": {
+      "defect": "Lends a partial selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    picks == cells",
+          "replace": "    picks <= cells"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "covers_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_complete_keys": {
+      "defect": "Allows a null map key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    nulls == 0",
+          "replace": "    nulls <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "complete_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_takes_absent": {
+      "defect": "Lets a column that holds values leave one out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    nullable || nothing\n}\n",
+          "replace": "    nullable || !nothing\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "takes_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_source_fits": {
+      "defect": "Accepts a bottom source for a non-bottom target.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    alike && (wants_nothing || !holds_nothing)\n",
+          "replace": "    alike\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "source_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_source_layout": {
+      "defect": "Says that a column laid out again has its own type.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    (relayout, !relayout && same_logical)\n",
+          "replace": "    (relayout, same_logical)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "source_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_columns_fixed_span": {
+      "defect": "Ends each list where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "Some((start, start + width))",
+          "replace": "Some((start, start))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "function": "fixed_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_signal_capacity": {
+      "defect": "Queues a second signal instead of coalescing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "    1\n}",
+          "replace": "    2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "signal_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_queue_and_permits": {
+      "defect": "Issues no permits for an admitted queue.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "    (requests, requests)",
+          "replace": "    (requests, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "queue_and_permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_take_signal": {
+      "defect": "Consumes a signal when automatic cycles are disabled.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "    enabled && may_repeat(end)",
+          "replace": "    may_repeat(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "take_signal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_holds_waiters": {
+      "defect": "Opens a driver that can hold no waiter.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "    requests > 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "holds_waiters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_cycle_end": {
+      "defect": "Takes a failed cycle for a settled one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "        CycleEnd::Failed\n    } else {",
+          "replace": "        CycleEnd::Settled\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "cycle_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_answers": {
+      "defect": "Tells the waiters of a cancelled cycle its result.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "        CycleEnd::Cancelled => false,\n",
+          "replace": "        CycleEnd::Cancelled => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_may_repeat": {
+      "defect": "Repeats a failed cycle at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "        CycleEnd::Cancelled | CycleEnd::Failed => false,\n",
+          "replace": "        CycleEnd::Cancelled | CycleEnd::Failed => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "may_repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_driver_asked_again": {
+      "defect": "Forgets the waiters that came during the cycle.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "find": "    signalled || waiting > 0\n",
+          "replace": "    signalled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/driver_step.rs",
+          "function": "asked_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_copy_text": {
+      "defect": "Drops a nonempty definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "    text.to_string()",
+          "replace": "    String::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "copy_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_append_schema": {
+      "defect": "Replaces a schema name with empty text.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "    path.push(copy_text(schema));",
+          "replace": "    path.push(String::new());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "append_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_copy_path": {
+      "defect": "Discards the copied search path.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "    copy\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "copy_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_copy_image": {
+      "defect": "Interchanges source and timezone.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "(copy_text(source), copy_path(path), copy_text(zone))",
+          "replace": "(copy_text(zone), copy_path(path), copy_text(source))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "copy_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_same_text": {
+      "defect": "Inverts textual equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "    a == b\n",
+          "replace": "    a != b\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "same_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_same_schema": {
+      "defect": "Compares a schema to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "    same_text(a[i].as_str(), b[i].as_str())",
+          "replace": "    same_text(a[i].as_str(), a[i].as_str())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "same_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_same_path": {
+      "defect": "Equates paths of different lengths.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "if a.len() != b.len() { return false; }",
+          "replace": "if a.len() != b.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "same_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_sql_preparation_same_image": {
+      "defect": "Ignores a changed timezone.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "find": "same_path(a.1, b.1) && same_text(a.2, b.2)",
+          "replace": "same_path(a.1, b.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation_step.rs",
+          "function": "same_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_utf8": {
+      "defect": "Drops the UTF-8 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    &[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "utf8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_row_bytes": {
+      "defect": "Drops the row key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    key\n}",
+          "replace": "    &[]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_event_bytes": {
+      "defect": "Binds every event to the nil identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    id\n}",
+          "replace": "    &[0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "event_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_single_word": {
+      "defect": "Discards single-precision payload bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    u32::from_le_bytes(bytes)",
+          "replace": "    0u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "single_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_double_word": {
+      "defect": "Discards double-precision payload bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    u64::from_le_bytes(bytes)",
+          "replace": "    0u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "double_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_raised_word": {
+      "defect": "Encodes a raised fence as sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    value\n}",
+          "replace": "    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "raised_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_append_entry": {
+      "defect": "Skips the first element.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    entries.push(entry);",
+          "replace": "    if !entries.is_empty() { entries.push(entry); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "append_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c08_leaf_append_field": {
+      "defect": "Omits the first field pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "find": "    append_entry(fields, (name, value));",
+          "replace": "    if !fields.is_empty() { append_entry(fields, (name, value)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/leaf_step.rs",
+          "function": "append_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

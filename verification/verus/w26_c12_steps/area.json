@@ -1,0 +1,966 @@
+{
+  "summary": "Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges.",
+  "caller_sources": [
+    "rust/crates/value/src/order/number.rs",
+    "rust/crates/domain/src/admission.rs",
+    "rust/crates/geometry/src/exact.rs",
+    "rust/crates/lineage/src/lineage/split_history.rs",
+    "rust/crates/tx/src/text_room.rs",
+    "rust/crates/typed/src/read/answer_charge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::number_step::negative": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::uses_five": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::twos": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::fives": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::power": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::product": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::decimal_scale": "rust/crates/value/src/order/number_step.rs",
+    "proof::number_step::decided": "rust/crates/value/src/order/number_step.rs",
+    "proof::admission_step::epoch": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::version": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::same_clock": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::same_source": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::same_incarnation": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::same_stream": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::same_position": "rust/crates/domain/src/admission_step.rs",
+    "proof::admission_step::clock": "rust/crates/domain/src/admission_step.rs",
+    "proof::exact_step::combined_bits": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::precision": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::octets": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::retained": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::words": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::square": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::work_units": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::scratch": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::mantissa": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::shift": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::numerator_bits": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::denominator_bits": "rust/crates/geometry/src/exact_step.rs",
+    "proof::split_history_step::high_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::low_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::key_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::database_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::segment_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::log_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::position_matches": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::split_history_step::identifies": "rust/crates/lineage/src/lineage/split_history_step.rs",
+    "proof::text_room_step::representable": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::quantity": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::part": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::combined": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::index_bytes": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::available": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::outgrown": "rust/crates/tx/src/text_room_step.rs",
+    "proof::text_room_step::largest": "rust/crates/tx/src/text_room_step.rs",
+    "proof::answer_charge_step::section_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::field_total": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::held_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::measure_heap": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::measure_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::sum_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::count_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::refused": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::laws::subnormal_scale_agrees": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::normal_boundary_preserves_shift": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::another_epoch_cannot_reuse_a_position": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::incident_suffix_is_unique": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::a_matching_position_cannot_cross_logs": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::largest_reports_either_excess": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::refused_charge_fills_record": "verification/verus/w26_c12_steps/laws.rs",
+    "proof::laws::section_cost_is_exact": "verification/verus/w26_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c12_number_negative": {
+      "defect": "Reverses the sign of a written double.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    bits >= 0x8000_0000_0000_0000\n",
+          "replace": "    bits < 0x8000_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_uses_five": {
+      "defect": "Chooses five at the integral boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    place < 1_074\n",
+          "replace": "    place <= 1_074\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "uses_five",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_twos": {
+      "defect": "Leaves the binary bias in a whole exponent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    place - 1_074\n",
+          "replace": "    place\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "twos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_fives": {
+      "defect": "Ignores the binary place in a fraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    1_074 - place\n",
+          "replace": "    1_074\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "fives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_power": {
+      "defect": "Writes an integral power in the wrong radix.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "        (false, twos(place))\n",
+          "replace": "        (true, twos(place))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "power",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_product": {
+      "defect": "Drops the sign when selecting the multiplier.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    (negative(bits), of_five, times)\n",
+          "replace": "    (false, of_five, times)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_decimal_scale": {
+      "defect": "Drops the stored decimal scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    places as i64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_number_decided": {
+      "defect": "Requests digits precisely for comparisons already settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "find": "    order.is_some()\n",
+          "replace": "    order.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/number_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_epoch": {
+      "defect": "Reads the version as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    clock.0\n",
+          "replace": "    clock.1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_version": {
+      "defect": "Reads the epoch as the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    clock.1\n",
+          "replace": "    clock.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_same_clock": {
+      "defect": "Equates different versions within one epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    epoch(a) == epoch(b) && version(a) == version(b)\n",
+          "replace": "    epoch(a) == epoch(b)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "same_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_same_source": {
+      "defect": "Reverses the source comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    source_matches\n",
+          "replace": "    !source_matches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "same_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_same_incarnation": {
+      "defect": "Reverses the incarnation comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    incarnation_matches\n",
+          "replace": "    !incarnation_matches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "same_incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_same_stream": {
+      "defect": "Accepts an old incarnation of the same stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    source && incarnation\n",
+          "replace": "    source || incarnation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "same_stream",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_same_position": {
+      "defect": "Accepts a clock from another stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    stream && same_clock(a, b)\n",
+          "replace": "    same_clock(a, b)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "same_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_admission_clock": {
+      "defect": "Transposes the clock coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "find": "    (epoch, version)\n",
+          "replace": "    (version, epoch)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/admission_step.rs",
+          "function": "clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_combined_bits": {
+      "defect": "Wraps an oversized precision to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if numerator > u64::MAX - denominator { u64::MAX } else { numerator + denominator }\n",
+          "replace": "    if numerator > u64::MAX - denominator { 0 } else { numerator + denominator }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "combined_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_precision": {
+      "defect": "Reserves for the smaller operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if numerator > denominator { numerator } else { denominator }\n",
+          "replace": "    if numerator < denominator { numerator } else { denominator }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_octets": {
+      "defect": "Allocates an extra byte for no bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if bits == 0 { 0 } else { 1 + (bits - 1) / 8 }\n",
+          "replace": "    if bits == 0 { 1 } else { 1 + (bits - 1) / 8 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "octets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_retained": {
+      "defect": "Omits the rational header.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if bytes > (usize::MAX - 128) / 4 { usize::MAX } else { 128 + bytes * 4 }\n",
+          "replace": "    if bytes > (usize::MAX - 128) / 4 { usize::MAX } else { bytes * 4 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_words": {
+      "defect": "Allows zero work for an empty operand list.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if bits == 0 { 1 } else { 1 + (bits - 1) / 64 }\n",
+          "replace": "    if bits == 0 { 0 } else { 1 + (bits - 1) / 64 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_square": {
+      "defect": "Makes multiplication work linear.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "        Some(area) => area,\n",
+          "replace": "        Some(area) => words,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "square",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_work_units": {
+      "defect": "Halves the work charged per word pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if area > usize::MAX / 32 { usize::MAX } else { area * 32 }\n",
+          "replace": "    if area > usize::MAX / 32 { usize::MAX } else { area * 16 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "work_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_scratch": {
+      "defect": "Drops fixed scratch space.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if words > (usize::MAX - 1024) / 2048 { usize::MAX } else { words * 2048 + 1024 }\n",
+          "replace": "    if words > (usize::MAX - 1024) / 2048 { usize::MAX } else { words * 2048 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_mantissa": {
+      "defect": "Loses the fraction of subnormals.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if field == 0 { fraction } else { fraction + (1u64 << 52) }\n",
+          "replace": "    if field == 0 { 0 } else { fraction + (1u64 << 52) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "mantissa",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_shift": {
+      "defect": "Applies the normal bias to a subnormal.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    let bias = if field == 0 { -1074 } else { field as i32 - 1075 };\n",
+          "replace": "    let bias = if field == 0 { -1075 } else { field as i32 - 1075 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "shift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_numerator_bits": {
+      "defect": "Retains factors of two already cancelled.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    width as i32 - trailing as i32 + if shift > 0 { shift } else { 0 }\n",
+          "replace": "    width as i32 + if shift > 0 { shift } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "numerator_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_exact_denominator_bits": {
+      "defect": "Omits the leading bit of the denominator.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "    if shift < 0 { 1 - shift } else { 1 }\n",
+          "replace": "    if shift < 0 { 0 - shift } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "denominator_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_high_digits": {
+      "defect": "Drops the high ten digits of the incident position.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    position / 10_000_000_000\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "high_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_low_digits": {
+      "defect": "Discards the tenth digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    position % 10_000_000_000\n",
+          "replace": "    position % 1_000_000_000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "low_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_key_digits": {
+      "defect": "Reverses the two fixed-width fields of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    (high_digits(position), low_digits(position))\n",
+          "replace": "    (low_digits(position), high_digits(position))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "key_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_database_matches": {
+      "defect": "Refuses the requested database.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    database == requested\n",
+          "replace": "    database != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "database_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_segment_matches": {
+      "defect": "Accepts a foreign segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    segment == requested\n",
+          "replace": "    segment != requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "segment_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_log_matches": {
+      "defect": "Accepts a segment from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    database_matches(found.0, requested.0) && segment_matches(found.1, requested.1)\n",
+          "replace": "    database_matches(found.0, requested.0) || segment_matches(found.1, requested.1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "log_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_position_matches": {
+      "defect": "Allows evidence from a later position.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "    position == requested\n",
+          "replace": "    position >= requested\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "position_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_split_history_identifies": {
+      "defect": "Accepts a different position in the same log.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "find": "        && position_matches(found.2, requested.2)\n",
+          "replace": "        || position_matches(found.2, requested.2)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/split_history_step.rs",
+          "function": "identifies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_representable": {
+      "defect": "Treats zero counts as invalid.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    count >= 0 && count <= usize::MAX as i128\n",
+          "replace": "    count > 0 && count <= usize::MAX as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "representable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_quantity": {
+      "defect": "Ignores an unrepresentable count.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    if representable(count) { count as usize } else { usize::MAX }\n",
+          "replace": "    if representable(count) { count as usize } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "quantity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_part": {
+      "defect": "Wraps a large row or term part to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_combined": {
+      "defect": "Discards an overflowing contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    if more > usize::MAX - total { usize::MAX } else { total + more }\n",
+          "replace": "    if more > usize::MAX - total { total } else { total + more }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "combined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_index_bytes": {
+      "defect": "Charges terms at the row rate.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    combined(part(rows, row), part(terms, term))\n",
+          "replace": "    combined(part(rows, row), part(terms, row))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "index_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_available": {
+      "defect": "Gives counts the bytes reserved for the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    if reserved <= stored { stored - reserved } else { 0 }\n",
+          "replace": "    if reserved <= stored { stored } else { 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_outgrown": {
+      "defect": "Reports an exact fit as outgrown.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    size > room\n",
+          "replace": "    size >= room\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "outgrown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_text_room_largest": {
+      "defect": "Keeps the smallest offending place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "find": "    if held > size { held } else { size }\n",
+          "replace": "    if held < size { held } else { size }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/text_room_step.rs",
+          "function": "largest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_section_bytes": {
+      "defect": "Makes a section continuation free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    if resume { Some(256) } else { None }\n",
+          "replace": "    if resume { Some(0) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "section_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_field_total": {
+      "defect": "Wraps an oversized row back to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    if fields > usize::MAX - next { usize::MAX } else { fields + next }\n",
+          "replace": "    if fields > usize::MAX - next { 0 } else { fields + next }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "field_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_held_bytes": {
+      "defect": "Rejects a representable retained size.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    Some(bytes as u64)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "held_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_measure_heap": {
+      "defect": "Does not charge heap-backed values.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "        Some(heap) => heap,\n",
+          "replace": "        Some(heap) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "measure_heap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_measure_bytes": {
+      "defect": "Accepts an overflowing measure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    if inline > usize::MAX - heap { None } else { held_bytes(inline + heap) }\n",
+          "replace": "    if inline > usize::MAX - heap { Some(0) } else { held_bytes(inline + heap) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "measure_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_sum_bytes": {
+      "defect": "Charges only half of each i128 sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    if count > usize::MAX / 16 { None } else { held_bytes(count * 16) }\n",
+          "replace": "    if count > usize::MAX / 16 { None } else { held_bytes(count * 8) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "sum_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_count_bytes": {
+      "defect": "Makes an inline u64 count free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    Some(8)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "count_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c12_answer_charge_refused": {
+      "defect": "Refuses precisely the answers within their bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "find": "    if fits { None } else { Some(limit) }\n",
+          "replace": "    if !fits { None } else { Some(limit) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,9 @@
 //! Value binding for the shared kernel. Frontends marshal values; all admission
 //! and codec decisions remain here, including valid empty values.
+#[path = "binding_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binding_step;
+
 use serde::{
     Deserialize,
     Serialize,
@@ -203,218 +207,196 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
         | GeometryRequest::SimplifyTrajectory { limits, .. } => *limits,
     };
     let mut work = GeometryLimits::start(limits);
-    fn admit(
-        value: &Value,
-        declaration: &GeometryDeclaration,
-        work: &mut GeometryWork,
-    ) -> Result<crate::Geometry, GeometryRefusal> {
-        GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
-            .map_err(crate::unsupported_space)?;
-        crate::admit_value_with_work(&Gv::from(value), declaration, work)
-    }
-    let value = (|| -> Result<Value, GeometryRefusal> {
-        Ok(match request {
-            GeometryRequest::Supports {
-                operator, space, ..
-            } => {
-                operator
-                    .output_space(&space)
-                    .map_err(crate::unsupported_space)?;
-                serde_json::json!(operator.supports_pure_kernel(&space))
-            },
-            GeometryRequest::Evaluate {
-                operator,
-                value,
-                declaration,
-                ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                match operator.evaluate_pure(geometry, &mut work)? {
-                    crate::operations::KernelResult::Geometry(value) => {
-                        serde_json::from_str(&value.js_json()).map_err(crate::invalid)?
-                    },
-                    crate::operations::KernelResult::Number(value) => serde_json::json!(value),
-                }
-            },
-            GeometryRequest::Measure {
-                measurement,
-                value,
-                declaration,
-                ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                serde_json::json!(crate::measure::measure(&geometry, measurement, &mut work)?)
-            },
-            GeometryRequest::SegmentDistance {
-                space, left, right, ..
-            } => match left {
-                SegmentDistanceOperand::Segment(left) => {
-                    serde_json::json!(crate::predicates::segments_distance(
-                        &space, left, right, &mut work
-                    )?)
-                },
-                SegmentDistanceOperand::PointBounds { points } => {
-                    serde_json::json!(crate::predicates::point_arc_distance_bounds(
-                        &space, &points, right, &mut work
-                    )?)
-                },
-            },
-            GeometryRequest::GeodesicPosition {
-                start,
-                end,
-                fraction,
-                ..
-            } => {
-                work.charge(3)?;
-                crate::trajectory::validate_position(start)?;
-                crate::trajectory::validate_position(end)?;
-                serde_json::json!(crate::predicates::segment_distance::geodesic_position(
-                    start, end, fraction
-                )?)
-            },
-            GeometryRequest::Bearing { from, to, .. } => {
-                work.charge(1)?;
-                crate::trajectory::validate_position(from)?;
-                crate::trajectory::validate_position(to)?;
-                serde_json::json!(crate::construction::initial_bearing(from, to))
-            },
-            GeometryRequest::BoundingCap {
-                value, declaration, ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                serde_json::to_value(crate::construction::bounding_cap(&geometry, &mut work)?).map_err(crate::invalid)?
-            },
-            GeometryRequest::Bounds {
-                values,
-                declaration,
-                ..
-            } => {
-                GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
-                    .map_err(crate::unsupported_space)?;
-                work.allocate(
-                    values
-                        .len()
-                        .saturating_mul(std::mem::size_of::<crate::Geometry>()),
-                )?;
-                let geometries = values
-                    .iter()
-                    .map(|value| admit(value, &declaration, &mut work))
-                    .collect::<Result<Vec<_>, _>>()?;
-                serde_json::json!(crate::arcs::geometries_bounds(&geometries, &mut work)?)
-            },
-            GeometryRequest::LocalFrame {
-                space,
-                centre,
-                positions,
-                ..
-            } => serde_json::json!(crate::construction::local_frame(
-                &space, centre, &positions, &mut work
-            )?),
-            GeometryRequest::SimplifyTrajectory {
-                runs,
-                tolerance_m,
-                max_points,
-                ..
-            } => serde_json::to_value(crate::trajectory::simplify(
-                &runs,
-                tolerance_m,
-                max_points as usize,
-                &mut work,
-            )?).map_err(crate::invalid)?,
-            GeometryRequest::Union {
-                values,
-                declaration,
-                ..
-            } => {
-                let members = values
-                    .iter()
-                    .map(|value| admit(value, &declaration, &mut work))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let geometry = crate::union::reduce(members, &declaration.space, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
-            },
-            GeometryRequest::FromPlanar {
-                value,
-                declaration,
-                tolerance_m,
-                ..
-            } => {
-                GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
-                    .map_err(crate::unsupported_space)?;
-                let geometry =
-                    crate::planar::from_planar(&Gv::from(&value), &declaration, tolerance_m, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
-            },
-            GeometryRequest::ToPlanar {
-                value,
-                declaration,
-                tolerance_m,
-                ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                let planar = crate::planar::to_planar(&geometry, tolerance_m, &mut work)?;
-                let mut text = String::new();
-                crate::js_json(&planar, &mut text)?;
-                serde_json::from_str(&text).map_err(crate::invalid)?
-            },
-            GeometryRequest::Admit {
-                value, declaration, ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
-            },
-            GeometryRequest::AdmitPosition {
-                value, declaration, ..
-            } => {
-                GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
-                    .map_err(crate::unsupported_space)?;
-                let position =
-                    crate::admit_position_with_work(&Gv::from(&value), &declaration, &mut work)?;
-                let point = crate::Geometry::new(
-                    crate::Kind::Point,
-                    crate::Coords::Point(position.point),
-                    declaration.space,
-                );
-                let point: Value =
-                    serde_json::from_str(&point.js_json()).map_err(crate::invalid)?;
-                serde_json::json!({"point": point, "accuracy_m": position.accuracy_m.map(|value| if value == 0.0 { 0.0 } else { value })})
-            },
-            GeometryRequest::GroundProjection {
-                value, declaration, ..
-            } => {
-                let geometry =
-                    admit(&value, &declaration, &mut work)?.ground_projection(&mut work)?;
-                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
-            },
-            GeometryRequest::Encode {
-                value, declaration, ..
-            } => {
-                let geometry = admit(&value, &declaration, &mut work)?;
-                let bytes = geometry.wkb_len();
-                work.allocate(
-                    bytes
-                        .saturating_mul(1 + std::mem::size_of::<Value>())
-                        .saturating_add(256),
-                )?;
-                work.charge(bytes.saturating_add(geometry.component_count()))?;
-                serde_json::json!(geometry.wkb())
-            },
-            GeometryRequest::Decode {
-                bytes, declaration, ..
-            } => {
-                GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
-                    .map_err(crate::unsupported_space)?;
-                let geometry = crate::wkb::decode_with_work(
-                    &bytes,
-                    &declaration.space,
-                    &declaration.limits(),
-                    &mut work,
-                )?;
-                serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
-            },
-        })
-    })();
+    let value = dispatch(request, &mut work);
     Ok(reply(value, work.usage()))
+}
+
+fn admit(
+    value: &Value,
+    declaration: &GeometryDeclaration,
+    work: &mut GeometryWork,
+) -> Result<crate::Geometry, GeometryRefusal> {
+    GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
+        .map_err(crate::unsupported_space)?;
+    crate::admit_value_with_work(&Gv::from(value), declaration, work)
+}
+
+fn dispatch(request: GeometryRequest, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    Ok(match request {
+        GeometryRequest::Supports { operator, space, .. } => {
+            operator
+                .output_space(&space)
+                .map_err(crate::unsupported_space)?;
+            serde_json::json!(operator.supports_pure_kernel(&space))
+        },
+        GeometryRequest::Evaluate { operator, value, declaration, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            match operator.evaluate_pure(geometry, work)? {
+                crate::operations::KernelResult::Geometry(value) => {
+                    serde_json::from_str(&value.js_json()).map_err(crate::invalid)?
+                },
+                crate::operations::KernelResult::Number(value) => serde_json::json!(value),
+            }
+        },
+        GeometryRequest::Measure { measurement, value, declaration, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            serde_json::json!(crate::measure::measure(&geometry, measurement, work)?)
+        },
+        GeometryRequest::BoundingCap { value, declaration, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            serde_json::to_value(crate::construction::bounding_cap(&geometry, work)?).map_err(crate::invalid)?
+        },
+        other => return coordinates(other, work),
+    })
+}
+
+fn coordinates(request: GeometryRequest, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    Ok(match request {
+        GeometryRequest::SegmentDistance { space, left, right, .. } => segment_distance(space, left, right, work)?,
+        GeometryRequest::GeodesicPosition { start, end, fraction, .. } => {
+            work.charge(binding_step::geodesic_steps(true))?;
+            crate::trajectory::validate_position(start)?;
+            crate::trajectory::validate_position(end)?;
+            serde_json::json!(crate::predicates::segment_distance::geodesic_position(
+                start, end, fraction
+            )?)
+        },
+        GeometryRequest::Bearing { from, to, .. } => {
+            work.charge(binding_step::geodesic_steps(false))?;
+            crate::trajectory::validate_position(from)?;
+            crate::trajectory::validate_position(to)?;
+            serde_json::json!(crate::construction::initial_bearing(from, to))
+        },
+        GeometryRequest::LocalFrame { space, centre, positions, .. } => serde_json::json!(crate::construction::local_frame(
+            &space, centre, &positions, work
+        )?),
+        GeometryRequest::SimplifyTrajectory { runs, tolerance_m, max_points, .. } => serde_json::to_value(crate::trajectory::simplify(
+            &runs,
+            tolerance_m,
+            binding_step::point_limit(max_points),
+            work,
+        )?).map_err(crate::invalid)?,
+        other => return collection_or_planar(other, work),
+    })
+}
+
+fn collection_or_planar(request: GeometryRequest, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    Ok(match request {
+        GeometryRequest::Bounds { values, declaration, .. } => {
+            GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
+                .map_err(crate::unsupported_space)?;
+            work.allocate(binding_step::storage(values.len(), std::mem::size_of::<crate::Geometry>()))?;
+            let geometries = values
+                .iter()
+                .map(|value| admit(value, &declaration, work))
+                .collect::<Result<Vec<_>, _>>()?;
+            serde_json::json!(crate::arcs::geometries_bounds(&geometries, work)?)
+        },
+        GeometryRequest::Union { values, declaration, .. } => {
+            let members = values
+                .iter()
+                .map(|value| admit(value, &declaration, work))
+                .collect::<Result<Vec<_>, _>>()?;
+            let geometry = crate::union::reduce(members, &declaration.space, work)?;
+            serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
+        },
+        GeometryRequest::FromPlanar { value, declaration, tolerance_m, .. } => {
+            GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
+                .map_err(crate::unsupported_space)?;
+            let geometry =
+                crate::planar::from_planar(&Gv::from(&value), &declaration, tolerance_m, work)?;
+            serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
+        },
+        GeometryRequest::ToPlanar { value, declaration, tolerance_m, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            let planar = crate::planar::to_planar(&geometry, tolerance_m, work)?;
+            let mut text = String::new();
+            crate::js_json(&planar, &mut text)?;
+            serde_json::from_str(&text).map_err(crate::invalid)?
+        },
+        other => return codec(other, work),
+    })
+}
+
+fn codec(request: GeometryRequest, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    Ok(match request {
+        GeometryRequest::Admit { value, declaration, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
+        },
+        GeometryRequest::AdmitPosition { value, declaration, .. } => admit_position(value, declaration, work)?,
+        GeometryRequest::GroundProjection { value, declaration, .. } => {
+            let geometry =
+                admit(&value, &declaration, work)?.ground_projection(work)?;
+            serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)?
+        },
+        GeometryRequest::Encode { value, declaration, .. } => {
+            let geometry = admit(&value, &declaration, work)?;
+            let bytes = geometry.wkb_len();
+            work.allocate(binding_step::encoding_room(bytes, std::mem::size_of::<Value>()))?;
+            work.charge(binding_step::encoding_steps(bytes, geometry.component_count()))?;
+            serde_json::json!(geometry.wkb())
+        },
+        GeometryRequest::Decode { bytes, declaration, .. } => decode(bytes, declaration, work)?,
+        GeometryRequest::Supports { .. }
+        | GeometryRequest::Evaluate { .. }
+        | GeometryRequest::Measure { .. }
+        | GeometryRequest::SegmentDistance { .. }
+        | GeometryRequest::GeodesicPosition { .. }
+        | GeometryRequest::Bearing { .. }
+        | GeometryRequest::BoundingCap { .. }
+        | GeometryRequest::Bounds { .. }
+        | GeometryRequest::LocalFrame { .. }
+        | GeometryRequest::SimplifyTrajectory { .. }
+        | GeometryRequest::Union { .. }
+        | GeometryRequest::FromPlanar { .. }
+        | GeometryRequest::ToPlanar { .. } => unreachable!("handled before codec dispatch"),
+    })
+}
+
+fn segment_distance(
+    space: crate::GeometrySpace, left: SegmentDistanceOperand, right: [crate::Pos; 2], work: &mut GeometryWork,
+) -> Result<Value, GeometryRefusal> {
+    Ok(match left {
+        SegmentDistanceOperand::Segment(left) => {
+            serde_json::json!(crate::predicates::segments_distance(
+                &space, left, right, work
+            )?)
+        },
+        SegmentDistanceOperand::PointBounds { points } => {
+            serde_json::json!(crate::predicates::point_arc_distance_bounds(
+                &space, &points, right, work
+            )?)
+        },
+    })
+}
+
+fn admit_position(value: Value, declaration: GeometryDeclaration, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
+        .map_err(crate::unsupported_space)?;
+    let position =
+        crate::admit_position_with_work(&Gv::from(&value), &declaration, work)?;
+    let point = crate::Geometry::new(
+        crate::Kind::Point,
+        crate::Coords::Point(position.point),
+        declaration.space,
+    );
+    let point: Value =
+        serde_json::from_str(&point.js_json()).map_err(crate::invalid)?;
+    let accuracy = position.accuracy_m.map(|value| f64::from_bits(binding_step::accuracy_bits(value.to_bits())));
+    Ok(serde_json::json!({"point": point, "accuracy_m": accuracy}))
+}
+
+fn decode(bytes: Vec<u8>, declaration: GeometryDeclaration, work: &mut GeometryWork) -> Result<Value, GeometryRefusal> {
+    GeometryDeclaration::parse(declaration.space.clone(), declaration.size.name())
+        .map_err(crate::unsupported_space)?;
+    let geometry = crate::wkb::decode_with_work(
+        &bytes,
+        &declaration.space,
+        &declaration.limits(),
+        work,
+    )?;
+    serde_json::from_str(&geometry.js_json()).map_err(crate::invalid)
 }
 
 pub fn invoke(input: Value) -> Value {
@@ -424,5 +406,18 @@ pub fn invoke(input: Value) -> Value {
     match result {
         Ok(value) => value,
         Err(refusal) => reply(Err(refusal), GeometryWork::with_limits(0, 0).usage()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::binding_step;
+
+    #[test]
+    fn encoding_charges_cap_without_wrapping() {
+        assert_eq!(binding_step::encoding_room(3, 8), 283);
+        assert_eq!(binding_step::encoding_room(usize::MAX, 8), usize::MAX);
+        assert_eq!(binding_step::encoding_steps(usize::MAX, 1), usize::MAX);
+        assert_eq!(binding_step::accuracy_bits((-0.0_f64).to_bits()), 0);
     }
 }

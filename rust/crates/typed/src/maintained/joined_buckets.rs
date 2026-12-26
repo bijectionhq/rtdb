@@ -5,6 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "joined_buckets_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod joined_buckets_step;
+
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
 use vstd::{
@@ -153,10 +157,10 @@ fn has_partner<K: Ord, V>(bucket: Option<&BTreeMap<K, V>>) -> bool {
     match bucket {
         None => false,
         Some(bucket) => {
-            let mut values = bucket.values();
+            let _values = bucket.values();
             #[cfg(verus_keep_ghost)]
-            proof! { a_walk_gives_the_partners(bucket, IteratorSpec::remaining(&values)); }
-            values.next().is_some()
+            proof! { a_walk_gives_the_partners(bucket, IteratorSpec::remaining(&_values)); }
+            joined_buckets_step::has_partner_count(bucket.len())
         }
     }
 }
@@ -170,7 +174,8 @@ fn first_partners<'a, K: Ord, R>(
     bucket: Option<&'a BTreeMap<K, PartnerStored<R>>>, most: usize,
 ) -> (Vec<&'a PartnerStored<R>>, bool) {
     let mut found: Vec<&'a PartnerStored<R>> = Vec::new();
-    let Some(bucket) = bucket else { return (found, false) };
+    let Some(bucket) = bucket else { return joined_buckets_step::exhausted(found) };
+    let limit = joined_buckets_step::prefix_length(bucket.len(), most);
     let mut values = bucket.values();
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all = IteratorSpec::remaining(&values); }
@@ -181,18 +186,18 @@ fn first_partners<'a, K: Ord, R>(
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            found@.len() <= most, found@.len() <= all.len(),
+            found@.len() <= limit, limit == joined_buckets_step::take_count(bucket.len(), most),
             forall|i: int| 0 <= i < found@.len() ==> #[trigger] found@[i] == all[i],
             IteratorSpec::remaining(&values) == all.skip(found@.len() as int),
             all.len() == bucket.len(), all.len() == partners_of(Some(bucket)).len(),
             forall|i: int| 0 <= i < all.len() ==> *#[trigger] all[i] == partners_of(Some(bucket))[i],
-        decreases most - found@.len(),
+        decreases limit - found@.len(),
     ))]
-    while found.len() < most {
-        let Some(partner) = values.next() else { return (found, false) };
+    while joined_buckets_step::needs_partner(found.len(), limit) {
+        let Some(partner) = values.next() else { return joined_buckets_step::exhausted(found) };
         #[cfg(verus_keep_ghost)]
         proof! { assert(all.skip(found@.len() as int).drop_first() =~= all.skip(found@.len() + 1)); }
-        found.push(partner);
+        found = joined_buckets_step::append(found, partner);
     }
     (found, bucket.len() > most)
 }
@@ -216,19 +221,22 @@ fn first_partners<'a, K: Ord, R>(
 pub(super) fn bucket_page<'a, K: Ord, R>(
     mode: Mode, limit: usize, lefts: &[Option<&'a BTreeMap<K, PartnerStored<R>>>],
 ) -> Option<JoinedPage<'a, R>> {
+    if !joined_buckets_step::can_page(limit) { return None; }
     let any = {
         #[cfg_attr(verus_keep_ghost, verus_spec(matched =>
             requires left < lefts@.len(), kept(lefts@[left as int]),
             ensures matched == (partners_of(lefts@[left as int]).len() > 0),
         ))]
-        |left: usize| -> bool { has_partner(lefts[left]) }
+        |left: usize| -> bool { has_partner(joined_buckets_step::bucket_at(lefts, left)) }
     };
     let first = {
         #[cfg_attr(verus_keep_ghost, verus_spec(found =>
             requires left < lefts@.len(), kept(lefts@[left as int]),
             ensures starts(partners_of(lefts@[left as int]), most as nat, found),
         ))]
-        |left: usize, most: usize| -> (Vec<&'a PartnerStored<R>>, bool) { first_partners(lefts[left], most) }
+        |left: usize, most: usize| -> (Vec<&'a PartnerStored<R>>, bool) {
+            first_partners(joined_buckets_step::bucket_at(lefts, left), most)
+        }
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(all_partners(lefts@)) }

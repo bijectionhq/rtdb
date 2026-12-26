@@ -1,6 +1,10 @@
 //! A receipt lookup that found nothing, as a value. A decision that appends takes one, so no decision can append for a
 //! key it did not look up (`RTDB.System.CommitStep.Judges`).
 
+#[path = "vacant_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vacant_step;
+
 use std::marker::PhantomData;
 
 use super::super::state::View;
@@ -18,10 +22,7 @@ pub(crate) struct Vacant<'v> {
 }
 
 /// What a view holds in the slot of one key: its receipt, a redacted one included, or nothing.
-pub(crate) enum Slot<'v, R = Retained<StoredReceipt>> {
-    Taken(R),
-    Vacant(Vacant<'v>),
-}
+pub(crate) type Slot<'v, R = Retained<StoredReceipt>> = vacant_step::Lookup<R, Vacant<'v>>;
 
 impl<'v> Slot<'v> {
     /// A lookup that missed a read is an error here, never a vacant slot.
@@ -42,10 +43,7 @@ pub(crate) struct LookedUp(());
 
 impl<R> Slot<'_, R> {
     pub(in crate::transact) fn taken(self) -> Option<R> {
-        match self {
-            Self::Taken(stored) => Some(stored),
-            Self::Vacant(_) => None,
-        }
+        vacant_step::taken_receipt(self)
     }
 }
 

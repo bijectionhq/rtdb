@@ -1,0 +1,350 @@
+{
+  "summary": "Writer turns, keeper scope, spatial reservations, revision display, expiry addresses and staged overlays.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
+    "rust/crates/deploy/src/providers/keepers.rs",
+    "rust/crates/geometry/src/spatial_index.rs",
+    "rust/crates/lang/src/env/version.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
+    "rust/crates/typed/src/query/staged.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::on_writer_step::needs_hygiene": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::unseated": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::seat_after_hygiene": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::wake_result": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::reason": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::release_after_park": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::park_result": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::on_writer_step::finish": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
+    "proof::keepers_step::same_length": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::equal_names": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::domain_matches": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::scope_matches": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::required": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::transport_plan": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::renewable": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::tier_failure": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::spatial_index_step::point_class": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::shape_key_bytes": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::shape_charge": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::has_cover": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::range_lanes": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::range_capacity": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::range_bytes": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::spatial_index_step::needs_wider_cover": "rust/crates/geometry/src/spatial_index_step.rs",
+    "proof::version_step::marker_length": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::marker_bytes": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::is_marker": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::show_revision": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::character_limit": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::revision_limit": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::prefix_bytes": "rust/crates/lang/src/env/version_step.rs",
+    "proof::version_step::version_number": "rust/crates/lang/src/env/version_step.rs",
+    "proof::expiry_step::scan_bounds": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::decoded": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::selected_place": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::place_fits": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::has_id": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::valid_address": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::entry_plan": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::expiry_step::take_address": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+    "proof::staged_step::charge": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::retraction_bytes": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::series_bytes": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::sample_bytes": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::within_budget": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::series_selected": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::address_selected": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::same_key": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::staged_step::valid_replacement": "rust/crates/typed/src/query/staged_step.rs",
+    "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::one_certificate_cannot_name_two_homes": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::a_displayed_revision_has_a_nonempty_bounded_prefix": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::only_a_selected_invalid_address_refuses": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::charging_the_parts_preserves_the_budget": "verification/verus/w26_c13_steps/laws.rs",
+    "proof::laws::spatial_and_staged_reservations_saturate_at_the_same_limit": "verification/verus/w26_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w26_c13_deploy_same_length": {
+      "defect": "Accepts a certificate domain of a different length.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    cert == home\n",
+          "replace": "    cert != home\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "same_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_equal_names": {
+      "defect": "Treats the first different domain byte as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "if cert[i] != home[i] { return false; }",
+          "replace": "if cert[i] != home[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "equal_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_domain_matches": {
+      "defect": "Accepts a longer key home.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "if !same_length(cert.len(), home.len()) { return false; }",
+          "replace": "if !same_length(cert.len(), home.len()) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "domain_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_scope_matches": {
+      "defect": "Accepts a missing certificate domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "scope_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_required": {
+      "defect": "Misreports an unavailable clock or zone list as an invalid cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "None => Err(missing)",
+          "replace": "None => Err(Missing::Cell)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_transport_plan": {
+      "defect": "Routes standard replication to the local keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    if standard { Plan::Connect(identity) } else { Plan::Local(identity) }\n",
+          "replace": "    if !standard { Plan::Connect(identity) } else { Plan::Local(identity) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "transport_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_renewable": {
+      "defect": "Loses the handle for renewing the standard transport.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    (boundary, Some(transport))\n",
+          "replace": "    (boundary, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "renewable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_deploy_tier_failure": {
+      "defect": "Classifies a transport failure as invalid input.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "if invalid_input { Tier::Invalid }",
+          "replace": "if !invalid_input { Tier::Invalid }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "tier_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_scan_bounds": {
+      "defect": "Drops the lower seek bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "Some((from, to)) => Some((Some(from), to))",
+          "replace": "Some((from, to)) => Some((None, to))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "scan_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_decoded": {
+      "defect": "Rejects a well-formed expiry index entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "Some(v) => Ok(v), None => Err(())",
+          "replace": "Some(_) => Err(()), None => Err(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "decoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_selected_place": {
+      "defect": "Admits an expiry outside the time window.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "Some(admits) => admits, None => false",
+          "replace": "Some(admits) => admits, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "selected_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_place_fits": {
+      "defect": "Rejects the largest encodable place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "    bytes <= u16::MAX as usize",
+          "replace": "    bytes < u16::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "place_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_has_id": {
+      "defect": "Rejects single-byte identifiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "    bytes != 0",
+          "replace": "    bytes > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "has_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_valid_address": {
+      "defect": "Accepts a missing id at an encodable place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "place_fits(place) && has_id(id)",
+          "replace": "place_fits(place) || has_id(id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "valid_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_entry_plan": {
+      "defect": "Refuses an address that should have been skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "{ return Entry::Skip; }",
+          "replace": "{ return Entry::Malformed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "entry_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_tx_take_address": {
+      "defect": "Silently drops a malformed selected address.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "find": "Entry::Malformed => Err(())",
+          "replace": "Entry::Malformed => Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
+          "function": "take_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

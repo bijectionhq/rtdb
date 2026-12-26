@@ -1,0 +1,59 @@
+//! Composition laws for the steps used at the six call sites.
+
+use crate::end_step::After;
+use vstd::prelude::*;
+
+verus! {
+
+proof fn removing_a_row_or_its_table_stops_every_later_lookup(table: bool, row: bool, drop_table: bool)
+    ensures !removals_step::visible(table || drop_table, row || !drop_table),
+{
+}
+
+proof fn a_due_entry_stays_due(deadline: i64, commit: i64, later: i64)
+    requires removals_step::due_at(deadline, commit), commit <= later,
+    ensures removals_step::due_at(deadline, later),
+{
+}
+
+proof fn swapping_the_first_different_bytes_reverses_their_order(a: u8, b: u8)
+    ensures rendezvous_step::reversed(rendezvous_step::order(a as int, b as int))
+        == rendezvous_step::order(b as int, a as int),
+{
+}
+
+proof fn equal_identifiers_tie_at_the_end(id: Seq<u8>)
+    ensures rendezvous_step::lexical(id, id, rendezvous_step::Relation::Equal),
+{
+    assert(rendezvous_step::boundary(id, id, id.len() as int));
+}
+
+proof fn encoding_reserves_the_fixed_room_even_for_no_bytes(value: usize)
+    ensures binding_step::output_room(0, value) == 256,
+{
+}
+
+proof fn a_full_buffer_cannot_lose_its_charge_to_overhead(bytes: usize, value: usize)
+    requires bytes * binding_step::capped(1 + value) >= usize::MAX,
+    ensures binding_step::output_room(bytes, value) == usize::MAX,
+{
+}
+
+
+
+proof fn replaying_to_an_earlier_cut_never_advances_the_start(floor: u64, early: u64, late: u64)
+    requires early <= late,
+    ensures compared_step::floor_at(compared_step::floor_at(floor, late), early)
+        == compared_step::floor_at(floor, early),
+{
+}
+
+proof fn an_erase_conflict_is_independent_of_comparison_order(
+    own: Option<compared_step::Notice>, replay: Option<compared_step::Notice>,
+)
+    ensures compared_step::disagrees(own, replay) == compared_step::disagrees(replay, own),
+{
+}
+
+
+}

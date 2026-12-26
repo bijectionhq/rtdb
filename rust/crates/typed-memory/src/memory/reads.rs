@@ -1,5 +1,10 @@
 //! Captures typed reads and issues observations at the admitted memory cut.
 
+#[path = "reads_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_step;
+use reads_step as step;
+
 use super::*;
 use super::memory_step::{PublicationCheck, SubjectAccess};
 use std::num::NonZeroU32;
@@ -30,7 +35,10 @@ impl MemoryDatabase {
         report: &read::ReadReport,
     ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
         rtdb_typed::planning::validate_join_order_request(request)?;
-        let selected = at.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
+        let selected = match step::plan_basis(at) {
+            step::Basis::Head => BasisSelector::Head,
+            step::Basis::Exact(version) => BasisSelector::Exact(Version(version)),
+        };
         let basis = self.open_retained(selected)?;
         let cut = basis.cut().position();
         let state = basis.into_coverage().as_ref();
@@ -43,8 +51,13 @@ impl MemoryDatabase {
         };
         // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
         request.check_key_types(&|table| {
-            let governed = state.tables.get(table).is_some_and(|held| held.visibility.is_some());
-            (scope.for_table(governed) != RowAccess::Hidden).then(|| state.definitions.get(table))?.map(|held| &held.def)
+            let visibility = state.tables.get(table).map(|held| held.visibility.is_some());
+            let access = match scope.for_table(step::governed(visibility)) {
+                RowAccess::All => step::Access::Whole,
+                RowAccess::Labels(_) => step::Access::Labels,
+                RowAccess::Hidden => step::Access::Hidden,
+            };
+            state.definitions.get(step::definition_key(access, table)?).map(|held| &held.def)
         })?;
         let access = request.stats_access(scope);
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
@@ -52,8 +65,8 @@ impl MemoryDatabase {
         // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
         // eligible for public and scoped readers while governed tables always withhold stats.
         let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
-        rtdb_typed::planning::validate_join_order_choice(request, &choice)?;
-        Ok(choice)
+        let check = rtdb_typed::planning::validate_join_order_choice(request, &choice);
+        step::validated(choice, check)
     }
 
     /// One member exchange, at one table and one place. A candidate left
@@ -64,9 +77,14 @@ impl MemoryDatabase {
         position: Option<MemberSubjectPosition>, scope: &ReaderScope, budget: usize, rows: NonZeroU32,
     ) -> Result<SubjectPage, read::ReadRefusal> {
         let report = read::ReadReport::default();
+        let reader = match scope {
+            ReaderScope::PublicOnly => step::Reader::Public,
+            ReaderScope::Scoped { .. } => step::Reader::Scoped,
+            ReaderScope::Unrestricted => step::Reader::Unrestricted,
+        };
         self.read_family_subject_member(routes, subject, ceiling, limit, position, scope, budget, rows, &report)
             .await
-            .map_err(|reason| report.refusal(rtdb_budget::memory::end_of_read(reason, matches!(scope, ReaderScope::Unrestricted))))
+            .map_err(|reason| report.refusal(rtdb_budget::memory::end_of_read(reason, step::disclose_work(reader))))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -87,7 +105,11 @@ impl MemoryDatabase {
         self.check_fault("read")?;
         let selected = ceiling.map_or(BasisSelector::Head, |version| BasisSelector::Exact(Version(version)));
         let basis = self.open_retained(selected)?;
-        let cut = TimedCut { basis: basis.cut(), system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };
+        let cut = TimedCut {
+            basis: basis.cut(),
+            system_time: basis.recorded_time()
+                .unwrap_or(Timestamp::MIN)
+        };
         let ceiling = cut.basis.position();
         let held = basis.into_coverage().as_ref();
         let member = DatabaseId(self.id);
@@ -313,7 +335,8 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
-        self.read_bounded(queries, at, scope, budget, None, now, clock).await
+        let limits = step::unbounded_page(budget);
+        self.read_bounded(queries, at, scope, limits.scan, limits.page, now, clock).await
     }
 
     /// Evaluates typed queries at `at` while bounding each materialized output page to at most
@@ -323,7 +346,9 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
         max_page_bytes: Option<u64>, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
-        self.read_with_options(queries, at, scope, budget, ReadOptions { max_page_bytes, ..Default::default() }, now, clock).await
+        let limits = step::read_limits(budget, max_page_bytes);
+        let options = ReadOptions { max_page_bytes: limits.page, ..Default::default() };
+        self.read_with_options(queries, at, scope, limits.scan, options, now, clock).await
     }
 
     /// Evaluate at one retained cut, optionally skipping both individual and fused answer observations.

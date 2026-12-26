@@ -7,6 +7,11 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind};
 
+#[path = "damaged_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod damaged_step;
+use damaged_step::Memory;
+
 /// `monitoring/rtdb-alerts.yml` names this series.
 pub const OBJECT_DAMAGED_TOTAL: &str = "rtdb_stored_object_damaged_total";
 /// The series of this crate, for the host to register at startup.
@@ -54,22 +59,32 @@ impl DamagedObjects {
     /// `error` of a read of `object`. Where it says that the stored bytes are damaged, it names the object, and the first
     /// such read of the object raises an incident. Any other error is unchanged.
     pub fn found(&self, object: &ObjectKey, kind: StoredKind, error: Anomaly) -> Anomaly {
-        if !error.is(&Kind::Fault(FaultKind::CorruptObject)) { return error; }
-        if self.first(object, kind == StoredKind::RecoveryCopy) {
-            let detail = format!("The {} {object} is damaged: {}", kind.name(), error.code.name);
-            match &self.incidents {
-                Some(incidents) => incidents.record(Incident::new(OBJECT_DAMAGED_TOTAL, crate::errors::OBJECT_DAMAGED.name, detail)),
-                None => tracing::error!(%detail, "A stored object is damaged"),
-            }
+        let damaged = error.is(&Kind::Fault(FaultKind::CorruptObject));
+        if damaged && self.first(object, kind == StoredKind::RecoveryCopy) { self.tell(object, kind, &error); }
+        if damaged_step::names_object(damaged, error.context.contains_key("key")) {
+            error.with_context("key", object.to_string().into())
+        } else {
+            error
         }
-        if error.context.contains_key("key") { error } else { error.with_context("key", object.to_string().into()) }
     }
 
+    fn tell(&self, object: &ObjectKey, kind: StoredKind, error: &Anomaly) {
+        let detail = format!("The {} {object} is damaged: {}", kind.name(), error.code.name);
+        match &self.incidents {
+            Some(incidents) => incidents.record(Incident::new(OBJECT_DAMAGED_TOTAL, crate::errors::OBJECT_DAMAGED.name, detail)),
+            None => tracing::error!(%detail, "A stored object is damaged"),
+        }
+    }
+
+    /// Whether the object is to be told, and from then on it is remembered as told.
     fn first(&self, object: &ObjectKey, copy: bool) -> bool {
         let told_as = (object.clone(), copy);
         let mut told = self.told.lock();
-        if told.contains(&told_as) { return false; }
-        if told.len() >= REMEMBERED { told.clear(); }
+        match damaged_step::remembering(told.contains(&told_as), told.len(), REMEMBERED) {
+            Memory::Told => return false,
+            Memory::Adds => {}
+            Memory::StartsAnew => told.clear(),
+        }
         told.insert(told_as)
     }
 }
