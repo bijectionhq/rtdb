@@ -1,6 +1,7 @@
 {
   "summary": "A record that is absent, one that the store did not give and one that does not decode are three answers. A damaged receipt does not stop the start of a node, and a database whose route does not decode is told as unknown and never as gone.",
   "caller_sources": [
+    "rust/crates/cell-records/src/feed_keys.rs",
     "rust/crates/cell-records/src/records/damaged.rs",
     "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
     "rust/crates/cell-records/src/records/routes.rs"
@@ -8,11 +9,16 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
+    "feed_step",
+    "--verify-module",
     "step",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::feed_step::lookup": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "proof::feed_step::refusal": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "proof::laws::a_denial_never_supplies_a_key": "verification/verus/record_apart/laws.rs",
     "proof::step::decode_failure": "rust/crates/cell-records/src/records/damaged/step.rs",
     "proof::laws::another_format_remains_unknown": "verification/verus/record_apart/laws.rs",
     "proof::step::told_apart": "rust/crates/cell-records/src/records/damaged/step.rs",
@@ -23,6 +29,40 @@
     "proof::laws::a_damaged_route_is_not_elsewhere": "verification/verus/record_apart/laws.rs"
   },
   "controls": {
+    "a_failed_lookup_uses_the_database_id": {
+      "defect": "A store failure invents a feed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "find": "Err(error) => Lookup::Refused(error),",
+          "replace": "Err(_) => Lookup::Identity(id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "permission_denied_is_busy": {
+      "defect": "A denial loses its operation and object.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "find": "Some(detail) => Refusal::Denied(detail),",
+          "replace": "Some(_) => Refusal::Busy,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "incompatible_bytes_are_corrupt": {
       "defect": "Names a record from another format as damaged.",
       "mutate": [

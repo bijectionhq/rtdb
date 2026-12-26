@@ -8,6 +8,16 @@ namespace RTDB.Link.control_words
 
 open RTDB.Cell
 
+theorem link_use_database_id {Key : Type} (read : Option (Option Key)) :
+    use_database_id (read.map fun row => row.isSome) ↔ Settlement.useDatabaseId read := by
+  cases read with
+  | none => simp [use_database_id, Settlement.useDatabaseId]
+  | some row => cases row <;> simp [use_database_id, Settlement.useDatabaseId]
+
+theorem link_busy_read {Denial : Type} (denial : Option Denial) (unknown busy : Bool) :
+    busy_read denial.isSome unknown busy ↔ Settlement.busyRead denial unknown busy := by
+  cases denial <;> cases unknown <;> cases busy <;> simp [busy_read, Settlement.busyRead]
+
 private def cutRole : Family → PrincipalRevocations.CutRole
   | .Issuance | .Ingress | .Egress | .Relays | .Writers | .Homes | .Lifecycle => .holder
   | .Revocations | .RevocationFolds => .terminal
@@ -81,6 +91,8 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
   rw [link_wait_complete, link_last_acceptance] at done
   exact StoreAdmission.every_earlier_observation_has_expired upper lower allowed term behind representable earlier done
 
+#print axioms link_use_database_id
+#print axioms link_busy_read
 #print axioms link_disposal_permitted
 #print axioms a_fold_reaches_the_successor
 #print axioms link_last_acceptance

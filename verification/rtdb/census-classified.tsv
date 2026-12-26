@@ -3972,6 +3972,8 @@ rust/crates/cell-membership/src/routing.rs	routed_name	shell	reads or populates 
 rust/crates/cell-records/src/errors.rs	receipt_expired	shell	constructs RECEIPT_EXPIRED with prior use unknown
 rust/crates/cell-records/src/errors.rs	receipt_skew	shell	constructs RECEIPT_SKEW with the KeyFromFuture remedy
 rust/crates/cell-records/src/extension.rs	unsupported	shell	constructs EXTENSION_UNSUPPORTED with fixed wording
+rust/crates/cell-records/src/feed_keys.rs	feed_key	shell	reads the named birth once and renders the selected lookup result as bytes or a register refusal
+rust/crates/cell-records/src/feed_keys.rs	register_error	shell	projects register denial, uncertainty and busy status into refusal and formats the failed read
 rust/crates/cell-records/src/fences.rs	after_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
 rust/crates/cell-records/src/fences.rs	backfill_disposal_page	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
 rust/crates/cell-records/src/fences.rs	before_own_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)

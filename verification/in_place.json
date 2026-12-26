@@ -18285,6 +18285,8 @@
         "rtdb_cell_records::departure::departure_step": "rust/crates/cell-records/src/departure.rs",
         "rtdb_cell_records::ended_name::name_next": "rust/crates/cell-records/src/ended_name.rs",
         "rtdb_cell_records::ended_name::still_names": "rust/crates/cell-records/src/ended_name.rs",
+        "rtdb_cell_records::feed_keys::step::lookup": "rust/crates/cell-records/src/feed_keys/step.rs",
+        "rtdb_cell_records::feed_keys::step::refusal": "rust/crates/cell-records/src/feed_keys/step.rs",
         "rtdb_cell_records::fences::census::census_step::is_listed_member": "rust/crates/cell-records/src/fences/census/census_step.rs",
         "rtdb_cell_records::fences::census::census_step::issued_at": "rust/crates/cell-records/src/fences/census/census_step.rs",
         "rtdb_cell_records::fences::census::census_step::joins_take": "rust/crates/cell-records/src/fences/census/census_step.rs",
@@ -18730,6 +18732,18 @@
           "file": "rust/crates/cell-records/src/records/damaged/step.rs",
           "find": "(Err(error), Some(cause)) => Ok(Apart::Damaged((cause, error))),",
           "replace": "(Err(error), Some(_)) => Err(error),"
+        },
+        "a_failed_lookup_uses_the_database_id": {
+          "function": "rtdb_cell_records::feed_keys::step::lookup",
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "find": "Err(error) => Lookup::Refused(error),",
+          "replace": "Err(_) => Lookup::Identity(id),"
+        },
+        "a_denied_feed_key_is_busy": {
+          "function": "rtdb_cell_records::feed_keys::step::refusal",
+          "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+          "find": "Some(detail) => Refusal::Denied(detail),",
+          "replace": "Some(_) => Refusal::Busy,"
         },
         "a_format_mismatch_is_corruption": {
           "function": "rtdb_cell_records::records::damaged::step::decode_failure",

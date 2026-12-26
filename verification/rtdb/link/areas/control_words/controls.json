@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_failed_birth_read_names_a_feed",
+    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "find": "None => false,\n        Some(present) => !present,",
+    "replace": "None => true,\n        Some(present) => !present,",
+    "theorem": "link_use_database_id"
+  },
+  {
+    "name": "a_denied_birth_read_retries",
+    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "find": "!denied && !unknown && busy",
+    "replace": "!unknown && busy",
+    "theorem": "link_busy_read"
+  },
+  {
+    "name": "a_doubtful_birth_read_retries_as_busy",
+    "file": "rust/crates/cell-records/src/feed_keys/step.rs",
+    "find": "!denied && !unknown && busy",
+    "replace": "!denied && busy",
+    "theorem": "link_busy_read"
+  },
+  {
     "name": "a_fold_loses_its_revocation",
     "file": "rust/crates/cell-records/src/records/witness_step.rs",
     "find": "Family::RevocationFolds => how == Disposed::CarriedOn,",

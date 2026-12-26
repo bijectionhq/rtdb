@@ -1,8 +1,15 @@
 // What one damaged record does to a pass over many.
 use crate::step::{Apart, Indexed, StartRuling, Undecoded, decode_failure, indexed, start_over, told_apart};
+use crate::feed_step::{Lookup, Refusal, lookup, refusal};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_denial_never_supplies_a_key(id: u128, detail: u64, unknown: bool, busy: bool) {
+    let why = refusal(Some(detail), unknown, busy);
+    let key = lookup::<u64, u128, Refusal<u64>>(Err(why), id);
+    assert(key == Lookup::<u64, u128, Refusal<u64>>::Refused(Refusal::Denied(detail)));
+}
 
 /// RECORD-APART-1: a record that is absent, one that the store did not give and one that does not decode are told apart.
 fn three_answers(error: u8, other: u8) {

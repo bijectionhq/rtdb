@@ -9,6 +9,22 @@ set_option autoImplicit false
 
 namespace RTDB.Cell.Settlement
 
+/-- The outer option records a successful read, the inner option a recorded birth. -/
+def useDatabaseId {Key : Type} (read : Option (Option Key)) : Prop :=
+  read = some none
+
+def busyRead {Denial : Type} (denial : Option Denial) (unknown busy : Bool) : Prop :=
+  denial = none ∧ unknown = false ∧ busy = true
+
+theorem a_recorded_feed_key_excludes_the_database_id {Key : Type} (key : Key) :
+    ¬ useDatabaseId (some (some key)) := by
+  simp [useDatabaseId]
+
+theorem a_denied_feed_key_is_neither_supplied_nor_busy (Key : Type) {Denial : Type}
+    (detail : Denial) (unknown busy : Bool) :
+    ¬ useDatabaseId (Key := Key) none ∧ ¬ busyRead (some detail) unknown busy := by
+  simp [useDatabaseId, busyRead]
+
 /-- The first operator and an optional confirmation are stored in one row for each pool generation. -/
 def pendingKeyOrder {Request : Type} (row : Option (Request × Option Request)) : Prop :=
   ∃ first, row = some (first, none)
@@ -77,6 +93,8 @@ theorem overtaken_entry_does_not_settle {signed current : Nat} (overtaken : sign
   decide_eq_false (Nat.ne_of_lt overtaken)
 
 #print axioms registered_lineage_is_kept
+#print axioms a_recorded_feed_key_excludes_the_database_id
+#print axioms a_denied_feed_key_is_neither_supplied_nor_busy
 #print axioms a_confirmation_changes_only_a_pending_order
 #print axioms the_first_confirmation_keeps_the_order
 #print axioms pending_installation_blocks_nobody
