@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_single_null_needs_no_validity",
+    "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "find": "out == (nulls > 0)",
+    "replace": "out == (nulls > 1)",
+    "theorem": "link_needs_validity"
+  },
+  {
+    "name": "one_selected_row_skips_the_tail",
+    "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "find": "out == (nulls > 0 && rows > 0)",
+    "replace": "out == (nulls > 0 && rows > 1)",
+    "theorem": "link_inspect_tail"
+  },
+  {
+    "name": "a_clear_bit_counts_as_present",
+    "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "find": "out == (set == rows)",
+    "replace": "out == (set <= rows)",
+    "theorem": "link_all_valid"
+  },
+  {
     "name": "one_past_the_inventory_is_a_descriptor",
     "file": "rust/crates/format/src/ipc/validity.rs",
     "find": "out == (index < entries)",

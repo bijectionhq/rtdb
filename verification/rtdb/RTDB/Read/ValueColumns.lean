@@ -117,6 +117,38 @@ theorem extent_eq (a b : Nat) : sameExtent a b ↔ a = b := by
   · rintro rfl i
     exact Iff.rfl
 
+/-- At least one null slot requires a validity bitmap on a column with a bitmap. -/
+def needsMask (nulls : Nat) : Prop := entryPresent 0 nulls
+
+/-- Only a nonempty slice of a source with nulls can require a tail check. -/
+def inspectSpan (nulls rows : Nat) : Prop := needsMask nulls ∧ entryPresent 0 rows
+
+/-- A clear bit inside the slice forces inspection, even with arbitrary rows on both sides.
+Counting only its set bits cannot justify lending a mismatched tail. -/
+theorem clear_bit_requires_inspection (before selected after : List Bool) (missing : false ∈ selected) :
+    needsMask ((before ++ selected ++ after).count false) ∧
+    inspectSpan ((before ++ selected ++ after).count false) selected.length ∧
+    ¬ sameExtent (selected.filter id).length selected.length := by
+  have source : false ∈ before ++ selected ++ after := by simp [missing]
+  have mask : needsMask ((before ++ selected ++ after).count false) :=
+    entryPresent_iff.mpr (List.count_pos_iff.mpr source)
+  have nonempty : 0 < selected.length := by
+    cases selected with
+    | nil => simp at missing
+    | cons => simp
+  refine ⟨mask, ⟨mask, entryPresent_iff.mpr nonempty⟩, ?_⟩
+  intro full
+  have all := List.length_filter_eq_length_iff.mp ((extent_eq _ _).mp full)
+  have impossible : false = true := all false missing
+  cases impossible
+
+/-- An empty selection never needs a tail check, even when the source has missing rows. -/
+theorem empty_span_needs_no_tail (nulls : Nat) : ¬ inspectSpan nulls 0 := by
+  simp [inspectSpan, entryPresent_iff]
+
+#print axioms clear_bit_requires_inspection
+#print axioms empty_span_needs_no_tail
+
 /-- A bit paired with validity contributes to the raw population even when it is hidden. -/
 def countSet (p : Bool → Bool → Bool) : List (Bool × Bool) → Nat
   | [] => 0

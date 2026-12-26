@@ -104,7 +104,8 @@ pub(super) fn fixed_span(offset: usize, rows: usize, width: usize) -> Option<(us
     Some((start, length))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nulls > 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nulls > 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.needsMask
 pub(super) fn needs_validity(nulls: usize) -> bool { nulls != 0 }
 
 /// A single source can lend its offsets only when its values already start at zero.
@@ -116,7 +117,8 @@ pub(super) fn share_offsets(rows: usize, first: Option<usize>) -> bool {
 }
 
 /// An empty selection has no trailing bits, and an all-valid source needs no validity buffer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nulls > 0 && rows > 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nulls > 0 && rows > 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.inspectSpan
 pub(super) fn inspect_tail(nulls: usize, rows: usize) -> bool {
     needs_validity(nulls) && rows != 0
 }
@@ -130,7 +132,8 @@ pub(super) fn tail_index(start: usize, rows: usize) -> Option<usize> {
     start.checked_add(rows)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> set == rows))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (set == rows)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.sameExtent
 pub(super) fn all_valid(set: usize, rows: usize) -> bool { set == rows }
 
 #[cfg(verus_keep_ghost)]

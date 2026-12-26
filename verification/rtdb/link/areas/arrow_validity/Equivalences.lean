@@ -5,6 +5,29 @@ namespace RTDB.Link.arrow_validity
 
 open RTDB.Read.ValueColumns
 
+theorem link_needs_validity (nulls : Nat) :
+    needs_validity nulls ↔ needsMask nulls := by
+  simp [needs_validity, needsMask, entryPresent_iff]
+
+theorem link_inspect_tail (nulls rows : Nat) :
+    inspect_tail nulls rows ↔ inspectSpan nulls rows := by
+  simp [inspect_tail, inspectSpan, needsMask, entryPresent_iff]
+
+theorem link_all_valid (ones rows : Nat) :
+    all_valid ones rows ↔ sameExtent ones rows := by
+  simp [all_valid, extent_eq]
+
+theorem clear_bit_prevents_tail_bypass (before selected after : List Bool) (missing : false ∈ selected) :
+    inspect_tail ((before ++ selected ++ after).count false) selected.length ∧
+    ¬ all_valid (selected.filter id).length selected.length := by
+  rw [link_inspect_tail, link_all_valid]
+  exact (clear_bit_requires_inspection before selected after missing).2
+
+#print axioms link_needs_validity
+#print axioms link_inspect_tail
+#print axioms link_all_valid
+#print axioms clear_bit_prevents_tail_bypass
+
 theorem link_in_inventory (index entries : Nat) :
     in_inventory index entries ↔ entryPresent index entries := by
   simp [in_inventory, entryPresent_iff]

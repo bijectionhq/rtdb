@@ -362,6 +362,23 @@ mod tests {
     }
 
     #[test]
+    fn one_missing_row_forces_validity_even_between_two_full_slices() {
+        let left = RecordBatch::try_from_iter([("v", Arc::new(Int32Array::from(vec![1])) as ArrayRef)]).unwrap();
+        let missing = RecordBatch::try_from_iter([("v", Arc::new(Int32Array::from(vec![None::<i32>])) as ArrayRef)]).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let full = RecordSpans::concat(&[&left, &left], 8, &memory).unwrap().unwrap();
+        assert!(full.buffers[0].is_empty());
+        let schema = missing.schema();
+        let present = RecordBatch::try_new(schema, left.columns().to_vec()).unwrap();
+        let spans = RecordSpans::concat(&[&present, &missing, &present], 8, &memory).unwrap().unwrap();
+        assert_eq!(spans.buffers[0][0].as_slice()[0] & 0b111, 0b101);
+        assert!(step::inspect_tail(1, 1));
+        assert!(!step::inspect_tail(1, 0));
+        assert!(!step::all_valid(2, 3));
+        assert!(step::all_valid(2, 2));
+    }
+
+    #[test]
     fn span_charges_cover_partial_bitmaps_terminal_offsets_and_empty_schemas() {
         assert_eq!(step::page_descriptors(3, 0), Some(1536));
         assert_eq!(step::page_descriptors(3, 2), Some(3072));
