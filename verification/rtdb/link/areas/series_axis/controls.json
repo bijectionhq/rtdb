@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_duplicate_advances_the_fold",
+    "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "find": "Some(before) => before < at,",
+    "replace": "Some(before) => before <= at,",
+    "theorem": "link_follows"
+  },
+  {
+    "name": "an_exact_reading_waits",
+    "file": "rust/crates/typed/src/series_axis.rs",
+    "find": "    instant <= sample\n}",
+    "replace": "    instant < sample\n}",
+    "theorem": "link_reading_due"
+  }
+]

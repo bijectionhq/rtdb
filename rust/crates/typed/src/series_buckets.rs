@@ -38,6 +38,7 @@ use std::mem::{size_of, size_of_val};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
+pub(crate) use bucket_step::follows;
 const _: () = assert!(bucket_step::DECIMAL_DIGITS == MAX_DECIMAL_PRECISION);
 
 /// The most panes one range spans. The fold holds one measure vector per non-empty pane, so this also bounds its

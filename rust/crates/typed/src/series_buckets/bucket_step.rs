@@ -65,7 +65,8 @@ pub(super) fn decimal_fits(scale: u8, magnitude: u128) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (latest matches Some(before) ==> before < at),
 ))]
-pub(super) fn follows(latest: Option<i64>, at: i64) -> bool {
+// lean-link: series_axis = RTDB.Read.SeriesInstant.Sampling.advances
+pub(crate) fn follows(latest: Option<i64>, at: i64) -> bool {
     match latest {
         Some(before) => before < at,
         None => true,

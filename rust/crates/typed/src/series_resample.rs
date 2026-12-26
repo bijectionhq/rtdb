@@ -140,12 +140,12 @@ impl<'a> Resampler<'a> {
     pub fn push<E: From<Anomaly>>(
         &mut self, at: i64, value: Option<&Value>, mut emit: impl FnMut(Reading) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        if at == i64::MAX || self.latest.is_some_and(|latest| at <= latest.at) {
+        if at == i64::MAX || !crate::series_buckets::follows(self.latest.map(|latest| latest.at), at) {
             return Err(incorrect("A resampling takes each instant once, ascending, below the end of the axis").into());
         }
         let sample = Sample { at, number: Number::of(value)? };
         while let Some((&instant, rest)) = self.pending.split_first() {
-            if instant > at {
+            if !series_axis::reading_due(instant, at) {
                 break;
             }
             self.pending = rest;
@@ -326,6 +326,27 @@ mod tests {
         assert_eq!(read(&[200], Method::Next, 10, &samples(0, 210))[0], missing(200));
         assert_eq!(read(&[200], Method::Linear, 10, &samples(199, 209))[0].after, Some(209));
         assert_eq!(support(&[i64::MIN, i64::MAX - 1], Method::Linear, i64::MAX), (i64::MIN, i64::MAX));
+    }
+
+    #[test]
+    fn each_push_drains_through_its_own_instant_once() {
+        let instants = Instants::listed(vec![-1, 0, 1, 2]).unwrap();
+        let mut fold = Resampler::new(&instants, Method::Next, 3).unwrap();
+        let mut seen = Vec::new();
+        fold.push(0, Some(&float(1.0)), |r| {
+            seen.push((r.at, r.basis));
+            Ok::<(), Anomaly>(())
+        }).unwrap();
+        assert_eq!(seen, [(-1, Basis::Next), (0, Basis::Observed)]);
+        fold.push(1, Some(&float(2.0)), |r| {
+            seen.push((r.at, r.basis));
+            Ok::<(), Anomaly>(())
+        }).unwrap();
+        fold.finish(|r| {
+            seen.push((r.at, r.basis));
+            Ok::<(), Anomaly>(())
+        }).unwrap();
+        assert_eq!(seen, [(-1, Basis::Next), (0, Basis::Observed), (1, Basis::Observed), (2, Basis::Missing)]);
     }
 
     #[test]

@@ -6,6 +6,28 @@ namespace RTDB.Read.SeriesInstant
 
 open RTDB.Transaction.SeriesInstant
 
+namespace Sampling
+
+def advances (prior : Option Int) (sample : Int) : Prop :=
+  match prior with
+  | none => True
+  | some previous => previous < sample
+
+def due (instant sample : Int) : Prop := instant ≤ sample
+
+/-- After draining through the previous sample, the new readings form a disjoint interval
+that includes the incoming sample itself. -/
+theorem drain_partition (previous sample instant : Int)
+    (step : advances (some previous) sample) :
+    (due instant sample ↔ due instant previous ∨ (previous < instant ∧ instant ≤ sample)) ∧
+      ¬ (due instant previous ∧ previous < instant) ∧
+      (due sample sample ∧ ¬ due sample previous) := by
+  change previous < sample at step
+  unfold due
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> omega
+
+end Sampling
+
 namespace Range
 
 variable {α : Type}

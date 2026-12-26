@@ -417,6 +417,13 @@ pub(crate) fn frame_bounds(
     (before(at, samples, spacing, from), before(at, samples, spacing, end))
 }
 
+/// Split pending readings at the first instant strictly beyond the incoming sample.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (instant <= sample)))]
+// lean-link: series_axis = RTDB.Read.SeriesInstant.Sampling.due
+pub(crate) fn reading_due(instant: i64, sample: i64) -> bool {
+    instant <= sample
+}
+
 /// What decides the reading at `at`. `before` is the nearest sample below it, `next` the nearest at or above it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == decided(method, gap, at, before, next)))]
 pub(crate) fn basis(method: Method, gap: i64, at: i64, before: Option<i64>, next: Option<i64>) -> Basis {

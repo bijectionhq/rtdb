@@ -1,0 +1,19 @@
+import RTDB.Link.Generated
+import RTDB.Read.SeriesInstant
+
+namespace RTDB.Link.series_axis
+
+open RTDB.Read.SeriesInstant
+
+theorem link_follows (prior : Option Int) (sample : Int) :
+    follows prior sample ↔ Sampling.advances prior sample := by
+  cases prior <;> simp [follows, Sampling.advances]
+
+theorem link_reading_due (instant sample : Int) :
+    reading_due instant sample ↔ Sampling.due instant sample := by
+  simp [reading_due, Sampling.due]
+
+#print axioms link_follows
+#print axioms link_reading_due
+
+end RTDB.Link.series_axis

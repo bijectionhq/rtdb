@@ -30,7 +30,8 @@
     "proof::laws::a_sample_has_one_pane": "verification/verus/series_axis/laws.rs",
     "proof::laws::a_range_of_a_frame": "verification/verus/series_axis/laws.rs",
     "proof::laws::the_support_is_enough": "verification/verus/series_axis/laws.rs",
-    "proof::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs"
+    "proof::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::reading_due": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
     "equal_instants_count_as_ascending": {
@@ -318,6 +319,23 @@
         {
           "file": "rust/crates/typed/src/series_axis.rs",
           "function": "frame_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delay_observed_sample": {
+      "defect": "A reading at the incoming sample is left pending and loses its observed basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "    instant <= sample\n}",
+          "replace": "    instant < sample\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "reading_due",
           "category": "postcondition not satisfied"
         }
       ]
