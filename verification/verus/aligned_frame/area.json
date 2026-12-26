@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::layout::word": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::offsets": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
     "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
@@ -20,6 +23,21 @@
     "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
   },
   "controls": {
+    "a_word_is_big_endian": {
+      "defect": "The reader reverses the four original bytes before decoding a directory word.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "u32::from_le_bytes(field)", "replace": "u32::from_le_bytes([field[3], field[2], field[1], field[0]])"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "word", "category": "postcondition not satisfied"}]
+    },
+    "the_last_two_offsets_are_swapped": {
+      "defect": "The directory supplies the value and label ends in the opposite order.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "word(entry, 8)?, word(entry, 12)?", "replace": "word(entry, 12)?, word(entry, 8)?"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "offsets", "category": "postcondition not satisfied"}]
+    },
+    "the_version_supplies_the_row_count": {
+      "defect": "Every valid header advertises one row regardless of its count word.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "    word(bytes, 12)\n", "replace": "    word(bytes, 8)\n"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
+    },
     "a_gap_precedes_the_next_key": {
       "defect": "The reader loses the preceding row's cursor and accepts a gap.",
       "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "starts_at(offsets[0], cursor)", "replace": "starts_at(offsets[0], offsets[0])"}],

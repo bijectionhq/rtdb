@@ -11,7 +11,7 @@ mod aligned_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
 pub use layout::FrameError;
-use layout::{ENTRY, HEADER, aligned, payload};
+use layout::{ENTRY, HEADER, aligned, offsets, payload};
 
 const MAGIC: &[u8; 8] = b"RTDBAF01";
 
@@ -37,34 +37,9 @@ pub struct AlignedFrameRef<'a> {
     count: usize,
 }
 
-fn word(bytes: &[u8], at: usize) -> Result<usize, FrameError> {
-    let word = bytes.get(at..).and_then(|rest| rest.first_chunk::<4>());
-    word.map(|word| u32::from_le_bytes(*word) as usize).ok_or(FrameError::Bounds)
-}
-
-fn header_count(bytes: &[u8]) -> Result<usize, FrameError> {
-    if !aligned_step::aligned_base(bytes.as_ptr().align_offset(8)) {
-        return Err(FrameError::Alignment);
-    }
-    if !aligned_step::frame_size(bytes.len(), HEADER) {
-        return Err(FrameError::Bounds);
-    }
-    if bytes.first_chunk::<8>() != Some(MAGIC) {
-        return Err(FrameError::Magic);
-    }
-    if !aligned_step::supported(word(bytes, 8)?) {
-        return Err(FrameError::Version);
-    }
-    word(bytes, 12)
-}
-
-fn offsets(entry: &[u8]) -> Result<[usize; 4], FrameError> {
-    Ok([word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?])
-}
-
 impl<'a> AlignedFrameRef<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
-        let count = header_count(bytes)?;
+        let count = layout::header_count(bytes, bytes.as_ptr().align_offset(8), bytes.first_chunk::<8>() == Some(MAGIC))?;
         let mut cursor = payload(count).ok_or(FrameError::Bounds)?;
         let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
         for entry in directory.chunks_exact(ENTRY) {
@@ -209,6 +184,14 @@ mod tests {
 
     #[test]
     fn offsets_at_host_and_wire_limits() {
+        let entry = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        assert_eq!(offsets(&entry), Ok([0x03020100, 0x07060504, 0x0b0a0908, 0x0f0e0d0c]));
+        assert_eq!(offsets(&entry[..15]), Err(FrameError::Bounds));
+        assert_eq!(layout::word(&entry, usize::MAX), Err(FrameError::Bounds));
+        assert_eq!(layout::header_count(&[], 1, false), Err(FrameError::Alignment));
+        assert_eq!(layout::header_count(&[], 0, false), Err(FrameError::Bounds));
+        assert_eq!(layout::header_count(&entry, 0, false), Err(FrameError::Magic));
+        assert_eq!(layout::header_count(&entry, 0, true), Err(FrameError::Version));
         assert_eq!(aligned_step::entry_span(0, HEADER, ENTRY), Some((16, 32)));
         assert_eq!(aligned_step::entry_span(1, HEADER, ENTRY), Some((32, 48)));
         assert_eq!(aligned_step::entry_span(0, usize::MAX - ENTRY, ENTRY), Some((usize::MAX - ENTRY, usize::MAX)));
@@ -333,7 +316,7 @@ mod tests {
         let bytes = first.as_bytes().to_vec();
         let second = builder.build([encode(b"x\0")].into_iter()).unwrap();
         assert_eq!(&bytes[32..], &second.as_bytes()[32..]);
-        assert_ne!(word(&bytes, 24), word(second.as_bytes(), 24));
+        assert_ne!(layout::word(&bytes, 24), layout::word(second.as_bytes(), 24));
         let parsed = AlignedFrameRef::parse(second.as_bytes()).unwrap();
         assert_eq!(parsed.row(0).unwrap().value, b"x\0");
     }

@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{bytes::spec_u32_from_le_bytes, prelude::*};
 
 use super::aligned_step;
 
@@ -26,6 +26,18 @@ pub enum FrameError {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub open spec fn word_at(bytes: Seq<u8>, at: int) -> usize
+    recommends 0 <= at, at + 4 <= bytes.len(),
+{
+    spec_u32_from_le_bytes(seq![bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize
+}
+
+pub open spec fn wire_offsets(entry: Seq<u8>) -> [usize; 4]
+    recommends entry.len() >= 16,
+{
+    [word_at(entry, 0), word_at(entry, 4), word_at(entry, 8), word_at(entry, 12)]
+}
+
 // lean-link: aligned_frame = RTDB.Read.AlignedFrame.advance
 pub open spec fn aligned_spec(stop: nat) -> nat {
     (stop + 7) / 8 * 8
@@ -79,6 +91,42 @@ pub open spec fn entry_result(bytes: Seq<u8>, cursor: usize, offsets: [usize; 4]
         }
     }
 }
+}
+
+#[allow(clippy::indexing_slicing, reason = "The remaining length covers all four bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if at + 4 <= bytes@.len() { Ok(word_at(bytes@, at as int)) } else { Err(FrameError::Bounds) },
+))]
+pub(super) fn word(bytes: &[u8], at: usize) -> Result<usize, FrameError> {
+    if at > bytes.len() || bytes.len() - at < 4 { return Err(FrameError::Bounds); }
+    let field = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(field@ =~= seq![bytes@[at as int], bytes@[at + 1], bytes@[at + 2], bytes@[at + 3]]);
+    }
+    Ok(u32::from_le_bytes(field) as usize)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if entry@.len() >= 16 { Ok(wire_offsets(entry@)) } else { Err(FrameError::Bounds) },
+))]
+pub(super) fn offsets(entry: &[u8]) -> Result<[usize; 4], FrameError> {
+    Ok([word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if alignment != 0 { Err(FrameError::Alignment) }
+        else if bytes@.len() < 16 || bytes@.len() > u32::MAX { Err(FrameError::Bounds) }
+        else if !magic { Err(FrameError::Magic) }
+        else if word_at(bytes@, 8) != 1 { Err(FrameError::Version) }
+        else { Ok(word_at(bytes@, 12)) },
+))]
+pub(super) fn header_count(bytes: &[u8], alignment: usize, magic: bool) -> Result<usize, FrameError> {
+    if !aligned_step::aligned_base(alignment) { return Err(FrameError::Alignment); }
+    if !aligned_step::frame_size(bytes.len(), HEADER) { return Err(FrameError::Bounds); }
+    if !magic { return Err(FrameError::Magic); }
+    if !aligned_step::supported(word(bytes, 8)?) { return Err(FrameError::Version); }
+    word(bytes, 12)
 }
 
 /// Advance by exactly the padding of RTDB.Read.AlignedFrame.advance.

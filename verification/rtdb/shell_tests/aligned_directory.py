@@ -7,7 +7,11 @@ class AlignedDirectoryTests(ShellCase):
     def test_wire_order_and_aligned_base_are_preserved(self):
         for law, original, mutant in (
             ("frame errors retain the refusal variant", "invalid aligned frame ({self:?})", "invalid aligned frame"),
-            ("directory words borrow four bytes and decode little endian", "u32::from_le_bytes(*word)", "u32::from_be_bytes(*word)"),
+            ("header validation receives the original frame alignment and exact magic",
+             "bytes.first_chunk::<8>() == Some(MAGIC)", "true"),
+            ("header validation receives the original frame alignment and exact magic",
+             "bytes.as_ptr().align_offset(8)", "0"),
+            ("directory words borrow four bytes and decode little endian", "u32::from_le_bytes(field)", "u32::from_be_bytes(field)"),
             ("the four offsets are read in wire order", "word(entry, 8)?, word(entry, 12)?", "word(entry, 12)?, word(entry, 8)?"),
             ("each directory entry starts after the preceding epoch and ends within the same frame",
              "layout::read_entry(bytes, cursor, offsets(entry)?)?", "layout::read_entry(bytes, HEADER, offsets(entry)?)?"),

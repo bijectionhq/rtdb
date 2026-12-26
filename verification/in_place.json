@@ -115064,9 +115064,12 @@
         "rtdb_value::aligned::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::capacity": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::offsets": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::payload": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::word": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::encode": "rust/crates/value/src/big_endian.rs",
@@ -120705,6 +120708,24 @@
           "file": "rust/crates/value/src/time_step.rs",
           "find": "    (read_iid(iid), time, order, source, row, page)\n",
           "replace": "    (read_iid(iid), time, order, source, page, row)\n"
+        },
+        "aligned_word_reuses_the_low_byte": {
+          "function": "rtdb_value::aligned::layout::word",
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "u32::from_le_bytes(field)",
+          "replace": "u32::from_le_bytes([field[0]; 4])"
+        },
+        "aligned_value_ends_at_the_label": {
+          "function": "rtdb_value::aligned::layout::offsets",
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "word(entry, 8)?, word(entry, 12)?",
+          "replace": "word(entry, 12)?, word(entry, 12)?"
+        },
+        "aligned_magic_error_becomes_a_version_error": {
+          "function": "rtdb_value::aligned::layout::header_count",
+          "file": "rust/crates/value/src/aligned/layout.rs",
+          "find": "if !magic { return Err(FrameError::Magic); }",
+          "replace": "if !magic { return Err(FrameError::Version); }"
         },
         "w22_c20_aligned_aligned_base": {
           "function": "rtdb_value::aligned::aligned_step::aligned_base",
