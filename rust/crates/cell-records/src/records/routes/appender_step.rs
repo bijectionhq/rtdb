@@ -13,6 +13,27 @@ pub(crate) enum RequestKind { Intent, Retire, BeginDrain }
 
 pub(crate) enum Drain<T> { Done(T), Retry(usize), Conflict }
 
+pub(crate) enum Acquisition<T> { Moved, Vacant, Held(T), Fence(T) }
+
+/// A former owner cannot acquire even an empty journal.
+/// Only the owner already named by the observed bounds can skip the exchange.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if !owns { Acquisition::Moved } else {
+        match observed {
+            None => Acquisition::Vacant,
+            Some(pair) => if pair.0 == Some(instance) { Acquisition::Held(pair.1) } else { Acquisition::Fence(pair.1) },
+        }
+    },
+))]
+pub(crate) fn acquisition<T>(owns: bool, instance: u128, observed: Option<(Option<u128>, T)>) -> Acquisition<T> {
+    if !owns { return Acquisition::Moved; }
+    match observed {
+        None => Acquisition::Vacant,
+        Some((Some(held), bounds)) if held == instance => Acquisition::Held(bounds),
+        Some((_, bounds)) => Acquisition::Fence(bounds),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn can_retry(left: usize) -> bool {

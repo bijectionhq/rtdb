@@ -24,6 +24,8 @@
     "proof::resolution_step::delete_fields": "rust/crates/tx/src/resolution_step.rs",
     "proof::resolution_step::erase_fields": "rust/crates/tx/src/resolution_step.rs",
     "proof::resolution_step::one_document": "rust/crates/tx/src/resolution_step.rs",
+    "proof::appender_step::acquisition": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+    "proof::laws::a_new_owner_needs_a_fresh_fence": "verification/verus/w22_c13_steps/laws.rs",
     "proof::appender_step::settled": "rust/crates/cell-records/src/records/routes/appender_step.rs",
     "proof::appender_step::retirement": "rust/crates/cell-records/src/records/routes/appender_step.rs",
     "proof::appender_step::joins_batch": "rust/crates/cell-records/src/records/routes/appender_step.rs",
@@ -208,6 +210,40 @@
         {
           "file": "rust/crates/tx/src/resolution_step.rs",
           "function": "one_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c13_appender_reuses_another_fence": {
+      "defect": "The new owner skips the exchange when a different instance holds the observed bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "find": "if held == instance => Acquisition::Held(bounds)",
+          "replace": "if held != instance => Acquisition::Held(bounds)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "function": "acquisition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c13_appender_lost_authority": {
+      "defect": "A previous owner accepts a vacant journal after losing authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "find": "if !owns { return Acquisition::Moved; }",
+          "replace": "if !owns && observed.is_some() { return Acquisition::Moved; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "function": "acquisition",
           "category": "postcondition not satisfied"
         }
       ]

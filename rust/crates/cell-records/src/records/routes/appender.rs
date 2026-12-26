@@ -193,15 +193,19 @@ impl AppendTenures {
         let key = self.records.route_bounds_key(&self.cell, pool)?;
         let journal = self.records.route_journal_bounds();
         let observed = journal.read(&key).await?;
-        if !self.authority.owns(pool).await? {
-            return Err(tenure_moved(pool));
-        }
-        let Some(mut bounds) = observed else { return Ok(None) };
-        if bounds.value.tenure != Some(self.instance) {
-            bounds.value.tenure = Some(self.instance);
-            bounds.tag = journal.cas(Expected::held(&bounds.tag), &bounds.value).await?.applied()
-                .ok_or_else(|| tenure_moved(pool))?;
-        }
+        let owns = self.authority.owns(pool).await?;
+        let observed = observed.map(|bounds| (bounds.value.tenure.map(|id| id.as_u128()), bounds));
+        let bounds = match step::acquisition(owns, self.instance.as_u128(), observed) {
+            step::Acquisition::Moved => return Err(tenure_moved(pool)),
+            step::Acquisition::Vacant => return Ok(None),
+            step::Acquisition::Held(bounds) => bounds,
+            step::Acquisition::Fence(mut bounds) => {
+                bounds.value.tenure = Some(self.instance);
+                bounds.tag = journal.cas(Expected::held(&bounds.tag), &bounds.value).await?.applied()
+                    .ok_or_else(|| tenure_moved(pool))?;
+                bounds
+            }
+        };
         self.records.project_route_page(&self.cell, pool, &bounds.value.page).await?;
         Ok(Some(bounds))
     }
@@ -275,6 +279,18 @@ mod tests {
     use super::*;
     use super::super::{tests::pending_route_entry, transition::RouteWrite};
     use rtdb_store::register::RegisterStore;
+
+    #[test]
+    fn the_current_owner_reuses_only_its_own_fence() {
+        use step::{Acquisition::{Fence, Held, Moved, Vacant}, acquisition};
+
+        assert!(matches!(acquisition::<u8>(false, 7, None), Moved));
+        assert!(matches!(acquisition(false, 7, Some((Some(7), 12))), Moved));
+        assert!(matches!(acquisition::<u8>(true, 7, None), Vacant));
+        assert!(matches!(acquisition(true, 7, Some((None, 12))), Fence(12)));
+        assert!(matches!(acquisition(true, 7, Some((Some(8), 12))), Fence(12)));
+        assert!(matches!(acquisition(true, 7, Some((Some(7), 12))), Held(12)));
+    }
 
     struct LocalAuthority {
         current: Arc<parking_lot::Mutex<Uuid>>,

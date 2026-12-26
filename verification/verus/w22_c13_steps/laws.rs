@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_new_owner_needs_a_fresh_fence(held: Option<u128>, first: u128, next: u128, tag: u64)
+    requires first != next,
+{
+    let before = appender_step::acquisition(true, first, Some((held, tag)));
+    let after = appender_step::acquisition(true, next, Some((held, tag)));
+    let moved = appender_step::acquisition(false, first, Some((held, tag)));
+    assert(before is Held ==> after == appender_step::Acquisition::Fence(tag));
+    assert(moved is Moved);
+}
+
 proof fn decoded_singleton_preserves_the_document_count(
     verb: resolution_step::IntentVerb, from: Option<i64>, to: Option<i64>, count: usize,
 )

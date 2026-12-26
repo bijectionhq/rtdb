@@ -1531,7 +1531,11 @@ class ControlPlaneShellTests(ShellCase):
     def test_one_route_appender_per_pool_orders_under_its_tenure(self):
         for law, original, mutants in (
             ("the pool rendezvous winner fences the previous appender before ordering",
-             "if !self.authority.owns(pool).await? {", ("if false {",)),
+             "let owns = self.authority.owns(pool).await?;", ("let owns = true;",)),
+            ("the pool rendezvous winner fences the previous appender before ordering",
+             "step::acquisition(owns, self.instance.as_u128(), observed)", ("step::acquisition(true, self.instance.as_u128(), observed)",)),
+            ("the pool rendezvous winner fences the previous appender before ordering",
+             "step::Acquisition::Moved => return Err(tenure_moved(pool)),", ("step::Acquisition::Moved => return Ok(None),",)),
             ("the pool rendezvous winner fences the previous appender before ordering",
              "bounds.tag = journal.cas(Expected::held(&bounds.tag), &bounds.value)",
              ("bounds.tag = journal.cas(Expected::at(&key, None)?, &bounds.value)",)),

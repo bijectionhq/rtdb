@@ -4317,7 +4317,7 @@ rust/crates/cell-records/src/records/routes.rs	tip	shell	thin route-journal wrap
 rust/crates/cell-records/src/records/routes.rs	trim_route_journal	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	unavailable	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	unsettled_attach	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
-rust/crates/cell-records/src/records/routes/appender.rs	acquire	shell	checks ownership and fences the previous appender before projecting the observed page
+rust/crates/cell-records/src/records/routes/appender.rs	acquire	shell	reads the bounds before authority and exchanges the observed tag only for acquisition's Fence result
 rust/crates/cell-records/src/records/routes/appender.rs	commit	shell	submits an intent and requires a settled reply or passes an acquired batch to storage
 rust/crates/cell-records/src/records/routes/appender.rs	drain	shell	forwards a drain or executes the next acquisition selected by the retry step
 rust/crates/cell-records/src/records/routes/appender.rs	finish_batch	shell	dispatches lifecycle requests and contiguous intent groups in receive order

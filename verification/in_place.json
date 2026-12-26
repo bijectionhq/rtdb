@@ -14756,6 +14756,7 @@
         "rtdb_cell_records::records::routes::appender::appender_step::first_intent": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::joins_batch": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::retirement": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+        "rtdb_cell_records::records::routes::appender::appender_step::acquisition": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::settled": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::take_attempt": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -16307,6 +16308,18 @@
           "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
           "find": "        Reply::Retired(at) => Some(at),\n",
           "replace": "        Reply::Retired(at) => None,\n"
+        },
+        "w22_c13_appender_reuses_another_fence": {
+          "function": "rtdb_cell_records::records::routes::appender::appender_step::acquisition",
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "find": "if held == instance => Acquisition::Held(bounds)",
+          "replace": "if held != instance => Acquisition::Held(bounds)"
+        },
+        "w22_c13_appender_lost_authority": {
+          "function": "rtdb_cell_records::records::routes::appender::appender_step::acquisition",
+          "file": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+          "find": "if !owns { return Acquisition::Moved; }",
+          "replace": "if !owns && observed.is_some() { return Acquisition::Moved; }"
         },
         "w22_c13_appender_settled": {
           "function": "rtdb_cell_records::records::routes::appender::appender_step::settled",
