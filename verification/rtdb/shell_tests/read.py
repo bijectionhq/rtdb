@@ -18,16 +18,27 @@ class ReadShellTests(ShellCase):
             self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
     def test_native_change_reservation_commits_both_totals_only_on_success(self):
-        law = "a native reservation updates both totals only after all three limits admit the delivery"
+        law = "a native reservation updates both totals only after the count limits, byte target and hard cap admit the delivery"
         for original, mutant in (
             ("self.bytes.saturating_add(bytes)", "bytes"),
             ("group_count, group_limit(self.limits.groups)", "0, group_limit(self.limits.groups)"),
             ("used, self.limits.byte_limit()", "bytes, self.limits.byte_limit()"),
+            ("self.limits.byte_limit(), super::MAX_BYTES,", "self.limits.byte_limit(), usize::MAX,"),
             ("self.deliveries = next;", "self.deliveries = 0;"),
             ("self.bytes = used;", "self.bytes = bytes;"),
         ):
             with self.subTest(original=original):
                 self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
+    def test_native_change_receiver_counts_every_event_against_the_hard_cap(self):
+        law = "the receiving page checks the same hard cap even for an indivisible delivery"
+        for original, mutant in (
+            ("total.saturating_add(change_bytes(&entry.change))", "change_bytes(&entry.change)"),
+            ("bytes > super::MAX_BYTES || ", ""),
+            ("bytes > super::MAX_BYTES || ", "bytes >= super::MAX_BYTES || "),
+            ("admitted.deliveries, limits.event_limit(), bytes, limits.byte_limit()", "1, limits.event_limit(), bytes, limits.byte_limit()"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
     def test_instant_series_uses_the_same_address_and_whole_edit(self):
         select = "series address selection consults the id list only on an admitted place without a prefix"
