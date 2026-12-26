@@ -4474,7 +4474,6 @@ rust/crates/cell-records/src/records/store_admission.rs	key	shell	names the curr
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
 rust/crates/cell-records/src/records/store_admission.rs	set_store_admission	shell	generation_available gates the numbered edit, replay_candidate supplies its equality test and opening_floor carries the prior floor into the new record
 rust/crates/cell-records/src/records/store_admission.rs	settle_store_admission	shell	one exchange passes the record and witness to settling and copies its new floor and wait onto the returned record
-rust/crates/cell-records/src/records/store_admission.rs	store_admissions	shell	opens the cell's StoreAdmission register
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	accept	shell	seeing decides; keeps the observation under the lock of its cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	cell	shell	finds or makes the one held observation of a cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	claim	shell	passes one use of the current observation to order
@@ -5260,8 +5259,6 @@ rust/crates/cell/src/head_access/owner_archive.rs	clear_family	shell	passes the 
 rust/crates/cell/src/head_access/owner_archive.rs	cursor_time	shell	passes the call to surviving_data_time; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), state (cell/src/residency.rs)
 rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the owner to current_counter_owner; open callees: current_counter_owner (this file)
 rust/crates/cell/src/head_access/route_view.rs	run	shell	passes the call to follow_routes; open callees: follow_routes (this file)
-rust/crates/cell/src/head_access/row_deadlines.rs	admits_coordinate	shell	asks the hash range of the scope, where it has one
-rust/crates/cell/src/head_access/row_deadlines.rs	admits_home	shell	compares the owner of the scope with the home owner
 rust/crates/cell/src/head_access/row_deadlines.rs	armed_instant	shell	looks the armed event up through armed_times and live_folded_slots
 rust/crates/cell/src/head_access/row_deadlines.rs	armed_row_deadlines	shell	converts the window and passes the call on to the timer register
 rust/crates/cell/src/head_access/row_deadlines.rs	changed	shell	builds the refusal of a head that moved
@@ -8577,7 +8574,6 @@ rust/crates/database/src/serving.rs	fleet_clock_bounds	shell	thin serving wrappe
 rust/crates/database/src/serving.rs	global_generations_at	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	incarnation	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	inherited_page_end	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	interrupted	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	into_outcome	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	into_read	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -18084,7 +18080,6 @@ rust/crates/keys/src/database_secret.rs	new	shell	constructs the lease cache usi
 rust/crates/keys/src/database_secret.rs	open	shell	opens sealed bytes, serves a locked lease or derives the leased keys
 rust/crates/keys/src/database_secret.rs	read	shell	reads a wrapped record without treating failure as absence
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
-rust/crates/keys/src/database_secret.rs	series	shell	selects the database catalog key series
 rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
 rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
@@ -25764,7 +25759,6 @@ rust/crates/session/src/admission.rs	transact	shell	admitted_write, transact and
 rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in the writer of its coordinates
 rust/crates/session/src/admission.rs	tx_status	shell	reads the receipt between two checks of the attachment
 rust/crates/session/src/admission.rs	write_provenance	shell	passes the permit or the configured grant to its own provenance
-rust/crates/session/src/analytical.rs	contains	shell	reads the three identities in big-endian order and delegates inclusive membership to contains_id
 rust/crates/session/src/analytical.rs	full	shell	pairs the two fixed identity extrema
 rust/crates/session/src/analytical.rs	new	shell	IidRange translates inhabited into INVALID_OPTIONS and PartitionSliceSpec validates the assembled ticket
 rust/crates/session/src/analytical.rs	partition_uniform	shell	has_slice admits the first index before id_slices divides the space and each pair is written in big-endian order
