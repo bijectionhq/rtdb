@@ -10,7 +10,7 @@ use vstd::prelude::*;
 
 /// The greatest number of bytes that the pages of all parts hold before the largest part is written.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const MOST_HELD: usize = 2_097_152;
+pub(super) const MOST_HELD: usize = 2_097_152;
 
 #[cfg(verus_keep_ghost)]
 verus! {

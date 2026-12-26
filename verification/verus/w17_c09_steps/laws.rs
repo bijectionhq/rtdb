@@ -8,8 +8,8 @@ verus! {
 /// Two columns cost an overlay the same whichever is counted first, also at the end of the count.
 proof fn the_order_of_columns_changes_no_charge(held: nat, one: nat, other: nat)
     ensures
-        wire_ipc_step::capped(wire_ipc_step::capped(held + one) + other)
-            == wire_ipc_step::capped(wire_ipc_step::capped(held + other) + one),
+        wire_ipc_step::capped(wire_ipc_step::capped((held + one) as int) + other)
+            == wire_ipc_step::capped(wire_ipc_step::capped((held + other) as int) + one),
 {
 }
 

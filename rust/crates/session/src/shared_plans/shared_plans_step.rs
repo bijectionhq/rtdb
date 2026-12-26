@@ -47,7 +47,7 @@ pub(super) fn grown(bytes: usize, part: usize, overhead: usize) -> Option<usize>
 
 /// What a node with `memory` bytes keeps for its read cache.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == least(memory as int / 64, 16 * 1024 * 1024),
+    ensures out == least(memory as int / 64, (16 * 1024 * 1024) as int),
 ))]
 pub(super) fn cache_limit(memory: usize) -> usize {
     lesser(memory / 64, 16 * 1024 * 1024)

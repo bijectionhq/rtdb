@@ -19,9 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
-pub use rtdb_store::register::{Cell, Db, Pool};
+pub use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::removable_family;
-use rtdb_store::register::{Millis, NodeId};
+use rtdb_store::register::Millis;
 use rtdb_store::register::{
     Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Identified, Owner, PreparedDelete, PreparedWrite,
     Register, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,

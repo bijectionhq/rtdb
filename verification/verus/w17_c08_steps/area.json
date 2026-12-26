@@ -508,7 +508,7 @@
         {
           "file": "rust/crates/value/src/calendar/calendar_step.rs",
           "function": "all_digits",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
