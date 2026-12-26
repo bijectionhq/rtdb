@@ -4681,6 +4681,7 @@ rust/crates/cell-records/src/records/store_admission.rs	key	shell	names the curr
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
 rust/crates/cell-records/src/records/store_admission.rs	set_store_admission	shell	generation_available gates the numbered edit, replay_candidate supplies its equality test and opening_floor carries the prior floor into the new record
 rust/crates/cell-records/src/records/store_admission.rs	settle_store_admission	shell	one exchange passes the record and witness to settling and copies its new floor and wait onto the returned record
+rust/crates/cell-records/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_evidence	shell	scans each evidence page and raises the format refusal on the first legacy_evidence key
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	accept	shell	seeing decides; keeps the observation under the lock of its cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	cell	shell	finds or makes the one held observation of a cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	claim	shell	passes one use of the current observation to order

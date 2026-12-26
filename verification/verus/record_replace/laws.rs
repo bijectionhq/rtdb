@@ -39,4 +39,18 @@ proof fn an_expired_key_stays_expired(issued: i64, now: i64, later: i64, skew: i
 {
 }
 
+fn an_admitted_receipt_is_inspected(issued: i64, now: i64, skew: i64, through: i64) {
+    let admission = key_time(issued, now, skew, through);
+    let inspection = inspect_key(Some(issued), through);
+    assert(admission is Admitted ==> inspection == Probe::Read(issued));
+    assert(inspection is Skip <==> admission is Expired);
+}
+
+fn a_usable_terminal_receipt_has_readable_coordinates(separated: Option<bool>, version: u64) {
+    let old_name = legacy_evidence(separated);
+    let old_receipt = legacy_terminal(Some(version));
+    let prior = before_end(version);
+    assert(!old_name && !old_receipt ==> separated == Some(true) && prior is Some);
+}
+
 }

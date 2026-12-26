@@ -1,4 +1,5 @@
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, Pool, Result, damaged::{StartRuling, start_over, told_apart}};
+use super::replace_step::{Probe, inspect_key, legacy_evidence, legacy_terminal};
 
 const PAGE_SIZE: usize = 128;
 const FORMAT_UNSUPPORTED: rtdb_value::error::Code = rtdb_store::errors::FORMAT_UNSUPPORTED;
@@ -19,7 +20,9 @@ impl ControlRecords {
         let mut walk = rtdb_blob::ListingWalk::begin();
         while let Some(after) = walk.asks() {
             let (page, next) = evidence.scan_page(&prefix, after, PAGE_SIZE).await?;
-            if let Some(key) = page.iter().find(|key| key.as_str().strip_prefix(prefix.as_str()).is_none_or(|rest| !rest.contains('/'))) {
+            if let Some(key) = page.iter().find(|key| {
+                legacy_evidence(key.as_str().strip_prefix(prefix.as_str()).map(|rest| rest.contains('/')))
+            }) {
                 return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
                     format!("Legacy terminal evidence at {}; complete the offline terminal evidence cutover", key.as_str())));
             }
@@ -40,20 +43,22 @@ impl ControlRecords {
         while let Some(after) = walk.asks() {
             let (page, next) = receipts.scan_page(&prefix, after, PAGE_SIZE).await?;
             for key in page {
-                let Some(issued) = key.as_str().strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/'))
-                    .and_then(|(issued, _)| issued.parse::<i64>().ok())
-                else {
-                    // No order names such a key, so no order is answered from it.
-                    let error = Anomaly::from_code(FORMAT_UNSUPPORTED, "The key of a receipt names no time");
-                    damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error });
-                    continue;
+                let stamp = key.as_str().strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/'))
+                    .and_then(|(issued, _)| issued.parse::<i64>().ok());
+                let issued = match inspect_key(stamp, expired_through) {
+                    Probe::Tell => {
+                        let error = Anomaly::from_code(FORMAT_UNSUPPORTED, "The key of a receipt names no time");
+                        damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error });
+                        continue;
+                    }
+                    Probe::Skip => continue,
+                    Probe::Read(issued) => issued,
                 };
-                if issued <= expired_through { continue; }
                 let legacy = receipts.read(&key).await.map(|receipt| receipt.map(|receipt| {
                     let outcome = receipt.value.get("outcome");
                     ["TerminalSealed", "TerminalSplit"].into_iter().any(|kind| {
                         outcome.and_then(|outcome| outcome.get(kind)).is_some_and(|terminal| {
-                            terminal.get("end_version").and_then(serde_json::Value::as_u64).is_none_or(|version| version <= 1)
+                            legacy_terminal(terminal.get("end_version").and_then(serde_json::Value::as_u64))
                         })
                     })
                 }));

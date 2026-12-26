@@ -889,7 +889,13 @@ class ProtocolsShellTests(ShellCase):
     def test_terminal_cutover_and_disposal_preserve_selected_evidence(self):
         for shell, law, original, mutant in (
             ("seal-evidence", "activation refuses legacy evidence keys and unexpired receipts missing an End version",
-             'terminal.get("end_version").and_then(serde_json::Value::as_u64).is_none_or(|version| version <= 1)', "false"),
+             'legacy_terminal(terminal.get("end_version").and_then(serde_json::Value::as_u64))', "false"),
+            ("seal-evidence", "activation refuses legacy evidence keys and unexpired receipts missing an End version",
+             "legacy_evidence(key.as_str().strip_prefix(prefix.as_str()).map(|rest| rest.contains('/')))", "false"),
+            ("seal-evidence", "activation refuses legacy evidence keys and unexpired receipts missing an End version",
+             "inspect_key(stamp, expired_through)", "inspect_key(stamp, i64::MAX)"),
+            ("seal-evidence", "activation refuses legacy evidence keys and unexpired receipts missing an End version",
+             '["TerminalSealed", "TerminalSplit"]', '["TerminalSealed"]'),
             ("seal-evidence", "the writer checks both inventories before activating lifecycle",
              "records.require_versioned_terminal_evidence(&cell).await?;", ""),
             ("seal-evidence", "terminal standing reads evidence selected by the committed End head",

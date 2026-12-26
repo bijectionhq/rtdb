@@ -14,7 +14,7 @@ rust/crates/catalog	kernel	958	156	8	117	0	35	0	415	194	33	38.44	164	22.44	0
 rust/crates/cell	kernel+out-of-scope	6028	930	63	236	0	240	59	2073	1883	544	34.13	959	26.63	0
 rust/crates/cell-due	kernel	844	131	2	39	1	92	20	258	246	55	31.68	132	24.31	0
 rust/crates/cell-membership	kernel	390	31	3	34	0	60	11	115	107	29	26.77	34	13.39	0
-rust/crates/cell-records	kernel+out-of-scope	2082	377	28	141	0	48	11	818	437	222	38.37	401	28.18	0
+rust/crates/cell-records	kernel+out-of-scope	2087	377	31	141	0	47	11	819	438	223	38.50	404	28.33	0
 rust/crates/cli	kernel	77	8	0	1	0	0	5	47	12	4	14.75	8	13.11	0
 rust/crates/codec-derive	kernel	35	10	0	0	0	5	0	15	3	2	33.33	10	33.33	0
 rust/crates/columnar	kernel	2440	519	46	110	0	31	2	1293	377	62	33.73	564	28.19	0

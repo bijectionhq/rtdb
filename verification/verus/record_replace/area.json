@@ -1,7 +1,8 @@
 {
   "summary": "Which record may stand after the one that a register holds: the name of a database in its pool, the seal of its park, and the receipt of an order by the time in its key.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records.rs"
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -15,6 +16,11 @@
     "proof::replace_step::parking": "rust/crates/cell-records/src/records/replace_step.rs",
     "proof::replace_step::key_time": "rust/crates/cell-records/src/records/replace_step.rs",
     "proof::replace_step::before_end": "rust/crates/cell-records/src/records/replace_step.rs",
+    "proof::replace_step::inspect_key": "rust/crates/cell-records/src/records/replace_step.rs",
+    "proof::replace_step::legacy_evidence": "rust/crates/cell-records/src/records/replace_step.rs",
+    "proof::replace_step::legacy_terminal": "rust/crates/cell-records/src/records/replace_step.rs",
+    "proof::laws::an_admitted_receipt_is_inspected": "verification/verus/record_replace/laws.rs",
+    "proof::laws::a_usable_terminal_receipt_has_readable_coordinates": "verification/verus/record_replace/laws.rs",
     "proof::laws::a_retiring_name_is_final": "verification/verus/record_replace/laws.rs",
     "proof::laws::no_other_database_is_ended": "verification/verus/record_replace/laws.rs",
     "proof::laws::a_dropped_database_stays_dropped": "verification/verus/record_replace/laws.rs",
@@ -22,6 +28,57 @@
     "proof::laws::an_expired_key_stays_expired": "verification/verus/record_replace/laws.rs"
   },
   "controls": {
+    "a_forgotten_receipt_blocks_activation": {
+      "defect": "Reads a receipt exactly at the expiry watermark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "if stamp > through { Probe::Read(stamp) }",
+          "replace": "if stamp >= through { Probe::Read(stamp) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "function": "inspect_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_only_key_activates": {
+      "defect": "Accepts a key without the predecessor segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "Some(has_separator) => !has_separator,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "function": "legacy_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_end_version_activates": {
+      "defect": "Accepts a terminal receipt without an End version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "before_end(end_at).is_none(),\n        None => true,",
+          "replace": "before_end(end_at).is_none(),\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "function": "legacy_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_dropped_database_takes_its_name_back": {
       "defect": "The name of a dropped database is bound to it again.",
       "mutate": [

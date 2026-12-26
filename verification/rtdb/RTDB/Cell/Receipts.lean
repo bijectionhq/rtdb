@@ -77,6 +77,42 @@ def checks {Out : Type} (issuedAt now maxSkew expiredThrough : Int) : Option (An
   else if now + maxSkew < issuedAt then some .skewed
   else none
 
+inductive Probe where
+  | tell
+  | skip
+  | read (issued : Int)
+  deriving DecidableEq
+
+/-- Activation has no skew allowance, since even a future receipt can later be replayed. -/
+def inspectKey (issued : Option Int) (through : Int) : Probe :=
+  match issued with
+  | none => .tell
+  | some stamp => if stamp ≤ through then .skip else .read stamp
+
+def refuseEvidence (separated : Option Bool) : Prop := separated ≠ some true
+
+def missingPredecessor : Option Nat → Prop
+  | none => True
+  | some version => version ≤ 1
+
+theorem every_admitted_receipt_was_inspected {Out : Type} (stamp now skew through : Int)
+    (admitted : checks (Out := Out) stamp now skew through = none) :
+    inspectKey (some stamp) through = .read stamp := by
+  by_cases expired : stamp ≤ through
+  · simp [checks, expired] at admitted
+  · simp [inspectKey, expired]
+
+theorem activation_requires_a_separate_key_and_a_positive_predecessor
+    (key : Option Bool) (version : Option Nat) (named : ¬ refuseEvidence key)
+    (usable : ¬ missingPredecessor version) :
+    key = some true ∧ ∃ prior : Nat, 0 < prior ∧ version = some (prior + 1) := by
+  refine ⟨by simpa [refuseEvidence] using named, ?_⟩
+  cases version with
+  | none => simp [missingPredecessor] at usable
+  | some n =>
+    change ¬ n ≤ 1 at usable
+    exact ⟨n - 1, by omega, congrArg some (by omega)⟩
+
 def update {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out) (key : Key) (receipt : Receipt Out) :
     Pool Key Out :=
   { pool with receipts := fun other => if other = key then some receipt else pool.receipts other }

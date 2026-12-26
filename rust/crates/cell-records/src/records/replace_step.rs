@@ -138,9 +138,74 @@ pub(crate) fn before_end(end_version: u64) -> Option<u64> {
     if end_version > 1 { Some(end_version - 1) } else { None }
 }
 
+/// A listed key outside the expected prefix provides no evidence of a version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match separated {
+    Some(found) => !found,
+    None => true,
+}))]
+// lean-link: record_replace = RTDB.Cell.Receipts.refuseEvidence
+pub(crate) fn legacy_evidence(separated: Option<bool>) -> bool {
+    match separated {
+        Some(has_separator) => !has_separator,
+        None => true,
+    }
+}
+
+/// How activation handles the issue time parsed from the receipt key.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: record_replace
+pub(crate) enum Probe {
+    Tell,
+    Skip,
+    Read(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match issued {
+    None => Probe::Tell,
+    Some(stamp) => if stamp <= through { Probe::Skip } else { Probe::Read(stamp) },
+}))]
+// lean-link: record_replace = RTDB.Cell.Receipts.inspectKey
+pub(crate) fn inspect_key(issued: Option<i64>, through: i64) -> Probe {
+    match issued {
+        None => Probe::Tell,
+        Some(stamp) => if stamp > through { Probe::Read(stamp) } else { Probe::Skip },
+    }
+}
+
+/// A terminal receipt must name an End whose evidence could actually be read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match version {
+    None => true,
+    Some(end_at) => end_at <= 1,
+}))]
+// lean-link: record_replace = RTDB.Cell.Receipts.missingPredecessor
+pub(crate) fn legacy_terminal(version: Option<u64>) -> bool {
+    match version {
+        Some(end_at) => before_end(end_at).is_none(),
+        None => true,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activation_reads_only_unexpired_receipts_and_requires_a_positive_predecessor() {
+        assert!(legacy_evidence(None));
+        assert!(legacy_evidence(Some(false)));
+        assert!(!legacy_evidence(Some(true)));
+        assert_eq!(inspect_key(None, i64::MIN), Probe::Tell);
+        assert_eq!(inspect_key(Some(8), 8), Probe::Skip);
+        assert_eq!(inspect_key(Some(9), 8), Probe::Read(9));
+        assert_eq!(inspect_key(Some(i64::MAX), i64::MIN), Probe::Read(i64::MAX));
+        assert!(legacy_terminal(None));
+        assert!(legacy_terminal(Some(0)));
+        assert!(legacy_terminal(Some(1)));
+        assert!(!legacy_terminal(Some(2)));
+        assert!(!legacy_terminal(Some(u64::MAX)));
+    }
 
     #[test]
     fn expiry_precedes_skew_and_the_skew_limit_is_inclusive() {

@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_malformed_key_is_skipped",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "    None => Probe::Tell,\n    Some(stamp)",
+    "replace": "    None => Probe::Skip,\n    Some(stamp)",
+    "theorem": "link_inspect_key"
+  },
+  {
+    "name": "the_inventory_reads_a_forgotten_receipt",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "if stamp <= through { Probe::Skip }",
+    "replace": "if stamp < through { Probe::Skip }",
+    "theorem": "link_inspect_key"
+  },
+  {
+    "name": "the_database_key_alone_is_evidence",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "Some(found) => !found,",
+    "replace": "Some(found) => false,",
+    "theorem": "link_legacy_evidence"
+  },
+  {
+    "name": "the_first_version_follows_a_positive_predecessor",
+    "file": "rust/crates/cell-records/src/records/replace_step.rs",
+    "find": "Some(end_at) => end_at <= 1,",
+    "replace": "Some(end_at) => end_at < 1,",
+    "theorem": "link_legacy_terminal"
+  },
+  {
     "name": "admit_a_key_at_the_watermark",
     "file": "rust/crates/cell-records/src/records/replace_step.rs",
     "find": "expired_through < issued && issued <= now + skew",

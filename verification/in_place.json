@@ -18542,7 +18542,10 @@
         "rtdb_cell_records::records::records_step::statement_allowed": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::writer_member_matches": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::replace_step::before_end": "rust/crates/cell-records/src/records/replace_step.rs",
+        "rtdb_cell_records::records::replace_step::inspect_key": "rust/crates/cell-records/src/records/replace_step.rs",
         "rtdb_cell_records::records::replace_step::key_time": "rust/crates/cell-records/src/records/replace_step.rs",
+        "rtdb_cell_records::records::replace_step::legacy_evidence": "rust/crates/cell-records/src/records/replace_step.rs",
+        "rtdb_cell_records::records::replace_step::legacy_terminal": "rust/crates/cell-records/src/records/replace_step.rs",
         "rtdb_cell_records::records::replace_step::may_follow": "rust/crates/cell-records/src/records/replace_step.rs",
         "rtdb_cell_records::records::replace_step::parking": "rust/crates/cell-records/src/records/replace_step.rs",
         "rtdb_cell_records::records::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs",
@@ -18876,6 +18879,24 @@
           "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
           "find": "    lo_micros > closes\n",
           "replace": "    lo_micros >= closes\n"
+        },
+        "activation_reads_an_expired_receipt": {
+          "function": "rtdb_cell_records::records::replace_step::inspect_key",
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "if stamp > through { Probe::Read(stamp) }",
+          "replace": "if stamp >= through { Probe::Read(stamp) }"
+        },
+        "activation_keeps_a_database_only_key": {
+          "function": "rtdb_cell_records::records::replace_step::legacy_evidence",
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "Some(has_separator) => !has_separator,",
+          "replace": "Some(_) => false,"
+        },
+        "activation_keeps_an_unversioned_receipt": {
+          "function": "rtdb_cell_records::records::replace_step::legacy_terminal",
+          "file": "rust/crates/cell-records/src/records/replace_step.rs",
+          "find": "before_end(end_at).is_none(),\n        None => true,",
+          "replace": "before_end(end_at).is_none(),\n        None => false,"
         },
         "admission_refuses_the_exact_skew_limit": {
           "function": "rtdb_cell_records::records::replace_step::key_time",
