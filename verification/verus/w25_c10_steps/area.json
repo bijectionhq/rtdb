@@ -51,7 +51,7 @@
     },
     "w25_c10_lane_defaults_to_interactive": {
       "defect": "An unknown label gains access to the interactive reserve.",
-      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"{ Some(TrafficLane::Background) }\n    else { None }","replace":"{ Some(TrafficLane::Background) }\n    else { Some(TrafficLane::Interactive) }"}],
+      "mutate": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","find":"else if matches_label(raw, background) { Some(TrafficLane::Background) }\n    else { None }","replace":"else if matches_label(raw, background) { Some(TrafficLane::Background) }\n    else { Some(TrafficLane::Interactive) }"}],
       "expect": [{"file":"rust/crates/budget/src/traffic_lane/lanes.rs","function":"parse_label","category":"postcondition not satisfied"}]
     },
     "w25_c10_lane_refuses_after_charging": {
