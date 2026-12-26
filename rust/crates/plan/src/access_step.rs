@@ -395,6 +395,8 @@ mod tests {
         assert!(point_read(7, 4096, PointClause::Equal(key, value)).is_none());
         assert!(point_read(7, 0, PointClause::Equal(key, key)).is_none());
         assert!(point_read(8, 0, PointClause::Equal(key, value)).is_none());
+        assert!(point_read(8, 0, PointClause::Equal(value, key)).is_none());
+        assert!(point_read(7, 4096, PointClause::Equal(value, key)).is_none());
         assert!(point_read(7, 4095, PointClause::List { column: Some(7), negated: false, values: &[1, 2] }).is_none());
         assert!(point_read::<i32>(7, 0, PointClause::Array { column: 8, parameter: 4 }).is_none());
     }

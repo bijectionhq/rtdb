@@ -75946,8 +75946,14 @@
         "plan_access_point_wrong_column": {
           "function": "rtdb_plan::access_step::point_read",
           "file": "rust/crates/plan/src/access_step.rs",
-          "find": "if id == requested => Some(PointRead::One(value))",
-          "replace": "if id != requested => Some(PointRead::One(value))"
+          "find": "((Some(id), _), (None, value)) if id == requested => Some(PointRead::One(value))",
+          "replace": "((Some(id), _), (None, value)) if id != requested => Some(PointRead::One(value))"
+        },
+        "plan_access_reversed_point_wrong_column": {
+          "function": "rtdb_plan::access_step::point_read",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "((None, value), (Some(id), _)) if id == requested => Some(PointRead::One(value))",
+          "replace": "((None, value), (Some(id), _)) if id != requested => Some(PointRead::One(value))"
         },
         "plan_access_reads_ended": {
           "function": "rtdb_plan::access_step::reads_ended",
@@ -91963,8 +91969,14 @@
         "w19_c13_syntax_walk_pattern": {
           "function": "rtdb_sql::syntax_walk::syntax_walk_step::pattern",
           "file": "rust/crates/sql/src/syntax_walk_step.rs",
-          "find": "    [Some(value), Some(pattern), suffix]\n",
-          "replace": "    [Some(pattern), Some(value), suffix]\n"
+          "find": "    [Some(value), Some(matcher), suffix]\n",
+          "replace": "    [Some(matcher), Some(value), suffix]\n"
+        },
+        "syntax_walk_drops_escape_or_flag": {
+          "function": "rtdb_sql::syntax_walk::syntax_walk_step::pattern",
+          "file": "rust/crates/sql/src/syntax_walk_step.rs",
+          "find": "    [Some(value), Some(matcher), suffix]\n",
+          "replace": "    let _ = suffix;\n    [Some(value), Some(matcher), None]\n"
         },
         "w19_c13_syntax_walk_substring": {
           "function": "rtdb_sql::syntax_walk::syntax_walk_step::substring",
