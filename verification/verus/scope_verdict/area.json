@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a call that names a writer epoch may run. scope_verdict refuses a retired epoch, then one that is not in force, then everything but an erasure under a suspension; admits is that last test for a call that names no epoch. Link area scope_verdict proves the first equal to Lean RTDB.Writer.Suspension.scopeDecision at the epoch in force and the second to RTDB.Writer.SuspensionKind.admits. WriterAdmission::allows_commit is that test for a record at its append, and SeatGrant::narrow allows no more than the grant it narrows.",
+  "summary": "Whether a call that names a writer epoch may run. scope_verdict refuses a retired epoch, then one that is not in force, then everything but an erasure under a suspension; admits is that last test for a call that names no epoch. Link area scope_verdict proves the first equal to Lean RTDB.Writer.Suspension.scopeDecision at the epoch in force and the second to RTDB.Writer.SuspensionKind.admits. WriterAdmission::allows_commit is that test for a record at its append, and SeatGrant::narrow allows no more than the grant it narrows. A refusal keeps the suspended scope and its optional fence even when a new seat supplies a different epoch.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/grant.rs",
     "rust/crates/writer/src/pipeline/admission.rs",
@@ -22,6 +22,9 @@
     "proof::laws::a_suspension_never_answers_an_erasure": "verification/verus/scope_verdict/laws.rs",
     "proof::laws::a_retired_epoch_is_told_before_the_suspension": "verification/verus/scope_verdict/laws.rs",
     "proof::seat_grant::WriterAdmission::is_suspended": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+    "proof::seat_grant::WriterAdmission::suspension_evidence": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+    "proof::seat_grant::SeatGrant::initial": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+    "proof::laws::a_narrowed_refusal_keeps_its_evidence": "verification/verus/scope_verdict/laws.rs",
     "proof::seat_grant::WriterAdmission::allows_commit": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
     "proof::seat_grant::WriterAdmission::retired_through": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
     "proof::seat_grant::SeatGrant::from_admission": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
@@ -31,6 +34,49 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "pending_fence_lets_writes_through": {
+      "defect": "A suspended scope looks like a serving seat until the fence arrives.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "find": "Self::Suspended { scope, fence, .. } => Some((scope, fence)),",
+        "replace": "Self::Suspended { scope, fence, .. } => match fence { Some(_) => Some((scope, fence)), None => None },"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "function": "suspension_evidence",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_initial_grant_retires_the_first_epoch": {
+      "defect": "A newly created grant starts with a retirement that never happened.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "find": "Self::Serving { retired_through: 0 }",
+        "replace": "Self::Serving { retired_through: 1 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "function": "initial",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_refusal_and_its_contract_both_drop_the_fence": {
+      "defect": "Both the projection and its contract lose the fence inherited from a narrower seat.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "find": "Self::Suspended { scope, fence, .. } => Some((scope, fence)),",
+        "replace": "Self::Suspended { scope, .. } => Some((scope, None)),"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "find": "WriterAdmission::Suspended { scope, fence, .. } => Some((scope, fence)),",
+        "replace": "WriterAdmission::Suspended { scope, .. } => Some((scope, None)),"
+      }],
+      "expect": [{
+        "file": "verification/verus/scope_verdict/laws.rs",
+        "function": "a_narrowed_refusal_keeps_its_evidence",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "different_pool_reads": {
       "defect": "A named foreign pool can read from this seat.",
       "mutate": [{

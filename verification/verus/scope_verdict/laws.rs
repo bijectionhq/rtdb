@@ -1,10 +1,27 @@
 // What a scope check under a suspension keeps (Lean `RTDB.Writer.Suspension` and `RTDB.Writer.SuspensionKind`).
-use crate::Db;
+use crate::{Db, ScopeRef, SuspensionFence};
 use crate::scope_step::{ScopeVerdict, clears, judged, pool_allowed, scope_verdict, seat_live, snapshot_epoch};
-use crate::seat_grant::SeatGrant;
+use crate::seat_grant::{Narrowing, SeatGrant};
 use vstd::prelude::*;
 
 verus! {
+
+/// Narrowing an ordinary seat names that seat until a fence is decided.
+/// A pre-existing suspension keeps its own scope and optional fence even across a reseat.
+fn a_narrowed_refusal_keeps_its_evidence(grant: SeatGrant, database_id: Db, writer_epoch: u64)
+    -> (out: Option<(ScopeRef, Option<SuspensionFence>)>)
+    ensures out == match grant {
+        SeatGrant::Serving { .. } => Some((ScopeRef { database_id, writer_epoch }, None)),
+        SeatGrant::ErasureOnly { scope: Some(held), fence, .. } => Some((held, fence)),
+        SeatGrant::ErasureOnly { scope: None, fence, .. } => Some((ScopeRef { database_id, writer_epoch }, fence)),
+    },
+{
+    let narrowed = grant.narrow(Narrowing::ToErasureOnly);
+    let admission = narrowed.to_admission(database_id, writer_epoch);
+    let ordinary = admission.allows_commit(false);
+    assert(!ordinary);
+    admission.suspension_evidence()
+}
 
 /// Checking the refreshed ordinary-read grant must not rebind a caller's stale epoch.
 fn a_snapshot_preserves_the_callers_scope(

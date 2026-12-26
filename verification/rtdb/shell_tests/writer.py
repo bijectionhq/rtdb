@@ -4468,7 +4468,28 @@ class WriterShellTests(ShellCase):
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
             self.check_rejected_replacements("suspension", source_law, original, (replacement,))
+        refusal = "a refusal reports the suspended scope and its optional fence"
+        self.check_rejected_replacements(
+            "suspension", refusal, "match self.suspension_evidence() {", ("match self.suspension_evidence().filter(|(_, fence)| fence.is_some()) {",),
+        )
+        self.check_rejected_replacements(
+            "suspension", refusal, "*scope.database_id.0.as_bytes(), scope.writer_epoch",
+            ("*scope.database_id.0.as_bytes(), 0", "*rtdb_log::log_address::database(db).as_bytes(), scope.writer_epoch"),
+        )
+        self.check_rejected_replacements(
+            "suspension", refusal, "fence.map(|fence| (fence.version.0, fence.time_micros))",
+            ("None", "fence.map(|fence| (fence.at.0, fence.time_micros))", "fence.map(|fence| (fence.version.0, None))"),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the default seat uses the initial grant", "Self::initial()",
+            ("Self::Serving { retired_through: 1 }",),
+        )
         verdict = "match scope_verdict(writer_epoch, current_epoch, self.retired_through(), self.is_suspended(), kind == RequestKind::Erasure) {"
+        self.check_rejected_replacements(
+            "suspension", "the retired floor and exact epoch are checked before suspended admission",
+            "ScopeVerdict::Suspended => return self.require_unsuspended(db),",
+            ("ScopeVerdict::Suspended => return Ok(()),",),
+        )
         self.check_rejected_replacements(
             "suspension", "a suspended scope admits the erasure kind on its epoch alone", verdict,
             # Erasure still refused while suspended (the defect), its epoch unchecked, or every kind let through.

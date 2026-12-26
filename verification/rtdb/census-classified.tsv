@@ -39116,6 +39116,10 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	growing	shell	Formats each se
 rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats the history floor guidance with the permanent erase qualification.
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
+rust/crates/writer/src/pipeline/grant.rs	require_scope	shell	Forwards the ungranted request as a write to require_scope_for, bound by suspension.json.
+rust/crates/writer/src/pipeline/grant.rs	require_scope_for	shell	Maps scope_verdict to the current scoped anomaly or the suspended refusal and passes only the erasure kind as exempt, bound by suspension.json.
+rust/crates/writer/src/pipeline/grant.rs	require_unsuspended	shell	Renders the suspended scope and optional public version and time from suspension_evidence, bound by suspension.json.
+rust/crates/writer/src/pipeline/grant.rs	take	shell	Moves the sole report out of the locked slot by Option::take without inspecting the report or its recording state.
 rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store

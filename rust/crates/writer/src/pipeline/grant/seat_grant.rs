@@ -83,6 +83,20 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WriterAdmission {
+    /// An absent fence still names a suspended scope while the suspension is being decided.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            WriterAdmission::Serving { .. } => None,
+            WriterAdmission::Suspended { scope, fence, .. } => Some((scope, fence)),
+        },
+    ))]
+    pub(super) fn suspension_evidence(self) -> Option<(ScopeRef, Option<SuspensionFence>)> {
+        match self {
+            Self::Serving { .. } => None,
+            Self::Suspended { scope, fence, .. } => Some((scope, fence)),
+        }
+    }
+
     /// Whether only erasure is admitted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Suspended)))]
     pub fn is_suspended(self) -> bool {
@@ -107,6 +121,13 @@ impl WriterAdmission {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SeatGrant {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (SeatGrant::Serving { retired_through: 0 }),
+    ))]
+    pub(super) fn initial() -> Self {
+        Self::Serving { retired_through: 0 }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|database_id: Db, writer_epoch: u64| #[trigger] out.admission(database_id, writer_epoch) == admission,
     ))]
@@ -143,6 +164,9 @@ impl SeatGrant {
             out is ErasureOnly,
             out.retired() == self.retired(),
             self is ErasureOnly ==> out == self,
+            self is Serving ==> out == (Self::ErasureOnly {
+                retired_through: self.retired(), scope: None, fence: None,
+            }),
     ))]
     pub fn narrow(self, narrowing: Narrowing) -> Self {
         match (self, narrowing) {

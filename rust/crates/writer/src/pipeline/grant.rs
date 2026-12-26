@@ -71,19 +71,19 @@ impl WriterAdmission {
 
     /// Refuses writer actions and commits that require an unsuspended database.
     pub fn require_unsuspended(self, db: &DbRef) -> Result<()> {
-        match self {
-            Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
+        match self.suspension_evidence() {
+            Some((scope, fence)) => Err(Anomaly::suspended(
                 &crate::errors::held_scope(db, *scope.database_id.0.as_bytes(), scope.writer_epoch),
                 fence.map(|fence| (fence.version.0, fence.time_micros)),
             )),
-            Self::Serving { .. } => Ok(()),
+            None => Ok(()),
         }
     }
 }
 
 impl Default for SeatGrant {
     fn default() -> Self {
-        Self::Serving { retired_through: 0 }
+        Self::initial()
     }
 }
 
@@ -147,12 +147,15 @@ mod tests {
     #[test]
     fn a_narrowed_grant_commits_erasure_alone_and_keeps_what_it_retired() {
         let db = Db(uuid::Uuid::from_u128(7));
+        assert_eq!(SeatGrant::default(), SeatGrant::Serving { retired_through: 0 });
         let grant = SeatGrant::Serving { retired_through: 4 };
         let wide = grant.to_admission(db, 6);
+        assert_eq!(wide.suspension_evidence(), None);
         assert!(wide.allows_commit(false) && wide.allows_commit(true));
         let narrowed = grant.narrow(Narrowing::ToErasureOnly).to_admission(db, 6);
         assert!(!narrowed.allows_commit(false) && narrowed.allows_commit(true));
         assert_eq!(narrowed.retired_through(), 4);
+        assert_eq!(narrowed.suspension_evidence(), Some((ScopeRef { database_id: db, writer_epoch: 6 }, None)));
     }
 
     #[test]
@@ -173,5 +176,7 @@ mod tests {
         let grant = SeatGrant::from_admission(admission);
         assert_eq!(grant.to_admission(db, 9), admission);
         assert_eq!(grant.narrow(Narrowing::ToErasureOnly).to_admission(db, 9), admission);
+        let other = Db(uuid::Uuid::from_u128(8));
+        assert_eq!(grant.to_admission(other, 9).suspension_evidence(), Some((scope, fence)));
     }
 }

@@ -153,6 +153,8 @@
         "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
+        "a refusal reports the suspended scope and its optional fence": "pub fn require_unsuspended\\(self, db: &DbRef\\) -> Result<\\(\\)> \\{\\s*match self\\.suspension_evidence\\(\\) \\{\\s*Some\\(\\(scope, fence\\)\\) => Err\\(Anomaly::suspended\\(\\s*&crate::errors::held_scope\\(db, \\*scope\\.database_id\\.0\\.as_bytes\\(\\), scope\\.writer_epoch\\),\\s*fence\\.map\\(\\|fence\\| \\(fence\\.version\\.0, fence\\.time_micros\\)\\),\\s*\\)\\),\\s*None => Ok\\(\\(\\)\\),\\s*\\}\\s*\\}",
+        "the default seat uses the initial grant": "impl Default for SeatGrant \\{\\s*fn default\\(\\) -> Self \\{\\s*Self::initial\\(\\)\\s*\\}\\s*\\}",
         "the retired floor and exact epoch are checked before suspended admission": "let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), self\\.is_suspended\\(\\), kind == RequestKind::Erasure\\) \\{\\s*ScopeVerdict::Admitted => return Ok\\(\\(\\)\\),\\s*ScopeVerdict::Suspended => return self\\.require_unsuspended\\(db\\),\\s*ScopeVerdict::Retired => retired_epoch\\([\\s\\S]*?ScopeVerdict::Stale => Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b"
       }
     },

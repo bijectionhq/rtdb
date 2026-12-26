@@ -116228,11 +116228,13 @@
         "rtdb_writer::pipeline::grant::scope_step::seat_live": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::snapshot_epoch": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::from_admission": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::initial": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::narrow": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::to_admission": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::allows_commit": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::is_suspended": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::retired_through": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+        "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::suspension_evidence": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::measured": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::measurement_floor": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
@@ -117277,6 +117279,18 @@
           "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
           "find": "            Self::Suspended { .. } => true,\n            Self::Serving { .. } => false,",
           "replace": "            Self::Suspended { .. } => false,\n            Self::Serving { .. } => false,"
+        },
+        "grant_initial_seat_retires_an_epoch": {
+          "function": "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::initial",
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "find": "Self::Serving { retired_through: 0 }",
+          "replace": "Self::Serving { retired_through: 1 }"
+        },
+        "grant_refusal_drops_the_fence": {
+          "function": "rtdb_writer::pipeline::grant::seat_grant::WriterAdmission::suspension_evidence",
+          "file": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
+          "find": "Self::Suspended { scope, fence, .. } => Some((scope, fence)),",
+          "replace": "Self::Suspended { scope, .. } => Some((scope, None)),"
         },
         "image_export_cut_without_epoch": {
           "function": "rtdb_writer::image_export::cut_step::certify",
