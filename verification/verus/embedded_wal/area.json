@@ -171,6 +171,11 @@
         }
       ]
     },
+    "never_idle": {
+      "defect": "A settled single-file log refuses every checkpoint.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let idle = !self.failed && !self.grouping && self.mirror.is_none() && self.buffer.is_empty();", "replace": "let idle = false;"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "idle", "category": "postcondition not satisfied"}]
+    },
     "capture_with_a_full_buffer": {
       "defect": "A log with unwritten decisions counts as idle.",
       "mutate": [

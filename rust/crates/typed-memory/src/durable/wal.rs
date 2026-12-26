@@ -120,7 +120,7 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires settled(file),
         ensures out.wf(), out.decisions() == sequence, !out.has_stopped(), !out.has_mirror(),
-            !out.grouped(), out.answered(), out.accepted() == holds(file),
+            !out.grouped(), out.pending().len() == 0, out.answered(), out.accepted() == holds(file),
     ))]
     pub fn opened(file: F, sequence: u64) -> Self {
         let log = Self {
@@ -168,6 +168,8 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
         ensures out ==> self.answered() && !self.has_mirror() && !self.grouped(),
+            out <==> (!self.has_stopped() && !self.grouped()
+                && !self.has_mirror() && self.pending().len() == 0),
     ))]
     pub fn idle(&self) -> bool {
         let idle = !self.failed && !self.grouping && self.mirror.is_none() && self.buffer.is_empty();
@@ -194,6 +196,9 @@ impl<F: Medium> Log<F> {
             out is Ok ==> final(self).accepted() == old(self).accepted() + head@ + body@
                 && final(self).decisions() == old(self).decisions() + 1
                 && (old(self).grouped() || final(self).answered()),
+            out is Ok ==> final(self).has_mirror() == old(self).has_mirror(),
+            out is Ok && old(self).has_mirror() ==> final(self).mirror_stream()
+                == old(self).mirror_stream() + head@ + body@,
             out is Err ==> final(self).has_stopped(),
     ))]
     pub fn record(&mut self, head: &[u8], body: &[u8]) -> Result<(), Stop<F::Error>> {
@@ -211,6 +216,9 @@ impl<F: Medium> Log<F> {
         proof! {
             assert(self.buffer@ =~= old(self).buffer@ + head@ + body@);
             assert(self.accepted() =~= old(self).accepted() + head@ + body@);
+            if self.has_mirror() {
+                assert(self.mirror_stream() =~= old(self).mirror_stream() + head@ + body@);
+            }
         }
         if self.grouping {
             return Ok(());
@@ -240,6 +248,9 @@ impl<F: Medium> Log<F> {
         requires old(self).wf(),
         ensures
             final(self).wf(),
+            !final(self).grouped(),
+            out is Ok ==> final(self).has_mirror() == old(self).has_mirror()
+                && final(self).mirror_stream() == old(self).mirror_stream(),
             out is Ok ==> final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions()
                 && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
@@ -259,6 +270,9 @@ impl<F: Medium> Log<F> {
         requires old(self).wf(),
         ensures
             final(self).wf(),
+            !final(self).grouped(),
+            out is Ok ==> final(self).has_mirror() == old(self).has_mirror()
+                && final(self).mirror_stream() == old(self).mirror_stream(),
             out is Ok ==> final(self).answered()
                 && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions(),
@@ -287,6 +301,9 @@ impl<F: Medium> Log<F> {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         final(self).failed == old(self).failed,
+        final(self).grouped() == old(self).grouped(),
+        out is Ok ==> final(self).has_mirror() == old(self).has_mirror()
+            && final(self).mirror_stream() == old(self).mirror_stream(),
         final(self).decisions() == old(self).decisions(),
         out is Ok ==> final(self).buffer@.len() == 0 && final(self).files_settled()
             && synced(final(self).file) == old(self).accepted()
@@ -315,7 +332,10 @@ impl<F: Medium> Log<F> {
         }
         self.buffer.clear();
         #[cfg(verus_keep_ghost)]
-        proof! { assert(self.accepted() =~= holds(self.file)); }
+        proof! {
+            assert(self.accepted() =~= holds(self.file));
+            assert(self.mirror_stream() =~= old(self).mirror_stream());
+        }
         Ok(())
     }
 
@@ -337,6 +357,7 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).wf(),
         ensures out == old(self).has_mirror(), !final(self).has_mirror(),
+            final(self).pending() == old(self).pending(),
             final(self).accepted() == (if switch && out {
                 old(self).mirror_stream()
             } else {
