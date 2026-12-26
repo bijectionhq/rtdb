@@ -150,9 +150,38 @@ pub(super) fn rose(previous: Option<u64>, next: u64) -> bool {
     }
 }
 
+/// A recorded outcome is never genesis. An erased outcome can omit the time only with the proof.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position is Some && position->0 > 0 && timed == proved,
+))]
+pub(super) fn outcome_position(position: Option<u64>, timed: bool, proved: bool) -> bool {
+    match position {
+        Some(at) => at > 0 && timed == proved,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position is Some && position->0 > 0
+        && ((frame && sealed && timed) || (!frame && !sealed && !timed && !commit)),
+))]
+pub(super) fn erased_evidence(position: Option<u64>, timed: bool, frame: bool, sealed: bool, commit: bool) -> bool {
+    outcome_position(position, timed, frame) && sealed == frame && (!commit || frame)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erased_evidence_is_whole_or_absent_at_a_positive_position() {
+        for position in [None, Some(0), Some(1), Some(u64::MAX)] {
+            for bits in 0..16 {
+                let fits = erased_evidence(position, bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+                assert_eq!(fits, position > Some(0) && matches!(bits, 0 | 7 | 15));
+            }
+        }
+    }
 
     #[test]
     fn a_feed_waits_only_when_nothing_is_owed() {

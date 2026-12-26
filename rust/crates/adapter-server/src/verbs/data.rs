@@ -11,6 +11,7 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
+use super::answer_step::{erased_evidence, outcome_position};
 use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
@@ -25,7 +26,7 @@ pub(crate) fn applied(
     for fence in &applied.fences {
         rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
     }
-    if !cut.is_some_and(|cut| applied.batch_digest.len() == 32 && cut.position > Some(0) && cut.time_micros.is_some()) {
+    if applied.batch_digest.len() != 32 || !cut.is_some_and(|cut| outcome_position(cut.position, cut.time_micros.is_some(), true)) {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
         ));
@@ -57,9 +58,9 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
 /// An erased answer names its position, and carries its frame, that frame's seal and the time they sign, or none of them.
 pub(crate) fn answer_erased(answer: &proto::AnswerErased, database: &[u8]) -> Result<(), Status> {
     outcome_cut(answer.cut.as_ref(), database)?;
-    let timed = answer.cut.as_ref().filter(|cut| cut.position > Some(0)).map(|cut| cut.time_micros.is_some());
-    let proved = answer.frame.is_some();
-    if timed != Some(proved) || answer.sealed.is_some() != proved || (answer.commit.is_some() && !proved) {
+    if !answer.cut.as_ref().is_some_and(|cut| erased_evidence(
+        cut.position, cut.time_micros.is_some(), answer.frame.is_some(), answer.sealed.is_some(), answer.commit.is_some(),
+    )) {
         return Err(internal("an erased answer carries its position and all or none of its frame's proof"));
     }
     Ok(())
@@ -73,7 +74,7 @@ pub(crate) fn erased_late(late: &proto::ErasedLate, database: &[u8]) -> Result<(
 
 pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
     outcome_cut(Some(cut), database)?;
-    if cut.position <= Some(0) || cut.time_micros.is_none() {
+    if !outcome_position(cut.position, cut.time_micros.is_some(), true) {
         return Err(internal(
             "adapter refusal is missing its recorded position or time",
         ));

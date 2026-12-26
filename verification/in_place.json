@@ -2224,6 +2224,8 @@
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::data::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::verbs::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+        "rtdb_adapter_server::verbs::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -2340,6 +2342,24 @@
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "find": "    Some((start, end))",
           "replace": "    Some((0, end))"
+        },
+        "genesis_as_outcome": {
+          "function": "rtdb_adapter_server::verbs::answer_step::outcome_position",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "Some(at) => at > 0 && timed == proved,",
+          "replace": "Some(_) => timed == proved,"
+        },
+        "detached_erased_commit": {
+          "function": "rtdb_adapter_server::verbs::answer_step::erased_evidence",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "sealed == frame && (!commit || frame)",
+          "replace": "sealed == frame"
+        },
+        "unsealed_erased_frame": {
+          "function": "rtdb_adapter_server::verbs::answer_step::erased_evidence",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "&& sealed == frame && (!commit || frame)",
+          "replace": "&& (!commit || frame)"
         },
         "a_delegation_replaces_the_client": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",

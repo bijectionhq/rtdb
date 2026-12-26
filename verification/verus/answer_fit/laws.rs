@@ -6,6 +6,13 @@ use crate::answer_step::{completes, handoff_fits, proceed, progress, restore_mee
 
 verus! {
 
+/// Keeping a commit in an erased answer requires the same position and time as a recorded refusal.
+pub(crate) fn retained_commit_is_recorded(position: Option<u64>, timed: bool, frame: bool, sealed: bool) {
+    let fits = crate::answer_step::erased_evidence(position, timed, frame, sealed, true);
+    let recorded = crate::answer_step::outcome_position(position, timed, true);
+    assert(fits == (recorded && frame && sealed));
+}
+
 /// A page that moves a cursor covers it, so what a reader held is never delivered again as new.
 pub(crate) fn a_delivered_page_never_goes_back(after: u64, through: u64, reach: Reach, same_event: bool)
     requires !covered(through, after, reach),

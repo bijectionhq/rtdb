@@ -1953,6 +1953,10 @@ rust/crates/adapter-server/src/verbs.rs	watch_command_past	shell	thin verb dispa
 rust/crates/adapter-server/src/verbs.rs	watch_command_too_large	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
+rust/crates/adapter-server/src/verbs/data.rs	handoff_cut	shell	passes the handoff through outcome_cut and valid_read_cut
+rust/crates/adapter-server/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
+rust/crates/adapter-server/src/verbs/data.rs	recorded_refusal	shell	checks database identity and the timed position via outcome_cut and outcome_position
 rust/crates/adapter-server/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-server/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
 rust/crates/adapter-server/src/verbs/directory.rs	awake_head	shell	decodes genesis and calls head_restores after awake_fits

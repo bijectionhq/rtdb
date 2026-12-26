@@ -27,7 +27,10 @@
     "proof::laws::a_new_writer_raises_nothing": "verification/verus/answer_fit/laws.rs",
     "proof::answer_step::proceed": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::laws::an_owed_read_is_made": "verification/verus/answer_fit/laws.rs",
-    "proof::laws::a_commit_is_told_to_its_end": "verification/verus/answer_fit/laws.rs"
+    "proof::laws::a_commit_is_told_to_its_end": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::retained_commit_is_recorded": "verification/verus/answer_fit/laws.rs",
+    "proof::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs"
   },
   "controls": {
     "a_restore_at_the_cursor_is_missed": {
@@ -247,6 +250,57 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
           "function": "proceed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_as_outcome": {
+      "defect": "A recorded outcome claims genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "Some(at) => at > 0 && timed == proved,",
+          "replace": "Some(_) => timed == proved,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "outcome_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "detached_erased_commit": {
+      "defect": "An erased answer carries a commit without a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "sealed == frame && (!commit || frame)",
+          "replace": "sealed == frame"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "erased_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsealed_erased_frame": {
+      "defect": "A frame can be sent without its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "&& sealed == frame && (!commit || frame)",
+          "replace": "&& (!commit || frame)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "erased_evidence",
           "category": "postcondition not satisfied"
         }
       ]
