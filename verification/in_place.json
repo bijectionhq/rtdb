@@ -94112,6 +94112,7 @@
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::written_here": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::advance": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::all_clear": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+        "rtdb_tx::transact::adapter_resolve::staged::staged_step::closed_reference": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::continues": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_certificate": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
@@ -94121,6 +94122,7 @@
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::review_changes": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::run_end": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::staged::staged_step::same_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+        "rtdb_tx::transact::adapter_resolve::staged::staged_step::stage_access": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
         "rtdb_tx::transact::adapter_resolve::whole_change::earliest": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
         "rtdb_tx::transact::adapter_resolve::whole_change::whole_change": "rust/crates/tx/src/transact/adapter_resolve/whole_change.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_step::commit_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
@@ -98024,6 +98026,12 @@
           "find": "            return false;",
           "replace": "            return true;"
         },
+        "w24_c14_staged_closed_reference": {
+          "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::closed_reference",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "Err(unread) => Err(unread),",
+          "replace": "Err(unread) => Ok(None),"
+        },
         "w24_c14_staged_continues": {
           "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::continues",
           "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
@@ -98077,6 +98085,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
           "find": "    match candidate { Some(value) => value == id, None => false }\n",
           "replace": "    match candidate { Some(value) => value != id, None => false }\n"
+        },
+        "w24_c14_staged_stage_access": {
+          "function": "rtdb_tx::transact::adapter_resolve::staged::staged_step::stage_access",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "None | Some((_, true)) => StageAccess::Refused,",
+          "replace": "None | Some((_, true)) => StageAccess::Public,"
         },
         "w24_c15_author_authorized": {
           "function": "rtdb_tx::transact::decide::author::author_step::authorized",

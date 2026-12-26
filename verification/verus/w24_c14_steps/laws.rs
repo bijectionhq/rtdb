@@ -119,6 +119,17 @@ fn the_cache_never_exceeds_its_pool_share(pool: usize, held: usize, rows: usize)
     }
 }
 
+/// The same closure read gives both passes the same answer and keeps the original binding coordinates.
+fn bound_and_plain_agree(mutation: u32, index: u32, unit: u64, read: Result<bool, u64>) {
+    let plain = staged_step::closed_reference(unit, read);
+    let bound = staged_step::closed_reference(((mutation, index), unit), read);
+    match plain {
+        Err(error) => { assert(bound == Err(error)); }
+        Ok(None) => { assert(bound == Ok(None)); }
+        Ok(Some(closed)) => { assert(bound == Ok(Some(((mutation, index), closed)))); }
+    }
+}
+
 proof fn consecutive_marker_reads_advance_to_distinct_ids(
     ids: Seq<u128>, start: usize, middle: usize, end: usize, first: u128, second: u128,
 )

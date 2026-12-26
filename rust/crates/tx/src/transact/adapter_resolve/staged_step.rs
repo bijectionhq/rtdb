@@ -1,4 +1,4 @@
-//! Certify staged guard prefixes and emit one marker read for each run of equal IIDs.
+//! Certify staged guards, select row authority and attribute closure refusals to staged references.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -6,8 +6,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a restricted caller needs before the Stage can look at any unit.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: predecessor_step
+pub(crate) enum StageAccess<T> {
+    Refused,
+    Public,
+    Check(T),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.stageAccess
+pub(crate) open spec fn stage_access_spec<D, L>(definition: Option<(D, bool)>, label: Option<L>) -> StageAccess<(D, L)> {
+    match definition {
+        None => StageAccess::Refused,
+        Some((schema, series)) => if series { StageAccess::Refused } else {
+            match label {
+                None => StageAccess::Public,
+                Some(column) => StageAccess::Check((schema, column)),
+            }
+        },
+    }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.closedReference
+pub open spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
+    match read {
+        Err(reason) => Err(reason),
+        Ok(closed) => if closed { Ok(Some(reference)) } else { Ok(None) },
+    }
+}
+
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.reviewChanges
 pub open spec fn review_changes_spec(wholesale: bool, expiring: usize, redacted: bool) -> bool {
     !wholesale && expiring == 0 && !redacted
@@ -31,6 +62,31 @@ pub open spec fn run(ids: Seq<u128>, start: usize, end: usize, id: u128) -> bool
     &&& forall|i: int| start <= i < end ==> #[trigger] ids[i] == id
     &&& at(ids, end) != Some(id)
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == stage_access_spec(definition, label),
+))]
+pub(crate) fn stage_access<D, L>(definition: Option<(D, bool)>, label: Option<L>) -> StageAccess<(D, L)> {
+    match definition {
+        None | Some((_, true)) => StageAccess::Refused,
+        Some((def, false)) => match label {
+            Some(column) => StageAccess::Check((def, column)),
+            None => StageAccess::Public,
+        },
+    }
+}
+
+/// Only an explicit open answer discharges the reference.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == closed_reference_spec(reference, read),
+))]
+pub(crate) fn closed_reference<T, E>(reference: T, read: Result<bool, E>) -> Result<Option<T>, E> {
+    match read {
+        Ok(true) => Ok(Some(reference)),
+        Ok(false) => Ok(None),
+        Err(unread) => Err(unread),
+    }
 }
 
 /// A redacted address cannot be checked again after the guard is certified.

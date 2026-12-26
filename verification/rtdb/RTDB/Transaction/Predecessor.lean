@@ -2,6 +2,33 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+inductive StageRead (T : Type) where
+  | refused
+  | publicRow
+  | check (pair : T)
+
+def stageAccess {D L : Type} : Option (D × Bool) → Option L → StageRead (D × L)
+  | some (d, false), some l => .check (d, l)
+  | some (_, false), none => .publicRow
+  | _, _ => .refused
+
+def closedReference {T E : Type} (ref : T) : Except E Bool → Except E (Option T)
+  | .error e => .error e
+  | .ok true => .ok (some ref)
+  | .ok false => .ok none
+
+theorem a_missing_definition_refuses_even_an_unlabelled_row {D L : Type} :
+    stageAccess (D := D) (L := L) none none = .refused := rfl
+
+theorem only_an_open_answer_discharges_the_reference {T E : Type} (ref : T) (read : Except E Bool) :
+    closedReference ref read = .ok none ↔ read = .ok false := by
+  cases read with
+  | error reason => simp [closedReference]
+  | ok closed => cases closed <;> simp [closedReference]
+
+#print axioms a_missing_definition_refuses_even_an_unlabelled_row
+#print axioms only_an_open_answer_discharges_the_reference
+
 def reviewChanges (wholesale : Bool) (expiring : Nat) (redacted : Bool) : Prop :=
   wholesale = false ∧ expiring = 0 ∧ redacted = false
 

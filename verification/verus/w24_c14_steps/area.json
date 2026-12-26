@@ -57,6 +57,8 @@
     "proof::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::staged_step::all_clear": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::stage_access": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::closed_reference": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::has_certificate": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::review_changes": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
@@ -84,6 +86,7 @@
     "proof::laws::evicting_a_route_preserves_room": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::the_cache_never_exceeds_its_pool_share": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::consecutive_marker_reads_advance_to_distinct_ids": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::bound_and_plain_agree": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::a_run_cannot_hide_a_different_marker": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::partition_merge_is_associative": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::a_tighter_cap_subsumes_a_looser_one": "verification/verus/w24_c14_steps/laws.rs"
@@ -566,6 +569,21 @@
       "defect": "A complete route can exclude an earlier branch.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"lower <= asked && asked <= upper && same_pool","replace":"asked <= upper && same_pool"}],
       "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"excludes","category":"postcondition not satisfied"}]
+    },
+    "w24_c14_staged_binding_coordinates": {
+      "defect": "A closed binding swaps the mutation ordinal and reference index.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "closed_reference(((mutation, index), unit), read)", "replace": "closed_reference(((index, mutation), unit), read)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "bound_and_plain_agree", "category": "assertion failed"}]
+    },
+    "w24_c14_staged_stage_access": {
+      "defect": "A missing definition or instant series bypasses label admission.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "find": "None | Some((_, true)) => StageAccess::Refused,", "replace": "None | Some((_, true)) => StageAccess::Public,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "function": "stage_access", "category": "postcondition not satisfied"}]
+    },
+    "w24_c14_staged_closed_reference": {
+      "defect": "A failed unit read is accepted as evidence that the unit is open.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "find": "Err(unread) => Err(unread),", "replace": "Err(unread) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs", "function": "closed_reference", "category": "postcondition not satisfied"}]
     },
     "w24_c14_staged_all_clear": {
       "defect": "A conflicting image certifies the whole prefix.",

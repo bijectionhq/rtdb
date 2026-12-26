@@ -63,15 +63,15 @@ impl TransactState {
             let definitions = definitions(view)?;
             all_read(part.unit_writes().map(|write| {
                 // Only a caller that may write every label can define a table, so nobody else stages rows ahead of one.
-                let admitted = match definitions.get(write.table).filter(|def| !def.def.instant_series()) {
-                    None => false,
-                    Some(def) => match view.meta().visibility(&write.table.table_ref()) {
-                        None => true,
-                        Some(label) => {
-                            let stored = entity_rows(view, def, &write.key())?;
-                            write.is_admitted(&def.def, Some(&label.column), &stored, visibility, view.cut.system_time)
-                        }
-                    },
+                let definition = definitions.get(write.table).map(|def| (def, def.def.instant_series()));
+                let label = view.meta().visibility(&write.table.table_ref());
+                let admitted = match staged_step::stage_access(definition, label) {
+                    staged_step::StageAccess::Refused => false,
+                    staged_step::StageAccess::Public => true,
+                    staged_step::StageAccess::Check((def, label)) => {
+                        let stored = entity_rows(view, def, &write.key())?;
+                        write.is_admitted(&def.def, Some(&label.column), &stored, visibility, view.cut.system_time)
+                    }
                 };
                 if admitted { Ok(()) } else { Err(rtdb_value::labels::ProtectedRowUnreadable.into()) }
             }))?;
@@ -111,10 +111,14 @@ impl TransactState {
             // Every unit is asked for first, so one round finds all that have to be looked up. The answers are given below.
             for unit in units.units() { erased_unit(view, unit).ok(); }
             for (location, unit) in units.bound() {
-                if erased_unit(view, unit)? { return Err(crate::errors::staged_binding_closed(location, unit.clone())); }
+                if let Some((location, unit)) = staged_step::closed_reference((location, unit), erased_unit(view, unit))? {
+                    return Err(crate::errors::staged_binding_closed(location, unit.clone()));
+                }
             }
             for unit in units.units() {
-                if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
+                if let Some(unit) = staged_step::closed_reference(unit, erased_unit(view, unit))? {
+                    return Err(Anomaly::erased(unit.clone()));
+                }
             }
             Ok(())
         })
@@ -124,6 +128,19 @@ impl TransactState {
 #[cfg(test)]
 mod tests {
     use super::staged_step;
+
+    #[test]
+    fn a_restricted_stage_needs_the_definition_and_preserves_every_closed_reference() {
+        use staged_step::{StageAccess, closed_reference, stage_access};
+
+        assert_eq!(stage_access::<u64, u64>(None, None), StageAccess::Refused);
+        assert_eq!(stage_access(Some((3, true)), Some(4)), StageAccess::Refused);
+        assert_eq!(stage_access::<_, u64>(Some((3, false)), None), StageAccess::Public);
+        assert_eq!(stage_access(Some((3, false)), Some(4)), StageAccess::Check((3, 4)));
+        assert_eq!(closed_reference((7, 9), Err(11)), Err(11));
+        assert_eq!(closed_reference((7, 9), Ok::<_, u64>(true)), Ok(Some((7, 9))));
+        assert_eq!(closed_reference((7, 9), Ok::<_, u64>(false)), Ok(None));
+    }
 
     #[test]
     fn a_staged_guard_needs_every_image_and_no_hidden_address() {

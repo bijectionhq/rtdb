@@ -5,6 +5,32 @@ namespace RTDB.Link.predecessor_step
 
 open RTDB.Transaction
 
+def accessOf {T : Type} : Predecessor.StageRead T → StageAccess T
+  | .refused => .Refused
+  | .publicRow => .Public
+  | .check pair => .Check pair
+
+theorem link_stage_access_spec {D L : Type} [Nonempty D] [Nonempty L]
+    (definition : Option (D × Bool)) (label : Option L) :
+    stage_access_spec definition label = accessOf (Predecessor.stageAccess definition label) := by
+  cases definition with
+  | none => cases label <;> rfl
+  | some pair =>
+    obtain ⟨d, series⟩ := pair
+    cases series <;> cases label <;> simp [stage_access_spec, Predecessor.stageAccess, accessOf]
+
+theorem link_closed_reference_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (ref : T) (read : Except E Bool) :
+    closed_reference_spec ref read = Predecessor.closedReference ref read := by
+  cases read with
+  | error reason => rfl
+  | ok closed => cases closed <;> simp [closed_reference_spec, Predecessor.closedReference]
+
+#print axioms link_stage_access_spec
+#print axioms link_closed_reference_spec
+#print axioms Predecessor.a_missing_definition_refuses_even_an_unlabelled_row
+#print axioms Predecessor.only_an_open_answer_discharges_the_reference
+
 theorem link_review_changes_spec (wholesale : Bool) (expiring : Nat) (redacted : Bool) :
     review_changes_spec wholesale expiring redacted ↔ Predecessor.reviewChanges wholesale expiring redacted := by
   cases wholesale <;> cases redacted <;> simp [review_changes_spec, Predecessor.reviewChanges]
