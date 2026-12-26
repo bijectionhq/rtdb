@@ -10,7 +10,7 @@
 use rtdb_pool_feed::{FeedPoint, HeadReads};
 
 use super::*;
-use super::pool_watch_step::{head_progress, held_version, unheld_version};
+use super::pool_watch_step::{head_progress, held_version, observe_head, predecessor, retry_head, unheld_version};
 
 /// What one database's head read is applied for.
 pub(super) struct HeadRead<'a> {
@@ -40,10 +40,8 @@ impl PoolWatch {
         changes: &mut PageChanges,
     ) -> Reply<()> {
         let state = cursors.get(read.database.as_bytes().as_slice()).map(|held| &held.cursor);
-        if seen.overdue(held_point(state, read.from, 0)) {
-            return Err(incomplete());
-        }
-        let Some(change) = change else { return Ok(()) };
+        let overdue = seen.overdue(held_point(state, read.from, 0));
+        let Some(change) = observe_head(overdue, change, incomplete())? else { return Ok(()) };
         let committed = change.seal.as_ref().map(|(_, seal)| seal.last);
         let recorded = change.head.recorded();
         let point = FeedPoint {
@@ -71,7 +69,7 @@ impl PoolWatch {
         let applied = self
             .apply_feed_change(&read.reader, change, committed, cursors, changes)
             .await?;
-        let (Applied::AwaitingPredecessor, Some(state)) = (applied, state) else { return Ok(()) };
+        let Some(state) = predecessor(applied, state) else { return Ok(()) };
         let Some(Head::Hot { genesis, .. }) = cursor_head(read.reader.verifier, &change.db, state)? else { return Ok(()) };
         let Some(seal) = read.reader.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
             return Ok(());
@@ -90,7 +88,7 @@ impl PoolWatch {
         let applied = self
             .apply_feed_change(&read.reader, &rest, Some(seal.last), cursors, changes)
             .await?;
-        if applied == Applied::Consumed {
+        if retry_head(applied) {
             self.apply_feed_change(&read.reader, change, committed, cursors, changes)
                 .await?;
         }

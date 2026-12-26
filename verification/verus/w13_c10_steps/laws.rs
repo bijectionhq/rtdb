@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A sweep never repairs a gap with an overdue observation or retries past an undelivered segment.
+fn repair_requires_a_fresh_head_and_a_consumed_predecessor(
+    overdue: bool, change: Option<u64>, cursor: Option<u64>, first: watch::Applied, rest: watch::Applied,
+) {
+    let observed = watch::observe_head(overdue, change, ());
+    let previous = watch::predecessor(first, cursor);
+    let retry = watch::retry_head(rest);
+    assert((observed is Ok && change is Some && previous is Some && retry) <==>
+        (!overdue && change is Some && cursor is Some && first is AwaitingPredecessor && rest is Consumed));
+}
+
 /// A commit beyond the start and the cursor is still ahead if either the recorded head or a seal covers it.
 pub(crate) fn a_missing_commit_remains_ahead(
     start: u64, cursor: Option<u64>, recorded: u64, seal: Option<u64>, commit: u64,

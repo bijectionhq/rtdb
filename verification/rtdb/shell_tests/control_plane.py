@@ -2869,6 +2869,20 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
+    def test_pool_feed_sweep_judges_the_held_cursor_before_repairing(self):
+        self.check_rejected_replacements(
+            "pool-feed", "a prior undelivered advance is judged before the next observation",
+            "observe_head(overdue, change, incomplete())", ("observe_head(false, change, incomplete())",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "only a transient head application refusal waits for the next sweep",
+            "Err(reason) => Err(reason),", ("Err(_) => Ok(()),",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed", "a head retry depends on consuming the held segment end",
+            "if retry_head(applied) {", ("if true {",),
+        )
+
     def test_pool_feed_close_reports_unavailable(self):
         self.check_rejected_replacements(
             "pool-feed",

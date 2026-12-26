@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs"
+      ],
+      "require": {
+        "a prior undelivered advance is judged before the next observation": "let overdue = seen\\.overdue\\(held_point\\(state, read\\.from, 0\\)\\);\\s*let Some\\(change\\) = observe_head\\(overdue, change, incomplete\\(\\)\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};",
+        "only a transient head application refusal waits for the next sweep": "(?s)match self\\.apply_head\\(read, &change, committed, state, cursors, changes\\)\\.await \\{(?:\\s*//[^\\n]*)*\\s*Ok\\(\\(\\)\\) \\| Err\\(Reason::IncompleteHistory\\(_\\) \\| Reason::Unavailable\\(_\\) \\| Reason::ReplicationDiffers\\(_\\) \\| Reason::Busy\\(_\\)\\) => Ok\\(\\(\\)\\),\\s*Err\\(reason\\) => Err\\(reason\\),",
+        "a head retry depends on consuming the held segment end": "(?s)let Some\\(state\\) = predecessor\\(applied, state\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let Some\\(Head::Hot \\{ genesis, \\.\\. \\}\\) = cursor_head\\(read\\.reader\\.verifier, &change\\.db, state\\)\\?.*?read\\.reader\\.verifier\\.segment_end\\(&genesis\\).*?let applied = self\\s*\\.apply_feed_change\\(&read\\.reader, &rest, Some\\(seal\\.last\\), cursors, changes\\)\\s*\\.await\\?;\\s*if retry_head\\(applied\\) \\{\\s*self\\.apply_feed_change\\(&read\\.reader, change, committed, cursors, changes\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {

@@ -33,6 +33,10 @@
     "proof::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::observe_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::predecessor": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::retry_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::repair_requires_a_fresh_head_and_a_consumed_predecessor": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::held_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::unheld_version": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::a_missing_commit_remains_ahead": "verification/verus/w13_c10_steps/laws.rs",
@@ -376,6 +380,45 @@
       "expect": [{
         "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "function": "unheld_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_ignores_overdue_advance": {
+      "defect": "A sweep accepts a new observation after the predecessor was already overdue.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "    if overdue { Err(incomplete) } else { Ok(change) }",
+        "replace": "    Ok(change)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "observe_head",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_loses_predecessor": {
+      "defect": "A predecessor gap drops the held segment.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "Applied::AwaitingPredecessor => held,",
+        "replace": "Applied::AwaitingPredecessor => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "predecessor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "watch_retries_past_full_page": {
+      "defect": "A full page permits a retry even though the predecessor was not consumed.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "find": "matches!(rest, Applied::Consumed)",
+        "replace": "matches!(rest, Applied::Consumed | Applied::PageFull)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+        "function": "retry_head",
         "category": "postcondition not satisfied"
       }]
     },

@@ -29,18 +29,12 @@ use rtdb_value::key_range::KeyRange;
 
 use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
+use pool_watch_step::Applied;
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
 /// The most row dues one page carries.
 const ROW_DUES_PER_PAGE: usize = 128;
-
-#[derive(Debug, PartialEq, Eq)]
-enum Applied {
-    Consumed,
-    AwaitingPredecessor,
-    PageFull,
-}
 
 /// The row dues one page lists, and the databases on it that hold more.
 #[derive(Default)]

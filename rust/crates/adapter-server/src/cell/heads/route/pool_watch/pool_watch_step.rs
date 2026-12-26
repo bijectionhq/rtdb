@@ -22,6 +22,42 @@ pub(crate) enum EvidenceFailure {
     Forward,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Applied {
+    Consumed,
+    AwaitingPredecessor,
+    PageFull,
+}
+
+/// An undelivered prior advance takes precedence even over a missing observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if overdue { Err(incomplete) } else { Ok(change) },
+))]
+pub(super) fn observe_head<T, E>(overdue: bool, change: Option<T>, incomplete: E) -> Result<Option<T>, E> {
+    if overdue { Err(incomplete) } else { Ok(change) }
+}
+
+/// The remainder of the held segment is needed only for a predecessor gap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if applied is AwaitingPredecessor { held } else { None },
+))]
+pub(super) fn predecessor<T>(applied: Applied, held: Option<T>) -> Option<T> {
+    match applied {
+        Applied::AwaitingPredecessor => held,
+        Applied::Consumed | Applied::PageFull => None,
+    }
+}
+
+/// A full page leaves the predecessor undelivered, just as a further gap does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rest is Consumed),
+))]
+pub(super) fn retry_head(rest: Applied) -> bool {
+    matches!(rest, Applied::Consumed)
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn fits(length: usize, limit: usize) -> bool { length <= limit }
@@ -155,6 +191,21 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gap_must_be_filled_before_the_new_head_can_be_retried() {
+        use Applied::*;
+        for change in [None, Some(41)] {
+            assert_eq!(observe_head(true, change, 9), Err(9));
+            assert_eq!(observe_head(false, change, 9), Ok(change));
+            assert_eq!(predecessor(AwaitingPredecessor, change), change);
+            assert_eq!(predecessor(Consumed, change), None);
+            assert_eq!(predecessor(PageFull, change), None);
+        }
+        assert!(retry_head(Consumed));
+        assert!(!retry_head(PageFull));
+        assert!(!retry_head(AwaitingPredecessor));
+    }
 
     #[test]
     fn cursors_and_seals_only_advance_the_point() {
