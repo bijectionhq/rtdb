@@ -242,6 +242,32 @@ inductive Shape where
   | dropsKey
   | takes
 
+/-- A failure may depend on the basis, whereas a stop such as cancellation survives a fresh read. -/
+inductive Resolution where
+  | writes
+  | empty
+  | failed
+  | stopped
+
+inductive Judgment where
+  | kept
+  | fresh
+
+def opensConfirmed : Bool → Bool → Bool
+  | true, _ => true
+  | false, draws => draws
+
+def basisSettled : Bool → Bool → Bool
+  | _, true => true
+  | confirmed, false => confirmed
+
+def judgedAt : Bool → Resolution → Judgment
+  | false, .empty => .fresh
+  | false, .failed => .fresh
+  | _, _ => .kept
+
+def mayResolveAgain (shown : Bool) : Bool := !shown
+
 /-- `keyed` says whether a writing transaction was declared with a retry key. No other phase has one. -/
 def standing (keyed : Bool) : Phase Basis Op → Bool → Stands
   | _, true => .failed
@@ -357,6 +383,30 @@ theorem a_declared_key_is_not_dropped (operations : List Op) (hold : Hold Basis)
     shapes (standing true (.writing operations hold) failed) autoCommit .readOnly ≠ .takes := by
   rcases hold with _ | _ | _ <;> cases failed <;> simp [shapes, fixes, revises, standing]
 
+/-- On conflict, the session can resolve again exactly when the submission carries no client basis. -/
+theorem a_confirmed_commit_carries_the_basis_that_blocks_retry
+    (buffered : List Op) (basis : Basis) (shown : Bool) (result : Resolution) :
+    step (.active (.writing buffered (.confirmed basis shown)) false : Session Basis Op) .commit =
+      (.idle, .submit buffered (if mayResolveAgain shown then none else some basis)) ∧
+    judgedAt (basisSettled true shown) result = .kept := by
+  cases shown <;> cases result <;> exact ⟨rfl, rfl⟩
+
+/-- Showing rows fixes the basis even if a separate confirmation is absent. -/
+theorem a_shown_write_cannot_move_on_resolution_or_conflict (confirmed : Bool) (result : Resolution) :
+    judgedAt (basisSettled confirmed true) result = .kept ∧ mayResolveAgain true = false := by
+  cases confirmed <;> cases result <;> exact ⟨rfl, rfl⟩
+
+/-- Neither a second draw nor a change of returned rows can repair a failed or empty resolution. -/
+theorem draws_and_returning_keep_the_first_resolution (other shown : Bool) (result : Resolution) :
+    judgedAt (basisSettled (opensConfirmed true other) shown) result = .kept ∧
+    judgedAt (basisSettled (opensConfirmed other true) shown) result = .kept := by
+  cases other <;> cases shown <;> cases result <;> exact ⟨rfl, rfl⟩
+
+theorem an_optimistic_resolution_rechecks_only_empty_or_failed (result : Resolution) :
+    judgedAt (basisSettled (opensConfirmed false false) false) result = .fresh ↔
+      result = .empty ∨ result = .failed := by
+  cases result <;> simp [judgedAt, basisSettled, opensConfirmed]
+
 #print axioms first_query_resolves_pending_and_returns_the_captured_basis
 #print axioms first_dml_resolves_only_an_unspecified_pending_transaction
 #print axioms a_later_query_observes_the_pinned_basis
@@ -373,5 +423,9 @@ theorem a_declared_key_is_not_dropped (operations : List Op) (hold : Hold Basis)
 #print axioms a_write_is_taken_as_production_decides
 #print axioms a_query_fixes_the_characteristics
 #print axioms a_declared_key_is_not_dropped
+#print axioms a_confirmed_commit_carries_the_basis_that_blocks_retry
+#print axioms a_shown_write_cannot_move_on_resolution_or_conflict
+#print axioms draws_and_returning_keep_the_first_resolution
+#print axioms an_optimistic_resolution_rechecks_only_empty_or_failed
 
 end RTDB.Query.ExplicitSession

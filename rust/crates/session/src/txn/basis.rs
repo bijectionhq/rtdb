@@ -168,6 +168,7 @@ pub(crate) enum Rows {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Found {
     Writes,
     /// No write, so the writer appends nothing that would confirm the basis.
@@ -181,6 +182,7 @@ pub(crate) enum Found {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum JudgedAt {
     /// The basis that the writes were resolved at.
     Kept,
@@ -211,6 +213,7 @@ pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
     }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.opensConfirmed
 pub(crate) open spec fn confirmed_first(returning: bool, draws: bool) -> bool { returning || draws }
 
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.stages
@@ -261,8 +264,19 @@ pub(crate) open spec fn rows_of(token: bool, time: bool, clock: bool) -> Rows {
     if token { Rows::Token } else if time || clock { Rows::AsOf } else { Rows::Newest }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.basisSettled
+pub(crate) open spec fn settled_spec(confirmed: bool, shown: bool) -> bool {
+    confirmed || shown
+}
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.judgedAt
 pub(crate) open spec fn judged(settled: bool, found: Found) -> JudgedAt {
     if !settled && (found is Nothing || found is Failed) { JudgedAt::Fresh } else { JudgedAt::Kept }
+}
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.mayResolveAgain
+pub(crate) open spec fn resolves_again_spec(shown: bool) -> bool {
+    !shown
 }
 
 } // verus!
@@ -300,7 +314,7 @@ pub(crate) fn stage(stands: Stands) -> Stage {
 }
 
 /// Whether a basis is final for its transaction: it is confirmed, or a client saw rows of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (confirmed || shown)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled_spec(confirmed, shown)))]
 pub(crate) fn settled(confirmed: bool, shown: bool) -> bool { confirmed || shown }
 
 /// Whether a write is resolved at a confirmed basis from the start. Its rows go to the client, or it draws values: a write
@@ -319,7 +333,7 @@ pub(crate) fn judged_at(settled: bool, found: Found) -> JudgedAt {
 
 /// Whether the writes of a commit that met a conflict may be resolved again. After a client saw rows only the client can
 /// tell whether its writes still hold.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !shown))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == resolves_again_spec(shown)))]
 pub(crate) fn resolves_again(shown: bool) -> bool { !shown }
 
 /// Whether a transaction takes a change of its characteristics: only before its first statement, and never one that drops
@@ -392,7 +406,14 @@ fn a_basis_that_a_client_saw_is_never_replaced() {
     assert_eq!(confirm(Stands::Staged { confirmed: false }), Confirm::Reopen);
     for found in [Found::Writes, Found::Nothing, Found::Failed, Found::Stopped] {
         assert_eq!(judged_at(settled(false, true), found), JudgedAt::Kept);
+        assert_eq!(judged_at(settled(opens_confirmed(false, true), false), found), JudgedAt::Kept);
     }
+    let optimistic = settled(opens_confirmed(false, false), false);
+    assert_eq!(judged_at(optimistic, Found::Writes), JudgedAt::Kept);
+    assert_eq!(judged_at(optimistic, Found::Stopped), JudgedAt::Kept);
+    assert_eq!(judged_at(optimistic, Found::Nothing), JudgedAt::Fresh);
+    assert_eq!(judged_at(optimistic, Found::Failed), JudgedAt::Fresh);
+    assert!(resolves_again(false));
     assert!(!resolves_again(true));
     assert!(opens_confirmed(false, true) && opens_confirmed(true, false) && !opens_confirmed(false, false));
 }

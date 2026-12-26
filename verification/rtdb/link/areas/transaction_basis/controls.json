@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_draw_does_not_confirm_the_initial_basis",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn confirmed_first(returning: bool, draws: bool) -> bool { returning || draws }",
+    "replace": "open spec fn confirmed_first(returning: bool, draws: bool) -> bool { returning }",
+    "theorem": "link_confirmed_first"
+  },
+  {
+    "name": "a_shown_basis_needs_separate_confirmation",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn settled_spec(confirmed: bool, shown: bool) -> bool {\n    confirmed || shown",
+    "replace": "open spec fn settled_spec(confirmed: bool, shown: bool) -> bool {\n    confirmed && shown",
+    "theorem": "link_settled_spec"
+  },
+  {
+    "name": "a_fresh_read_retries_a_stop_instead_of_a_stale_error",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "if !settled && (found is Nothing || found is Failed)",
+    "replace": "if !settled && (found is Nothing || found is Stopped)",
+    "theorem": "link_judged"
+  },
+  {
+    "name": "a_conflict_retries_only_after_rows_were_shown",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn resolves_again_spec(shown: bool) -> bool {\n    !shown",
+    "replace": "open spec fn resolves_again_spec(shown: bool) -> bool {\n    shown",
+    "theorem": "link_resolves_again_spec"
+  },
+  {
     "name": "a_second_read_takes_a_fresh_basis",
     "file": "rust/crates/session/src/txn/basis.rs",
     "find": "open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,\n        Stands::Pinned => ReadAt::Kept,",

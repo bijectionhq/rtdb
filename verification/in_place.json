@@ -52017,6 +52017,30 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "a_conflict_after_a_read_resolves_again": {
+          "function": "rtdb_session::txn::basis::resolves_again",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "-> bool { !shown }",
+          "replace": "-> bool { true }"
+        },
+        "a_shown_basis_is_not_final": {
+          "function": "rtdb_session::txn::basis::settled",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "-> bool { confirmed || shown }",
+          "replace": "-> bool { confirmed && shown }"
+        },
+        "a_write_that_draws_is_tried_twice": {
+          "function": "rtdb_session::txn::basis::opens_confirmed",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "fn opens_confirmed(returning: bool, draws: bool) -> bool { returning || draws }",
+          "replace": "fn opens_confirmed(returning: bool, draws: bool) -> bool { returning }"
+        },
+        "an_unconfirmed_empty_commit_is_final": {
+          "function": "rtdb_session::txn::basis::judged_at",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        (false, Found::Nothing | Found::Failed) => JudgedAt::Fresh,",
+          "replace": "        (false, Found::Failed) => JudgedAt::Fresh,"
+        },
         "a_database_cancellation_is_retried": {
           "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
           "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
