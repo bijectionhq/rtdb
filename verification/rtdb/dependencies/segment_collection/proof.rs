@@ -2010,6 +2010,28 @@ fn control_octet(
     }
 }
 
+/// A stored end order forces a terminal preparation even when the caller
+/// offers arbitrary control bytes. Neither a direct write nor an open slot
+/// can coexist with that order after both checks succeed.
+fn ordered_annex_requires_terminal(
+    value: u8, moving: bool, ending: bool, resuming: bool, slots: bool,
+) {
+    let prepared = control_octet(value, moving, ending, resuming);
+    match control::decode(value) {
+        None => { assert(!prepared); },
+        Some(kind) => {
+            let ordered = control::valid_order(kind, true, slots);
+            assert((prepared && ordered) == (
+                value == 3 && !moving && ending && !resuming && !slots
+            ));
+            if prepared && ordered {
+                let direct = control::admitted(Some(kind), false, false, false);
+                assert(!direct);
+            }
+        },
+    }
+}
+
 /// Each of the four kinds has a different observable preparation.
 /// In particular no reserved operation can be selected by a direct write.
 fn control_roundtrip(kind: control::ControlKind) -> (value: u8)

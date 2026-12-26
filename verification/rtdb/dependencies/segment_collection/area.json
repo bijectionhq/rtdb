@@ -136,6 +136,7 @@
     "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::next_version": "rust/crates/log/src/head_annex/control.rs",
+    "proof::ordered_annex_requires_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_step::successor": "rust/crates/log/src/scoped_head/annex_step.rs",
@@ -897,6 +898,23 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "masking_witness",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_order_is_lost_after_decoding": {
+      "defect": "The head check forgets that an end order was present.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let ordered = control::valid_order(kind, true, slots);",
+          "replace": "let ordered = control::valid_order(kind, false, slots);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "ordered_annex_requires_terminal",
+          "category": "assertion failed"
         }
       ]
     },
