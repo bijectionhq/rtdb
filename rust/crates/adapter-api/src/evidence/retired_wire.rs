@@ -130,8 +130,9 @@ pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
     Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
 }
 
-/// A complete reply assembled outside the gRPC decoder is subject to the same rules as one frame.
-pub(super) fn check_reply_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
+/// Before decoding metadata or a reply assembled from pages, admit its fields as for a single reply frame.
+/// An unknown field here leaves a write open, even if the remaining fields would say it did nothing.
+pub fn check_reply_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
     check(bytes, schema::<M>()?, Check::Reply).map(drop)
 }
 
@@ -206,6 +207,17 @@ mod tests {
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
         check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply).map(drop)
+    }
+
+    #[test]
+    fn unread_error_metadata_is_never_an_unapplied_request() {
+        type Error = rtdb_wire::error::v1::Error;
+        let mut bytes = Error::default().encode_to_vec();
+        assert!(check_reply_fields::<Error>(&bytes).is_ok());
+        bytes.extend_from_slice(&[0xf8, 0x7f, 0x01]);
+        let status = check_reply_fields::<Error>(&bytes).unwrap_err();
+        let refusal = status::decode_refusal(&status).unwrap().unwrap();
+        assert_eq!(refusal.effect(), data::refusal::Effect::MayHaveApplied);
     }
 
     fn assert_unsupported_cut(status: Status) {
