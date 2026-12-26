@@ -1,5 +1,5 @@
 {
-  "summary": "A budget of memory and all those above it, to any depth, by induction over the pointer to the parent. A budget has one kind: the memory of a node, a budget under another, one with a share of what the databases share, an overdraft, or a region that was paid for before. After every claim, refusal and return, what is held is what was taken: at a budget by its holders, and above it by the budget below, an overdraft counted together with what it holds beyond its parent. No budget passes its limit, at no single step does anybody see less held above than below, and nobody gives back more than it took. A chain is never longer than its maximum, so the calls end. So a budget keeps the promise of `Account`, which a reservation rests on (`memory_reservation`). Believed of the port `Books`: that an atomic number and a lock do what the standard library says. The sheet follows the steps of one thread at a time. That the steps of several threads add up is read and not proved: each only adds or takes off its own bytes.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -27,9 +27,44 @@
     "proof::laws::every_use_keeps_the_chain": "verification/verus/budget_level/laws.rs",
     "proof::laws::returned": "verification/verus/budget_level/laws.rs",
     "proof::laws::a_claim_goes_back_once": "verification/verus/budget_level/laws.rs",
-    "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs"
+    "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs",
+    "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "two_callers_each_spend_the_full_limit": {
+      "defect": "Testing each contribution separately admits a combined count above the limit.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "one.held[at] + two.held[at] <= level.limit",
+          "replace": "one.held[at] <= level.limit && two.held[at] <= level.limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "concurrent_snapshots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_callers_excess_disappears": {
+      "defect": "The aggregate drops the second caller's overdraft excess but keeps its live charge.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "total.beside[at] == one.beside[at] + two.beside[at]",
+          "replace": "total.beside[at] == one.beside[at]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "concurrent_snapshots",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_lost_exchange_is_a_refusal": {
       "defect": "A weak exchange fails and the request is reported full even when the new count leaves enough room.",
       "mutate": [

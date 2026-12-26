@@ -128,4 +128,57 @@ proof fn a_new_budget_stands<C, T, E, L>(child: Level<C, T, E, L>, parent: Level
     same_above(parent, shifted, after);
 }
 
+/// Two disjoint contributions to the same counters.
+/// A prepayment or another holder's bytes must be apportioned once, just like bytes held directly.
+pub open spec fn contributions<C, T, E, L>(
+    level: Level<C, T, E, L>, one: Sheet, two: Sheet, total: Sheet,
+) -> bool
+    decreases level.depth,
+{
+    let at = level.depth as int;
+    &&& total.held[at] == one.held[at] + two.held[at]
+    &&& total.beside[at] == one.beside[at] + two.beside[at]
+    &&& total.others[at] == one.others[at] + two.others[at]
+    &&& match above(level) {
+        Some(parent) => parent.depth + 1 == level.depth && contributions(parent, one, two, total),
+        None => true,
+    }
+}
+
+pub open spec fn fit_together<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sheet) -> bool
+    decreases level.depth,
+{
+    let at = level.depth as int;
+    &&& one.held[at] + two.held[at] <= level.limit
+    &&& match above(level) {
+        Some(parent) => parent.depth + 1 == level.depth && fit_together(parent, one, two),
+        None => true,
+    }
+}
+
+/// LEVEL-4: snapshots from any two points in the histories covered by LEVEL-1.
+/// All parent, share, overdraft and lease inequalities compose, even during rollback.
+/// The remaining condition is exactly that each shared counter admits the combined charge.
+proof fn concurrent_snapshots<C, T, E, L>(
+    level: Level<C, T, E, L>, one: Sheet, two: Sheet, total: Sheet,
+)
+    requires covered(level, one), covered(level, two), contributions(level, one, two, total),
+    ensures
+        total.others[level.depth as int] == one.others[level.depth as int] + two.others[level.depth as int],
+        part(total, level.depth as int) == part(one, level.depth as int) + part(two, level.depth as int),
+        covered(level, total) <==> fit_together(level, one, two),
+        stands(level, one) && stands(level, two) ==> (stands(level, total) <==> fit_together(level, one, two)),
+    decreases level.depth,
+{
+    if let Some(parent) = above(level) {
+        concurrent_snapshots(parent, one, two, total);
+        let at = parent.depth as int;
+        assert(part(total, at) == part(one, at) + part(two, at));
+        assert(covers(level, total, part(total, at)));
+        if stands(level, one) && stands(level, two) {
+            assert(tight(level, total, part(total, at), 0));
+        }
+    }
+}
+
 }

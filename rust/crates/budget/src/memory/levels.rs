@@ -174,8 +174,8 @@ pub open spec fn covers<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet, give
         Up::Root | Up::TooDeep => true,
         Up::Under(_) => given >= sheet.held[at],
         Up::Shared(_, _) => given >= sheet.held[at] && sheet.beside[at] >= sheet.held[at],
-        Up::Beyond(_, _) => given + sheet.beside[at] >= sheet.held[at],
-        Up::Prepaid(_, _) => given >= sheet.beside[at],
+        Up::Beyond(_, _) => given >= 0 && sheet.beside[at] >= 0 && given + sheet.beside[at] >= sheet.held[at],
+        Up::Prepaid(_, _) => 0 <= sheet.beside[at] <= given,
     }
 }
 
@@ -211,7 +211,7 @@ pub open spec fn ahead<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet, more:
 pub open spec fn covered<C, T, E, L>(level: Level<C, T, E, L>, sheet: Sheet) -> bool
     decreases level.depth,
 {
-    &&& sheet.held[level.depth as int] <= level.limit
+    &&& 0 <= sheet.held[level.depth as int] <= level.limit
     &&& match above(level) {
         Some(parent) => parent.depth + 1 == level.depth && {
             &&& covers(level, sheet, part(sheet, parent.depth as int))
@@ -329,7 +329,7 @@ pub proof fn seen_from_below<C, T, E, L>(
 )
     requires
         above(level) == Some(parent), parent.depth + 1 == level.depth,
-        before.held[level.depth as int] <= level.limit,
+        0 <= before.held[level.depth as int] <= level.limit,
         watched(parent, before, earlier, later, least),
         covers(level, before, least - before.others[parent.depth as int]),
     ensures watched(level, before, earlier, later, before.held[level.depth as int]),
