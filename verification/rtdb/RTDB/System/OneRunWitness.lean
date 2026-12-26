@@ -764,11 +764,13 @@ theorem fine_erase (here : ops[n]? = some (.erase 1)) (late : 24 ≤ n) (hot : (
   Fine.move here rfl rfl fun good use => .reclaim (.erased 1 n n ck (use late) ⟨rfl, Nat.le_refl n, ended⟩
     (dead good hot installed ended) installed)
 
-theorem fine_release (here : ops[n]? = some (.release 1)) (late : 24 ≤ n) (hot : (state n).head = .hot 2)
-    (installed : ∃ time, (state n).installed 1 = some time) (ended : Ended n)
+/-- Keeper 1 releases its fenced store after it sees the key retired. The checkpoint was used at erase. -/
+theorem fine_release (here : ops[n]? = some (.release 1))
+    (slot : (state n).created 1 1 = true) (store : (state n).gone 1 1 = false)
+    (body : (state n).gen 1 = some g1) (shut : (state n).fenced 1 1 = true) (holds : 1 ≤ (state n).acc 1 1)
     (gone : (state n).keys 1 = .deleted) : Fine n :=
-  Fine.move here rfl rfl fun good use => .reclaim (.released 1 n n ck (use late) ⟨rfl, Nat.le_refl n, ended⟩
-    (dead good hot installed ended) installed gone)
+  Fine.move here rfl rfl fun _ _ => .outside (.dropped 1 1 g1 slot store body shut holds gone)
+    (fun same => Nat.succ_ne_self (state n).now (congrArg (fun s => s.now) same))
 
 theorem fine_lose {k S : Nat} (g : Genesis Nat Nat) (here : ops[n]? = some (.lose k S))
     (body : (state n).gen S = some g) : Fine n :=
@@ -780,7 +782,6 @@ theorem fine_reopen {k S : Nat} (here : ops[n]? = some (.reopen k S)) : Fine n :
 end
 
 theorem ended_24 : Ended 24 := ⟨⟨1, answerers (votes 1), (state 19).now⟩, by state_ev, rfl⟩
-theorem ended_25 : Ended 25 := ⟨⟨1, answerers (votes 1), (state 19).now⟩, by state_ev, rfl⟩
 
 theorem f0 : Fine 0 := fine_declare rfl (by state_ev) (by decide)
 theorem f1 : Fine 1 := fine_key rfl (by state_ev) (by state_ev)
@@ -811,7 +812,7 @@ theorem f21 : Fine 21 := fine_packet g2 rfl (by state_ev) (by state_ev) (by stat
 theorem f22 : Fine 22 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
 theorem f23 : Fine 23 := fine_count g2 rfl (by state_ev) rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by decide) (by state_ev)
 theorem f24 : Fine 24 := fine_erase rfl (by decide) (by state_ev) ⟨(state 4).now, by state_ev⟩ ended_24
-theorem f25 : Fine 25 := fine_release rfl (by decide) (by state_ev) ⟨(state 4).now, by state_ev⟩ ended_25 (by state_ev)
+theorem f25 : Fine 25 := fine_release rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
 theorem f26 : Fine 26 := fine_write g2 rfl (by state_ev) (by state_ev) (by state_ev)
 theorem f27 : Fine 27 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)
 theorem f28 : Fine 28 := fine_packet g2 rfl (by state_ev) (by state_ev) (by state_ev) (by state_ev) (by state_ev)

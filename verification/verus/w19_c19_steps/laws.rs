@@ -45,17 +45,17 @@ fn a_returning_keeper_vetoes_both_routes(keeper: u128, reply: crate::release_ste
     assert(veto is None <==> release == Some(true));
 }
 
-/// Owning the port and being able to inspect a segment do not establish that its key was retired.
-fn a_release_needs_the_exact_retirement(
-    port: Option<u64>, own_pool: bool, duty_here: bool, drop_here: bool, kept: u128, erased: u128, members: bool,
+/// RTDB requests admission only for a local duty and a valid subset of the recorded members.
+fn a_release_needs_the_local_duty(
+    port: Option<u64>, own_pool: bool, duty_here: bool, members: bool,
 ) -> (out: crate::release_step::Ask)
     ensures
-        out is Asks <==> duty_here && drop_here && kept == erased && members && own_pool && port is Some,
-        out is Mismatch <==> !duty_here || !drop_here || kept != erased || !members,
+        out is Asks <==> duty_here && members && own_pool && port is Some,
+        out is Mismatch <==> !duty_here || !members,
 {
-    let retired = keeper_release_step::in_scope(duty_here, drop_here, kept, erased);
+    let valid = keeper_release_step::in_scope(duty_here, members);
     let own = keeper_release_step::owns(port, duty_here, own_pool);
-    crate::release_step::may_ask(retired, members, own)
+    crate::release_step::may_ask(valid, own)
 }
 
 proof fn a_silent_store_needs_no_signed_absence(silent: bool)

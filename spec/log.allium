@@ -270,9 +270,12 @@
 -- Discovery preserves every live IPv6 endpoint for the keeper, and the Logkeeper transport dials those endpoints.
 -- The peer certificate must name the requested keeper.
 -- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
--- A caller of another pool of the same cell and domain may read, describe, fence, repair and drop a segment.
--- After a covered drop deletes the segment key, Logkeeper makes a best-effort attempt to fence any keeper that refuses to drop the bytes because it is unfenced, and retries the drop once if fencing succeeds.
--- That attempt, and the success of the drop call, say nothing about the keepers' bytes: only a node of the segment's own pool asks its keepers, and only each genesis member's own answer settles it (KeeperRelease in reclamation.allium).
+-- A caller of another pool of the same cell and domain may read, describe, fence, repair and retire the key of a covered segment.
+-- A covered drop retires only the key. RTDB requests every physical release from its recorded duties (KeeperRelease in reclamation.allium).
+-- RTDB checks that the duty belongs to the database, that the pool owns the keepers and that each requested keeper is a distinct member of that genesis.
+-- Only Logkeeper admits the physical release, checking the owning pool and both regions for the segment named by the request.
+-- NotAdmitted leaves the row untouched even when no member was requested.
+-- An admitted attempt includes any fence and second drop required by a keeper, and returns all member outcomes to RTDB.
 -- The pool feed admits its own data pool and data pools of the same cell and storage domain.
 -- The authenticated pool and the stream scope each carry the domain, and owners compare the two domains before answering advance demand.
 -- The client checks every advance page entry's genesis pool domain.
@@ -1143,6 +1146,7 @@ rule DeclaredLossRestsOnItsCertificate {
     -- Both logs are born and rolled through log/src/node_heads.rs NodeHeads, which reaches no other database: the register row served-log/<node> is written before the first birth, and a birth without it is refused with nothing sent.
     -- Once the node has ended, another node of its pool ends both logs through the same handle (log/src/ended_node.rs EndedNodeLogs). Only then does the register take their plain Terminal End, and it takes no birth of them any more. A log that was never born has its head key retired instead.
     -- The End names the last position that this process replayed after its own seal, and is sent only when that replay shows no open claim or an operator gave the claims up.
+    -- For each ended node log, RTDB waits for key retirement and the owning pool's releases, seals registration and sweeps the keeper journal before forgetting the node.
     -- Reopening it fences the predecessor and replays ServedRecord entries without deriving an RTDB frame digest or time.
     -- Every other database on the same frame-aware client requires checked frame openings when deriving its fenced cut.
     -- A nonempty served history carried through empty rolls supplies no frame opening to a replacement node.

@@ -2617,6 +2617,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
         }).await.unwrap();
     let named = log.name_checkpoint(checkpoint, fixture.roots.as_ref()).await.unwrap();
     fixture.log.drop_segment(&segment, &named).await.unwrap();
+    log.release_fixture(&segment).await.unwrap();
     let record = evidence_record(writer.segment().id, &bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], logkeeper_contract::Replication::Standard).unwrap();

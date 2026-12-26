@@ -9,7 +9,8 @@
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`], merged monotonically if the same
 //!   `(at, root)` is republished before collection deletes the prior record.
 //! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): fenced extent, sender authority, withdrawal and regional settlement.
-//! - [`KeeperRelease`](keeper_release::KeeperRelease) (`collection/keeper-release/<db>/<segment>/<pool>`): a dropped segment's bytes until every keeper gave them up.
+//! - [`KeeperRelease`](keeper_release::KeeperRelease) (`collection/keeper-journal/<db>/<segment>`): each store's settlement, indexed under `keeper-release/<db>/<segment>/<pool>` while owed.
+//! - `collection/keeper-registration/<db>` closes permanently before final journal cleanup.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
 //! - [`LossHolds`] (`collection/loss-holds/<db>`): whether legal holds let the remains of a declared loss go. Decided once.
 //! - [`KeySweepCursor`] (`collection/key-sweep/<db>`): restartable lexicographic cursor bound to a stable live or terminal sweep scope.
@@ -116,6 +117,8 @@ pub enum CollectionKey {
     RootRegister { database: Uuid },
     Retirement { database: Uuid, identity: RegisteredRoot },
     SegmentRetirement { database: Uuid, segment: Uuid },
+    KeeperJournal { database: Uuid, segment: Uuid },
+    KeeperRegistration { database: Uuid },
     KeeperRelease { database: Uuid, segment: Uuid, pool: String },
     LogKeysRetired { database: Uuid },
     LossHolds { database: Uuid },
@@ -140,6 +143,8 @@ impl CollectionKey {
             Self::RootRegister { database }
             | Self::Retirement { database, .. }
             | Self::SegmentRetirement { database, .. }
+            | Self::KeeperJournal { database, .. }
+            | Self::KeeperRegistration { database }
             | Self::KeeperRelease { database, .. }
             | Self::LogKeysRetired { database }
             | Self::LossHolds { database }
@@ -167,6 +172,7 @@ impl CollectionKey {
             Self::KeySweepCursor { .. } => Some(CollectionKind::KeySweepCursor),
             Self::SegmentDropCursor { .. } => Some(CollectionKind::SegmentDropCursor),
             Self::RetiredKeyLeases { .. } => Some(CollectionKind::RetiredKeyLeases),
+            Self::KeeperRegistration { .. } => Some(CollectionKind::KeeperRegistration),
             _ => None,
         }
     }
@@ -188,6 +194,7 @@ impl CollectionKey {
         match self {
             Self::Retirement { .. } => CollectionKind::Retirement,
             Self::SegmentRetirement { .. } => CollectionKind::SegmentRetirement,
+            Self::KeeperJournal { .. } => CollectionKind::KeeperJournal,
             Self::KeeperRelease { .. } => CollectionKind::KeeperRelease,
             Self::Claim { .. } => CollectionKind::Claim,
             Self::StagedPayload { .. } => CollectionKind::StagedPayload,
@@ -210,14 +217,14 @@ impl CollectionKey {
                     .map_err(|_| bad_key(object, "invalid or foreign upload claim"));
             }
             Self::Retirement { identity: (at, root), .. } => format!("{at:020}-{}", hex(root)),
-            Self::SegmentRetirement { segment, .. } => segment.simple().to_string(),
+            Self::SegmentRetirement { segment, .. } | Self::KeeperJournal { segment, .. } => segment.simple().to_string(),
             Self::KeeperRelease { segment, pool, .. } => format!("{}/{pool}", segment.simple()),
             Self::StagedPayload { address, .. } => address.to_string(),
             Self::Tombstone { version, .. } => version.simple().to_string(),
             Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
             | Self::SegmentDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
             | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. }
-            | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
+            | Self::KeeperRegistration { .. } | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
         };
         Ok(directory.object(name)?)
     }
@@ -230,6 +237,7 @@ impl CollectionKey {
             CollectionKind::KeySweepCursor => Some(Self::KeySweepCursor { database }),
             CollectionKind::SegmentDropCursor => Some(Self::SegmentDropCursor { database }),
             CollectionKind::RetiredKeyLeases => Some(Self::RetiredKeyLeases { database }),
+            CollectionKind::KeeperRegistration => Some(Self::KeeperRegistration { database }),
             _ => None,
         }
     }
@@ -262,6 +270,7 @@ impl CollectionKey {
                 Ok(Self::Retirement { database, identity: (at, root) })
             }
             CollectionKind::SegmentRetirement => Ok(Self::SegmentRetirement { database, segment: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid segment id"))? }),
+            CollectionKind::KeeperJournal => Ok(Self::KeeperJournal { database, segment: parse_simple_uuid(name).ok_or_else(|| bad_key(key, "invalid keeper journal segment"))? }),
             CollectionKind::KeeperRelease => {
                 let (id, pool) = name.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
@@ -2815,7 +2824,20 @@ impl<'a> CollectionRecords<'a> {
         self.write_disposal_completion(CollectionKey::DisposalSettled { database: drops.database() }, record).await
     }
 
+    async fn sweep_keeper_journal(&self, database: Uuid) -> Result<()> {
+        self.seal_keeper_registration(database).await?;
+        let releases = CollectionKind::KeeperJournal.of(database)?.into_key();
+        for object in self.store.list(Some(&releases)).await? {
+            let CollectionKey::KeeperJournal { .. } = CollectionKey::parse(&object.key, database)? else {
+                return Err(bad_key(&object.key, "unexpected record in keeper journal"));
+            };
+            delete_missing_ok(self.store, &object.key).await?;
+        }
+        Ok(())
+    }
+
     async fn sweep_segment_journals(&self, database: Uuid) -> Result<()> {
+        self.sweep_keeper_journal(database).await?;
         let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
         for object in self.store.list(Some(&prefix)).await? {
             let CollectionKey::SegmentRetirement { .. } = CollectionKey::parse(&object.key, database)? else {
@@ -3278,6 +3300,8 @@ mod tests {
             CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::SegmentDemand { database: db },
             CollectionKey::KeeperRelease { database: db, segment: job, pool: "pool-1".to_owned() },
+            CollectionKey::KeeperJournal { database: db, segment: job },
+            CollectionKey::KeeperRegistration { database: db },
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::ClaimsClosed { database: db },

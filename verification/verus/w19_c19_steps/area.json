@@ -24,7 +24,7 @@
     "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::accounting::owes": "rust/crates/log/src/unread/accounting.rs",
     "proof::laws::an_answering_store_keeps_its_duty": "verification/verus/w19_c19_steps/laws.rs",
-    "proof::laws::a_release_needs_the_exact_retirement": "verification/verus/w19_c19_steps/laws.rs",
+    "proof::laws::a_release_needs_the_local_duty": "verification/verus/w19_c19_steps/laws.rs",
     "proof::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::margin_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::issued_by": "rust/crates/log/src/database_scope/keeper_release_step.rs",
@@ -215,10 +215,10 @@
       }],
       "expect": [{"file": "rust/crates/cell-records/src/seal_history/page_step.rs", "function": "genesis_limit", "category": "postcondition not satisfied"}]
     },
-    "keeper_release_uses_another_retirement": {
-      "defect": "Check the duty segment against itself instead of the retirement receipt.",
-      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "in_scope(duty_here, drop_here, kept, erased)", "replace": "in_scope(duty_here, drop_here, kept, kept)"}],
-      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_release_needs_the_exact_retirement", "category": "postcondition not satisfied"}]
+    "keeper_release_ignores_membership": {
+      "defect": "Allow a request outside the recorded genesis membership.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "in_scope(duty_here, members)", "replace": "in_scope(duty_here, true)"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_release_needs_the_local_duty", "category": "postcondition not satisfied"}]
     },
     "keeper_clock_wrap": {
       "defect": "Count a future issue time as an extra millisecond of elapsed time.",

@@ -1,5 +1,5 @@
 {
-  "summary": "Which keepers still owe the bytes of a segment, and how a walk down a chain ends. The walk ends at the first tombstoned key, because drops go from the oldest segment up, and a live key in this pool is always told (seen, a_live_key_of_the_pool_is_found). Only the exact store of a member can speak for it (answered). Keepers are asked only for a segment that is shown as erased, only among its own members and only by its own pool (may_ask). A segment that only its successor names ends no earlier than right before its base (ends_after_base).",
+  "summary": "Which keepers still owe the bytes of a segment, and how a walk down a chain ends. The walk ends at the first tombstoned key, because drops go from the oldest segment up, and a live key in this pool is always told (seen, a_live_key_of_the_pool_is_found). Only the exact store of a member can speak for it (answered). A release request requires a valid duty and a port of its own pool (may_ask). Logkeeper admits the actual drop. A segment that only its successor names ends no earlier than right before its base (ends_after_base).",
   "flags": [
     "--edition",
     "2024",
@@ -94,13 +94,13 @@
         }
       ]
     },
-    "a_kept_segment_is_asked_for": {
-      "defect": "Keepers are asked to drop a segment that is not shown as erased.",
+    "a_foreign_duty_is_asked_for": {
+      "defect": "A foreign duty can reach the release port.",
       "mutate": [
         {
           "file": "rust/crates/log/src/database_scope/release_step.rs",
-          "find": "if !erased || !members { Ask::Mismatch }",
-          "replace": "if !members { Ask::Mismatch }"
+          "find": "if !valid { Ask::Mismatch }",
+          "replace": "if !valid && !own_keepers { Ask::Mismatch }"
         }
       ],
       "expect": [

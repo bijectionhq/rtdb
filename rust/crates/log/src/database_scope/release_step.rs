@@ -49,21 +49,20 @@ pub(super) fn answered(reply: Reply) -> bool {
 
 pub(super) enum Ask {
     Asks,
-    /// The request names a segment that was not shown as dropped, or a member that the segment never had.
+    /// The request names a foreign database, a foreign member or a repeated keeper.
     Mismatch,
     /// Nodes of another pool ask.
     OtherPool,
 }
 
-/// Whether this node may ask keepers to drop the bytes of a segment. `erased` says that the deletion of the key that was
-/// shown is that of this segment of this database, and `members` that every keeper to ask is one of its own.
+/// Whether this node may request release from Logkeeper. Only Logkeeper admits the actual drop.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Asks <==> erased && members && own_keepers,
-        out is Mismatch <==> !erased || !members,
+        out is Asks <==> valid && own_keepers,
+        out is Mismatch <==> !valid,
 ))]
-pub(super) fn may_ask(erased: bool, members: bool, own_keepers: bool) -> Ask {
-    if !erased || !members { Ask::Mismatch } else if own_keepers { Ask::Asks } else { Ask::OtherPool }
+pub(super) fn may_ask(valid: bool, own_keepers: bool) -> Ask {
+    if !valid { Ask::Mismatch } else if own_keepers { Ask::Asks } else { Ask::OtherPool }
 }
 
 /// Whether a segment that only its successor names can end at `through`. An empty one ends right before its base.

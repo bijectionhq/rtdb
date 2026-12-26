@@ -73046,11 +73046,11 @@
           "find": "if observed != end { return Newest::Unconfirmed; }",
           "replace": "if observed > end { return Newest::Unconfirmed; }"
         },
-        "keeper_release_accepts_another_segment": {
+        "keeper_release_accepts_another_database": {
           "function": "rtdb_log::database_scope::keeper_release_step::in_scope",
           "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-          "find": "    duty_here && drop_here && named == erased",
-          "replace": "    duty_here && drop_here"
+          "find": "    duty_here && members",
+          "replace": "    members"
         },
         "keeper_release_accepts_silence_without_a_record": {
           "function": "rtdb_log::database_scope::keeper_release_step::recorded_release",

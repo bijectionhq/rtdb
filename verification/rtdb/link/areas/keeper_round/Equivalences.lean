@@ -35,9 +35,9 @@ theorem link_complete_round (requested received : Nat) (ordered : Bool) :
     complete_round requested received ordered ↔ KeeperRound.complete requested received ordered := by
   rfl
 
-theorem link_in_scope (dutyHere dropHere : Bool) (named erased : Nat) :
-    in_scope dutyHere dropHere named erased ↔ KeeperRound.scope dutyHere dropHere named erased := by
-  simp [in_scope, KeeperRound.scope, and_assoc]
+theorem link_in_scope (dutyHere members : Bool) :
+    in_scope dutyHere members ↔ KeeperRound.scope dutyHere members := by
+  simp [in_scope, KeeperRound.scope]
 
 theorem link_same_duty (db segment members issue : Bool) :
     same_duty db segment members issue ↔ KeeperRound.sameDuty db segment members issue := by

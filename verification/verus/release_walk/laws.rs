@@ -70,12 +70,11 @@ fn descent<T>(named: u128, base: u64, found: u128, start: u64, members: bool, se
 
 verus! {
 
-/// Even with erasure evidence and a matching member set, the port must
-/// exist in this pool for this database before a drop request can leave.
-fn release_authority(port: Option<u64>, database: bool, pool: bool, erased: bool, members: bool) {
+/// Even a valid membership request requires the port of this pool and database.
+fn release_authority(port: Option<u64>, database: bool, pool: bool, valid: bool) {
     let own = inspection(port, database, pool);
-    let request = may_ask(erased, members, own.is_some());
-    assert((request is Asks) == (erased && members && database && pool && port is Some));
+    let request = may_ask(valid, own.is_some());
+    assert((request is Asks) == (valid && database && pool && port is Some));
     assert(request is Asks ==> own == port);
 }
 

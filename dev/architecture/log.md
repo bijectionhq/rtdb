@@ -784,8 +784,12 @@ An authenticated replacement can identify its own store only.
 RTDB supplies the read-only absence probe deadline and decides whether an operator's destruction record covers an original store that did not answer.
 Logkeeper distinguishes silence from a reply that began before the deadline and stalled.
 Both the hot fence and the last predecessor probe count that incomplete reply as an answer.
-For post-erasure release, Logkeeper reports each member's outcome over the drop, any required fence and the retried drop.
-Logkeeper times the calls in this exchange and leaves further attempts to [RTDB's durable release ledger](reclamation.md).
+The covered drop retires only the key.
+[RTDB's durable release ledger](reclamation.md) selects the outstanding members for every physical release, including the first.
+RTDB checks the database, pool and requested membership.
+Logkeeper alone checks both key tombstones for release admission and reports each member's outcome over the drop, any required fence and the retried drop.
+An unadmitted request supplies no evidence and leaves the ledger unchanged.
+Regional reconciliation still resolves uncertain key retirement for the journal.
 A final signed release clears the debt.
 Otherwise, an answer anywhere in that exchange blocks an operator override unless Logkeeper can attribute every reply to a replacement store.
 RTDB uses the exchange itself, so a second probe cannot overwrite an answer with silence.

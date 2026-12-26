@@ -2177,7 +2177,7 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - refactor(reclaim): let every segment drop, a resumed one included, take only a decided trim basis.
   `reclaim-ledger/src/collection/trim.rs`, `drop_journalled_segment`, `settle_segment_drops` and their writer callers are unbuilt.
   Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-writer`, including
-  `a_journalled_drop_resumes_under_the_root_registered_since` and `a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_basis`,
+  `a_journalled_drop_resumes_under_the_root_registered_since` and `a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledger`,
   and the shell gate with the rebound `restorable-floor`, `shard-disposal`, `suspension`, `frame-commitment`, `reverse-birth` and
   `retained-trust-predecessor` laws and mutants.
 

@@ -264,8 +264,8 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
 //    `through`) and `c` passes `Checkpoint::verify`.
 // 3. Ordering (RTDB ce95709a1e): A withdraws as writer only after the Cold CAS succeeds. Until then
 //    `A.agent().residency().held_databases()` still names D; after it, `held_databases()` is empty. A failed Cold CAS leaves A the writer.
-// 4. The parker drops S1 under `c` (`c.through >= E(S1)`): `keys/e2e/db/<D>/seg/<S1>` is deleted, then the keepers drop S1's
-//    bytes; any S1 bytes a keeper kept are unreadable without the key.
+// 4. The parker retires S1's key under `c` (`c.through >= E(S1)`). Until the pool releases S1, the bytes
+//    the keepers retain are unreadable without the key.
 // 5. A session on B wakes D: `Hot { segment: S2, writer: B }` at v=4, S2's genesis predecessor is `c`,
 //    `keys/e2e/db/<D>/seg/<S2>` exists. B reads `{1:"parked"}`, writes (2,"woken") and reads both rows.
 // Must NOT happen: A withdrawn before the Cold CAS; the Cold head's basis anything but `Checkpoint`; a wake on A.
@@ -3528,6 +3528,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     }
     for db in [parent, child] {
         for prefix in [format!("db/{}/", db.0), format!("collection/keeper-release/{}/", db.0.simple()),
+            format!("collection/keeper-journal/{}/", db.0.simple()),
             format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
             format!("lineage/{}/", db.0.simple()), format!("collection/claims/{}/", db.0.simple()), format!("collection/retired/{}/", db.0.simple())] {
             let left: Vec<String> = under(&cell, &prefix).await.into_iter().filter(|key| !permanent_lineage(key, db)).collect();

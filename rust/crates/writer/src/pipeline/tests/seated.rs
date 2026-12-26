@@ -2026,6 +2026,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
     let reopened = world.log(&cell, KEY, DATABASE);
     let named = reopened.name_checkpoint(coverage, cell.storage.parent_roots().as_ref()).await.unwrap();
     reopened.maintenance.drop_segment(&segment, &named).await.unwrap();
+    reopened.release_fixture(&segment).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(matches!(reopened.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&reopened).await.unwrap();
@@ -2232,6 +2233,7 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     keys.plant(&reading.db, hidden, HeadVersion(1), &Key32::new([7; 32])).unwrap();
     let named = reading.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage.parent_roots().as_ref()).await.unwrap();
     reading.maintenance.drop_segment(&last, &named).await.unwrap();
+    reading.release_fixture(&last).await.unwrap();
     assert!(matches!(reading.segments.genesis(last.db(), last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
 
@@ -2329,7 +2331,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
 }
 
 #[tokio::test]
-async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_basis() {
+async fn a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledger() {
     use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentRetirementState};
 
     let cell = Cell::new();
@@ -2352,9 +2354,14 @@ async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_bas
 
     records.settle_segment_drops(&log, |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id), "settling follows a deletion and never starts one");
+    assert_eq!(
+        log.maintenance.release(segment.db(), segment.id, segment.members()).await.unwrap(),
+        logkeeper_contract::ReleaseAnswer::NotAdmitted,
+    );
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));
-    assert!(matches!(log.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
+    assert!(records.owes_keeper_releases(DATABASE).await.unwrap());
+    assert!(log.segments.genesis(segment.db(), segment.id, segment.members()).await.is_ok());
     let settled = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
@@ -7371,6 +7378,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     // Simulate external/out-of-order Logkeeper drop of S2 while S1 was never journalled.
     let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
     handle.maintenance.drop_segment(&s2, &named).await.unwrap();
+    handle.release_fixture(&s2).await.unwrap();
     assert!(log.holds_key(s1.id), "S1 remains live behind purged S2");
     assert!(!log.holds_key(s2.id), "S2 is regionally tombstoned and purged on keepers");
     assert!(log.holds_key(s3.id), "S3 remains live and readable");
@@ -7567,6 +7575,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
     let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
     handle.maintenance.drop_segment(&s2, &named).await.unwrap();
+    handle.release_fixture(&s2).await.unwrap();
     assert!(log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
 
     w3.options.due_reporter = Some(Arc::new(super::DueItems::default()));

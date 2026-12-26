@@ -1,7 +1,7 @@
 //! One attempt to write down what the keepers of a dropped segment answered, without its I/O.
 //!
-//! The row of the owed release decides. It goes only over the reading in which every member had settled: a row that goes
-//! while a member still owes leaves its bytes on disk, and nobody asks for them again.
+//! The journal row decides. Delete the work index only after saving every member's final state
+//! over the observed tag. An interrupted delete leaves the journal to settle the next pass.
 //! `verification/verus/release_row_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -20,7 +20,7 @@ pub enum Act<H> {
 
 /// What came of an act. `F` says why one failed.
 pub enum Told<H, F> {
-    /// No row is stored.
+    /// The duty is already cleared by its journal or the permanent seal.
     Gone,
     /// The row names other members than the ones that were asked.
     Other,
@@ -70,7 +70,7 @@ verus! {
 pub uninterp spec fn paid<H>(row: H) -> bool;
 /// `row` keeps every debt that no answer settled.
 pub uninterp spec fn faithful<H>(row: H) -> bool;
-/// The row is gone, and every member had settled before.
+/// The pending duty is cleared, and every member had settled before.
 pub uninterp spec fn cleared() -> bool;
 
 pub open spec fn answered<H, F>(act: Act<H>, told: Told<H, F>) -> bool {

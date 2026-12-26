@@ -163,17 +163,27 @@ Root collection grants keys through the ranking of the [root retention model](..
   A pin does not identify a replay root or prove that the last local user has stopped.
   In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
   A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
-* **Dispatch.** No production code trims a segment: a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).
+* **Dispatch.** A keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance/release.rs`, `Maintenance::release`).
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
-  A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
+  Any pool of the domain can retire the key under Logkeeper's coverage rules.
+  The segment's own pool requests every physical release, starting with the first, through Logkeeper (`cell/src/keeper_releases.rs`).
+  Logkeeper admits that pool only once both key buckets show retirement.
   A keeper releases them only after it reads in both key buckets that the segment's key is retired.
-  Logkeeper can try once during the drop and runs one exchange per member when RTDB requests release.
-  RTDB alone schedules subsequent attempts from outstanding rows, including after process restart or cancellation.
+  Logkeeper runs one exchange per requested member and reports the entire attempt.
+  RTDB writes the genesis stores and their answers to `keeper-journal` and lists pending work through `keeper-release`.
+  A tagged journal write records final settlement before the pending name is deleted.
+  A stale handover can restore a pending name, which a later pass removes without asking for the same answers.
+  Once every obligation settles, disposal seals the per-log `keeper-registration` register before sweeping the journal.
+  Ended nodes' served and probe logs close registration the same way before the node is forgotten.
+  A separate cursor visits one page of journals per pass to remove late writes after the seal.
+  Invalid pending names remain visible to the strict disposal and pool hold paths while the retry scan skips them.
+  The release cursor advances even if reading the pool holds fails.
   The worker reports how many full-capacity passes would visit the remaining rows once.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.
-  RTDB accepts an operator's destruction record only for that exact store and only in the silent case.
-  An ended database leaves the same rows and is not forgotten before they are gone.
+  RTDB accepts an operator's destruction record only for that exact store when it stayed silent or only an authenticated replacement answered.
+  A failed lookup leaves signed answers available and authorizes no substitution.
+  An ended database keeps the same obligations until every store settles.
   The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
   The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
   The register records each installation beside the head read. When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
@@ -215,7 +225,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   Where it keeps a segment, it asks the domain's reclaim port (`WriterReclaim::page_kept_suspension`) to raise an incident near the earliest deadline of an open erase.
   `CollectionRecords::drop_journalled_segment` checks predecessor coverage and keeper admission and awaits the writer's preparation callback before registering a sender.
   Only the collection ledger can construct the prepared send or switch to retry under an existing registration.
-  Logkeeper `src/log/maintenance.rs` (`drop_segment`) retires the key before best-effort ciphertext removal.
+  Logkeeper `src/log/maintenance.rs` (`drop_segment`) retires the key without sending a physical drop.
   RTDB `log/src/database_scope.rs` (`confirm_tombstoned_segment_drop`) requires positive regional evidence on reconciliation.
   `acknowledge_segment_drop` in the collection ledger retires recovery and obtains a lease deadline before settlement.
   RTDB `log/src/segment_log/retained.rs` (`read_retained_prefix`) discards a trimmed attempt and restarts only for a serviceable target.
@@ -819,13 +829,13 @@ The answers come from reading the source.
 
 | Record | Can its bytes come back? | What a late write does |
 | --- | --- | --- |
-| Segment drop journal, `DisposalReady`, seal archive index, head of the erase ledger, hold-fence slot, keeper release, `LossHolds` | Not while it exists: each write moves a state, a mark or a counter forward. | A late replacement finds other bytes and changes nothing. |
+| Segment drop journal, `DisposalReady`, seal archive index, head of the erase ledger, hold-fence slot, keeper journal, `LossHolds` | Each write moves a state, a mark or a counter forward while the row exists. | A late replacement finds other bytes and changes nothing. A sealed database rejects new keeper debt and the journal scan removes late creates. |
 | Fork list page (`custody.rs`, only its head was read) | Not while it exists: a floor and the children only grow. | The same. |
 | `KeySweepCursor`, `SegmentDropCursor` | Yes, a sweep starts over. | A sweep looks again, or looks in another order. |
 | Hold lease under one `seq` | Yes, after two recoveries. | It lowers `sent_through`, but only below frames that were gated under the same fence, so no frame escapes the fence. |
 | Flags of unread relatives and owed erases | Yes, by a pass that writes its own statement again. | The next pass writes its statement again. |
 | `Retirement` | Yes, a root can be published again after its record was collected. | It adds candidates, and each is decided again by reachability. A publisher checks every object it adds after the join, so nothing rests on the absence of the record. |
-| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release row | Yes, by a create after the delete. | A later pass finds the entry and removes it. A create attempt that comes after the disposal removes its own birth record. |
+| Child, loss, disposing and birth-root entries, late birth record, staged payload custody, keeper release index | Yes, by a create after the delete. | A later pass finds the entry and removes it. The keeper journal or permanent seal settles a stale index. A create attempt that comes after the disposal removes its own birth record. |
 | Hold lease of a disposed fork | Yes, by a stale writer. | `retire_slot` removes it, because the id of its stream is spent. |
 | Segment journal, `LogKeysRetired`, cursors and tombstone of a settled database | Yes, by a create after the delete. | It stays as litter. The receipt decides, and no pass reads the litter against it. |
 

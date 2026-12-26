@@ -31,7 +31,7 @@ pub enum Act {
     Settle,
     /// End the log. The served log only over a replay that this process told, and without an open claim unless `given_up`.
     End { log: Which, given_up: bool },
-    /// Hand the keepers of the ended log to the ledger that asks them, and delete its keys.
+    /// Retire the ended log's keys and await the ledger's settlement of every keeper.
     Release { log: Which },
     /// Delete the node's row.
     Forget,

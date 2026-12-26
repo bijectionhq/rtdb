@@ -148,13 +148,13 @@ pub(super) fn checkpoint_route<T>(checkpoint: T, same_database: bool) -> Option<
     if same_database { Some(checkpoint) } else { None }
 }
 
-/// Both the duty and the regional key retirement must belong to this database and name the same segment.
+/// The request names this database and only members of the duty. Logkeeper checks its key in the same call.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (duty_here && drop_here && named == erased),
+    ensures out == (duty_here && members),
 ))]
 // lean-link: keeper_round = RTDB.Log.KeeperRound.scope
-pub(super) fn in_scope(duty_here: bool, drop_here: bool, named: u128, erased: u128) -> bool {
-    duty_here && drop_here && named == erased
+pub(super) fn in_scope(duty_here: bool, members: bool) -> bool {
+    duty_here && members
 }
 
 #[cfg(test)]
@@ -162,16 +162,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn release_binds_the_exact_issue_and_both_database_names() {
+    fn release_binds_the_exact_issue_database_and_members() {
         assert_eq!(refuting_keeper(u128::MAX, true), Some(u128::MAX));
         assert_eq!(refuting_keeper(0, false), None);
         assert!(issued_ms(u64::MAX, u64::MAX));
         assert!(!issued_ms(6, 5));
         assert!(!issued_ms(5, 6));
-        assert!(in_scope(true, true, 3, 3));
-        assert!(!in_scope(false, true, 3, 3));
-        assert!(!in_scope(true, false, 3, 3));
-        assert!(!in_scope(true, true, 3, 4));
+        assert!(in_scope(true, true));
+        assert!(!in_scope(false, true));
+        assert!(!in_scope(true, false));
         assert!(!owns(Some(1), true, false));
         assert!(!owns(None::<u8>, true, true));
     }

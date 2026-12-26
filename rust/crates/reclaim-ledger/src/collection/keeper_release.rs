@@ -1,12 +1,8 @@
-//! The bytes a dropped segment still has on its keepers' disks, one row per segment
-//! (`collection/keeper-release/<db>/<segment>/<pool>`).
-//!
-//! The journal row beside it settles once the segment's key is gone from both regions, and a keeper that missed the drop
-//! is not in that fact. This row is, and it alone owns it. It is written before the segment's key can be destroyed, while
-//! the database lives and when it ends alike. It holds the segment's genesis members and names its pool, whose nodes
-//! alone ask the keepers. It outlives the key, the journal row, the writer and the pool the database moved to, and is
-//! deleted only when every genesis member answered or its store is recorded as destroyed. An ended database is forgotten
-//! only once it has no row left ([`DropsCompleted`]).
+//! The keeper journal owns each genesis member's settlement, even after the last answer.
+//! The keeper-release directory indexes outstanding rows by database, segment and pool.
+//! Registration writes the journal before the index and both before handing over the installation or retiring the key.
+//! Settlement writes the final state before removing the index. A delayed handover can restore a name but never a debt.
+//! Disposal and ended-node cleanup sweep the journal after closing keeper registration permanently.
 
 use std::{convert::Infallible, time::Duration};
 
@@ -14,23 +10,41 @@ use bytes::Bytes;
 use logkeeper_contract::{
     CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
 };
-use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
-use rtdb_log::{DatabaseLog, database_scope::{EndedLog, MemberReleased, SegmentKeepers}};
-use rtdb_store::ObjectRead;
+use rtdb_log::{DatabaseLog, database_scope::{MemberReleased, SegmentKeepers}};
 use rtdb_unit_store::collection_kind::CollectionKind;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key, release::{RowNext, settle_row}, release_row_run};
+use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key, delete_missing_ok, release::{RowNext, settle_row}, release_row_run};
 pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_step;
 use owed_step::{Heard, Held};
 
-const KEEPER_RELEASE_FORMAT: u8 = 2;
+const KEEPER_RELEASE_FORMAT: u8 = 3;
+
+const OPEN: &[u8] = b"open";
+const SEALED: &[u8] = b"sealed";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Registration {
+    Open,
+    Sealed,
+}
+
+impl Registration {
+    fn read(bytes: &[u8]) -> Result<Self> {
+        match bytes {
+            OPEN => Ok(Self::Open),
+            SEALED => Ok(Self::Sealed),
+            _ => Err(malformed_release()),
+        }
+    }
+}
 
 /// How often a node asks the keepers of its pool again for what they still owe.
 pub const KEEPER_RELEASE_RETRY: Duration = Duration::from_secs(30);
@@ -40,6 +54,8 @@ pub const KEEPER_RELEASES_PER_PASS: usize = 256;
 
 /// Rows one pass asks for at the same time.
 pub const KEEPER_RELEASES_AT_ONCE: usize = 16;
+
+const KEEPER_JOURNALS_PER_PASS: usize = 16;
 
 /// Passes to visit a fixed backlog once at full capacity. A visit can leave every duty open.
 /// Only evidence for each store can settle a row. Checkpoint completion has no time bound here.
@@ -51,6 +67,7 @@ pub const fn keeper_release_passes(owed: usize) -> usize {
 #[serde(deny_unknown_fields)]
 struct StoredRelease {
     format: u8,
+    pool: String,
     cell: String,
     domain: String,
     issued_by_ms: u64,
@@ -102,6 +119,12 @@ impl KeeperRelease {
 
     pub fn pool(&self) -> &str { self.kept.db.pool.name.as_str() }
 
+    /// Only an admitted attempt can write a final member state. The journal keeps that
+    /// evidence when the pending name is deleted, so no further key observation is needed.
+    fn settled(&self) -> bool {
+        release_complete(true, &self.members)
+    }
+
     /// The members that have not settled.
     pub fn owing(&self) -> Vec<Member> {
         self.kept.members.iter().zip(&self.members)
@@ -117,7 +140,7 @@ impl KeeperRelease {
 
     fn encode(&self) -> Result<Bytes> {
         serde_json::to_vec(&StoredRelease {
-            format: KEEPER_RELEASE_FORMAT, cell: self.kept.db.cell.as_str().to_owned(),
+            format: KEEPER_RELEASE_FORMAT, pool: self.pool().to_owned(), cell: self.kept.db.cell.as_str().to_owned(),
             domain: self.kept.db.pool.domain.as_str().to_owned(), issued_by_ms: self.kept.issued_by_ms,
             members: self.kept.members.iter().zip(&self.members).map(|(member, bytes)| StoredMember {
                 keeper: Uuid::from_u128(member.keeper.0), zone: member.zone.as_str().to_owned(),
@@ -126,11 +149,13 @@ impl KeeperRelease {
         }).map(Bytes::from).map_err(|_| malformed_release())
     }
 
-    /// Decodes the row stored at `key`, which names the database, the segment and its pool.
+    /// The work index must name the same pool as the durable row.
     fn decode(key: &ObjectKey, database: Uuid, bytes: &[u8]) -> Result<Self> {
         let (segment, pool) = release_of(key, database)?;
         let stored: StoredRelease = serde_json::from_slice(bytes).map_err(|_| malformed_release())?;
-        if !owed_step::row_stands(stored.format, KEEPER_RELEASE_FORMAT, stored.members.len()) { return Err(malformed_release()); }
+        if stored.pool != pool || !owed_step::row_stands(stored.format, KEEPER_RELEASE_FORMAT, stored.members.len()) {
+            return Err(malformed_release());
+        }
         let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(PoolName::new(pool));
         let Some(((cell, domain), name)) = place else { return Err(malformed_release()) };
         let (mut chosen, mut members) = (Vec::new(), Vec::new());
@@ -155,6 +180,11 @@ fn release_of(key: &ObjectKey, database: Uuid) -> Result<(Uuid, String)> {
     Ok((segment, pool))
 }
 
+fn journal_key(database: Uuid, index: &ObjectKey) -> Result<ObjectKey> {
+    let (segment, _) = release_of(index, database)?;
+    CollectionKey::KeeperJournal { database, segment }.encode()
+}
+
 /// What the members of a segment that is `kept` told a pass, one for each of them in genesis order.
 fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<MemberEvidence> {
     let gone = |member: &Member| released.iter().find(|gone| gone.member() == member).map(MemberReleased::store_destroyed);
@@ -166,32 +196,80 @@ fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<Member
 }
 
 impl CollectionRecords<'_> {
-    /// Records, before the segment's key can be destroyed, that its keepers owe its bytes. A row already there keeps the
-    /// members it settled.
+    /// The installation remains the retry source until both writes finish. A second handover can only
+    /// index the original journal entry. Even an empty segment retains its final answers through readmission.
     pub(super) async fn owe_keeper_release(&self, kept: SegmentKeepers) -> Result<()> {
         let database = Uuid::from_u128(kept.db.db.0);
         let owed = KeeperRelease::owed(kept)?;
         let key = owed.key().encode()?;
+        let journal = journal_key(database, &key)?;
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            match owed_step::held_of(self.names_the_same(database, &key, &owed.kept).await?) {
-                Held::Same => return Ok(()),
+            let current = self.store.get_tagged(&journal).await?
+                .map(|(bytes, _)| KeeperRelease::decode(&key, database, &bytes)).transpose()?;
+            match owed_step::held_of(current.as_ref().map(|row| row.kept.names_the_same(&owed.kept))) {
+                Held::Same => {
+                    if current.is_some_and(|row| row.settled()) {
+                        return delete_missing_ok(self.store, &key).await;
+                    }
+                    break;
+                }
                 Held::Other => return Err(malformed_release()),
                 Held::Nothing => {}
             }
-            if matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)) { return Ok(()); }
+            if self.register_keeper_journal(database).await? == Registration::Sealed { return Ok(()); }
+            if matches!(self.store.create(&journal, owed.encode()?).await?, CreateOutcome::Created(_)) { break; }
+        }
+        // The name alone routes work. A concurrent settlement or disposal may have removed it
+        // since our read. The same check repairs an interrupted index write on the next pass.
+        let _ = self.store.create(&key, Bytes::new()).await?;
+        let _ = self.keeper_release(database, &key).await?;
+        Ok(())
+    }
+
+    /// An absent register is not permission to act. A delayed create can lose to a permanent seal.
+    async fn register_keeper_journal(&self, database: Uuid) -> Result<Registration> {
+        let key = CollectionKey::KeeperRegistration { database }.encode()?;
+        if let Some((state, _)) = self.store.get_tagged(&key).await? {
+            return Registration::read(&state);
+        }
+        match self.store.create(&key, Bytes::from_static(OPEN)).await? {
+            CreateOutcome::Created(_) => Ok(Registration::Open),
+            CreateOutcome::Occupied => self.registration(&key).await,
         }
     }
 
-    /// Whether the row at `key` names the segment and the members of `owed`, if there is one.
-    async fn names_the_same(&self, database: Uuid, key: &ObjectKey, owed: &SegmentKeepers) -> Result<Option<bool>> {
-        let Some((bytes, _)) = self.store.get_tagged(key).await? else { return Ok(None) };
-        Ok(Some(KeeperRelease::decode(key, database, &bytes)?.kept.names_the_same(owed)))
+    async fn registration(&self, key: &ObjectKey) -> Result<Registration> {
+        let (state, _) = self.store.get_tagged(key).await?.ok_or_else(malformed_release)?;
+        Registration::read(&state)
     }
 
-    /// Gives this ledger the segment whose key is about to be destroyed: its keepers owe its bytes from here on, and the
-    /// members that its installation recorded are no longer needed. A crash in between leaves both, which only asks again.
+    async fn releases_sealed(&self, database: Uuid) -> Result<bool> {
+        let key = CollectionKey::KeeperRegistration { database }.encode()?;
+        Ok(self.registration(&key).await? == Registration::Sealed)
+    }
+
+    /// Both database disposal and ended-node cleanup reach this point only after key retirement
+    /// and an empty pending index. No later registration can represent new work.
+    pub(super) async fn seal_keeper_registration(&self, database: Uuid) -> Result<()> {
+        let key = CollectionKey::KeeperRegistration { database }.encode()?;
+        let current = self.store.get_tagged(&key).await?;
+        let tag = match current {
+            Some((state, tag)) => match Registration::read(&state)? {
+                Registration::Sealed => return Ok(()),
+                Registration::Open => Some(tag),
+            },
+            None => None,
+        };
+        if self.write_tagged_bytes(&key, tag.as_ref(), Bytes::from_static(SEALED)).await? || self.releases_sealed(database).await? {
+            return Ok(());
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
+    /// Record the segment before forgetting its installation. A crash can leave both records.
+    /// The retry reads the same journal and preserves the answers it already has.
     pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<()> {
         let segment = kept.segment;
         self.owe_keeper_release(kept).await?;
@@ -205,11 +283,17 @@ impl CollectionRecords<'_> {
         log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await
     }
 
-    /// Hands the keepers of a log that an ended node kept for itself to the rows of this ledger, and deletes the keys of its
-    /// segments. `true` once no key is left in either region. Until then a repeat goes on.
-    pub async fn release_own_log(&self, log: &DatabaseLog, ended: &EndedLog) -> Result<bool> {
+    /// Node logs have no database disposal. Their owner keeps the node record until the pool's
+    /// release worker has cleared the last index. Only an ended served or probe log takes this path.
+    pub async fn release_own_log(&self, log: &DatabaseLog, node: logkeeper_contract::NodeId) -> Result<bool> {
+        let ended = log.ended_own_log(node).await?;
+        let database = log.database();
         self.take_over_installed(log).await?;
-        log.retire_remaining_keys(ended).await
+        if !log.retire_remaining_keys(&ended).await? || self.owes_keeper_releases(database).await? {
+            return Ok(false);
+        }
+        self.sweep_keeper_journal(database).await?;
+        Ok(true)
     }
 
     /// A listing names no keeper. Copy the installed members into the ledger before sending a deletion.
@@ -240,7 +324,7 @@ impl CollectionRecords<'_> {
     }
 
     /// Whether the keepers of the ended `database` gave up everything. `keys_settled` says that every segment key of its
-    /// log is tombstoned in both regions: no segment can still be dropped then, so no row can still appear.
+    /// log is tombstoned in both regions. A delayed handover can restore a work index but no new debt.
     pub(super) async fn drops_completed(&self, database: Uuid, keys_settled: bool) -> Result<Option<DropsCompleted>> {
         let keepers_owe = self.owes_keeper_releases(database).await?;
         Ok(drops_complete(keys_settled, keepers_owe).then_some(DropsCompleted { database }))
@@ -261,25 +345,81 @@ impl CollectionRecords<'_> {
         Ok(false)
     }
 
-    /// The rows whose segments belong to `pool`, in key order. The keys name the pool, so no other pool's row is read.
+    /// A registration can land after the final sweep and stop before writing its index.
+    /// Visit one page per pass. Only the permanent seal permits cleanup, never the state of an index.
+    /// A failed listing keeps the cursor. An unreadable database or a changed entry waits for the next traversal.
+    pub async fn sweep_late_keeper_journals(
+        &self, after: Option<&rtdb_blob::ListContinuation>,
+    ) -> Result<Option<rtdb_blob::ListContinuation>> {
+        let directory = CollectionKind::KeeperJournal.directory()?;
+        let mut walk = rtdb_blob::ListingWalk::resume(after.cloned()).map_err(|_| bad_key(&directory, "empty keeper journal continuation"))?;
+        let page = self.store.list_page(&directory, after, KEEPER_JOURNALS_PER_PASS).await?;
+        walk.advance(page.next.clone(), Some(&directory))?;
+        let mut grouped = std::collections::BTreeMap::new();
+        for entry in page.entries {
+            let named = CollectionKind::read(&entry.key).and_then(|(_, db, _)| CollectionKey::parse(&entry.key, db).ok());
+            let Some(CollectionKey::KeeperJournal { database, .. }) = named else {
+                tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper journal key left in place");
+                continue;
+            };
+            grouped.entry(database).or_insert_with(Vec::new).push(entry);
+        }
+        for (database, entries) in grouped {
+            match self.releases_sealed(database).await {
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::warn!(%database, code = %error.code, "Could not read the keeper journal seal");
+                    continue;
+                }
+                Ok(true) => {}
+            }
+            for entry in entries {
+                if let Err(error) = self.store.delete_tagged(&entry.key, &entry.tag).await {
+                    tracing::warn!(%database, key = %entry.key, %error, "Could not remove a late keeper journal entry");
+                }
+            }
+        }
+        Ok(page.next)
+    }
+
+    /// Retry targets for `pool`, in key order. An unaddressable duty stays in the ledger.
+    /// Disposal and hold release use their own strict database listings, never this selection.
     pub async fn keeper_release_keys(&self, pool: &str) -> Result<Vec<(Uuid, ObjectKey)>> {
         let mut keys = Vec::new();
         for object in self.store.list(Some(&CollectionKind::KeeperRelease.directory()?)).await? {
-            let database = CollectionKind::read(&object.key).map(|(_, database, _)| database)
-                .ok_or_else(|| bad_key(&object.key, "invalid keeper release database"))?;
-            if release_of(&object.key, database)?.1 == pool { keys.push((database, object.key)); }
+            let Some((_, database, _)) = CollectionKind::read(&object.key) else {
+                tracing::error!(target: "rtdb::incident", key = %object.key, "A keeper release names no database. Its duty remains outstanding");
+                continue;
+            };
+            match release_of(&object.key, database) {
+                Ok((_, owner)) => {
+                    if owner == pool { keys.push((database, object.key)); }
+                }
+                Err(error) => tracing::error!(
+                    target: "rtdb::incident", %database, key = %object.key, code = %error.code,
+                    "A keeper release has an invalid key. Its duty remains outstanding"
+                ),
+            }
         }
         keys.sort_by(|(_, a), (_, b)| a.as_str().cmp(b.as_str()));
         Ok(keys)
     }
 
-    /// Reads the row at `key`, or `None` once it settled.
+    /// Read the journal after the index. A stale name can survive a crash between the final
+    /// journal write and the index delete, or be created by an earlier handover after both.
     pub async fn keeper_release(&self, database: Uuid, key: &ObjectKey) -> Result<Option<KeeperRelease>> {
-        match self.store.read_object(key, ObjectRead::Fresh).await {
-            Ok(bytes) => KeeperRelease::decode(key, database, &bytes).map(Some),
-            Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
+        let journal = journal_key(database, key)?;
+        let stored = self.store.get_tagged(&journal).await?;
+        if self.releases_sealed(database).await? {
+            delete_missing_ok(self.store, key).await?;
+            if stored.is_some() { delete_missing_ok(self.store, &journal).await?; }
+            return Ok(None);
         }
+        let (bytes, _) = stored.ok_or_else(malformed_release)?;
+        let row = KeeperRelease::decode(key, database, &bytes)?;
+        if !row.settled() { return Ok(Some(row)); }
+        delete_missing_ok(self.store, key).await?;
+        Ok(None)
     }
 
     /// One attempt at every row of `log`'s database whose segment belongs to this node's own pool.
@@ -294,15 +434,14 @@ impl CollectionRecords<'_> {
     }
 
     /// One attempt to free the segment of `row` on every member that owes it, by a node of its own pool. `true` once the
-    /// row is gone. `destroyed` holds the members whose stores an operator recorded as destroyed. One of them that still
+    /// index is gone. `destroyed` holds the members whose stores an operator recorded as destroyed. One of them that still
     /// answers owes until it signs. While the key is not tombstoned in both regions nothing is sent and nothing settles.
     pub async fn settle_keeper_release(
         &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[Member],
     ) -> Result<bool> {
-        let Some(erased) = log.confirm_tombstoned_segment_drop(row.kept.segment).await? else {
+        let Some(released) = log.release_members(&row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)? else {
             return Ok(false);
         };
-        let released = log.release_members(&erased, &row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)?;
         let evidence = evidence_of(&row.kept, &released);
         let key = row.key().encode()?;
         let mut backoff = self.store.cas_backoff();
@@ -337,10 +476,18 @@ impl CollectionRecords<'_> {
         use release_row_run::{Act, Told};
         Ok(match act {
             Act::Read => self.read_release_row(database, key, asked, evidence).await?,
-            Act::Delete((_, tag)) =>
-                Told::Written(matches!(self.store.delete_tagged(key, &tag).await?, DeleteOutcome::Deleted)),
-            Act::Store((next, tag)) =>
-                Told::Written(matches!(self.store.replace(key, &tag, next.encode()?).await?, ReplaceOutcome::Replaced(_))),
+            Act::Delete((paid, tag)) => {
+                // Only the durable transition authorizes removing the work index.
+                let journal = journal_key(database, key)?;
+                let saved = self.store.replace(&journal, &tag, paid.encode()?).await?;
+                let settled = matches!(saved, ReplaceOutcome::Replaced(_));
+                if settled { delete_missing_ok(self.store, key).await?; }
+                Told::Written(settled)
+            }
+            Act::Store((next, tag)) => {
+                let journal = journal_key(database, key)?;
+                Told::Written(matches!(self.store.replace(&journal, &tag, next.encode()?).await?, ReplaceOutcome::Replaced(_)))
+            }
         })
     }
 
@@ -349,9 +496,17 @@ impl CollectionRecords<'_> {
         &self, database: Uuid, key: &ObjectKey, asked: &KeeperRelease, evidence: &[MemberEvidence],
     ) -> Result<release_row_run::Told<(KeeperRelease, Tag), Anomaly>> {
         use release_row_run::Told;
-        let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(Told::Gone) };
+        let journal = journal_key(database, key)?;
+        let Some((bytes, tag)) = self.store.get_tagged(&journal).await? else {
+            if self.releases_sealed(database).await? { return Ok(Told::Gone); }
+            return Err(malformed_release());
+        };
         let mut current = KeeperRelease::decode(key, database, &bytes)?;
         if current.kept != asked.kept { return Ok(Told::Other); }
+        if current.settled() {
+            delete_missing_ok(self.store, key).await?;
+            return Ok(Told::Gone);
+        }
         let (members, next) = settle_row(&current.members, evidence);
         current.members = members;
         Ok(match next {
@@ -429,5 +584,107 @@ mod tests {
         assert_eq!(keeper_release_passes(capacity), 1);
         assert_eq!(keeper_release_passes(capacity + 1), 2);
         assert_eq!(keeper_release_passes(usize::MAX), usize::MAX.div_ceil(capacity));
+    }
+
+    #[tokio::test]
+    async fn a_delayed_handover_cannot_make_a_paid_store_owe_again() {
+        use MemberEvidence::{Answered, Silent, StoreDestroyed};
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let database = Uuid::from_u128(7);
+        let kept = SegmentKeepers {
+            db: DbRef {
+                cell: CellId::new("c").unwrap(), db: DbId(7),
+                pool: PoolId { domain: DomainId::new("d").unwrap(), name: PoolName::new("p").unwrap() },
+            },
+            segment: SegmentId(9), issued_by_ms: 5,
+            members: (1..=3).map(|id| Member {
+                keeper: KeeperId(id), zone: Zone::new(format!("z{id}")).unwrap(), store: StoreIncarnation(id),
+            }).collect(),
+        };
+        let first = KeeperRelease::owed(kept.clone()).unwrap();
+        let key = first.key().encode().unwrap();
+        let journal = journal_key(database, &key).unwrap();
+        // A crash before publishing the work index leaves the original installation to retry.
+        ledger.register_keeper_journal(database).await.unwrap();
+        store.create(&journal, first.encode().unwrap()).await.unwrap();
+        ledger.owe_keeper_release(kept.clone()).await.unwrap();
+        assert!(ledger.pool_owes_keeper_releases(database, "p").await.unwrap());
+        let partial = ledger.settle_row_once(database, &key, &first, &[Answered, Silent, StoreDestroyed]).await.unwrap();
+        assert_eq!(partial, Some(false));
+        ledger.owe_keeper_release(kept.clone()).await.unwrap();
+        let row = ledger.keeper_release(database, &key).await.unwrap().unwrap();
+        assert_eq!(row.owing(), [kept.members[1].clone()]);
+
+        let cleared = ledger.settle_row_once(database, &key, &row, &[Silent, Answered, Silent]).await.unwrap();
+        assert_eq!(cleared, Some(true));
+        assert!(!ledger.owes_keeper_releases(database).await.unwrap());
+        let reopened = CollectionRecords::new(&store);
+        reopened.owe_keeper_release(kept.clone()).await.unwrap();
+        assert!(!reopened.owes_keeper_releases(database).await.unwrap());
+        let wrong = SegmentKeepers { issued_by_ms: 4, ..kept.clone() };
+        assert!(reopened.owe_keeper_release(wrong).await.is_err());
+
+        // A crash before index removal and a delayed create of the same name look alike.
+        store.create(&key, Bytes::new()).await.unwrap();
+        assert!(reopened.keeper_release(database, &key).await.unwrap().is_none());
+        assert!(!reopened.owes_keeper_releases(database).await.unwrap());
+        let (bytes, _) = store.get_tagged(&journal).await.unwrap().unwrap();
+        let paid = KeeperRelease::decode(&key, database, &bytes).unwrap();
+        assert_eq!(paid.members, [MemberBytes::Released, MemberBytes::Released, MemberBytes::StoreDestroyed]);
+        reopened.sweep_keeper_journal(database).await.unwrap();
+        reopened.owe_keeper_release(kept).await.unwrap();
+        assert!(store.get_tagged(&journal).await.unwrap().is_none());
+        assert!(!reopened.owes_keeper_releases(database).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_late_journal_without_an_index_is_swept_only_after_its_database_seals() {
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let (live, unreadable, ended) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let journal = |database, id| CollectionKey::KeeperJournal { database, segment: Uuid::from_u128(id) }.encode().unwrap();
+        let registration = |database| CollectionKey::KeeperRegistration { database }.encode().unwrap();
+        ledger.register_keeper_journal(live).await.unwrap();
+        for id in 0..KEEPER_JOURNALS_PER_PASS {
+            store.create(&journal(live, id as u128), Bytes::new()).await.unwrap();
+        }
+        store.create(&registration(unreadable), Bytes::from_static(b"damaged")).await.unwrap();
+        store.create(&journal(unreadable, 1), Bytes::new()).await.unwrap();
+        ledger.sweep_keeper_journal(ended).await.unwrap();
+        store.create(&journal(ended, 1), Bytes::new()).await.unwrap();
+        let index = CollectionKey::KeeperRelease { database: ended, segment: Uuid::from_u128(2), pool: "pool".into() }.encode().unwrap();
+        store.create(&journal(ended, 2), Bytes::new()).await.unwrap();
+        store.create(&index, Bytes::new()).await.unwrap();
+
+        let next = ledger.sweep_late_keeper_journals(None).await.unwrap().unwrap();
+        assert!(store.get_tagged(&journal(ended, 1)).await.unwrap().is_some());
+        assert!(ledger.sweep_late_keeper_journals(Some(&next)).await.unwrap().is_none());
+        assert!(store.get_tagged(&journal(ended, 1)).await.unwrap().is_none());
+        assert!(store.get_tagged(&journal(ended, 2)).await.unwrap().is_none());
+        assert!(store.get_tagged(&index).await.unwrap().is_some());
+        assert!(store.get_tagged(&journal(unreadable, 1)).await.unwrap().is_some());
+        assert!(store.get_tagged(&journal(live, 0)).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn malformed_names_do_not_block_other_retries_or_clear_their_own_database() {
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let damaged = Uuid::from_u128(1);
+        let database = Uuid::from_u128(2);
+        let invalid = CollectionKind::KeeperRelease.of(damaged).unwrap().object("invalid/pool").unwrap();
+        let unnamed = CollectionKind::KeeperRelease.directory().unwrap().join(&ObjectKey::new("unknown").unwrap()).unwrap();
+        let key = |pool: &str| CollectionKey::KeeperRelease {
+            database, segment: Uuid::from_u128(7), pool: pool.to_owned(),
+        }.encode().unwrap();
+        for name in [invalid, unnamed.clone(), key("pool"), key("other")] {
+            store.create(&name, Bytes::from_static(b"unread")).await.unwrap();
+        }
+        assert_eq!(ledger.keeper_release_keys("pool").await.unwrap(), [(database, key("pool"))]);
+        assert_eq!(ledger.keeper_release_keys("other").await.unwrap(), [(database, key("other"))]);
+        assert!(ledger.drops_completed(damaged, true).await.unwrap().is_none());
+        assert!(ledger.pool_owes_keeper_releases(damaged, "pool").await.is_err());
+        assert!(store.get_tagged(&unnamed).await.unwrap().is_some());
     }
 }

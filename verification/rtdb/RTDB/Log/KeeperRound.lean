@@ -24,8 +24,8 @@ def sameIssue (stored observed : Nat) : Prop := stored = observed
 def sameDuty (db segment members issue : Bool) : Prop :=
   db = true ∧ segment = true ∧ members = true ∧ issue = true
 
-def scope (dutyHere dropHere : Bool) (named erased : Nat) : Prop :=
-  dutyHere = true ∧ dropHere = true ∧ named = erased
+def scope (dutyHere members : Bool) : Prop :=
+  dutyHere = true ∧ members = true
 
 def openGenesis (stored requested : Nat) (sameDatabase : Bool) : Prop :=
   stored = requested ∧ sameDatabase = true
@@ -64,15 +64,12 @@ theorem veto_iff (owing : List (Nat × Bool)) (keeper : Nat) :
 
 #print axioms veto_iff
 
-/-- Opening an installed predecessor and settling its retirement cannot change the segment. -/
-theorem opened_retirement (stored requested erased : Nat) (sameDatabase dutyHere dropHere : Bool) :
-    (openGenesis stored requested sameDatabase ∧ scope dutyHere dropHere requested erased) ↔
-      stored = requested ∧ stored = erased ∧ sameDatabase = true ∧ dutyHere = true ∧ dropHere = true := by
-  constructor
-  · rintro ⟨⟨name, db⟩, duty, drop, retired⟩
-    exact ⟨name, name.trans retired, db, duty, drop⟩
-  · rintro ⟨name, retired, db, duty, drop⟩
-    exact ⟨⟨name, db⟩, duty, drop, name.symm.trans retired⟩
+/-- The duty names the installed segment and its own members.
+Logkeeper checks retirement of the requested segment when admitting the release. -/
+theorem opened_retirement (stored requested : Nat) (sameDatabase dutyHere members : Bool) :
+    (openGenesis stored requested sameDatabase ∧ scope dutyHere members) ↔
+      stored = requested ∧ sameDatabase = true ∧ dutyHere = true ∧ members = true := by
+  simp [openGenesis, scope, and_assoc]
 
 #print axioms opened_retirement
 
@@ -107,13 +104,11 @@ theorem settled_iff (outstanding : Option Bool) (recorded stated : Bool) :
   | none => cases recorded <;> cases stated <;> decide
   | some answered => cases answered <;> cases recorded <;> cases stated <;> decide
 
-/-- A duty comparison and a regional retirement refer to the same segment and exact issue time. -/
-theorem same_retirement (db segment members dutyHere dropHere : Bool)
-    (stored observed named erased : Nat)
-    (duty : sameDuty db segment members (decide (stored = observed)))
-    (retired : scope dutyHere dropHere named erased) :
-    sameIssue stored observed ∧ named = erased ∧ members = true := by
+/-- A released duty still names the requested segment, member list and exact issue time. -/
+theorem same_retirement (db members : Bool) (stored observed requested recorded : Nat)
+    (duty : sameDuty db (decide (requested = recorded)) members (decide (stored = observed))) :
+    sameIssue stored observed ∧ requested = recorded ∧ members = true := by
   have issued : stored = observed := of_decide_eq_true duty.2.2.2
-  exact ⟨issued, retired.2.2, duty.2.2.1⟩
+  exact ⟨issued, of_decide_eq_true duty.2.1, duty.2.2.1⟩
 
 end RTDB.Log.KeeperRound

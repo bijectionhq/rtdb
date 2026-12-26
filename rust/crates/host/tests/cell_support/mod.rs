@@ -113,7 +113,7 @@ use tokio_util::sync::CancellationToken;
 // - Keeper bytes: `Cell::stored(pool, keeper, segment)`, the records one keeper holds, read raw at that keeper.
 // - Segment bounds: `NodeOptions::segment_lifetime` (D_SEG) and `NodeOptions::max_segment_records` (the per-K_S
 //   encryption bound), Logkeeper's `LogConfig` fields.
-// - Segment drop: `Node::drop_segment(cell, segment, coverage)`, the §0 drop under a covering checkpoint.
+// - Segment key retirement: `Node::drop_segment(cell, segment, coverage)`, the §0 drop under a covering checkpoint.
 // - Pools: `Cell::start_node_in(pool)`, `Cell::move_to(db, name, to)`, `Node::handoff(db, to)`; a redirect is what
 //   `Node::wake` answers on the old node.
 // - Identity: `Cell::certificate(pool, key)` issues a node certificate for another pool over a given key, and
@@ -1330,7 +1330,8 @@ impl Node {
         Ok(verdict)
     }
 
-    /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.
+    /// Retires the key of `segment` under `coverage` through this node's log (IDEAL §0.1).
+    /// Physical release requires a separate request by the segment's pool.
     /// Refused, with nothing dropped, unless the segment is fenced, its database no longer needs it, and the public
     /// head names `coverage`, whose root `cell` stores, with `through >= E(segment)`.
     pub async fn drop_segment(&self, cell: &Cell, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<()> {

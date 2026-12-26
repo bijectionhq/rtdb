@@ -49,10 +49,10 @@
     "theorem": "link_complete_round"
   },
   {
-    "name": "accept_another_segments_retirement",
+    "name": "accept_a_foreign_release_duty",
     "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
-    "find": "ensures out == (duty_here && drop_here && named == erased),",
-    "replace": "ensures out == (duty_here && drop_here),",
+    "find": "ensures out == (duty_here && members),",
+    "replace": "ensures out == members,",
     "theorem": "link_in_scope"
   },
   {

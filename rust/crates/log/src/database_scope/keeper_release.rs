@@ -4,7 +4,7 @@
 //! segment's pool then asks the keepers, and only through Logkeeper's one admitted hand, `Maintenance::release`
 //! (`law::release_admission`: the caller's own pool and a key retired in both buckets). Each keeper reads for itself
 //! that both copies of the key are retired before it drops a record, and only its own signed answer says that the bytes
-//! are gone. A successful `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
+//! are gone. A successful `drop_segment` retires only the key. RTDB requests every release from its recorded duties.
 //!
 //! Logkeeper inspects a member without initiating a drop, including while its key is live.
 //! RTDB sets the deadline and decides which duties an operator's destruction record can settle.
@@ -17,10 +17,10 @@ use bijection_effects::Monotonic;
 use logkeeper::{KeeperInspection, KeeperPort};
 use logkeeper_contract::{
     DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
-    ReleaseAnswer, ReleaseReply, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
+    ReleaseAnswer, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 
-use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, keeper_release_step as step, release_step};
+use super::{DatabaseLog, PoolLog, keeper_release_step as step, release_step};
 
 /// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
 const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -118,20 +118,25 @@ fn valid_requests(members: &[Member], owed: &[Member]) -> bool {
     })
 }
 
-/// Silence must be explicit. A missing, extra or misidentified reply cannot settle any duty.
+/// A refused attempt supplies no evidence even if the request was empty. Silence must be explicit.
+/// A missing, extra or misidentified reply cannot settle any duty.
 fn released_members(
-    replies: Vec<(Member, ReleaseReply)>, owed: &[Member], recorded: &[Member],
+    answer: ReleaseAnswer, owed: &[Member], recorded: &[Member],
     segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
-) -> ReadResult<Vec<MemberReleased>> {
+) -> ReadResult<Option<Vec<MemberReleased>>> {
+    let replies = match answer {
+        ReleaseAnswer::NotAdmitted => return Ok(None),
+        ReleaseAnswer::Asked { replies } => replies,
+    };
     let in_order = replies.iter().zip(owed).all(|((member, _), requested)| member == requested);
     if !step::complete_round(owed.len(), replies.len(), in_order) {
         return Err(Refusal::Corrupted);
     }
-    Ok(replies.into_iter().filter_map(|(member, reply)| {
+    Ok(Some(replies.into_iter().filter_map(|(member, reply)| {
         let answer = reply.absence(&member, segment, issued_by_ms, verifier);
         let outstanding = signed_answer(&member, answer).err().map(|duty| duty.answered);
         step::recorded_release(outstanding, recorded.contains(&member)).map(|stated| MemberReleased { member, stated })
-    }).collect())
+    }).collect()))
 }
 
 /// An authenticated replacement cannot speak for the original store.
@@ -279,33 +284,41 @@ impl DatabaseLog {
         }
     }
 
-    /// A release is admitted only by the owning pool once the segment key is retired in both regions.
+    /// Logkeeper admits the owning pool's request once the exact segment key is retired in both regions.
+    /// `None` means it did not admit the request. Only an admitted round can settle the row.
     /// Logkeeper reports the complete attempt for each member. An original-store answer or an
     /// unauthenticated response defeats an operator record even if a later request timed out.
     /// Only a final signed answer from the original store can then settle the duty.
     pub async fn release_members(
-        &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
-    ) -> ReadResult<Vec<MemberReleased>> {
-        let same_segment = step::in_scope(
-            kept.db.same_database(&self.db), erased.db.same_database(&self.db), kept.segment.0, erased.segment.0,
-        );
-        let members = valid_requests(&kept.members, owed);
-        match release_step::may_ask(same_segment, members, self.owns_keepers_of(kept)) {
+        &self, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
+    ) -> ReadResult<Option<Vec<MemberReleased>>> {
+        let valid = step::in_scope(kept.db.same_database(&self.db), valid_requests(&kept.members, owed));
+        match release_step::may_ask(valid, self.owns_keepers_of(kept)) {
             release_step::Ask::Asks => {}
             release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
             release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
-        let replies = match self.maintenance.release(&kept.db, kept.segment, owed).await? {
-            ReleaseAnswer::NotAdmitted => return Ok(Vec::new()),
-            ReleaseAnswer::Asked { replies } => replies,
-        };
-        released_members(replies, owed, recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
+        let answer = self.maintenance.release(&kept.db, kept.segment, owed).await?;
+        released_members(answer, owed, recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
+    }
+
+    /// Simulates an external release in tests that retire a key directly without RTDB's ledger.
+    /// Require a final signed answer from at least one of the recorded stores.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn release_fixture(&self, segment: &SegmentRef) -> ReadResult<()> {
+        let members = segment.members();
+        let answer = self.maintenance.release(segment.db(), segment.id, members).await?;
+        match released_members(answer, members, &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
+            None => Err(Refusal::InvalidBasis),
+            Some(released) if released.is_empty() => Err(Refusal::Unreachable),
+            Some(_) => Ok(()),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{ClockBounds, DropState, KeeperId, StoreIncarnation, Zone};
+    use logkeeper_contract::{ClockBounds, DropState, KeeperId, ReleaseReply, StoreIncarnation, Zone};
     use logkeeper_testkit::TestIdentities;
 
     use super::*;
@@ -320,15 +333,29 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_is_distinct_from_an_admitted_round_without_releases() {
+        let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
+        let identities = TestIdentities::new();
+        let requested = std::slice::from_ref(&member);
+        for owed in [requested, &[]] {
+            assert_eq!(released_members(ReleaseAnswer::NotAdmitted, owed, requested, SegmentId(1), 1, &identities), Ok(None));
+        }
+        let empty = ReleaseAnswer::Asked { replies: Vec::new() };
+        assert_eq!(released_members(empty, &[], requested, SegmentId(1), 1, &identities), Ok(Some(Vec::new())));
+    }
+
+    #[test]
     fn destruction_requires_explicit_silence_or_only_an_authenticated_replacement() {
         let identities = TestIdentities::new();
         let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
         let other = Member { store: StoreIncarnation(2), ..member.clone() };
         let segment = SegmentId(9);
         let requested = std::slice::from_ref(&member);
-        let judge = |replies, recorded: &[Member]| released_members(replies, requested, recorded, segment, 1, &identities);
+        let judge = |replies, recorded: &[Member]| {
+            released_members(ReleaseAnswer::Asked { replies }, requested, recorded, segment, 1, &identities)
+        };
         let release = |reply, recorded: &[Member]| {
-            judge(vec![(member.clone(), reply)], recorded).unwrap().into_iter()
+            judge(vec![(member.clone(), reply)], recorded).unwrap().unwrap().into_iter()
                 .map(|gone| gone.store_destroyed()).collect::<Vec<_>>()
         };
         let signer = identities.issue(member.keeper, member.zone.clone());
@@ -364,12 +391,14 @@ mod tests {
         let second = Member { keeper: KeeperId(2), zone: Zone::new("z2").unwrap(), store: StoreIncarnation(2) };
         let members = [first.clone(), second.clone()];
         assert!(valid_requests(&members, &members));
-        let judge = |replies| released_members(replies, &members, &members, SegmentId(1), 1, &TestIdentities::new());
+        let judge = |replies| {
+            released_members(ReleaseAnswer::Asked { replies }, &members, &members, SegmentId(1), 1, &TestIdentities::new())
+        };
         let reply = |member: &Member| (member.clone(), ReleaseReply::Silent);
         assert!(matches!(judge(vec![reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
         assert!(matches!(judge(vec![reply(&first)]), Err(Refusal::Corrupted)));
         assert!(matches!(judge(vec![reply(&first), reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
-        let released = judge(vec![reply(&first), reply(&second)]).unwrap();
+        let released = judge(vec![reply(&first), reply(&second)]).unwrap().unwrap();
         assert!(released.iter().map(MemberReleased::member).eq(members.iter()));
         assert!(released.iter().all(MemberReleased::store_destroyed));
     }

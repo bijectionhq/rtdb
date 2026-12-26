@@ -57,7 +57,9 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
 | `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |
 | `collection/segment-drop-cursor` | deleted | Place of the pass over the segment journal | One per database | At disposal |
-| `collection/keeper-release` | deleted | Bytes that a keeper has not given up | Dropped segment, and publication given up | `settle_keeper_release` for a segment. Staging that was given up waits for the history floor, see above. |
+| `collection/keeper-release` | deleted | Index of outstanding keeper work | Dropped segment, and publication given up | `settle_keeper_release` for a segment. Staging that was given up waits for the history floor, see above. |
+| `collection/keeper-journal` | deleted | Genesis stores and their settlement | One per registered segment, including settled segments | Disposal or ended-node cleanup after sealing the log. A bounded pass removes late writes. |
+| `collection/keeper-registration` | stays | Whether the keeper journal accepts duties | One per log | Closure survives journal cleanup and refuses delayed registrations. |
 | `collection/staged-payload` | deleted | Key custody of a staged page | Staged page | `retire_staged_payload`, at the start of a writer and around each publication |
 | `collection/segment-demand` | deleted | Hint that segment work is owed | One per database | `segment_collection_due`, once no segment is pending |
 | `collection/tombstone` | deleted | Mark of a disposal under way | One per disposal | `forget_tombstones`, once the disposal is ready |

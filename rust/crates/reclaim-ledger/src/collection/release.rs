@@ -80,7 +80,7 @@ pub fn settle_member(before: MemberBytes, evidence: MemberEvidence) -> MemberByt
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RowNext {
-    /// Every member settled, so the row goes.
+    /// Every member settled. Persist the final states and delete the work index.
     Delete,
     /// A member still owes, and another one settled.
     Store,
@@ -88,7 +88,7 @@ pub enum RowNext {
     Keep,
 }
 
-/// Writes what each member answered into the row. The caller deletes the row on `Delete` and keeps it as it is on `Keep`.
+/// Writes what each member answered into the row. Only `Delete` permits removing its work index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.0@.len() == members@.len(),
@@ -128,8 +128,8 @@ pub fn settle_row(members: &[MemberBytes], evidence: &[MemberEvidence]) -> (Vec<
     (next, row)
 }
 
-/// Whether the row may be deleted. The caller forgets the segment for good on `true`, so it relies on the key being gone
-/// and on every genesis member having settled. A row that names no member proves nothing and stays.
+/// Whether the work index may be deleted. The journal keeps the final answers through handover.
+/// A row that names no member proves nothing and stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (key_tombstoned && all_released(members@)),
 ))]

@@ -68,7 +68,11 @@ collection_kinds! {
     KeySweepCursor = "key-sweep" => Settled { by: "finish_disposal, with the segment journal" };
     /// Where the next pass over the segment journal starts.
     SegmentDropCursor = "segment-drop-cursor" => Settled { by: "finish_disposal, with the segment journal" };
-    /// The bytes of a dropped segment that a keeper has not given up.
+    /// Registration closes permanently before the keeper journal is swept.
+    KeeperRegistration = "keeper-registration" => Kept { because: "a delayed handover must observe closure after the journal is gone" };
+    /// The members of a segment and the final answer of each, retained across delayed handovers.
+    KeeperJournal = "keeper-journal" => Settled { by: "disposal or ended-node cleanup, after sealing keeper registration" };
+    /// An outstanding entry in the keeper journal, indexed by pool.
     KeeperRelease = "keeper-release" => Settled { by: "settle_keeper_release, once every keeper gave the bytes up" };
     /// The key custody of a staged page.
     StagedPayload = "staged-payload" => Settled { by: "retire_staged_payload, once both regions hold the puncture" };

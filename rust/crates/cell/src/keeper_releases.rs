@@ -1,7 +1,7 @@
 //! Frees the disks of the pool's keepers from dropped segments.
 //!
-//! Every node of a pool runs this. It asks again, until each genesis member of a dropped segment answers, and it is the
-//! only caller that settles what they owe: a segment's key can be destroyed from any pool of the domain, but only the
+//! Every node of a pool runs this. It asks again until each genesis member of a dropped segment settles.
+//! A segment's key can be destroyed from any pool of the domain, but only the
 //! segment's own pool may tell its keepers to drop it. That holds after the database moved to another pool too, so the
 //! pool a database left may retire only once nothing of the database remains on its keepers.
 
@@ -53,6 +53,7 @@ struct ReleaseRounds<'a> {
     releases: &'a KeeperReleases,
     effects: &'a Effects,
     start: usize,
+    journal_after: Option<rtdb_blob::ListContinuation>,
 }
 
 impl Job for ReleaseRounds<'_> {
@@ -62,13 +63,8 @@ impl Job for ReleaseRounds<'_> {
     }
 
     async fn pass(&mut self) {
-        let (releases, start) = (self.releases, self.start);
-        let pass = async {
-            let pass = releases.pass(start).await?;
-            releases.release_holds().await?;
-            Ok::<_, rtdb_value::error::Anomaly>(pass)
-        };
-        match pass.await {
+        let releases = self.releases;
+        match releases.pass(self.start).await {
             Ok(pass) => {
                 self.start = pass.next;
                 if let Some(owed) = step::outstanding(pass.owed, pass.settled) {
@@ -76,6 +72,16 @@ impl Job for ReleaseRounds<'_> {
                 }
             }
             Err(error) => tracing::warn!(pool = %releases.pool, code = %error.code, "Could not release dropped segments"),
+        }
+        // Hold cleanup reads the live segments and outstanding rows for each database independently.
+        // Its failure must not discard the cursor of a completed pass.
+        if let Err(error) = releases.release_holds().await {
+            tracing::warn!(pool = %releases.pool, code = %error.code, "Could not list holds of databases that left the pool");
+        }
+        let ledger = CollectionRecords::new(releases.store.as_ref());
+        match ledger.sweep_late_keeper_journals(self.journal_after.as_ref()).await {
+            Ok(next) => self.journal_after = next,
+            Err(error) => tracing::warn!(pool = %releases.pool, code = %error.code, "Could not list late keeper journals"),
         }
     }
 }
@@ -88,7 +94,7 @@ impl KeeperReleases {
 
     /// Waits [`KEEPER_RELEASE_RETRY`] before each pass until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
-        let rounds = ReleaseRounds { releases: &self, effects: &effects, start: 0 };
+        let rounds = ReleaseRounds { releases: &self, effects: &effects, start: 0, journal_after: None };
         run_job(rounds, cancellation.cancelled()).await;
     }
 
@@ -121,8 +127,14 @@ impl KeeperReleases {
         let Some(row) = ledger.keeper_release(database, key).await? else { return Ok(true) };
         let mut destroyed = Vec::new();
         for member in row.owing() {
-            if self.records.keeper_store_destroyed(&self.cell, &member).await? {
-                destroyed.push(member);
+            match self.records.keeper_store_destroyed(&self.cell, &member).await {
+                Ok(true) => destroyed.push(member),
+                Ok(false) => {}
+                // Only a positive statement can stand in for an answer. Still ask every owing member.
+                Err(error) => tracing::warn!(
+                    %database, keeper = ?member.keeper, store = ?member.store, code = %error.code,
+                    "Could not read the destruction statement for a keeper store. Requiring its signed release"
+                ),
             }
         }
         ledger.settle_keeper_release(&self.log.database(database), &row, &destroyed).await
@@ -160,5 +172,63 @@ impl KeeperReleases {
         };
         if !step::inspect_ledger(live) { return Ok(false); }
         Ok(!CollectionRecords::new(self.store.as_ref()).pool_owes_keeper_releases(database.0, self.pool.as_str()).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bytes::Bytes;
+    use logkeeper_contract::NoRoots;
+    use logkeeper_testkit::{CountingSegmentKeys, MemorySegmentKeys};
+    use rtdb_blob::{ReadContext, ReadContextSource, ReadLease};
+    use rtdb_log::{CellLimits, memory::KeeperCell};
+    use rtdb_reclaim_ledger::collection::CollectionKey;
+    use rtdb_store::register::RegisterStore;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_hold_and_statement_reads_still_let_the_next_page_reach_logkeeper() {
+        let keys = CountingSegmentKeys::new(Arc::new(MemorySegmentKeys::new()));
+        let keepers = KeeperCell::new(Duration::from_millis(100), keys.clone()).unwrap();
+        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let log = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
+            .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
+        let served = log.claims().own().unwrap();
+        served.open().await.unwrap();
+        let database = served.database();
+        let segment = served.segment().await.unwrap().unwrap();
+        let pool = Pool::new(log.scope.pool.name.as_str());
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let ledger = CollectionRecords::new(&store);
+        ledger.owe_listed(&log.database(database), segment).await.unwrap();
+        assert!(ledger.owes_keeper_releases(database).await.unwrap());
+        for id in 0..KEEPER_RELEASES_PER_PASS {
+            let key = CollectionKey::KeeperRelease {
+                database: Uuid::nil(), segment: Uuid::from_u128(id as u128), pool: pool.as_str().to_owned(),
+            }.encode().unwrap();
+            store.create(&key, Bytes::new()).await.unwrap();
+        }
+
+        let expired = Arc::new(ReadLease::new(0, Arc::new(|| 0)));
+        let context = ReadContextSource::fixed(ReadContext::background().with_lease(Some(expired)));
+        let records = ControlRecords::on(RegisterStore::in_memory().with_read_context(context));
+        let cell = Cell::new(log.scope.cell.as_str());
+        let kept = log.database(database).installed_keepers().await.unwrap();
+        let member = kept.iter().find(|entry| entry.segment == segment).unwrap().members.first().unwrap();
+        assert!(records.keeper_store_destroyed(&cell, member).await.is_err());
+        let releases = KeeperReleases::new(cell, pool, log, store.clone(), records);
+        assert!(releases.release_holds().await.is_err());
+        let effects = rtdb_effects::system::effects();
+        let mut rounds = ReleaseRounds { releases: &releases, effects: &effects, start: 0, journal_after: None };
+        let _ = keys.counts.take();
+        rounds.pass().await;
+        assert_eq!(rounds.start, KEEPER_RELEASES_PER_PASS);
+        assert_eq!(keys.counts.get("observe_retirement"), 0);
+        rounds.pass().await;
+        assert_eq!(keys.counts.get("observe_retirement"), 1);
+        assert!(ledger.owes_keeper_releases(database).await.unwrap());
     }
 }
