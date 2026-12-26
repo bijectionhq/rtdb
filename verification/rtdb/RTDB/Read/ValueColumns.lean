@@ -110,6 +110,19 @@ theorem bottom_copy_has_address {same : Bool} {row rows : Nat} (valid : cellInLa
 def absentCell (nullType nullSlot : Bool) : Prop :=
   ¬ (nullType = false ∧ nullSlot = false)
 
+/-- Repacking retains the source coordinate for live cells.
+An absent cell can only read row zero of the synthetic null child. -/
+def repackedCell (nullType nullSlot : Bool) (source target offset synthetic : Nat)
+    (nullTarget : Option Nat) : Option (Nat × Nat × Nat) :=
+  if nullType = false ∧ nullSlot = false then some (target, source, offset)
+  else nullTarget.map fun leg => (leg, synthetic, 0)
+
+theorem repack_refuses_exactly_missing_null (nullType nullSlot : Bool) (source target offset synthetic : Nat)
+    (nullTarget : Option Nat) :
+    repackedCell nullType nullSlot source target offset synthetic nullTarget = none ↔
+      absentCell nullType nullSlot ∧ nullTarget = none := by
+  cases nullType <;> cases nullSlot <;> cases nullTarget <;> simp [repackedCell, absentCell]
+
 /-- A binary field with an extension has its own decoder. -/
 def ordinaryBinary (binary extended : Bool) : Prop :=
   binary = true ∧ extended = false

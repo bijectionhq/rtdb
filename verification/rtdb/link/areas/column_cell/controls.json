@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_masked_cell_keeps_its_live_pick",
+    "file": "rust/crates/columnar/src/union_legs.rs",
+    "find": "if null_type || null_slot {\n        match null_target",
+    "replace": "if null_type {\n        match null_target",
+    "theorem": "link_repacked_cell_spec"
+  },
+  {
     "name": "a_map_entry_starts_with_its_value",
     "file": "rust/crates/columnar/src/hash/family.rs",
     "find": "if index == 0 { Some(EntryPart::Key) }",

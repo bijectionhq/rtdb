@@ -1,9 +1,17 @@
 // What a union that is built from the cells of others relies on.
 
-use crate::union_legs::{all_read, child_slot, reads, record_leg, LegMap, LegPicks, LegPlan};
+use crate::union_legs::{all_read, child_slot, reads, record_leg, repacked_cell, LegMap, LegPicks, LegPlan};
 use vstd::prelude::*;
 
 verus! {
+
+fn masked_and_explicit_nulls_share_one_pick(source: usize, target: usize, offset: usize, synthetic: usize, leg: usize) {
+    let masked = repacked_cell(false, true, source, target, offset, synthetic, Some(leg));
+    let explicit = repacked_cell(true, false, source, target, offset, synthetic, Some(leg));
+    let visible = repacked_cell(false, false, source, target, offset, synthetic, None);
+    assert(masked == explicit && masked == Some((leg, (synthetic, 0usize))));
+    assert(visible == Some((target, (source, offset))));
+}
 
 fn repeated_picks_are_stable(first: usize, later: usize) {
     let mut position = None;

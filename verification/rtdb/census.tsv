@@ -1116,7 +1116,7 @@ rust/crates/columnar/src/spans/access.rs	rust/crates/columnar	kernel+test	3	1	1	
 rust/crates/columnar/src/spans_step.rs	rust/crates/columnar	kernel	9	8	1	0	0	0	0	0	0	0	9	0	row_runs;w24_c11_steps
 rust/crates/columnar/src/text.rs	rust/crates/columnar	kernel+test	7	0	0	0	0	0	0	4	2	1	0	0	-
 rust/crates/columnar/src/under_null.rs	rust/crates/columnar	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	under_null
-rust/crates/columnar/src/union_legs.rs	rust/crates/columnar	kernel+test	21	10	3	0	0	0	0	0	7	1	13	0	union_legs
+rust/crates/columnar/src/union_legs.rs	rust/crates/columnar	kernel+test	23	10	4	0	0	0	0	0	8	1	14	0	union_legs
 rust/crates/columnar/src/union_places.rs	rust/crates/columnar	kernel+test	8	2	2	0	0	0	0	0	3	1	4	0	value_columns
 rust/crates/columnar/src/unnest_runs.rs	rust/crates/columnar	kernel+test	21	13	0	0	0	0	0	3	5	0	13	0	unnest_runs
 rust/crates/columnar/src/values.rs	rust/crates/columnar	kernel+test	101	0	0	1	0	0	0	85	14	1	0	0	-

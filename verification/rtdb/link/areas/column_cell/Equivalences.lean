@@ -5,6 +5,22 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_repacked_cell_spec (nullType nullSlot : Bool) (source target offset synthetic : Nat)
+    (nullTarget : Option Nat) :
+    repacked_cell_spec nullType nullSlot source target offset synthetic nullTarget =
+      repackedCell nullType nullSlot source target offset synthetic nullTarget := by
+  cases nullType <;> cases nullSlot <;> cases nullTarget <;> rfl
+
+theorem repacked_pick_refusal (nullType nullSlot : Bool) (source target offset synthetic : Nat)
+    (nullTarget : Option Nat) :
+    repacked_cell_spec nullType nullSlot source target offset synthetic nullTarget = none ↔
+      absentCell nullType nullSlot ∧ nullTarget = none := by
+  rw [link_repacked_cell_spec]
+  exact repack_refuses_exactly_missing_null nullType nullSlot source target offset synthetic nullTarget
+
+#print axioms link_repacked_cell_spec
+#print axioms repacked_pick_refusal
+
 theorem link_child_slot_spec (prior : Option Nat) (next : Nat) :
     child_slot_spec prior next = childSlot prior next := by
   cases prior <;> rfl

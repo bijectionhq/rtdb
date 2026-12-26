@@ -16,6 +16,8 @@
   "required_functions": {
     "proof::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::repacked_cell": "rust/crates/columnar/src/union_legs.rs",
+    "proof::laws::masked_and_explicit_nulls_share_one_pick": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::identity_child": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::child_slot": "rust/crates/columnar/src/union_legs.rs",
     "proof::laws::repeated_picks_are_stable": "verification/verus/union_legs/laws.rs",
@@ -34,6 +36,16 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "null_reuses_masked_offset": {
+      "defect": "A masked source offset is used to read the single synthetic null.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "Some((leg, (synthetic, 0)))", "replace": "Some((leg, (synthetic, offset)))"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "repacked_cell", "category": "postcondition not satisfied"}]
+    },
+    "mask_dropped_when_repacking": {
+      "defect": "The caller treats a masked row as a live value.",
+      "mutate": [{"file": "verification/verus/union_legs/laws.rs", "find": "let masked = repacked_cell(false, true,", "replace": "let masked = repacked_cell(false, false,"}],
+      "expect": [{"file": "verification/verus/union_legs/laws.rs", "function": "masked_and_explicit_nulls_share_one_pick", "category": "assertion failed"}]
+    },
     "repeat_appends_another_child": {
       "defect": "A repeated pick appends another child even though the source already has a slot.",
       "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "Some(held) => (held, false)", "replace": "Some(held) => (held, true)"}],

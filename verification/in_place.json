@@ -22905,6 +22905,7 @@
         "rtdb_columnar::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::repacked_cell": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::writing_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
@@ -23346,6 +23347,12 @@
           "file": "rust/crates/columnar/src/union_places.rs",
           "find": "if leg >= self.held.len() { return None; }",
           "replace": "if leg == 0 || leg >= self.held.len() { return None; }"
+        },
+        "null_reuses_masked_offset": {
+          "function": "rtdb_columnar::union_legs::repacked_cell",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "Some((leg, (synthetic, 0)))",
+          "replace": "Some((leg, (synthetic, offset)))"
         },
         "repeat_appends_another_child": {
           "function": "rtdb_columnar::union_legs::child_slot",

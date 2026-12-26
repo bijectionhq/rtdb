@@ -8,7 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 
-use crate::union_legs::{LegPicks, LegPlan, child_slot, identity_child, record_leg};
+use crate::union_legs::{LegPicks, LegPlan, child_slot, identity_child, record_leg, repacked_cell};
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
@@ -80,12 +80,11 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         let (id, offset) = crate::parts::union_row(union, row)?;
         let (source, target) = mappings[id as usize].ok_or_else(|| invalid("Dense union row has no child"))?;
         let array = &sources[source].2;
-        let (source, target, offset) = if array.data_type() == &DataType::Null || array.is_null(offset) {
-            (sources.len(), null_target.ok_or_else(|| invalid("Dense union has no canonical null slot"))?, 0)
-        } else {
-            (source, target, offset)
-        };
-        if !picks.push(target as i8, (source, offset)) { return Err(overflow()); }
+        let (target, pick) = repacked_cell(
+            array.data_type() == &DataType::Null, array.is_null(offset), source, target, offset,
+            sources.len(), null_target,
+        ).ok_or_else(|| invalid("Dense union has no canonical null slot"))?;
+        if !picks.push(target as i8, pick) { return Err(overflow()); }
     }
     let (mut picks, tags, offsets) = picks.finish();
     let children = targets.into_iter().zip(picks.iter_mut()).map(|(field, picks)| {

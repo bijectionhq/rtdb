@@ -3,6 +3,7 @@
 //! Whoever builds a union from the cells of others answers these questions:
 //!
 //! - [`record_leg`]: whether the normalized legs still permit the original tags and offsets.
+//! - [`repacked_cell`]: which source and offset a canonical target must read.
 //! - [`identity_child`]: whether one unchanged child can be lent as a whole.
 //! - [`writing_leg`]: which leg takes an admitted value or its undefined padding.
 //! - [`only_one`]: which leg has the layout of a source. Two that fit are none, since the cells would not tell them apart.
@@ -64,6 +65,21 @@ pub(crate) fn record_leg(prior: LegPlan, same: Option<bool>, null_leg: bool, nul
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.repackedCell
+pub open spec fn repacked_cell_spec(
+    null_type: bool, null_slot: bool, source: usize, target: usize, offset: usize,
+    synthetic: usize, null_target: Option<usize>,
+) -> Option<(usize, (usize, usize))> {
+    if null_type || null_slot {
+        match null_target {
+            Some(leg) => Some((leg, (synthetic, 0usize))),
+            None => None,
+        }
+    } else {
+        Some((target, (source, offset)))
+    }
+}
+
 // lean-link: column_cell = RTDB.Read.ValueColumns.childSlot
 pub open spec fn child_slot_spec(prior: Option<usize>, next: usize) -> usize {
     match prior {
@@ -71,6 +87,23 @@ pub open spec fn child_slot_spec(prior: Option<usize>, next: usize) -> usize {
         None => next,
     }
 }
+}
+
+/// Both an explicit null and a masked value read the sole row of the synthetic child.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == repacked_cell_spec(null_type, null_slot, source, target, offset, synthetic, null_target),
+    out is None <==> (null_type || null_slot) && null_target is None,
+))]
+pub(crate) fn repacked_cell(
+    null_type: bool, null_slot: bool, source: usize, target: usize, offset: usize,
+    synthetic: usize, null_target: Option<usize>,
+) -> Option<(usize, (usize, usize))> {
+    if null_type || null_slot {
+        let leg = null_target?;
+        Some((leg, (synthetic, 0)))
+    } else {
+        Some((target, (source, offset)))
+    }
 }
 
 /// Record the index of the first copy and tell the caller whether to append it.
@@ -379,6 +412,16 @@ mod tests {
         assert_eq!(record_leg(Repack, None, false, false), Repack);
         assert_eq!(record_leg(Repack, Some(false), false, false), ConflictingLayouts);
         assert_eq!(record_leg(ConflictingLayouts, Some(true), false, true), ConflictingLayouts);
+    }
+
+    #[test]
+    fn a_repacked_null_never_reuses_a_masked_offset() {
+        for (ty, slot) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(repacked_cell(ty, slot, 127, 3, 9, 128, Some(0)), Some((0, (128, 0))));
+            assert_eq!(repacked_cell(ty, slot, 127, 3, 9, 128, None), None);
+        }
+        assert_eq!(repacked_cell(false, false, 127, 3, 9, 128, None), Some((3, (127, 9))));
+        assert_eq!(repacked_cell(false, false, 127, 3, 9, 128, Some(0)), Some((3, (127, 9))));
     }
 
     #[test]
