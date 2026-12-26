@@ -1,6 +1,6 @@
 use crate::admission_step::{
     Kind, declaration_within, interior_slots, kind_depth, kind_member_code, tolerance_rank,
-    wkb_max_bytes, work_release, work_take,
+    trajectory_allowance, trajectory_endpoints, trajectory_workspace, wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
 use crate::contributions::{Contributions, components_fit};
@@ -77,6 +77,18 @@ fn encounter_pair_budget(left: Visit, right: Visit, prior: usize, maximum: usize
     let again = record_pair(left, right, &mut seen, &mut selected, maximum);
     assert(again == exceeded);
     assert(selected@.len() == 1 && selected@[0] == (left.index, right.index));
+}
+
+/// For an admitted run the scratch charge is exact and the endpoints always fit on their own.
+fn trajectory_single_run(points: usize, limit: usize, bits: u64) {
+    if trajectory_allowance(points, 1, limit, bits) {
+        let bytes = trajectory_workspace(points, 1);
+        assert(bytes == points * 64 + 64);
+        let endpoints = trajectory_endpoints(points);
+        let slots = interior_slots(endpoints, limit);
+        assert(slots is Some && endpoints <= points);
+        assert(points <= 2 ==> slots == Some((limit - points) as usize));
+    }
 }
 
 /// A higher tolerance is needed exactly when the kept count would exceed the allowance.

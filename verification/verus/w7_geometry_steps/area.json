@@ -45,6 +45,9 @@
     "proof::admission_step::digest_char": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::resource_digest": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::trajectory_allowance": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::trajectory_endpoints": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::trajectory_workspace": "rust/crates/geometry/src/admission_step.rs",
+    "proof::laws::trajectory_single_run": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::interior_slots": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::tolerance_rank": "rust/crates/geometry/src/admission_step.rs",
     "proof::laws::trajectory_cutoff_fits": "verification/verus/w7_geometry_steps/laws.rs",
@@ -391,6 +394,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "trajectory_rejects_negative_zero": {
+      "defect": "A simplification tolerance loses the second encoding of zero.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "find": "bits <= 0x40f8_6a00_0000_0000 || bits == 0x8000_0000_0000_0000",
+        "replace": "bits <= 0x40f8_6a00_0000_0000"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "function": "trajectory_allowance",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "trajectory_omits_run_headers": {
+      "defect": "A run with no points consumes no workspace.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "find": "points.saturating_add(runs).saturating_mul(64)",
+        "replace": "points.saturating_mul(64)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "function": "trajectory_workspace",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "trajectory_counts_a_singleton_twice": {
+      "defect": "A singleton run reserves distinct slots for its first and last point.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "find": "if points < 2 { points } else { 2 }",
+        "replace": "if points == 0 { 0 } else { 2 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "function": "trajectory_endpoints",
+        "category": "postcondition not satisfied"
+      }]
     },
     "endpoints_not_reserved": {
       "defect": "Interior points can consume the allowance reserved for run endpoints.",

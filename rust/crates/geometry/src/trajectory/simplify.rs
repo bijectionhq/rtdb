@@ -107,10 +107,7 @@ pub fn simplify(
     work: &mut GeometryWork,
 ) -> Result<Simplification, GeometryRefusal> {
     let count = runs.iter().map(Vec::len).sum::<usize>();
-    if !admission_step::trajectory_allowance(count, runs.len(), max_points)
-        || !tolerance_m.is_finite()
-        || !(0.0..=100000.0).contains(&tolerance_m)
-    {
+    if !admission_step::trajectory_allowance(count, runs.len(), max_points, tolerance_m.to_bits()) {
         return Err(crate::invalid(
             "Invalid trajectory simplification allowance or tolerance",
         ));
@@ -119,12 +116,8 @@ pub fn simplify(
         super::validate_position(*point)?;
     }
     work.charge(count)?;
-    work.allocate(
-        count
-            .saturating_mul(64)
-            .saturating_add(runs.len().saturating_mul(64)),
-    )?;
-    let required = runs.iter().map(|run| run.len().min(2)).sum::<usize>();
+    work.allocate(admission_step::trajectory_workspace(count, runs.len()))?;
+    let required = runs.iter().map(|run| admission_step::trajectory_endpoints(run.len())).sum::<usize>();
     let slots = admission_step::interior_slots(required, max_points)
         .ok_or_else(|| crate::invalid("Trajectory run endpoints exceed max_points"))?;
     let values = runs
@@ -165,6 +158,23 @@ pub fn simplify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_runs_reserve_space_and_retain_the_exact_admitted_tolerance() -> anyhow::Result<()> {
+        let runs = vec![vec![], vec![]];
+        let upper = 100_000.0_f64;
+        for metres in [-0.0, 0.0, f64::from_bits(1), upper] {
+            let result = simplify(&runs, metres, 2, &mut GeometryWork::with_limits(0, 128))?;
+            assert_eq!(result.tolerance_m.to_bits(), metres.to_bits());
+            assert_eq!(result.kept, vec![Vec::<u32>::new(), Vec::new()]);
+        }
+        for metres in [-f64::from_bits(1), f64::from_bits(upper.to_bits() + 1), f64::INFINITY, f64::NAN] {
+            assert!(simplify(&runs, metres, 2, &mut GeometryWork::default()).is_err());
+        }
+        assert!(simplify(&runs, upper, 2, &mut GeometryWork::with_limits(0, 127)).is_err());
+        assert_eq!(admission_step::trajectory_workspace(usize::MAX, 1), usize::MAX);
+        Ok(())
+    }
 
     #[test]
     fn a_singleton_reserves_one_slot_and_an_exact_fit_keeps_the_tolerance() -> anyhow::Result<()> {

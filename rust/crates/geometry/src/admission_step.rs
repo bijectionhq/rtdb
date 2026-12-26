@@ -146,12 +146,38 @@ pub(crate) fn work_clamp_limit(requested: usize, max_limit: usize) -> usize {
     if requested < max_limit { requested } else { max_limit }
 }
 
-/// The input and output bounds for simplifying a sequence of runs.
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: spatial_distance = RTDB.Query.Binary64.simplificationRequest
+pub open spec fn trajectory_allowance_spec(points: usize, runs: usize, limit: usize, bits: u64) -> bool {
+    points <= 10000 && runs <= 10000 && 2 <= limit && limit <= 10000
+        && (bits <= 4681608360884174848 || bits == 9223372036854775808)
+}
+}
+
+/// A simplification request admits either zero and at most 100,000 metres.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (points <= 10_000 && runs <= 10_000 && 2 <= limit <= 10_000),
+    ensures out <==> trajectory_allowance_spec(points, runs, limit, bits),
 ))]
-pub(crate) fn trajectory_allowance(points: usize, runs: usize, limit: usize) -> bool {
+pub(crate) fn trajectory_allowance(points: usize, runs: usize, limit: usize, bits: u64) -> bool {
     points <= 10_000 && runs <= 10_000 && limit >= 2 && limit <= 10_000
+        && (bits <= 0x40f8_6a00_0000_0000 || bits == 0x8000_0000_0000_0000)
+}
+
+/// Each run has a header even if it has no points.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if (points + runs) * 64 > usize::MAX { usize::MAX as int } else { (points + runs) * 64 },
+))]
+pub(crate) fn trajectory_workspace(points: usize, runs: usize) -> usize {
+    points.saturating_add(runs).saturating_mul(64)
+}
+
+/// Reserve the first and last positions once each, including a shared singleton.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if points <= 2 { points } else { 2usize },
+))]
+pub(crate) fn trajectory_endpoints(points: usize) -> usize {
+    if points < 2 { points } else { 2 }
 }
 
 /// Interior points can only use slots left after all endpoints have been reserved.

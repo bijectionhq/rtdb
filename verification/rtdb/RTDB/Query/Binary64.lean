@@ -170,6 +170,18 @@ theorem encounterRadius_decodes {bits : Nat} (valid : encounterRadius bits) :
     decode bits = .finite bits :=
   finiteNonnegative_decodes valid.1
 
+/-- Simplification bounds both input dimensions, including empty runs.
+The tolerance is at most 100,000 metres (binary64 word 0x40f86a0000000000). -/
+def simplificationRequest (points runs limit bits : Nat) : Prop :=
+  points ≤ 10000 ∧ runs ≤ 10000 ∧ 2 ≤ limit ∧ limit ≤ 10000 ∧
+    finiteNonnegative bits ∧ magnitude bits ≤ 4681608360884174848
+
+theorem simplification_fits {points runs limit bits : Nat}
+    (valid : simplificationRequest points runs limit bits) :
+    decode bits = .finite bits ∧ (points + runs) * 64 ≤ 1280000 ∧ min points 2 ≤ limit := by
+  obtain ⟨p, r, slots, _, finite, _⟩ := valid
+  exact ⟨finiteNonnegative_decodes finite, by omega, Nat.le_trans (Nat.min_le_right _ _) slots⟩
+
 /-- Fixed-latitude separation also limits the absolute reference latitude to 90 degrees. -/
 def fixedLatitudeMetric (latitude radius : Nat) : Prop :=
   magnitude latitude ≤ 4636033603912859648 ∧ encounterRadius radius
