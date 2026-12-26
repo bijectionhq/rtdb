@@ -55,7 +55,7 @@ fn malformed() -> Anomaly {
 
 fn own_cut(database: &[u8], cut: Option<&proto::Cut>) -> Result<Named> {
     let named = cut.ok_or_else(malformed)?.told().map_err(|_| malformed())?;
-    if named.database.as_slice() != database || (named.position == 0 && named.time_micros.is_some()) {
+    if !admission_step::floor_cut(named.database.as_slice() == database, named.position, named.time_micros.is_some()) {
         return Err(malformed());
     }
     Ok(named)
@@ -65,7 +65,7 @@ fn opening(entry: &proto::IncarnationFloor) -> Result<Option<u64>> {
     use proto::incarnation::Opened;
     match entry.incarnation.as_ref().and_then(|inc| inc.opened.as_ref()) {
         Some(Opened::Birth(_)) => Ok(None),
-        Some(Opened::RestoredAt(marker)) if *marker != 0 => Ok(Some(*marker)),
+        Some(Opened::RestoredAt(marker)) if admission_step::opener(*marker) => Ok(Some(*marker)),
         _ => Err(malformed()),
     }
 }
@@ -81,7 +81,7 @@ pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Res
     let live = IncarnationFloor {
         opened: opening(first)?, floor: own_cut(database, first.floor.as_ref())?.position, retired_cap: None,
     };
-    if first.retired.is_some() || live.floor > own.position || (floors.targets.is_empty() && live.floor != own.position) {
+    if !admission_step::live_floor(first.retired.is_some(), live.floor, own.position, floors.targets.len()) {
         return Err(malformed());
     }
     let mut newer = live.opened;
@@ -96,8 +96,7 @@ pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Res
         // The lowest promotable birth lowers every incarnation by the same bound.
         if !admission_step::retires(newer, retirement.marker, cap, retirement.marker_version)
             || !admission_step::opens_before(opened, retirement.marker)
-            || newer_version.is_some_and(|newer| version >= newer)
-            || floor != live.floor.min(cap)
+            || !admission_step::retired_floor(newer_version, version, floor, live.floor, cap)
         {
             return Err(malformed());
         }
@@ -108,7 +107,9 @@ pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Res
     let mut targets = Vec::with_capacity(floors.targets.len());
     for target in &floors.targets {
         let id: [u8; 16] = target.as_ref().try_into().map_err(|_| malformed())?;
-        if id == [0; 16] || id == own.database || targets.last().is_some_and(|previous| previous >= &id) {
+        if !admission_step::foreign_target(
+            u128::from_be_bytes(id), u128::from_be_bytes(own.database), targets.last().copied().map(u128::from_be_bytes),
+        ) {
             return Err(malformed());
         }
         targets.push(id);
@@ -119,7 +120,7 @@ pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Res
 /// The collection receipt never certifies history at or above the retained cut.
 pub fn admit_retained(database: &[u8], retained: &proto::RetainedFloor) -> Result<Retained> {
     let floor = own_cut(database, retained.floor.as_ref())?;
-    if retained.collected_before > floor.position { return Err(malformed()); }
+    if !admission_step::collected_below(retained.collected_before, floor.position) { return Err(malformed()); }
     Ok(Retained { floor, collected_before: retained.collected_before })
 }
 

@@ -1,13 +1,46 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{admission_step, clock_step, directory_step, metadata_step, port_step, register_step, walk_step};
 use crate::metadata_step::LikeToken;
 use vstd::prelude::*;
 
 verus! {
 
+/// For the same database, freshness and adjacency claims, lowering the cut preserves both ceilings.
+fn a_lower_cut_reaches_the_same_target(low: u64, high: u64, after: u64, window: u64, target: Option<u64>)
+    requires low <= high,
+{
+    let upper = directory_step::replacement_fits(true, true, true, high, after, window, target);
+    let lower = directory_step::replacement_fits(true, true, true, low, after, window, target);
+    assert(upper ==> lower);
+}
 
+fn a_floor_holds_every_earlier_collection(before: u64, later: u64, floor: u64)
+    requires before <= later,
+{
+    let recent = admission_step::collected_below(later, floor);
+    let earlier = admission_step::collected_below(before, floor);
+    assert(recent ==> earlier);
+}
 
+fn a_proof_stays_in_view(position: u64, at: u64, later: u64, same_segment: bool)
+    requires at <= later,
+{
+    let now = directory_step::opening_reaches(position, at, same_segment);
+    let next = directory_step::opening_reaches(position, later, same_segment);
+    assert(now ==> next);
+}
 
+fn another_log_shows_only_what_reaches_its_cut(position: u64, at: u64) {
+    let visible = directory_step::opening_reaches(position, at, false);
+    assert(visible == (position <= at));
+}
+
+fn a_retired_collection_is_bounded_by_both_cuts(live: u64, cap: u64, floor: u64, before: u64, version: u64) {
+    let retired = admission_step::retired_floor(None, version, floor, live, cap);
+    let collected = admission_step::collected_below(before, floor);
+    assert(retired && collected ==> before <= live && before <= cap);
+}
 
 /// `_` takes every character that a literal takes, and a star or the end of a pattern takes none by itself.
 proof fn one_takes_what_any_literal_takes(asked: char, character: char)

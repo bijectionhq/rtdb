@@ -44,6 +44,12 @@
         "rtdb_adapter_api::evidence::edep::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::floor_cut": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::opener": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::collected_below": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::foreign_target": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::live_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::retired_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::retires": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -452,6 +458,54 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "(true, None) => Receipt::Missing,",
           "replace": "(true, None) => Receipt::Described,"
+        },
+        "foreign_floor_cut_admitted": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::floor_cut",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    same_database && (position != 0 || !timed)",
+          "replace": "    position != 0 || !timed"
+        },
+        "zero_retirement_opener": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    marker != 0\n",
+          "replace": "    true\n"
+        },
+        "collection_beyond_floor": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::collected_below",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    before <= floor\n",
+          "replace": "    true\n"
+        },
+        "duplicate_restore_target": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::foreign_target",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "Some(prior) => prior < id,",
+          "replace": "Some(prior) => prior <= id,"
+        },
+        "local_restore_target": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::foreign_target",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "id != 0 && id != own && ordered",
+          "replace": "id != 0 && ordered"
+        },
+        "unexplained_lower_live_floor": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "!retired && live <= own && (targets != 0 || live == own)",
+          "replace": "!retired && live <= own"
+        },
+        "repeated_retirement_version": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::retired_floor",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "Some(next) => version < next,",
+          "replace": "Some(next) => version <= next,"
+        },
+        "retired_ignores_cap": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::retired_floor",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "ordered && floor == (if live < cap { live } else { cap })",
+          "replace": "ordered && floor == live"
         },
         "query_work_fallback": {
           "function": "rtdb_adapter_api::typed::work::work_step::precision",

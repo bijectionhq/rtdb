@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/adapter-server/src/verbs/directory/directory_step.rs"]
+mod directory_step;
+#[path = "../../../rust/crates/adapter-api/src/evidence/floors/admission_step.rs"]
+mod admission_step;
 #[path = "../../../rust/crates/flight-sql/src/metadata/metadata_step.rs"]
 mod metadata_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/pins/register_step.rs"]

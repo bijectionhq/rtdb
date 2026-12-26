@@ -38,8 +38,8 @@ rust/crates/adapter-api/src/evidence/cut/judge.rs	rust/crates/adapter-api	kernel
 rust/crates/adapter-api/src/evidence/database_end.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	1	1	0	0	0	-
 rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test	25	0	0	1	0	11	0	6	7	0	0	0	-
 rust/crates/adapter-api/src/evidence/edep/edep_step.rs	rust/crates/adapter-api	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w19_c09_steps
-rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	7	0	23	11	0	0	0	-
-rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	answer_fit;w18_c10_steps
+rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	4	0	26	11	0	0	0	-
+rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	12	9	0	0	0	0	0	0	3	0	9	0	answer_fit;w18_c10_steps;w19_c02_steps
 rust/crates/adapter-api/src/evidence/floors/floors_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w17_c07_steps
 rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/mod.rs	rust/crates/adapter-api	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
@@ -264,7 +264,7 @@ rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	k
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
 rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	6	0	5	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	58	0	0	0	0	4	0	54	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	44	34	0	0	0	0	0	0	7	3	34	0	w18_c10_steps
+rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	44	34	0	0	0	0	0	0	7	3	34	0	w18_c10_steps;w19_c02_steps
 rust/crates/adapter-server/src/verbs/lifecycle.rs	rust/crates/adapter-server	kernel+test	43	0	0	0	0	12	0	0	31	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	submit_told

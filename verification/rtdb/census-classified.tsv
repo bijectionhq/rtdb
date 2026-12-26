@@ -106,8 +106,11 @@ rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evi
 rust/crates/adapter-api/src/evidence/edep.rs	encode_refused	shell	forwards the version to encode only when refusal_cut returns a cut
 rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
 rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
+rust/crates/adapter-api/src/evidence/floors.rs	admit_retained	shell	decodes the database cut with own_cut and projects collection progress to collected_below
 rust/crates/adapter-api/src/evidence/floors.rs	decode_cbor	shell	gives the fields of read_statement their names
 rust/crates/adapter-api/src/evidence/floors.rs	encode_cbor	shell	passes the fields of the seal to write_statement
+rust/crates/adapter-api/src/evidence/floors.rs	opening	shell	translates the birth and restore variants using opener to validate the marker
+rust/crates/adapter-api/src/evidence/floors.rs	own_cut	shell	decodes a named cut and projects database equality, position and time presence to floor_cut
 rust/crates/adapter-api/src/evidence/floors.rs	put_bytes	shell	hashes a length and the bytes behind it
 rust/crates/adapter-api/src/evidence/floors.rs	put_cut	shell	hashes each field of a cut; time_part of the verified floors_step marks the time
 rust/crates/adapter-api/src/evidence/floors.rs	put_incarnation	shell	opening_part of the verified floors_step gives the tag and the marker

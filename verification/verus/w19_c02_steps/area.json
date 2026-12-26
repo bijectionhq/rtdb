@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/floors.rs",
     "rust/crates/adapter-server/src/verbs/directory.rs",
     "rust/crates/flight-sql/src/metadata.rs",
     "rust/crates/fold-persisted/src/history/pins.rs",
@@ -16,22 +17,27 @@
     "silent"
   ],
   "required_functions": {
-    "proof::evidence_step::within_target": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::collected_below": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::opener": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::foreign_target": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::is_registered": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::whole_moments": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::counter_told": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::exactness_told": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::refusal_alone": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::awake_placed": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::parked_placed": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::numbers_stand": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::created_stands": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::shows_proof": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::unlogged": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
-    "proof::evidence_step::starts_at_genesis": "rust/crates/adapter-server/src/verbs/directory/evidence_step.rs",
+    "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::created_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::forked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::admission_step::floor_cut": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::opener": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::collected_below": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::foreign_target": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::live_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::retired_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::laws::a_retired_collection_is_bounded_by_both_cuts": "verification/verus/w19_c02_steps/laws.rs",
     "proof::metadata_step::escapes": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
     "proof::metadata_step::like_token": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
     "proof::metadata_step::like_move": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
@@ -75,6 +81,414 @@
     "proof::laws::masks_hold_every_earlier_erase": "verification/verus/w19_c02_steps/laws.rs"
   },
   "controls": {
+    "foreign_floor_cut_admitted": {
+      "defect": "An inventory carries a cut from a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    same_database && (position != 0 || !timed)",
+          "replace": "    position != 0 || !timed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "floor_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_retirement_opener": {
+      "defect": "A restore reports birth as its opening marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    marker != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "opener",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "collection_beyond_floor": {
+      "defect": "A collection prefix advances beyond its retained cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "    before <= floor\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "collected_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_restore_target": {
+      "defect": "The same target is counted twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "Some(prior) => prior < id,",
+          "replace": "Some(prior) => prior <= id,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "foreign_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_restore_target": {
+      "defect": "The database is its own restore target.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "id != 0 && id != own && ordered",
+          "replace": "id != 0 && ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "foreign_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unexplained_lower_live_floor": {
+      "defect": "A live floor drops below the database floor without a target.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "!retired && live <= own && (targets != 0 || live == own)",
+          "replace": "!retired && live <= own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "live_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_retirement_version": {
+      "defect": "Two successive retired incarnations report the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "Some(next) => version < next,",
+          "replace": "Some(next) => version <= next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "retired_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_ignores_cap": {
+      "defect": "A retirement certificate can exceed its own cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "ordered && floor == (if live < cap { live } else { cap })",
+          "replace": "ordered && floor == live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "function": "retired_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_census_register": {
+      "defect": "A census register with version zero is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    version != 0 && digest == 32",
+          "replace": "    digest == 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncated_census_moment": {
+      "defect": "A short moment passes as a complete measurement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    present && moment == 16",
+          "replace": "    present && moment <= 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "measurement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "counter_shadows_group": {
+      "defect": "A group and a counter share their name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "name != 0 && !also_group && measurement(present, moment)",
+          "replace": "name != 0 && measurement(present, moment)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "counter_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_past_target": {
+      "defect": "The new pin is later than the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "next && fresh && in_range && within_window",
+          "replace": "next && fresh && within_window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "replacement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skipped_registry_position": {
+      "defect": "The new pin skips a position after the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "same_database && next && fresh && in_range",
+          "replace": "same_database && fresh && in_range"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "replacement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_future_opening": {
+      "defect": "An unrelated log justifies a position beyond the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    position <= at || same_segment",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "opening_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_genesis_id": {
+      "defect": "A truncated segment id is treated as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "else { id == 0 && chain == 0",
+          "replace": "else { chain == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "segment_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_has_frame": {
+      "defect": "A genesis floor carries an Exact frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "named && !timed && !framed && start",
+          "replace": "named && !timed && start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "genesis_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "creation_skips_genesis": {
+      "defect": "A nonempty segment id names a different genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "FloorOrigin::Genesis(bytes, same) => same || bytes == 0",
+          "replace": "FloorOrigin::Genesis(bytes, same) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "created_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "future_creation_epoch": {
+      "defect": "A creation claims a writer epoch after the head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "if epoch > version { return false; }",
+          "replace": "if epoch < version { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "created_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrelated_fork_floor": {
+      "defect": "A different fork is accepted as evidence of this birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "FloorOrigin::Fork(same) => same",
+          "replace": "FloorOrigin::Fork(same) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "forked_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_states_head": {
+      "defect": "A refused head also states evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "version == 0 && none_there(stated) && told",
+          "replace": "version == 0 && told"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "refusal_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_parked_chain": {
+      "defect": "A parked chain stops before the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    chain == 32 && through == at",
+          "replace": "    chain == 32 && through <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "parked_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_awake_genesis": {
+      "defect": "An awake head opens a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    !sealed && predecessor == at && same_database",
+          "replace": "    !sealed && predecessor == at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "awake_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "future_writer_epoch": {
+      "defect": "A writer epoch outruns the observed head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "epoch != 0 && epoch <= version && whole",
+          "replace": "epoch != 0 && whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "head_numbers_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_bytes_explained": {
+      "defect": "An exact count carries an excuse while an estimate omits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "=> exact != explained,",
+          "replace": "=> exact == explained,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "bound_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c02_metadata_escapes": {
       "defect": "Takes a pattern that is over for an escape.",
       "mutate": [
