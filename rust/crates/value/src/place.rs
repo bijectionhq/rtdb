@@ -49,12 +49,8 @@ pub fn with_row_key<R>(place: &[u8], id: &[u8], lookup: impl FnOnce(&[u8]) -> R)
 pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSet<Vec<u8>>> {
     if !place_step::has_ranges(ranges.len()) { return None; }
     let mut places = BTreeSet::new();
-    for (start, end) in ranges {
-        let (place, id) = split_key(start)?;
-        if !place_step::starts_at_place(id.len()) { return None; }
-        let (_, expected) = place_key_range(place)?;
-        if !place_step::ends_at_successor(expected.as_deref(), end.as_deref()) { return None; }
-        places.insert(place.to_vec());
+    for range in ranges {
+        places.insert(range::place_of_range(range)?.to_vec());
     }
     Some(places)
 }

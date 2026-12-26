@@ -110552,6 +110552,7 @@
         "rtdb_value::place::place_step::selector_tag": "rust/crates/value/src/place_step.rs",
         "rtdb_value::place::place_step::starts_at_place": "rust/crates/value/src/place_step.rs",
         "rtdb_value::place::range::place_key_range": "rust/crates/value/src/place/range.rs",
+        "rtdb_value::place::range::place_of_range": "rust/crates/value/src/place/range.rs",
         "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
@@ -111714,6 +111715,12 @@
           "file": "rust/crates/value/src/place/range.rs",
           "find": "    Some(range)\n}",
           "replace": "    Some((range.0, None))\n}"
+        },
+        "a_place_range_ignores_its_upper_bound": {
+          "function": "rtdb_value::place::range::place_of_range",
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "place_step::ends_at_successor(expected, given)",
+          "replace": "place_step::ends_at_successor(expected, expected)"
         },
         "a_place_is_its_own_family": {
           "function": "rtdb_value::place::selector::family_of",

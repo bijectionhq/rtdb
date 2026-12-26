@@ -69,7 +69,9 @@
     "proof::key::one_row": "rust/crates/value/src/place/key.rs",
     "proof::range::begins": "rust/crates/value/src/place/range.rs",
     "proof::range::place_key_range": "rust/crates/value/src/place/range.rs",
+    "proof::range::place_of_range": "rust/crates/value/src/place/range.rs",
     "proof::laws::a_range_selects_exactly_its_place": "verification/verus/w24_c16_steps/laws.rs",
+    "proof::laws::a_whole_place_round_trips": "verification/verus/w24_c16_steps/laws.rs",
     "proof::place_step::owned_key": "rust/crates/value/src/place_step.rs",
     "proof::place_step::has_ranges": "rust/crates/value/src/place_step.rs",
     "proof::place_step::starts_at_place": "rust/crates/value/src/place_step.rs",
@@ -93,6 +95,45 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "the_expected_end_witnesses_itself": {
+      "defect": "The reader skips the upper bound supplied by the caller.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "place_step::ends_at_successor(expected, given)",
+        "replace": "place_step::ends_at_successor(expected, expected)"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "place_of_range",
+        "category": "assertion failed"
+      }]
+    },
+    "the_range_prefix_accepts_an_id": {
+      "defect": "A proper suffix of a place has the same successor but omits some of its keys.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "find": "place_step::starts_at_place(id.len())",
+        "replace": "place_step::starts_at_place(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/range.rs",
+        "function": "place_of_range",
+        "category": "assertion failed"
+      }]
+    },
+    "a_whole_place_is_unrecognizable": {
+      "defect": "Even the writer's own range fails to identify its place.",
+      "mutate": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "find": "assert(found matches Some(named) && named@ == place@);",
+        "replace": "assert(found is None);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w24_c16_steps/laws.rs",
+        "function": "a_whole_place_round_trips",
+        "category": "assertion failed"
+      }]
+    },
     "an_unbounded_range_has_an_empty_end": {
       "defect": "An unbounded place ends at an explicit empty byte string.",
       "mutate": [{

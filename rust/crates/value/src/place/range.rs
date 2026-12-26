@@ -3,8 +3,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use super::key::{is_at, row_key_spec};
-use super::key::row_key_into;
+use super::key::{is_at, one_row, row_key_spec};
+use super::{key::{row_key_into, split_key}, place_step};
 use crate::index_key::successor;
 #[cfg(verus_keep_ghost)]
 use crate::{index_key::{below_successor, extends, extension_is_not_before, successor_spec}, lex};
@@ -75,10 +75,71 @@ pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     Some(range)
 }
 
+/// Recover a whole place only from its exact endpoints.
+/// Once the id is known to be empty, the supplied start is already the canonical prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(place) ==> whole_range(*range, place@),
+        forall|named: Seq<u8>| #[trigger] whole_range(*range, named) ==> (out matches Some(place) && place@ == named),
+))]
+pub(super) fn place_of_range(range: &(Vec<u8>, Option<Vec<u8>>)) -> Option<&[u8]> {
+    let Some((place, id)) = split_key(range.0.as_slice()) else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|named: Seq<u8>| !#[trigger] whole_range(*range, named) by {
+                if whole_range(*range, named) {
+                    assert(range.0@ == row_key_spec(named, Seq::empty()));
+                }
+            }
+        }
+        return None;
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|named: Seq<u8>| #[trigger] whole_range(*range, named)
+            implies place@ == named && id@ == Seq::<u8>::empty() by {
+            one_row(place@, id@, named, Seq::empty());
+        }
+    }
+    if !place_step::starts_at_place(id.len()) { return None; }
+    let above = successor(range.0.as_slice());
+    let expected = if above.is_empty() { None } else { Some(above.as_slice()) };
+    let given = match &range.1 {
+        Some(end) => Some(end.as_slice()),
+        None => None,
+    };
+    let exact = place_step::ends_at_successor(expected, given);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(id@ =~= Seq::<u8>::empty());
+        assert(exact == whole_range(*range, place@));
+    }
+    if exact { Some(place) } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
     use crate::place::row_key;
+
+    #[test]
+    fn only_a_complete_place_accepts_its_successor_and_only_the_last_has_no_end() {
+        let last = vec![0xff; 65535];
+        let mut range = place_key_range(&last).unwrap();
+        assert_eq!(place_of_range(&range), Some(last.as_slice()));
+        range.1 = Some(Vec::new());
+        assert_eq!(place_of_range(&range), None);
+        for place in [&b""[..], b"a", b"a\0\xff"] {
+            let mut range = place_key_range(place).unwrap();
+            assert_eq!(place_of_range(&range), Some(place));
+            range.1 = None;
+            assert_eq!(place_of_range(&range), None);
+            range.1 = Some(successor(&range.0));
+            range.0.push(0xff);
+            assert_eq!(successor(&range.0), *range.1.as_ref().unwrap());
+            assert_eq!(place_of_range(&range), None);
+        }
+    }
 
     #[test]
     fn the_range_of_a_place_ends_where_its_keys_do() {

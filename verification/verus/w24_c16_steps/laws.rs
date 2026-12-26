@@ -1,7 +1,7 @@
 //! Composition laws for the register, typed values, clocks and resolution records.
 
 use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
-use crate::{key::{is_at, one_row, row_key_spec}, range::{holds, place_key_range}};
+use crate::{key::{is_at, one_row, row_key_spec}, range::{holds, place_key_range, place_of_range, whole_range}};
 use vstd::prelude::*;
 
 verus! {
@@ -102,6 +102,16 @@ fn a_range_selects_exactly_its_place(place: &[u8], other: &[u8], id: &[u8])
         }
         assert(holds(range, key@) == (place@ == other@));
     }
+}
+
+/// Every place the writer can encode is recovered, including the one with no successor.
+fn a_whole_place_round_trips(place: &[u8])
+    requires place@.len() <= 65535,
+{
+    let range = place_key_range(place).unwrap();
+    let found = place_of_range(&range);
+    assert(whole_range(range, place@));
+    assert(found matches Some(named) && named@ == place@);
 }
 
 proof fn a_family_digest_includes_the_length_and_every_byte(family: Seq<u8>)
