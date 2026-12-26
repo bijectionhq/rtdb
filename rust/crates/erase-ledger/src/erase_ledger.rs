@@ -2294,7 +2294,7 @@ impl ErasureReader {
     async fn apply_suffix_entries(&self, db: &Uuid, ledger: &mut CapturedLedger, suffix: &[u64]) -> Result<()> {
         let (store, domain) = (self.store.as_ref(), self.domain.as_str());
         let left = self.left_through(*db);
-        ledger.left = ledger.left.max(left);
+        ledger.left = opening::combined_bound(ledger.left, left);
         for &position in suffix {
             if opening::leaves_rows(left, position) {
                 let held = BTreeSet::from([rtdb_index::generation::router_models_table()]);

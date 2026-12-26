@@ -266,6 +266,25 @@ mod tests {
         assert!(opening::still_serves(None, None) && opening::still_serves(Some(4), Some(4)) && !opening::still_serves(Some(4), None));
     }
 
+    #[test]
+    fn extending_masks_keeps_both_openings_restrictions() {
+        let bounds = [None, Some(0), Some(1), Some(u64::MAX)];
+        for prior in bounds {
+            for suffix in bounds {
+                let held = opening::combined_bound(prior, suffix);
+                assert_eq!(held, prior.max(suffix));
+                for now in bounds {
+                    assert_eq!(opening::still_serves(held, now),
+                        opening::still_serves(prior, now) && opening::still_serves(suffix, now));
+                }
+                for position in [0, 1, 2, u64::MAX] {
+                    assert_eq!(opening::leaves_rows(held, position),
+                        opening::leaves_rows(prior, position) || opening::leaves_rows(suffix, position));
+                }
+            }
+        }
+    }
+
     /// Unrun.
     #[test]
     fn an_open_upload_or_an_unread_root_says_nothing_of_later_roots() {

@@ -9348,7 +9348,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	accounted_positions	shell	reads mar
 rust/crates/erase-ledger/src/erase_ledger.rs	active_erases	shell	reads mark, frontier, and listing; delegates commitment check to committed/unmarked
 rust/crates/erase-ledger/src/erase_ledger.rs	advance_ledger	shell	fetches suffix positions above frontier and delegates prefix checks to committed/unmarked
 rust/crates/erase-ledger/src/erase_ledger.rs	answers_more	shell	compares reading coordinates and runs presence for cache replacement
-rust/crates/erase-ledger/src/erase_ledger.rs	apply_suffix_entries	shell	reads each suffix entry into masks, consulting verified settled::opening::leaves_rows
+rust/crates/erase-ledger/src/erase_ledger.rs	apply_suffix_entries	shell	records combined_bound for later reuse and checks leaves_rows with the suffix's own opening, retaining the router read and propagating errors
 rust/crates/erase-ledger/src/erase_ledger.rs	asks_beside_files	shell	checks whether table is router_models_table
 rust/crates/erase-ledger/src/erase_ledger.rs	begin	shell	increments turn counter and snapshots serving cached ledgers
 rust/crates/erase-ledger/src/erase_ledger.rs	birth_masks	shell	folds birth AppliedClosures into LineageErasures

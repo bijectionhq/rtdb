@@ -45,6 +45,8 @@
     "proof::roots::RootPastErases::of": "rust/crates/erase-ledger/src/settled/roots.rs",
     "proof::roots::RootPastErases::through": "rust/crates/erase-ledger/src/settled/roots.rs",
     "proof::opening::still_serves": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "proof::opening::combined_bound": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "proof::laws::extending_masks_keeps_both_restrictions": "verification/verus/settled_erases/laws.rs",
     "proof::laws::an_admitted_root_is_clean": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_marker_speaks_for_every_erase_up_to_its_own": "verification/verus/settled_erases/laws.rs",
     "proof::laws::a_database_that_was_born_clean_starts_right": "verification/verus/settled_erases/laws.rs",
@@ -426,6 +428,40 @@
         {
           "file": "rust/crates/erase-ledger/src/settled/roots.rs",
           "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_suffix_forgives_the_previous_omissions": {
+      "defect": "A full suffix read forgets restrictions on the prefix already captured.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "if still_serves(prior, suffix) { suffix } else { prior }",
+          "replace": "suffix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "function": "combined_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_restriction_is_checked": {
+      "defect": "The reader reuses the captured ledger after checking only its prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "still_serves(crate::opening::combined_bound(prior, suffix), now)",
+          "replace": "still_serves(prior, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "extending_masks_keeps_both_restrictions",
           "category": "postcondition not satisfied"
         }
       ]

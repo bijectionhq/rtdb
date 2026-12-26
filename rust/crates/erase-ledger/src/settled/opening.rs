@@ -21,8 +21,28 @@ use super::roots::same;
 verus! {
 
 /// The entry at `position` keeps its rows in the ledger alone.
+// lean-link: settled_masks = RTDB.Erase.SettledMasks.omits
 pub open spec fn is_left(through: Option<u64>, position: u64) -> bool {
     through matches Some(last) && position <= last
+}
+
+// lean-link: settled_masks = RTDB.Erase.SettledMasks.Reusable
+pub open spec fn still_serves_spec(read: Option<u64>, now: Option<u64>) -> bool {
+    match read {
+        None => true,
+        Some(boundary) => match now { None => false, Some(limit) => boundary <= limit },
+    }
+}
+
+// lean-link: settled_masks = RTDB.Erase.SettledMasks.combined
+pub open spec fn combined_bound_spec(prior: Option<u64>, suffix: Option<u64>) -> Option<u64> {
+    match prior {
+        None => suffix,
+        Some(previous) => match suffix {
+            None => prior,
+            Some(next) => if previous <= next { suffix } else { prior },
+        },
+    }
 }
 
 }
@@ -54,6 +74,7 @@ pub fn leaves_rows(through: Option<u64>, position: u64) -> bool {
 /// Whether masks that were read under `read` still serve where `now` counts: they left out no entry that has to be read now.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == still_serves_spec(read, now),
         out ==> forall|position: u64| is_left(read, position) ==> is_left(now, position),
         !out ==> exists|position: u64| is_left(read, position) && !is_left(now, position),
 ))]
@@ -71,4 +92,14 @@ pub fn still_serves(read: Option<u64>, now: Option<u64>) -> bool {
             false
         }
     }
+}
+
+/// A suffix read can add a restriction to the cached masks, but cannot undo one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == combined_bound_spec(prior, suffix),
+    forall|position: u64| #[trigger] is_left(out, position)
+        == (is_left(prior, position) || is_left(suffix, position)),
+))]
+pub(crate) fn combined_bound(prior: Option<u64>, suffix: Option<u64>) -> Option<u64> {
+    if still_serves(prior, suffix) { suffix } else { prior }
 }

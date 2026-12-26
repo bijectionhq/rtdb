@@ -311,6 +311,12 @@ fn an_opening_reads_every_entry_that_is_not_settled(
     assert(!left);
 }
 
+fn extending_masks_keeps_both_restrictions(prior: Option<u64>, suffix: Option<u64>, now: Option<u64>) -> (out: bool)
+    ensures out == (crate::opening::still_serves_spec(prior, now) && crate::opening::still_serves_spec(suffix, now)),
+{
+    still_serves(crate::opening::combined_bound(prior, suffix), now)
+}
+
 /// The word about one root is none about another one. Masks that were read short under it are not used then.
 fn a_word_about_one_root_does_not_serve_another(past: &RootPastErases, database: [u8; 16], first: Root, second: Root)
     requires !same(first, second),

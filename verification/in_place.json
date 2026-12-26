@@ -26493,6 +26493,7 @@
         "rtdb_erase_ledger::settled::family::all_answered": "rust/crates/erase-ledger/src/settled/family.rs",
         "rtdb_erase_ledger::settled::family::deadline_passes": "rust/crates/erase-ledger/src/settled/family.rs",
         "rtdb_erase_ledger::settled::family::second_reading": "rust/crates/erase-ledger/src/settled/family.rs",
+        "rtdb_erase_ledger::settled::opening::combined_bound": "rust/crates/erase-ledger/src/settled/opening.rs",
         "rtdb_erase_ledger::settled::opening::leaves_rows": "rust/crates/erase-ledger/src/settled/opening.rs",
         "rtdb_erase_ledger::settled::opening::left_through": "rust/crates/erase-ledger/src/settled/opening.rs",
         "rtdb_erase_ledger::settled::opening::still_serves": "rust/crates/erase-ledger/src/settled/opening.rs",
@@ -26641,6 +26642,18 @@
           "file": "rust/crates/erase-ledger/src/carried/naming.rs",
           "find": "Some(ack) => position <= through && position <= ack,",
           "replace": "Some(_ack) => position <= through,"
+        },
+        "opening_discards_the_suffix_restriction": {
+          "function": "rtdb_erase_ledger::settled::opening::combined_bound",
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "if still_serves(prior, suffix) { suffix } else { prior }",
+          "replace": "prior"
+        },
+        "opening_reuses_masks_beyond_the_marker": {
+          "function": "rtdb_erase_ledger::settled::opening::still_serves",
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "            read <= now\n",
+          "replace": "            read >= now\n"
         },
         "opening_leaves_rows_strict": {
           "function": "rtdb_erase_ledger::settled::opening::leaves_rows",

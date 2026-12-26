@@ -1,0 +1,23 @@
+[
+  {
+    "name": "drop_the_inclusive_endpoint",
+    "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "find": "through matches Some(last) && position <= last",
+    "replace": "through matches Some(last) && position < last",
+    "theorem": "link_is_left"
+  },
+  {
+    "name": "reuse_after_the_marker_disappears",
+    "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "find": "Some(boundary) => match now { None => false, Some(limit) => boundary <= limit },",
+    "replace": "Some(boundary) => match now { None => true, Some(limit) => boundary <= limit },",
+    "theorem": "link_still_serves_spec"
+  },
+  {
+    "name": "forget_the_older_omissions",
+    "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "find": "if previous <= next { suffix } else { prior }",
+    "replace": "if previous <= next { suffix } else { suffix }",
+    "theorem": "link_combined_bound_spec"
+  }
+]
