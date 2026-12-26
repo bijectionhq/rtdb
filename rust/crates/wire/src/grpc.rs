@@ -19,7 +19,7 @@ pub fn as_status(kind: &Kind, detail: Error) -> Status {
 
 pub fn with_error_detail(mut status: Status, detail: Error) -> Status {
     status.metadata_mut().insert_bin(
-        "rtdb-error-bin",
+        crate::error_codec::ERROR_HEADER,
         MetadataValue::from_bytes(&detail.encode_to_vec()),
     );
     status
@@ -34,7 +34,7 @@ pub fn anomaly(native: Anomaly) -> Status {
 pub fn decode_status_anomaly(status: &Status) -> Option<Anomaly> {
     status
         .metadata()
-        .get_bin("rtdb-error-bin")
+        .get_bin(crate::error_codec::ERROR_HEADER)
         .and_then(|value| value.to_bytes().ok())
         .and_then(|bytes| error_codec::decode_error_bytes(&bytes).ok())
 }
@@ -153,7 +153,7 @@ mod tests {
             assert_eq!(status.code(), grpc);
             let bytes = status
                 .metadata()
-                .get_bin("rtdb-error-bin")
+                .get_bin(crate::error_codec::ERROR_HEADER)
                 .unwrap()
                 .to_bytes()
                 .unwrap();

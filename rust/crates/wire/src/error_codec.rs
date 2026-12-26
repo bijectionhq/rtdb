@@ -3,6 +3,9 @@
 //! What each number and each value means stands in [`table`]. This file only carries the fields between it and the
 //! generated messages.
 
+/// Binary metadata on a gRPC status carrying an RTDB anomaly.
+pub const ERROR_HEADER: &str = "rtdb-error-bin";
+
 use std::time::Duration;
 
 use prost::Message;

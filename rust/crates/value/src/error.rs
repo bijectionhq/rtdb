@@ -1163,3 +1163,6 @@ mod tests {
         assert_eq!(Kind::Route(RouteRefusal::NotHere { redirect: Some("n".into()) }).name(), NOT_HELD);
     }
 }
+
+/// A reopened selection has a different erasure basis.
+pub const ERASED_SINCE_BASIS: Code = Code::new("rtdb/erased-since-basis", Kind::Busy(BusyKind::Busy));
