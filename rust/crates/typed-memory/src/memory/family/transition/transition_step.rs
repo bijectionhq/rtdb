@@ -33,10 +33,10 @@ pub(super) fn holds_head(found: Option<u64>, head: u64) -> bool {
 pub(super) fn names_reservation(id: u128) -> bool { id > 0 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> held.is_some() && held != Some(asked),
+    out == (held != None && held != Some(asked)),
 ))]
 // lean-link: family_member = RTDB.Read.FamilyIntake.keyConflict
-pub(in crate::memory::family) fn key_conflict(held: Option<u128>, asked: u128) -> bool {
+pub fn key_conflict(held: Option<u128>, asked: u128) -> bool {
     match held { Some(child) => child != asked, None => false }
 }
 

@@ -41,6 +41,13 @@ theorem link_names_reservation (id : Nat) :
     names_reservation id ↔ RTDB.Read.FamilyIntake.namedReservation id := by
   simp [names_reservation, RTDB.Read.FamilyIntake.namedReservation]
 
+theorem link_key_conflict (held : Option Nat) (asked : Nat) :
+    key_conflict held asked ↔ RTDB.Read.FamilyIntake.keyConflict held asked := by
+  simp [key_conflict, RTDB.Read.FamilyIntake.keyConflict]
+
+#print axioms link_key_conflict
+#print axioms RTDB.Read.FamilyIntake.retained_key_has_one_child
+
 theorem link_reserved_child (id child : Nat) (root : Option Nat) :
     reserved_child id child root ↔ RTDB.Read.FamilyIntake.reservedChild id child root := by
   simp [reserved_child, RTDB.Read.FamilyIntake.reservedChild]

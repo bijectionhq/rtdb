@@ -36,6 +36,7 @@
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "proof::transition_step::key_conflict": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::born_discard": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::laws::attach_wins_discard": "verification/verus/w24_c01_steps/laws.rs",
@@ -77,6 +78,11 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "family_reassigns_retained_key": {
+      "defect": "A retry can give a retained key to a different child.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(child) => child != asked","replace":"Some(child) => child == asked"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"key_conflict","category":"postcondition not satisfied"}]
+    },
     "discard_accepts_no_identity": {
       "defect": "The missing identity can occupy a reservation.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"fn names_reservation(id: u128) -> bool { id > 0 }","replace":"fn names_reservation(id: u128) -> bool { true }"}],
