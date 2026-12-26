@@ -72,6 +72,19 @@ fn a_destroyed_key_opens_nothing_again(
     late_key::is_gone(cut, regions)
 }
 
+/// On the failure path, neither the original refusal alone nor a live family discharges a key.
+fn family_recovery_preserves_the_failure<E>(
+    error: E, retired: Option<bool>, Ghost(home): Ghost<Home>, Ghost(after): Ghost<Home>,
+) -> (out: Result<(), E>)
+    requires retired == Some(true) ==> !home.family, later(home, after),
+    ensures
+        out is Ok ==> !opens(after, after.serving) && !opens(after, after.recovery),
+        retired != Some(true) ==> out == Err(error),
+        retired == Some(true) ==> out is Ok,
+{
+    late_key::after_failed_cut(error, retired)
+}
+
 /// The first settlement alone cannot discharge a live key, even if a later read would report a tombstone.
 fn a_live_key_needs_a_confirmed_cut(first: Regions, punctured: bool, second: Regions) -> (out: bool)
     ensures out <==> first is Retired || (first is Live && punctured && (second is Live || second is Retired)),

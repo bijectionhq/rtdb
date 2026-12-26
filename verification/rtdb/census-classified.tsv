@@ -25066,6 +25066,7 @@ rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	reads the ring inventory and probes names outside the upload set, maps name_step to evidence or refusal, and delegates retirement to condemn and settlement to is_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	sort_failure	shell	projects CorruptObject into late_claim::failure and inserts only the damage address it returns
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	unless_family_gone	shell	ask only on KeyPunctured for the same lineage, propagate lookup errors and pass the original refusal with the optional reply to after_failed_cut
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	busy	shell	translates the busy refusal through log_error
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	claimed	shell	projects each claim and forwards its version and optional ObjectKey::below verdict to writer_claim

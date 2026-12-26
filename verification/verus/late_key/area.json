@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::late_key::after_failed_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+    "proof::laws::family_recovery_preserves_the_failure": "verification/verus/late_key/laws.rs",
     "proof::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
     "proof::laws::a_destroyed_key_opens_nothing_again": "verification/verus/late_key/laws.rs",
     "proof::laws::a_tombstone_always_counts": "verification/verus/late_key/laws.rs",
@@ -17,6 +19,23 @@
     "proof::late_key::name_step": "rust/crates/reclaim-ledger/src/collection/late_key.rs"
   },
   "controls": {
+    "a_live_family_overrides_a_puncture_error": {
+      "defect": "A puncture error discharges the key before retirement of the wrapping family.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),",
+          "replace": "Some(_) if is_gone(Cut::Family, Regions::Behind) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "after_failed_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_absent_keyring_is_told_as_the_end": {
       "defect": "an absent keyring is told as the end of its key",
       "mutate": [

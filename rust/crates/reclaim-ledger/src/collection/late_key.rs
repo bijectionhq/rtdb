@@ -55,6 +55,18 @@ pub(crate) fn is_gone(cut: Cut, regions: Regions) -> bool {
     }
 }
 
+/// Only a puncture refusal prompts a family lookup.
+/// Without positive retirement evidence, preserve the original failure for the pass.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if retired == Some(true) { Ok(()) } else { Err(error) },
+))]
+pub(crate) fn after_failed_cut<E>(error: E, retired: Option<bool>) -> Result<(), E> {
+    match retired {
+        Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),
+        _ => Err(error),
+    }
+}
+
 /// What a pass may do before it cuts the leaves of a staged payload.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -129,6 +141,13 @@ mod tests {
             assert_eq!(name_step(Probe::Present, opens), NameStep::Unclaimed);
             assert_eq!(name_step(Probe::Punctured, opens), NameStep::GivenUp);
         }
+    }
+
+    #[test]
+    fn only_confirmed_family_retirement_overrides_a_puncture_error() {
+        assert_eq!(after_failed_cut(7, None), Err(7));
+        assert_eq!(after_failed_cut(8, Some(false)), Err(8));
+        assert_eq!(after_failed_cut(9, Some(true)), Ok(()));
     }
 
     #[test]

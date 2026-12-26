@@ -70338,8 +70338,10 @@
         "rtdb_reclaim_ledger::collection::late_claim::failure": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::step": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
         "rtdb_reclaim_ledger::collection::late_claim::told": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+        "rtdb_reclaim_ledger::collection::late_key::after_failed_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::late_key::is_gone": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+        "rtdb_reclaim_ledger::collection::late_key::name_step": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
@@ -70663,6 +70665,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
           "find": "(None, true) => Told::Damaged,",
           "replace": "(None, true) => Told::Destroyed,"
+        },
+        "late_key_failed_cut_without_a_family_check": {
+          "function": "rtdb_reclaim_ledger::collection::late_key::after_failed_cut",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),",
+          "replace": "None | Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),"
+        },
+        "late_key_missing_copy_is_restorable": {
+          "function": "rtdb_reclaim_ledger::collection::late_key::name_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Probe::Missing if opens => NameStep::Lost,",
+          "replace": "Probe::Missing if opens => NameStep::Absent,"
         },
         "late_key_is_gone_always_false": {
           "function": "rtdb_reclaim_ledger::collection::late_key::is_gone",

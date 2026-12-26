@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     Claim, CollectionRecords, DisposalSettled,
     late_claim::{self, By, Step, Told},
-    late_key::{BeforeCut, Cut, NameStep, Probe, Regions, before_cut, is_gone, name_step},
+    late_key::{BeforeCut, Cut, NameStep, Probe, Regions, after_failed_cut, before_cut, is_gone, name_step},
 };
 
 /// How far the writes that landed after the last sweep are destroyed.
@@ -151,9 +151,12 @@ impl CollectionRecords<'_> {
     /// The last member of a family takes the family's key along, and every keyring is wrapped by it. Then `error`, by which the
     /// key home refused `ring`, says that nothing opens.
     async fn unless_family_gone(&self, ring: KeyringId, object: &ObjectKey, error: StorageError) -> Result<()> {
-        if !matches!(error, StorageError::KeyPunctured { .. }) { return Err(error.into()); }
-        let retired = self.store.keys().lineages().retired(ring.lineage).await.map_err(|error| key_error(object, error))?;
-        if retired && is_gone(Cut::Family, Regions::Behind) { Ok(()) } else { Err(error.into()) }
+        let retired = match &error {
+            StorageError::KeyPunctured { .. } => Some(self.store.keys().lineages().retired(ring.lineage).await
+                .map_err(|error| key_error(object, error))?),
+            _ => None,
+        };
+        after_failed_cut(error, retired).map_err(Into::into)
     }
 }
 
