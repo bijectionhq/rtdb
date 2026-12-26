@@ -102,6 +102,20 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_counts_whole_blocks_and_a_small_excess_advances_only_that_far() {
+        assert_eq!(group_window(0, 0, 40), 0);
+        assert_eq!(group_window(131071, 0, 40), 1);
+        assert_eq!(group_window(131072, 0, 40), 2);
+        assert_eq!(group_window(131072, 0, 1), 1);
+        assert_eq!(group_window(u64::MAX, 0, 40), 32);
+        assert_eq!(group_window(131071, 65536, 40), 1);
+        assert_eq!(cut_threshold(101, 102), 100);
+        assert_eq!(cut_threshold(101, 150), 52);
+        assert_eq!(cut_threshold(101, 151), 51);
+        assert_eq!(cut_threshold(101, u64::MAX), 51);
+    }
+
+    #[test]
     fn early_flush_tracks_l0_headroom_without_moving_the_hard_trigger() {
         let flow = Flow { publication: Duration::from_secs(1), incoming_per_second: 2_000, ..Flow::default() };
         assert!(!flow.bytes_due(500, 249, 4, || unreachable!()));

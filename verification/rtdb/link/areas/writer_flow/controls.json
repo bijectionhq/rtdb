@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_small_write_displaces_the_minimum_margin",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "if write < budget / 8 { budget / 8 } else { write }\n}",
+    "replace": "write\n}",
+    "theorem": "link_margin_of"
+  },
+  {
+    "name": "room_forgets_existing_usage",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "if used <= room { room - used } else { 0 }",
+    "replace": "if used <= room { room } else { 0 }",
+    "theorem": "link_free_room_spec"
+  },
+  {
+    "name": "the_initial_group_guesses_half_a_block",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "let guess = (room as nat) / 65536;",
+    "replace": "let guess = (room as nat) / 32768;",
+    "theorem": "link_bootstrap_size"
+  },
+  {
+    "name": "the_group_overfills_the_queue",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "if cap < slots { cap } else { slots as nat }",
+    "replace": "if cap < slots { cap } else { cap }",
+    "theorem": "link_group_window_spec"
+  },
+  {
+    "name": "a_single_extra_byte_advances_half_a_cut",
+    "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+    "find": "{ normal - (arriving - normal) }",
+    "replace": "{ normal - (normal as nat) / 2 }",
+    "theorem": "link_cut_threshold_spec"
+  }
+]

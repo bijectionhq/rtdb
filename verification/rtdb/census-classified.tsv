@@ -36456,6 +36456,13 @@ rust/crates/writer/src/pipeline/floor_raise.rs	floor_raise_pending	shell	reads t
 rust/crates/writer/src/pipeline/floor_raise.rs	held_at	shell	reads the pin cursor directly or resolves its time through retention_version_at under the floor-raise law
 rust/crates/writer/src/pipeline/floor_raise.rs	history_lane	shell	forwards the reaction hold and window to the retention snapshot and propagates both reads
 rust/crates/writer/src/pipeline/floor_raise.rs	raise_floor	shell	binds within_head, limits_raise, raise_end and needs_record to the held head and appends the checked section before finishing even a repeated raise
+rust/crates/writer/src/pipeline/flow.rs	bytes_due	shell	Supplies the lazy catalog lookup and the ordinary and forecast thresholds to cut_due.
+rust/crates/writer/src/pipeline/flow.rs	mutation_limit	shell	Converts the fixed 100 ms target into nanoseconds and delegates the limit to how_many.
+rust/crates/writer/src/pipeline/flow.rs	observe_decision	shell	Projects elapsed nanoseconds and mutation count into averaged, then installs the estimate.
+rust/crates/writer/src/pipeline/flow.rs	observe_group	shell	Widens byte growth and passes the group count to averaged for the new write estimate.
+rust/crates/writer/src/pipeline/flow.rs	observe_turn	shell	Converts elapsed time to nanoseconds and stores the incoming rate from rated.
+rust/crates/writer/src/pipeline/flow.rs	threshold	shell	Passes the publication forecast from arriving to cut_threshold.
+rust/crates/writer/src/pipeline/flow.rs	window	shell	Converts the slot count and returns the bounded count from group_window on the free room of this estimate.
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
@@ -37683,7 +37690,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	can_bypass	shell	thin submi
 rust/crates/writer/src/pipeline/writer/submission.rs	classify_submission	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	collect_receipt_positions	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decided_again	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
-rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	the window of the flow decides; open callees: window (writer/src/pipeline/flow.rs), unpublished (writer/src/speculation.rs)
+rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	Passes the unpublished limit, current usage and available slots to Flow::window.
 rust/crates/writer/src/pipeline/writer/submission.rs	ended	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	estimated_cost	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	fail	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step

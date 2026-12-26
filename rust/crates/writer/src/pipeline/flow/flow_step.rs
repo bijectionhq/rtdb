@@ -11,9 +11,35 @@ use vstd::{arithmetic::mul::{lemma_mul_nonnegative, lemma_mul_upper_bound}, prel
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: writer_flow = RTDB.Writer.Flow.margin
 pub open spec fn margin_of(budget: u64, per_write: u64) -> u64 {
     let write = if per_write < budget / 4 { per_write } else { budget / 4 };
     if write < budget / 8 { budget / 8 } else { write }
+}
+
+// lean-link: writer_flow = RTDB.Writer.Flow.free
+pub open spec fn free_room_spec(budget: u64, used: u64, per_write: u64) -> int {
+    let room = budget - margin_of(budget, per_write);
+    if used <= room { room - used } else { 0 }
+}
+
+// lean-link: writer_flow = RTDB.Writer.Flow.bootstrap
+pub open spec fn bootstrap_size(room: u64) -> nat {
+    let guess = (room as nat) / 65536;
+    if room == 0 { 0 } else if guess == 0 { 1 } else if guess > 32 { 32 } else { guess }
+}
+
+// lean-link: writer_flow = RTDB.Writer.Flow.window
+pub open spec fn group_window_spec(room: u64, per_write: u64, slots: u64) -> nat {
+    let cap = if per_write == 0 { bootstrap_size(room) } else { (room as nat) / (per_write as nat) };
+    if room == 0 { 0 } else if cap < slots { cap } else { slots as nat }
+}
+
+// lean-link: writer_flow = RTDB.Writer.Flow.threshold
+pub open spec fn cut_threshold_spec(normal: u64, arriving: u64) -> int {
+    if arriving <= normal { normal as int }
+    else if arriving - normal < (normal as nat) / 2 { normal - (arriving - normal) }
+    else { normal - (normal as nat) / 2 }
 }
 
 pub open spec fn capped(value: int) -> u64 {
@@ -51,7 +77,7 @@ pub(super) fn sampled(previous: u64, observed: u64) -> u64 {
 /// The bytes that a new group may still take of `budget`, beside a margin for reads and for refreshes already accepted.
 /// The margin holds one write of the usual size, and at least an eighth and at most a quarter of the budget.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if used <= budget - margin_of(budget, per_write) { budget - margin_of(budget, per_write) - used } else { 0 },
+    ensures out == free_room_spec(budget, used, per_write),
 ))]
 pub(super) fn free_room(budget: u64, used: u64, per_write: u64) -> u64 {
     let eighth = budget / 8;
@@ -66,6 +92,7 @@ pub(super) fn free_room(budget: u64, used: u64, per_write: u64) -> u64 {
 /// a group holds one to 32 of them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == group_window_spec(room, per_write, slots),
         out <= slots,
         room == 0 ==> out == 0,
         room > 0 && per_write == 0 ==> out <= 32 && (slots > 0 ==> out > 0),
@@ -86,6 +113,7 @@ pub(super) fn group_window(room: u64, per_write: u64, slots: u64) -> u64 {
 /// of `normal`, so that one stalled store cannot force ever smaller files, and `normal`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == cut_threshold_spec(normal, arriving),
         out <= normal,
         normal <= 2 * out,
         arriving <= normal ==> out == normal,

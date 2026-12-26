@@ -22,6 +22,40 @@
     "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {
+    "flow_guess_halves_the_block": {
+      "defect": "Bootstrap groups expand on half blocks while still respecting the old cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "let guess = room / 65536;",
+          "replace": "let guess = room / 32768;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "group_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flow_cut_uses_maximum_advance": {
+      "defect": "One byte of extra demand cuts the threshold in half.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if excess < half { normal - excess } else { normal - half }",
+          "replace": "if excess < half { normal - half } else { normal - half }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_threshold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_small_fall_never_closes": {
       "defect": "A fall below four bytes leaves the estimate where it is.",
       "mutate": [

@@ -114266,6 +114266,18 @@
         "rtdb_writer::pipeline::writer::revocations::revocations_step::warning_due": "rust/crates/writer/src/pipeline/writer/revocations_step.rs"
       },
       "controls": {
+        "flow_guess_halves_the_block": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::group_window",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "let guess = room / 65536;",
+          "replace": "let guess = room / 32768;"
+        },
+        "flow_cut_uses_maximum_advance": {
+          "function": "rtdb_writer::pipeline::flow::flow_step::cut_threshold",
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "if excess < half { normal - excess } else { normal - half }",
+          "replace": "if excess < half { normal - half } else { normal - half }"
+        },
         "group_stale_opening": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::current_witness",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
