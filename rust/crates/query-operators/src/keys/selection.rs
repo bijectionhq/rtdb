@@ -54,11 +54,10 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
                 (array, field, logical, custody.as_ref().unwrap_or(owner), span)
             }
         };
-        if span.end > array.len() || array.data_type() != field.data_type() {
-            return Ok(None);
-        }
+        let Some(whole) = selection_step::share_span(
+            span.start, span.end, rows.len(), array.len(), array.data_type() == field.data_type(),
+        ) else { return Ok(None) };
         let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
-        let whole = span.len() == array.len();
         let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
         let scratch;
         (metadata, descriptors, scratch) = selection_step::extend_charge(
@@ -72,12 +71,11 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     }
     let visible = views
         .iter()
-        .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
-        .unwrap_or(0);
-    let backing = distinct_charges(&appended, memory)?
-        .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
+        .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?));
+    let charged = distinct_charges(&appended, memory)?;
+    let largest = views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0);
     drop(views);
-    let compacted = crate::batch_shape::excess_backing(backing, visible);
+    let compacted = selection_step::compact_views(charged, largest, visible);
     if compacted {
         for (column, owner) in columns.iter_mut().zip(&mut appended) {
             let Column::Arrow { array, field, .. } = column else { return Ok(None) };

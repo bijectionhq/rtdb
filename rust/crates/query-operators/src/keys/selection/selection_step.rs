@@ -5,6 +5,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A full span shares its descriptor.
+/// A slice must cover exactly the requested number of rows of the declared layout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (same_type && end <= available && start + rows == end),
+    out matches Some(whole) ==> (whole <==> start == 0 && end == available),
+))]
+pub(super) fn share_span(start: usize, end: usize, rows: usize, available: usize, same_type: bool) -> Option<bool> {
+    if !same_type || end > available || start > end || end - start != rows { return None; }
+    Some(rows == available)
+}
+
+/// A failed or overflowing slice measurement gives no credit against retained storage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match visible {
+        Some(size) => charged > size * 2 + 4096 || largest > size * 2 + 4096,
+        None => charged > 4096 || largest > 4096,
+    },
+))]
+pub(super) fn compact_views(charged: usize, largest: usize, visible: Option<usize>) -> bool {
+    let backing = if charged > largest { charged } else { largest };
+    let bytes = match visible { Some(size) => size, None => 0 };
+    crate::batch_shape::excess_backing(backing, bytes)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match positions {
         None => out == columns,
@@ -117,6 +141,21 @@ pub(super) fn retry_after<E>(exhausted: bool, error: E) -> Result<(), E> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn borrowing_checks_shape_and_uses_the_larger_backing_measurement() {
+        assert_eq!(share_span(0, 7, 7, 7, true), Some(true));
+        assert_eq!(share_span(3, 7, 4, 7, true), Some(false));
+        assert_eq!(share_span(3, 7, 5, 7, true), None);
+        assert_eq!(share_span(3, 8, 5, 7, true), None);
+        assert_eq!(share_span(7, 3, 0, 7, true), None);
+        assert_eq!(share_span(0, 7, 7, 7, false), None);
+        assert!(!compact_views(4096, 4096, None));
+        assert!(compact_views(4097, 0, None));
+        assert!(!compact_views(0, 4116, Some(10)));
+        assert!(compact_views(0, 4117, Some(10)));
+        assert!(!compact_views(usize::MAX, 1, Some(usize::MAX)));
+    }
 
     #[test]
     fn source_order_may_repeat_and_detachment_uses_output_positions() {

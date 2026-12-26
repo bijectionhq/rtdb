@@ -73338,6 +73338,8 @@
         "rtdb_query_operators::keys::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
         "rtdb_query_operators::keys::purpose::KeyPurpose::nulls": "rust/crates/query-operators/src/keys/purpose.rs",
         "rtdb_query_operators::keys::purpose::groups_absent": "rust/crates/query-operators/src/keys/purpose.rs",
+        "rtdb_query_operators::keys::selection::selection_step::compact_views": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+        "rtdb_query_operators::keys::selection::selection_step::share_span": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
         "rtdb_query_operators::keys::selection::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
@@ -74330,6 +74332,24 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "parent.checked_add(dependent)",
           "replace": "Some(parent)"
+        },
+        "key_discounts_large_buffer": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::compact_views",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "if charged > largest { charged } else { largest }",
+          "replace": "if charged > largest { charged } else { charged }"
+        },
+        "key_shares_suffix_descriptor": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::share_span",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "Some(rows == available)",
+          "replace": "Some(end == available)"
+        },
+        "key_mismatched_slice_length": {
+          "function": "rtdb_query_operators::keys::selection::selection_step::share_span",
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": " || end - start != rows { return None; }",
+          "replace": " { return None; }"
         },
         "key_compact_equal_size": {
           "function": "rtdb_query_operators::keys::selection::selection_step::compact_first",

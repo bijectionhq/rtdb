@@ -61,7 +61,7 @@ rust/crates/pgwire	out-of-scope	336	0	0	0	0	0	0	0	336	0	-	0	-	0
 rust/crates/plan	kernel	1753	292	51	64	0	14	3	841	365	123	32.17	342	27.04	0
 rust/crates/pool-feed	kernel	199	36	0	10	0	3	1	62	65	22	41.07	36	32.14	0
 rust/crates/query	kernel	1626	99	0	97	0	166	7	419	808	30	24.87	99	12.56	0
-rust/crates/query-operators	kernel	3100	700	43	108	0	40	3	1380	686	140	37.42	739	32.50	0
+rust/crates/query-operators	kernel	3103	702	43	108	0	39	3	1381	687	140	37.48	741	32.56	0
 rust/crates/query-scan	kernel	483	46	4	36	0	98	2	152	127	18	25.44	50	14.79	0
 rust/crates/read-tiers	kernel	220	35	0	20	0	27	5	104	26	3	28.80	35	18.32	0
 rust/crates/reclaim	kernel	307	42	15	16	0	66	0	1	122	45	52.14	57	40.71	0

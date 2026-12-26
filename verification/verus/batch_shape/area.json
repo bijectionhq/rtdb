@@ -19,6 +19,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::selection_step::compact_views": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::share_span": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::selection_step::compact_first": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::selection_step::extend_charge": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
     "proof::selection_step::gather_positions": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
@@ -57,6 +59,21 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "key_discounts_large_buffer": {
+      "defect": "A small owner reservation masks a large retained Arrow buffer.",
+      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":"if charged > largest { charged } else { largest }","replace":"if charged > largest { charged } else { charged }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"compact_views","category":"postcondition not satisfied"}]
+    },
+    "key_shares_suffix_descriptor": {
+      "defect": "A suffix borrows the full array and drops the offset.",
+      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":"Some(rows == available)","replace":"Some(end == available)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
+    },
+    "key_mismatched_slice_length": {
+      "defect": "A selected source with the wrong number of rows enters a key page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","find":" || end - start != rows { return None; }","replace":" { return None; }"}],
+      "expect": [{"file":"rust/crates/query-operators/src/keys/selection/selection_step.rs","function":"share_span","category":"postcondition not satisfied"}]
+    },
     "borrowed_record_loses_fragment": {
       "defect": "A borrowed fragment drops its scratch lease while the record is still live.",
       "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"RecordCharge::Borrowed(scratch) => Some((field, scratch)),\n        RecordCharge::Owned(array) => match","replace":"RecordCharge::Borrowed(scratch) => Some((field, None)),\n        RecordCharge::Owned(array) => match"}],

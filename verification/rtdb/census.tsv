@@ -3507,8 +3507,8 @@ rust/crates/query-operators/src/keys/member_hash.rs	rust/crates/query-operators	
 rust/crates/query-operators/src/keys/mod.rs	rust/crates/query-operators	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
 rust/crates/query-operators/src/keys/number_word.rs	rust/crates/query-operators	kernel	3	2	1	0	0	0	0	0	0	0	3	0	equal_keys
 rust/crates/query-operators/src/keys/purpose.rs	rust/crates/query-operators	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	key_purpose
-rust/crates/query-operators/src/keys/selection.rs	rust/crates/query-operators	kernel+test	5	0	0	0	0	1	0	2	2	0	0	0	-
-rust/crates/query-operators/src/keys/selection/selection_step.rs	rust/crates/query-operators	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	batch_shape
+rust/crates/query-operators/src/keys/selection.rs	rust/crates/query-operators	kernel+test	5	0	0	0	0	0	0	3	2	0	0	0	-
+rust/crates/query-operators/src/keys/selection/selection_step.rs	rust/crates/query-operators	kernel+test	14	10	0	0	0	0	0	0	4	0	10	0	batch_shape
 rust/crates/query-operators/src/lib.rs	rust/crates/query-operators	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	18	0	0	4	0	0	0	13	0	1	0	0	-
 rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
