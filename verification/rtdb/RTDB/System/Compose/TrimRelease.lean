@@ -10,8 +10,9 @@ TRACE closure row 5, first half: the released floor implies `CheckpointCovers`.
 `KeeperRun.Execution.next` takes as RTDB's premise that the released floor rises only to a position a checkpoint
 covers. Production releases a floor only through a `TrimBasis` (`log/src/trim_basis.rs`): `DatabaseLog::confirm_trim`
 has Logkeeper verify the evidence and stored root of the `TrimCut`'s checkpoint and find it on the chain the public head
-names, and every record removal is bounded by `TrimCut::limit`, the last position at or below the asked one that the
-checkpoint holds (`trim_cut.rs`, spec `trim_limit`, link area `trim_release`).
+names.
+`ReleasedRecord::of` checks the segment, database and position under the same limit (`released_record.rs`, spec `of_spec`,
+and `trim_cut.rs`, spec `trim_limit`, link area `trim_release`).
 
 * `limit`: `TrimCut::limit` over the checkpoint's end. `limit_le`, `limit_le_most`.
 * `released_covered`: a floor released through a verified checkpoint is covered (`CheckpointCovers.of_verified`
@@ -20,8 +21,9 @@ checkpoint holds (`trim_cut.rs`, spec `trim_limit`, link area `trim_release`).
 * `released_moves`: the same move of the deployment with the recorded epochs.
 * `execution_reachable`: every keeper state of an `Execution` is reachable, so `released_step` applies at each step.
 
-Read, not proved: that `confirm_trim`'s `name_checkpoint` is `Checkpoint.Verified` at the keepers' state of the release
-(Logkeeper's `cp.Verified`, owed by Logkeeper) and that every removal of a record passes through `limit`.
+Read, not proved: that `confirm_trim`'s `name_checkpoint_past` is `Checkpoint.Verified` at the keepers' state of the release
+(Logkeeper's `cp.Verified`, owed by Logkeeper), that every removal passes through the trim basis and that the caller
+projects the segment's consistency and database.
 -/
 
 namespace RTDB.System.Compose.TrimRelease
@@ -40,6 +42,18 @@ theorem limit_le_most (end_ most : Nat) : limit end_ most ≤ most := by
   unfold limit
   split <;> omega
 
+/-- The permission that a single record receives from the trim basis. -/
+def permits (consistent same : Bool) (position held : Nat) : Prop :=
+  consistent = true ∧ same = true ∧ position ≤ held
+
+theorem permitted_at_limit {consistent same : Bool} {position held : Nat}
+    (h : permits consistent same position held) :
+    consistent = true ∧ same = true ∧ limit held position = position := by
+  refine ⟨h.1, h.2.1, ?_⟩
+  have within := h.2.2
+  unfold limit
+  split <;> omega
+
 variable {V W D X : Type} {H : ChainHash D (Database.Slot V)} {d0 : D}
 
 /-- **A floor the trim basis releases is covered**: through a checkpoint Logkeeper verified at the keepers' state,
@@ -48,6 +62,15 @@ theorem released_covered (inj : ChainInjective H) {s : Sys Nat W (Database.Slot 
     {c : _root_.Logkeeper.Ideal.Checkpoint D (Database.Slot V)} (verified : c.Verified H d0 s) (most : Nat) :
     CheckpointCovers H d0 s (limit c.through most) :=
   CheckpointCovers.of_verified inj reach verified (limit_le c.through most)
+
+/-- A permitted record is covered at the very position returned by the log. -/
+theorem record_covered (inj : ChainInjective H) {s : Sys Nat W (Database.Slot V) X} (reach : Reachable H d0 s)
+    {c : _root_.Logkeeper.Ideal.Checkpoint D (Database.Slot V)} (verified : c.Verified H d0 s)
+    {consistent same : Bool} {position : Nat} (h : permits consistent same position c.through) :
+    CheckpointCovers H d0 s position := by
+  have covered := released_covered inj reach verified position
+  rw [(permitted_at_limit h).2.2] at covered
+  exact covered
 
 /-- A floor move by the trim basis: the floor stands, or rises to the limit of a checkpoint verified at the standing
 keepers' state. -/
@@ -91,6 +114,8 @@ theorem execution_reachable (e : KeeperRun.Execution H d0 W X) : ∀ n, Reachabl
 /-- Control: a floor raised past the checkpoint's end is not a release: `limit` never exceeds it. -/
 theorem a_floor_past_the_checkpoint_is_not_released : limit 10 12 = 10 ∧ limit 10 7 = 7 := by decide
 
+#print axioms permitted_at_limit
+#print axioms record_covered
 #print axioms released_covered
 #print axioms released_step
 #print axioms released_moves

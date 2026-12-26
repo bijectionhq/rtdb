@@ -69708,11 +69708,17 @@
           "find": "pub fn at(&self) -> Lsn { self.at }",
           "replace": "pub fn at(&self) -> Lsn { Lsn(0) }"
         },
+        "released_record_inconsistent_segment": {
+          "function": "rtdb_log::released_record::ReleasedRecord::of",
+          "file": "rust/crates/log/src/released_record.rs",
+          "find": "if consistent && cut.covers(db, at)",
+          "replace": "if cut.covers(db, at)"
+        },
         "released_record_of_always_none": {
           "function": "rtdb_log::released_record::ReleasedRecord::of",
           "file": "rust/crates/log/src/released_record.rs",
-          "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
-          "replace": "if cut.covers(db, at) { None } else { None }"
+          "find": "if consistent && cut.covers(db, at) { Some(Self { at }) } else { None }",
+          "replace": "if consistent && cut.covers(db, at) { None } else { None }"
         },
         "a_successor_trusts_a_live_ceiling": {
           "function": "rtdb_log::version_ceiling::stride::permits",

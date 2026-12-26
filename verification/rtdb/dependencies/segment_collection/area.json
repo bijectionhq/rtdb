@@ -8395,8 +8395,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/released_record.rs",
-          "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
-          "replace": "Some(Self { at })"
+          "find": "if consistent && cut.covers(db, at) { Some(Self { at }) } else { None }",
+          "replace": "if consistent { Some(Self { at }) } else { None }"
         }
       ],
       "expect": [
@@ -8406,6 +8406,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "releases_inconsistent_segment": {
+      "defect": "A covered position in a segment that disagrees with its genesis is released.",
+      "mutate": [{"file":"rust/crates/log/src/released_record.rs","find":"if consistent && cut.covers(db, at)","replace":"if cut.covers(db, at)"}],
+      "expect": [{"file":"rust/crates/log/src/released_record.rs","function":"of","category":"postcondition not satisfied"}]
     },
     "releases_another_position": {
       "defect": "The cut is checked at one position and the record of another goes.",

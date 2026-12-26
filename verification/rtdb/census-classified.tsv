@@ -22277,7 +22277,9 @@ rust/crates/log/src/time.rs	witness_scope	shell	passes the policy floor of the l
 rust/crates/log/src/time.rs	witness_scope_for_policy	shell	takes one round and passes it to advance_online
 rust/crates/log/src/time.rs	witness_settle_round	shell	checks the segment and nonce before verifying and advancing a settlement round
 rust/crates/log/src/time.rs	witnessed_lower	shell	wraps the safe lower bound
-rust/crates/log/src/trim_basis.rs	confirm_trim	shell	name_checkpoint decides; its name goes with the cut
+rust/crates/log/src/trim_basis.rs	checkpoint	shell	Borrows the checkpoint from Logkeeper's NamedCheckpoint without changing it.
+rust/crates/log/src/trim_basis.rs	confirm_trim	shell	name_checkpoint_past decides and its name goes with the cut.
+rust/crates/log/src/trim_basis.rs	release	shell	Passes the same segment's consistency and database with the requested position to ReleasedRecord::of. The restorable-floor shell binds the projections.
 rust/crates/log/src/unread.rs	account_replaced	shell	asks the members of the replaced segment; unread_step::is_below refuses an older position
 rust/crates/log/src/unread.rs	account_segment	shell	drives the verified plan of segment_read::begin over batch reads
 rust/crates/log/src/unread.rs	account_uncovered	shell	maps the stop of a walk to an undecided answer or its error

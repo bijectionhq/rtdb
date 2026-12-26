@@ -576,7 +576,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`transaction_basis`](areas/transaction_basis/Equivalences.lean) | `link_reads_at`, `link_confirms`, `link_stages`, `link_shapes`, `link_confirmed_first`, `link_shown_after_returning`, `link_settled_spec`, `link_judged`, `link_resolves_again_spec`, `link_heard`, `link_zone_moved`, `link_rows_of`, `link_mode_of`, `link_stop_after`, `link_kept_refusal`, `link_staged_stop`, `link_resolution_of`, `link_receipt_birth`, `link_home_only`, `link_history_at`, `link_key_after_miss` |
 | [`trie_insert`](areas/trie_insert/Equivalences.lean) | `link_cuts` |
 | [`trie_leaf_merge`](areas/trie_leaf_merge/Equivalences.lean) | `link_ordered`, `link_leaf_le` |
-| [`trim_release`](areas/trim_release/Equivalences.lean) | `link_trim_limit` |
+| [`trim_release`](areas/trim_release/Equivalences.lean) | `link_trim_limit`, `link_of_spec` |
 | [`unchanged_guard`](areas/unchanged_guard/Equivalences.lean) | `link_registry_at_spec`, `link_is_of_window_spec`, `link_tells_of_an_erase_spec`, `link_defines`, `link_joined`, `link_puts`, `link_on_top`, `link_stands`, `link_at_basis`, `link_at_head`, `link_shown`, `link_meets`, `link_reaches`, `link_crossed`, `link_left_later`, `link_explained`, `link_gone`, `link_past_of`, `link_pasts`, `link_settled`, `link_dead`, `link_asked`, `link_moves`, `link_none_after`, `link_saw_nothing`, `link_none_picked`, `link_live`, `link_only_images_moved` |
 | [`uncovered`](areas/uncovered/Equivalences.lean) | `link_admits` |
 | [`unread_descent`](areas/unread_descent/Equivalences.lean) | `link_holds` |

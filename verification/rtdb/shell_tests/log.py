@@ -1571,7 +1571,7 @@ class LogShellTests(ShellCase):
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
              "{ self.cut.covers(db, through) }", "{ through <= self.named.checkpoint().through }"),
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
-             "if segment.consistent() { ReleasedRecord::of(&self.cut, segment.db(), at) } else { None }", "ReleasedRecord::of(&self.cut, segment.db(), at)"),
+             "ReleasedRecord::of(&self.cut, segment.consistent(), segment.db(), at)", "ReleasedRecord::of(&self.cut, true, segment.db(), at)"),
             ("a released record without a cut exists in tests alone",
              "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn fixture(", "pub fn fixture("),
             ("a trim basis is a registered root that opens and reaches the cut", "register.select(evidence)", "Some(evidence)"),

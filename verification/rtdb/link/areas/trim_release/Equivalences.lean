@@ -12,6 +12,11 @@ theorem link_trim_limit (asked held : Nat) :
   unfold trim_limit RTDB.System.Compose.TrimRelease.limit
   rfl
 
+theorem link_of_spec (consistent same : Bool) (position held : Nat) :
+    of_spec consistent same position held ↔ RTDB.System.Compose.TrimRelease.permits consistent same position held := by
+  cases consistent <;> cases same <;> simp [of_spec, RTDB.System.Compose.TrimRelease.permits]
+
+#print axioms link_of_spec
 #print axioms link_trim_limit
 
 end RTDB.Link.trim_release

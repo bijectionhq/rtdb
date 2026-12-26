@@ -29,7 +29,7 @@ impl TrimBasis {
 
     /// Lets `segment`'s record at `at` go, if the segment's id is that of its genesis and the cut covers the record.
     pub(crate) fn release(&self, segment: &SegmentRef, at: Lsn) -> Option<ReleasedRecord> {
-        if segment.consistent() { ReleasedRecord::of(&self.cut, segment.db(), at) } else { None }
+        ReleasedRecord::of(&self.cut, segment.consistent(), segment.db(), at)
     }
 
     /// The last position at or below `most` whose record may go.

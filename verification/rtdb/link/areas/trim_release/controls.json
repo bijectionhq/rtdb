@@ -5,5 +5,19 @@
     "find": "if asked < held { asked } else { held }",
     "replace": "if asked < held { asked } else { asked }",
     "theorem": "link_trim_limit"
+  },
+  {
+    "name": "a_mismatched_segment_releases_a_record",
+    "file": "rust/crates/log/src/released_record.rs",
+    "find": "consistent && same && position <= held",
+    "replace": "same && position <= held",
+    "theorem": "link_of_spec"
+  },
+  {
+    "name": "refuse_the_checkpoint_record",
+    "file": "rust/crates/log/src/released_record.rs",
+    "find": "consistent && same && position <= held",
+    "replace": "consistent && same && position < held",
+    "theorem": "link_of_spec"
   }
 ]

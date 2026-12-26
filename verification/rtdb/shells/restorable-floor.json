@@ -354,7 +354,7 @@
         "rust/crates/log/src/trim_basis.rs"
       ],
       "require": {
-        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?\\{\\s*if segment\\.consistent\\(\\) \\{ ReleasedRecord::of\\(&self\\.cut, segment\\.db\\(\\), at\\) \\} else \\{ None \\}\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint_past\\(cut\\.checkpoint\\(\\), roots, unheld\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
+        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?pub\\(crate\\) fn release\\(&self, segment: &SegmentRef, at: Lsn\\) -> Option<ReleasedRecord> \\{\\s*ReleasedRecord::of\\(&self\\.cut, segment\\.consistent\\(\\), segment\\.db\\(\\), at\\)\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint_past\\(cut\\.checkpoint\\(\\), roots, unheld\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
       }
     },
     {
