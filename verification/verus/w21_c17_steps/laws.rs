@@ -77,6 +77,24 @@ proof fn list_nullability_is_transitive(parent: bool, child: bool, values: bool)
 {
 }
 
+fn published_counts_precede_the_written_erase(version: u64, clock: i64, count: i128, from: u64, through: u64) {
+    if text_erase_step::valid_cut(version, clock) {
+        let (at, time) = text_erase_step::wire_cut(version, clock);
+        let accepted = text_erase_step::valid_sample(count, from, through, version);
+        assert(at == Some(version) && time == Some(clock));
+        assert(accepted <==> (count > 0 && from <= through && through < at->0));
+        assert(accepted ==> from < version && clock < i64::MAX);
+    }
+}
+
+fn an_admitted_source_has_a_named_place(labels: Option<usize>, source: bool) {
+    let accepted = text_erase_step::valid_place(labels, source);
+    let covered = text_erase_step::covers_section(labels);
+    assert(accepted ==> covered);
+    assert(source ==> accepted == covered);
+    assert(labels == Some(0usize) ==> accepted == source);
+}
+
 proof fn a_wire_revision_identifies_its_reader(written: u32, expected: u32)
     ensures
         text_erase_step::accepts(text_erase_step::encoded_revision(written), expected)

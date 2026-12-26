@@ -14407,6 +14407,7 @@ rust/crates/fold-persisted/src/sections/text_erase.rs	covers	shell	looks up the 
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers_place	shell	looks up the table and passes optional set membership to covers_place
 rust/crates/fold-persisted/src/sections/text_erase.rs	decode_frame	shell	decodes the required cut and canonical ordered maps under the text statistics shell rule
 rust/crates/fold-persisted/src/sections/text_erase.rs	encode	shell	encodes the required database, timed cut and revision with canonical ordered maps
+rust/crates/fold-persisted/src/sections/text_erase.rs	from_transitions	shell	visits each place, sample, term and source with the text_erase_step decisions and indexes the admitted table and place keys under text-statistics-epoch
 rust/crates/fold-persisted/src/sections/text_erase.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/sections/text_erase.rs	new	shell	supplies an empty source map to the transition constructor
 rust/crates/fold-persisted/src/sections/text_erase.rs	tables	shell	gives back a field, or the same view of each entry of a field

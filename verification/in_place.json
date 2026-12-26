@@ -35706,6 +35706,10 @@
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::covers_section": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::has_sources": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::keep_place": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+        "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_cut": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+        "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_place": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+        "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_sample": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+        "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_term": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_cut": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_database": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
         "rtdb_fold_persisted::sections::text_erase::text_erase_step::wire_revision": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
@@ -40065,6 +40069,30 @@
           "file": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
           "find": "if bytes > 0 && lies_on(section, page)",
           "replace": "if lies_on(section, page)"
+        },
+        "erase_cut_has_no_version": {
+          "function": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_cut",
+          "file": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+          "find": "version != 0 && clock != i64::MAX",
+          "replace": "clock != i64::MAX"
+        },
+        "erase_excludes_a_source_only_place": {
+          "function": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_place",
+          "file": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+          "find": "Some(n) => source || n != 0",
+          "replace": "Some(n) => n != 0"
+        },
+        "erase_counts_its_own_version": {
+          "function": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_sample",
+          "file": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+          "find": "count > 0 && from <= through && through < version",
+          "replace": "count > 0 && from <= through && through <= version"
+        },
+        "erase_admits_oversized_terms": {
+          "function": "rtdb_fold_persisted::sections::text_erase::text_erase_step::valid_term",
+          "file": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+          "find": "    width == 32\n",
+          "replace": "    width >= 32\n"
         },
         "w21_c17_text_erase_accept_revision": {
           "function": "rtdb_fold_persisted::sections::text_erase::text_erase_step::accept_revision",

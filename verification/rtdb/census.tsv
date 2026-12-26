@@ -1998,8 +1998,8 @@ rust/crates/fold-persisted/src/sections/ordered_codec.rs	rust/crates/fold-persis
 rust/crates/fold-persisted/src/sections/plain.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	section_fields
 rust/crates/fold-persisted/src/sections/rows.rs	rust/crates/fold-persisted	kernel+test	11	0	0	1	0	3	0	4	3	0	0	0	-
 rust/crates/fold-persisted/src/sections/sections_step.rs	rust/crates/fold-persisted	kernel	15	9	0	0	0	0	0	0	0	6	9	0	w17_c07_steps
-rust/crates/fold-persisted/src/sections/text_erase.rs	rust/crates/fold-persisted	kernel	14	0	0	4	0	1	0	9	0	0	0	0	-
-rust/crates/fold-persisted/src/sections/text_erase_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c17_steps
+rust/crates/fold-persisted/src/sections/text_erase.rs	rust/crates/fold-persisted	kernel	14	0	0	4	0	0	0	10	0	0	0	0	-
+rust/crates/fold-persisted/src/sections/text_erase_step.rs	rust/crates/fold-persisted	kernel+test	14	12	0	0	0	0	0	0	2	0	12	0	w21_c17_steps
 rust/crates/fold-persisted/src/sections/text_writes.rs	rust/crates/fold-persisted	kernel	15	0	0	3	0	0	0	10	0	2	0	0	-
 rust/crates/fold-persisted/src/sections/text_writes_step.rs	rust/crates/fold-persisted	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w23_c08_steps
 rust/crates/fold-persisted/src/side_index_stage.rs	rust/crates/fold-persisted	kernel	1	0	0	1	0	0	0	0	0	0	0	0	-

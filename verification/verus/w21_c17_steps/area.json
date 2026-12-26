@@ -32,6 +32,12 @@
     "proof::layout_step::readable_leg": "rust/crates/columnar/src/layout_step.rs",
     "proof::layout_step::nested_list": "rust/crates/columnar/src/layout_step.rs",
     "proof::layout_step::capture_child": "rust/crates/columnar/src/layout_step.rs",
+    "proof::text_erase_step::valid_cut": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+    "proof::text_erase_step::valid_place": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+    "proof::text_erase_step::valid_sample": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+    "proof::text_erase_step::valid_term": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
+    "proof::laws::published_counts_precede_the_written_erase": "verification/verus/w21_c17_steps/laws.rs",
+    "proof::laws::an_admitted_source_has_a_named_place": "verification/verus/w21_c17_steps/laws.rs",
     "proof::text_erase_step::has_sources": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::text_erase_step::covers_section": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::text_erase_step::covers_place": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
@@ -354,6 +360,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erase_at_the_unbounded_endpoint": {
+      "defect": "The unbounded upper clock endpoint is accepted as an erase instant.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"version != 0 && clock != i64::MAX","replace":"version != 0"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_cut","category":"postcondition not satisfied"}]
+    },
+    "unlisted_source_place": {
+      "defect": "A source transition is accepted for a place absent from the coverage map.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"match labels { None => false, Some(n) => source || n != 0 }","replace":"match labels { None => source, Some(n) => source || n != 0 }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_place","category":"postcondition not satisfied"}]
+    },
+    "negative_subtraction": {
+      "defect": "A negative sample count increases the published total.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"count > 0 && from <= through && through < version","replace":"count != 0 && from <= through && through < version"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_sample","category":"postcondition not satisfied"}]
+    },
+    "inverted_sample": {
+      "defect": "A subtraction starts after its last affected sample.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"count > 0 && from <= through && through < version","replace":"count > 0 && through < version"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_sample","category":"postcondition not satisfied"}]
+    },
+    "subtraction_includes_the_erase": {
+      "defect": "A published interval includes the version that applies the erase.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"count > 0 && from <= through && through < version","replace":"count > 0 && from <= through && through <= version"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_sample","category":"postcondition not satisfied"}]
+    },
+    "short_term": {
+      "defect": "The live corpus accepts a truncated term key.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","find":"    width == 32\n","replace":"    width <= 32\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/sections/text_erase_step.rs","function":"valid_term","category":"postcondition not satisfied"}]
     },
     "w21_c17_text_erase_has_sources": {
       "defect": "Misses a single source transition.",

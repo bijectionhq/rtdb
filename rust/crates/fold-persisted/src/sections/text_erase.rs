@@ -40,14 +40,19 @@ impl TextEraseCorrections {
     }
 
     pub fn from_transitions(cut: TimedCut, places: TextErasePartitions, sources: TextEraseSources) -> Result<Self> {
-        let version = cut.basis.version();
-        if version.0 == 0 || cut.system_time == Timestamp::MAX || places.iter().any(|(place, labels)| {
-            (labels.is_empty() && !sources.contains_key(place)) || labels.values().any(|label| {
-                label.published.iter().any(|sample| {
-                    sample.count <= 0 || sample.from > sample.through || sample.through >= version
-                }) || label.live.corpus.frequencies.keys().any(|term| term.len() != 32)
-            })
-        }) || sources.keys().any(|place| !places.contains_key(place)) {
+        let version = cut.basis.position();
+        if !step::valid_cut(version, cut.system_time.0) { return Err(invalid()); }
+        for (place, labels) in &places {
+            if !step::valid_place(Some(labels.len()), sources.contains_key(place)) { return Err(invalid()); }
+            for label in labels.values() {
+                if !label.published.iter().all(|sample| {
+                    step::valid_sample(sample.count, sample.from.0, sample.through.0, version)
+                }) || !label.live.corpus.frequencies.keys().all(|term| step::valid_term(term.len())) {
+                    return Err(invalid());
+                }
+            }
+        }
+        if !sources.keys().all(|place| step::valid_place(places.get(place).map(BTreeMap::len), true)) {
             return Err(invalid());
         }
         let mut covered = BTreeMap::<_, BTreeSet<_>>::new();
