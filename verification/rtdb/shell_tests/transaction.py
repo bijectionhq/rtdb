@@ -661,6 +661,10 @@ class TransactionShellTests(ShellCase):
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
+             "image_required(copies, name.is_legal_hold())", ("image_required(copies, false)", "image_required(false, name.is_legal_hold())")),
+            ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
+             "row_complete(room, versions.len(), *beyond)", ("row_complete(room, versions.len(), 0)", "row_complete(room, room, *beyond)")),
+            ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "let within = may_limit_history(changed.contains(&row),", ("let within = may_limit_history(false,",)),

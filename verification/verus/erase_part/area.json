@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::history_limit_requires_an_ordinary_row": "verification/verus/erase_part/laws.rs",
+    "proof::laws::a_part_finishes_only_the_entire_row": "verification/verus/erase_part/laws.rs",
     "proof::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::row_complete": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",

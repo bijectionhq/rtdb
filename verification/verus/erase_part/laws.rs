@@ -4,6 +4,24 @@ use vstd::slice::slice_subrange;
 
 verus! {
 
+/// Only ordinary, unchanged rows can take the bounded names-only path.
+fn history_limit_requires_an_ordinary_row(copies: bool, hold: bool, changed: bool, system: bool) {
+    let image = crate::part_room::image_required(copies, hold);
+    let limited = crate::part_room::may_limit_history(changed, system);
+    assert(!image && limited ==> !copies && !hold && !changed && !system);
+}
+
+/// Taking every loaded version still leaves a continuation if the reader reported a suffix.
+fn a_part_finishes_only_the_entire_row(budget: u64, spent: u64, row: u64, each: u64, loaded: usize, beyond: usize)
+    requires each > 0, loaded > 0,
+{
+    if let Some(named) = versions_that_fit(budget, spent, row, each, loaded) {
+        let complete = crate::part_room::row_complete(named, loaded, beyond);
+        assert(complete <==> named as int == loaded as int + beyond as int);
+        assert(!complete && beyond == 0 ==> spent == 0);
+    }
+}
+
 /// Every version from the `named`-th on keeps the posting of each unit that it carries, so whatever unit the next part seeks,
 /// it finds the version.
 pub open spec fn found(carried: Seq<Vec<usize>>, named: int, posted: Seq<bool>) -> bool {
