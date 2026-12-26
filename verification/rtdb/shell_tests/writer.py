@@ -1917,6 +1917,11 @@ class WriterShellTests(ShellCase):
              "pipeline.staged_since(mark)", "Some((Vec::new(), Vec::new()))"),
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
              "if work.batchable() {", "if work.batchable() && work.origin.scope().is_none() {"),
+            ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
+             "if self.input.is_closed() {", "if false {"),
+            ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
+             "() = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),",
+             "() = self.input.closed() => return Err(self.unsent(asked::Asked::Write)),"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
              "let mut complete = reads.rebase(cut, fresh)?;", "let mut complete = reads;"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
@@ -2837,6 +2842,9 @@ class WriterShellTests(ShellCase):
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let slot = self.input.reserve().await",
              "let slot = self.control.reserve().await"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             "() = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),",
+             "() = self.input.closed() => return Err(self.unsent(asked::Asked::Write)),"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
