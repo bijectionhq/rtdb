@@ -20,7 +20,7 @@ use super::{Authority, Families, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 7;
+const FORMAT: u16 = 8;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -165,6 +165,9 @@ impl Families {
             ) {
                 return Err(invalid());
             }
+            if let Some(birth) = self.retired.get(&id.0).and_then(|entry| entry.closure()).and_then(|closed| closed.birth)
+                && parent != Some((DatabaseId(birth.source.database), Version(birth.source.position)))
+            { return Err(invalid()); }
             parents.insert(id.0, parent);
         }
         // A terminal decision outlives the route of every successor. Its
@@ -204,7 +207,7 @@ impl Families {
     fn check_roster(&self, root: Id, parents: &Parents) -> Result<(), Anomaly> {
         let roster = self.roots.get(&root).ok_or_else(invalid)?;
         let missing_live = roster.values().any(|id| !parents.contains_key(id));
-        let missing_retired = self.retired.iter().any(|(id, origin)| *origin == Some(root) && !parents.contains_key(id));
+        let missing_retired = self.retired.iter().any(|(id, origin)| origin.root() == Some(root) && !parents.contains_key(id));
         if !image_step::roster_complete(missing_live, missing_retired) { return Err(invalid()); }
         Ok(())
     }

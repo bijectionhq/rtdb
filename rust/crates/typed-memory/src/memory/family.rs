@@ -18,7 +18,7 @@ use rtdb_value::{
 
 use std::sync::{Arc, Mutex, Weak};
 use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
-use transition::FamilyCut;
+use transition::{FamilyCut, ForkClosure, Retirement, StoredRetirement};
 use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
 use stored::CursorHeader;
 
@@ -33,7 +33,7 @@ pub mod transaction;
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
 type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, Option<(Option<[u8; 32]>, i64)>);
-type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads, Option<StoredFork>)>);
+type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<(Id, Id, u64, Vec<Id>, Heads, Option<StoredFork>)>);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
 /// another member to that root, since the WAL has no family journal.
@@ -120,7 +120,7 @@ pub struct Families {
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,
     // Every retired identity is permanently fenced. Only a born member
     // names a lineage and consumes a birth epoch and a root revision.
-    retired: BTreeMap<Id, Option<Id>>,
+    retired: BTreeMap<Id, Retirement>,
     revisions: BTreeMap<Id, u64>,
 }
 
@@ -158,6 +158,18 @@ impl Preparation {
 
     fn logical(parent: &MemoryDatabase) -> Self {
         Self { key: None, began_millis: parent.state.time.map_or(0, |t| t.0.div_euclid(1_000)) }
+    }
+
+    /// The local clock stores whole milliseconds. A keyed preparation must
+    /// start before the expiry of the admission key.
+    pub fn valid(self) -> bool {
+        use rtdb_value::lapse::{ForkWindow, WitnessedLower};
+        let began = self.began_millis;
+        if !(i64::MIN.div_euclid(1_000)..=i64::MAX.div_euclid(1_000)).contains(&began) { return false; }
+        let Some(key) = self.key else { return true; };
+        let at = WitnessedLower::from_persisted_widened(Timestamp(began.saturating_mul(1_000)));
+        rtdb_value::retry_identity::lifecycle_parts(&key).is_some_and(|(issued, _)|
+            !ForkWindow::pending(issued, None).expired(Some(at)))
     }
 
     pub fn deadline(self) -> Timestamp {
@@ -311,7 +323,7 @@ impl Families {
     pub fn epoch(&self) -> u64 { self.epoch }
 
     /// Retiring the last live member cannot free its identity for reuse.
-    pub(crate) fn retired_roots(&self) -> &BTreeMap<Id, Option<Id>> { &self.retired }
+    pub(crate) fn retirements(&self) -> &BTreeMap<Id, Retirement> { &self.retired }
 
     pub fn len(&self) -> usize { self.members.len() }
 
@@ -329,13 +341,13 @@ impl Families {
         family_step::fresh_member(self.members.contains_key(&id), self.retired.contains_key(&id))
     }
 
-    pub fn retired_unborn(&self, id: Id) -> bool { self.retired.get(&id) == Some(&None) }
+    pub fn retired_unborn(&self, id: Id) -> bool { self.retired.get(&id).is_some_and(|entry| entry.root().is_none()) }
 
     pub fn retired_count(&self) -> usize { self.retired.len() }
 
     pub fn retired_member(&self, id: Id) -> bool { self.retired_root(id).is_some() }
 
-    fn retired_root(&self, id: Id) -> Option<Id> { *self.retired.get(&id)? }
+    fn retired_root(&self, id: Id) -> Option<Id> { self.retired.get(&id)?.root() }
 
     pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
         self.members.get(&id).is_some_and(|member| member.ancestors.contains(&ancestor))
@@ -380,8 +392,11 @@ impl Families {
         Ok(Turn { families: self, epoch, added: false })
     }
 
+    #[cfg(test)]
+    pub(super) fn retire(&mut self, id: Id) -> bool { self.retire_as(id, None) }
+
     /// Remove one member, keeping descendants reachable even if a direct parent retires.
-    pub(super) fn retire(&mut self, id: Id) -> bool {
+    fn retire_as(&mut self, id: Id, closure: Option<ForkClosure>) -> bool {
         let std::collections::btree_map::Entry::Occupied(slot) = self.members.entry(id) else { return false };
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
@@ -389,7 +404,7 @@ impl Families {
         if let Origin::Fork { pending: Some(p), .. } = member.origin {
             self.reservations.remove(&(p.deadline().0, id));
         }
-        self.retired.insert(id, Some(member.root));
+        self.retired.insert(id, Retirement::Member { root: member.root, closure });
         *revision = next;
         if let Some(roster) = self.roots.get_mut(&member.root) {
             roster.remove(&member.born);
@@ -471,7 +486,7 @@ impl Families {
 
     /// Single-image capture, including parents that retired before their descendants.
     pub(crate) fn snapshot(&self) -> Result<Vec<u8>, Anomaly> {
-        let retired = self.retired.iter().map(|(&id, &root)| (id, root)).collect();
+        let retired = self.retired.iter().map(|(&id, &entry)| (id, entry.store())).collect();
         let image: Snapshot = (self.epoch, retired, self.members.iter().map(|(&id, member)| {
             (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone(), member.origin.stored())
         }).collect());
@@ -482,15 +497,16 @@ impl Families {
         let bad = || invalid("Invalid family membership image");
         let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
             .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
-        let born = retired.iter().filter(|(_, root)| root.is_some()).count();
+        let born = retired.iter().filter(|(_, entry)| entry.0.is_some()).count();
         if !family_step::roster_fits(born as u64, members.len() as u64, epoch) { return Err(bad()); }
         let mut index = Self { epoch, ..Self::default() };
-        for (id, root) in retired {
-            if (root.is_none() && id == [0; 16]) || index.retired.insert(id, root).is_some() { return Err(bad()); }
+        for (id, stored) in retired {
+            let entry = Retirement::load(id, stored).ok_or_else(bad)?;
+            if index.retired.insert(id, entry).is_some() { return Err(bad()); }
         }
-        for root in index.retired.values().flatten() {
-            if index.retired_unborn(*root) { return Err(bad()); }
-            let revision = index.revisions.entry(*root).or_default();
+        for root in index.retired.values().filter_map(|entry| entry.root()) {
+            if index.retired_unborn(root) { return Err(bad()); }
+            let revision = index.revisions.entry(root).or_default();
             *revision = family_step::next_revision(*revision, epoch).ok_or_else(bad)?;
         }
         let mut births = BTreeSet::new();
@@ -503,7 +519,10 @@ impl Families {
                         || heads.front().is_none_or(|(_, head)| *head <= position)
                     { return Err(bad()); }
                     let pending = pending.map(|(key, began_millis)| Preparation { key, began_millis });
-                    if let Some(p) = pending { index.reservations.insert((p.deadline().0, id)); }
+                    if let Some(p) = pending {
+                        if !p.valid() { return Err(bad()); }
+                        index.reservations.insert((p.deadline().0, id));
+                    }
                     Origin::Fork { source: FamilyCut { database, position, time }, filter, pending }
                 }
             };
@@ -519,9 +538,19 @@ impl Families {
             index.roots.entry(root).or_default().insert(born, id);
             index.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
         }
+        for (&id, entry) in &index.retired {
+            if let Some(birth) = entry.closure().and_then(|closed| closed.birth) {
+                let parent = birth.source.database;
+                if parent == id || index.root(parent).or_else(|| index.retired_root(parent)) != entry.root()
+                    || index.route(parent) == Some(MemberRoute::Reserved)
+                    || index.retired.get(&parent).and_then(|prior| prior.closure()).is_some()
+                { return Err(bad()); }
+            }
+        }
         for member in index.members.values() {
             if member.ancestors.iter().any(|id| {
-                !index.members.contains_key(id) && index.retired_root(*id) != Some(member.root)
+                !index.members.contains_key(id) && (index.retired_root(*id) != Some(member.root)
+                    || index.retired.get(id).and_then(|prior| prior.closure()).is_some())
             }) { return Err(bad()); }
             if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
                 !parent.origin.route().published() || !family_step::live_ancestor(
@@ -918,7 +947,8 @@ mod tests {
 
         let (root, child) = ([1; 16], [2; 16]);
         let mut directory = Families::default();
-        assert_eq!(directory.discard_fork(child, ForkReservation::Unborn).unwrap(), Discard::RetiredUnborn);
+        let closed = directory.discard_fork(child, None, ForkReservation::Unborn).unwrap();
+        assert!(matches!(closed, Discard::Closed(fence) if fence.birth.is_none() && fence.expired_at().is_none()));
         assert!(directory.is_empty());
         assert_eq!(directory.epoch(), 0);
         let mut directory = Families::reopen(&directory.snapshot().unwrap()).unwrap();
@@ -934,21 +964,22 @@ mod tests {
         assert!(directory.begin().unwrap().birth(child, Some(root), 0).is_err());
         assert_eq!(directory.epoch(), 1);
         assert_eq!(parent.family_cut(), cut);
-        assert!(directory.discard_fork(root, ForkReservation::Born(&mut parent)).is_err());
-        assert_eq!(directory.discard_fork(root, ForkReservation::Unborn).unwrap(), Discard::Occupied);
-        assert_eq!(directory.discard_fork(child, ForkReservation::Unborn).unwrap(), Discard::Spent);
+        assert!(directory.discard_fork(root, None, ForkReservation::Born(&mut parent)).is_err());
+        assert_eq!(directory.discard_fork(root, None, ForkReservation::Unborn).unwrap(), Discard::Occupied);
+        assert_eq!(directory.discard_fork(child, None, ForkReservation::Unborn).unwrap(), Discard::Spent);
         let mut image: Snapshot = bincode::deserialize(&directory.snapshot().unwrap()).unwrap();
-        image.1.push((child, None));
+        image.1.push((child, image.1[0].1));
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
         image.1.pop();
-        image.1.push((root, None));
+        image.1.push((root, image.1[0].1));
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
         let branch = [3; 16];
         let mut hidden = directory.fork(
             &parent, 0, KeptCopy { id: branch, token_key: [9; 32] }, ForkShare::Branch(None),
         ).unwrap();
         assert!(!directory.published(branch));
-        assert_eq!(directory.discard_fork(branch, ForkReservation::Born(&mut hidden)).unwrap(), Discard::Ended);
+        let closed = directory.discard_fork(branch, None, ForkReservation::Born(&mut hidden)).unwrap();
+        assert!(matches!(closed, Discard::Closed(fence) if fence.birth.unwrap().source == cut));
         let bytes = directory.export_full_snapshot_bytes([&parent]).unwrap();
         let (mut opened, _) = Families::from_full_snapshot_bytes(&BTreeMap::from([(root, [8; 32])]), &bytes).unwrap();
         assert!(opened.retired_member(branch));
@@ -995,50 +1026,94 @@ mod tests {
         let mut branch = opened.remove(&child).unwrap();
         assert_eq!(directory.route(child), Some(MemberRoute::Attached));
         assert!(directory.published(child));
-        assert_eq!(directory.discard_fork(child, ForkReservation::Born(&mut branch)).unwrap(), Discard::AttachSelected);
+        assert_eq!(directory.discard_fork(child, None, ForkReservation::Born(&mut branch)).unwrap(), Discard::AttachSelected);
         directory.control(&mut branch, |_| ()).unwrap();
         assert!(directory.fork(&branch, cut.position, next_copy(), ForkShare::Branch(None)).is_ok());
     }
 
     #[test]
+    fn expiry_requires_the_original_clock_and_reopens_without_a_host_verdict() {
+        use super::transition::{Discard, ForkReplay, ForkReservation};
+        use rtdb_value::{birth::LIFECYCLE_RETRY_MILLIS, lapse::WitnessedLower, retry_identity::lifecycle_key};
+
+        let (root, child, vacant) = ([1; 16], [2; 16], [3; 16]);
+        let key = lifecycle_key(0, [8; 24]);
+        let lower = |at| WitnessedLower::from_persisted_widened(Timestamp(at));
+        let horizon = LIFECYCLE_RETRY_MILLIS as i64;
+        let mut directory = Families::default();
+        let db = MemoryDatabase::create(root, [7; 32]);
+        directory.register_root(&db).unwrap();
+        let copy = || KeptCopy { id: child, token_key: [8; 32] };
+        let prepare = |directory: &mut Families, began| directory.fork_at_time(
+            &db, 0, copy(), ForkShare::Branch(None), Timestamp(0), Preparation::keyed(key, began),
+        );
+        assert!(prepare(&mut directory, horizon).is_err());
+        assert!(prepare(&mut directory, i64::MIN).is_err());
+        let mut hidden = prepare(&mut directory, horizon - 1).unwrap();
+        let due = directory.next_reservation().unwrap().0;
+        assert!(directory.expire_fork(child, Some(key), ForkReservation::Born(&mut hidden), lower(due - 1)).is_err());
+        assert!(directory.discard_fork(child, Some([7; 32]), ForkReservation::Born(&mut hidden)).is_err());
+        let result = directory.expire_fork(child, Some(key), ForkReservation::Born(&mut hidden), lower(due)).unwrap();
+        let Discard::Closed(expiry) = result else { panic!("missing prepared expiry") };
+        assert_eq!(expiry.expired_at(), Some(Timestamp(due)));
+        assert!(!expiry.never_admitted());
+        let other = Some(lifecycle_key(0, [9; 24]));
+        assert!(directory.expire_fork(vacant, other, ForkReservation::Unborn, lower(horizon * 1_000 - 1)).is_err());
+        directory.expire_fork(vacant, other, ForkReservation::Unborn, lower(horizon * 1_000)).unwrap();
+        let bytes = directory.snapshot().unwrap();
+        let opened = Families::reopen(&bytes).unwrap();
+        assert_eq!(opened.replay_fork(child, None, Some(key), None::<u8>).unwrap(), ForkReplay::Closed(expiry));
+        assert!(opened.fork_closure(vacant, other).unwrap().never_admitted());
+        assert_eq!(opened.fork_closure(vacant, Some(key)), None);
+
+        let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
+        let (_, (_, Some((_, _, expired)))) = &mut image.1[0] else { panic!("missing retirement") };
+        *expired = Some(Timestamp(due - 1));
+        assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+    }
+
+    #[test]
     fn replay_joins_the_receipt_with_the_childs_current_standing() {
-        use super::transition::{Discard, ForkReceipt, ForkReplay, ForkReservation};
+        use super::transition::{Discard, ForkReplay, ForkReservation};
 
         let (root, child, next, vacant) = ([1; 16], [2; 16], [3; 16], [4; 16]);
         let mut directory = Families::default();
         let db = MemoryDatabase::create(root, [7; 32]);
         directory.register_root(&db).unwrap();
-        let missing = || ForkReceipt::<u8>::Missing;
-        assert_eq!(directory.replay_fork(child, None, missing()).unwrap(), ForkReplay::Vacant);
-        assert!(directory.replay_fork(child, None, ForkReceipt::Born(1)).is_err());
+        assert_eq!(directory.replay_fork(child, None, None, None::<u8>).unwrap(), ForkReplay::Vacant);
+        assert!(directory.replay_fork(child, None, None, Some(1)).is_err());
 
         let mut branch = directory.fork(
             &db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch(None),
         ).unwrap();
-        assert_eq!(directory.replay_fork(child, Some(&branch), missing()).unwrap(), ForkReplay::Occupied);
-        assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Born(1));
-        assert!(directory.replay_fork(child, Some(&db), ForkReceipt::Born(1)).is_err());
-        assert!(directory.replay_fork(child, None, missing()).is_err());
+        assert_eq!(directory.replay_fork(child, Some(&branch), None, None::<u8>).unwrap(), ForkReplay::Occupied);
+        assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Born(1));
+        assert!(directory.replay_fork(child, Some(&db), None, Some(1)).is_err());
+        assert!(directory.replay_fork(child, None, None, None::<u8>).is_err());
         directory.attach_fork(&branch).unwrap();
         let successor = directory.fork(
             &branch, branch.family_cut().position, KeptCopy { id: next, token_key: [9; 32] }, ForkShare::Continue,
         ).unwrap();
         let closing = branch.family_cut();
         directory.seal_successor(&mut branch, closing, next, transition::TerminalRetention::NONE).unwrap();
-        assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
+        assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
-        directory.discard_fork(vacant, ForkReservation::Unborn).unwrap();
+        let key = rtdb_value::retry_identity::lifecycle_key(0, [8; 24]);
+        directory.discard_fork(vacant, Some(key), ForkReservation::Unborn).unwrap();
 
         let bytes = directory.export_full_snapshot_bytes([&db, &successor]).unwrap();
         let keys = BTreeMap::from([(root, [7; 32]), (next, [9; 32])]);
         let (mut opened, _) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
         for id in [child, vacant] {
-            assert_eq!(opened.replay_fork(id, None, missing()).unwrap(), ForkReplay::Spent);
-            assert_eq!(opened.discard_fork(id, ForkReservation::Unborn).unwrap(), Discard::Spent);
+            assert_eq!(opened.replay_fork(id, None, None, None::<u8>).unwrap(), ForkReplay::Spent);
+            assert_eq!(opened.discard_fork(id, None, ForkReservation::Unborn).unwrap(), Discard::Spent);
         }
-        assert_eq!(opened.replay_fork(child, None, ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
-        assert_eq!(opened.replay_fork(vacant, None, ForkReceipt::<u8>::Expired).unwrap(), ForkReplay::Expired);
-        assert_eq!(opened.replay_fork(vacant, None, ForkReceipt::<u8>::Discarded).unwrap(), ForkReplay::Discarded);
+        assert_eq!(opened.replay_fork(child, None, None, Some(1)).unwrap(), ForkReplay::Spent);
+        let closed = opened.fork_closure(vacant, Some(key)).unwrap();
+        assert!(closed.birth.is_none() && closed.expired_at().is_none() && !closed.never_admitted());
+        assert_eq!(opened.replay_fork(vacant, None, Some(key), None::<u8>).unwrap(), ForkReplay::Closed(closed));
+        assert_eq!(opened.replay_fork(vacant, None, Some(key), Some(1)).unwrap(), ForkReplay::Closed(closed));
+        assert_eq!(opened.replay_fork(vacant, None, Some([9; 32]), None::<u8>).unwrap(), ForkReplay::Spent);
     }
 
     #[test]
@@ -1057,7 +1132,7 @@ mod tests {
         assert!(opened.retire(child));
         assert_eq!(opened.revisions.get(&root), Some(&2));
         assert_eq!(opened.epoch(), 2);
-        let bad: Snapshot = (1, opened.retired.into_iter().collect(), vec![]);
+        let bad: Snapshot = (1, opened.retired.into_iter().map(|(id, entry)| (id, entry.store())).collect(), vec![]);
         assert!(Families::reopen(&bincode::serialize(&bad).unwrap()).is_err());
     }
 
@@ -1171,10 +1246,10 @@ mod tests {
         ).unwrap();
         let mut substitute = actual.fork_snapshot();
         assert!(directory.attach_fork(&substitute).is_err());
-        assert!(directory.discard_fork(child, ForkReservation::Born(&mut substitute)).is_err());
+        assert!(directory.discard_fork(child, None, ForkReservation::Born(&mut substitute)).is_err());
         assert_eq!(directory.route(child), Some(MemberRoute::Reserved));
         directory.attach_fork(&actual).unwrap();
-        assert!(directory.discard_fork(child, ForkReservation::Born(&mut substitute)).is_err());
+        assert!(directory.discard_fork(child, None, ForkReservation::Born(&mut substitute)).is_err());
         assert_eq!(directory.route(child), Some(MemberRoute::Attached));
     }
 

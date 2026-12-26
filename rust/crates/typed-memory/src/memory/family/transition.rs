@@ -245,21 +245,101 @@ pub struct FamilyRestore {
     pub copy: Option<MemoryDatabase>,
 }
 
-/// The host matches its retry key and request before presenting the retained decision.
-/// A missing key says nothing about the child identity.
-pub enum ForkReceipt<T> {
-    Missing,
-    Born(T),
-    Expired,
-    Discarded,
+/// A discarded local birth retains its control coordinates but never
+/// the filter or its digest. The first frame can follow a sparse gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlBirth {
+    pub source: FamilyCut,
+    pub first_frame: u64,
+    pub end: u64,
+    pub filtered: bool,
+    began_millis: i64,
+}
+
+/// The native retirement is the only replay authority. No timer evidence
+/// means an explicit discard. No birth means a fence on an unused slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForkClosure {
+    key: Option<[u8; 32]>,
+    pub birth: Option<ControlBirth>,
+    expired_at: Option<Timestamp>,
+}
+
+impl ForkClosure {
+    pub fn expired_at(self) -> Option<Timestamp> { self.expired_at }
+
+    pub fn never_admitted(self) -> bool { self.birth.is_none() && self.expired_at.is_some() }
+
+    fn valid(self) -> bool {
+        use rtdb_value::lapse::{ForkWindow, WitnessedLower};
+        let issued = self.key.and_then(|key| rtdb_value::retry_identity::lifecycle_parts(&key).map(|p| p.0));
+        let window = match self.birth {
+            Some(birth) => {
+                let began = birth.began_millis;
+                if (birth.source.position == 0) != birth.source.time.is_none()
+                    || birth.first_frame <= birth.source.position || birth.end < birth.first_frame
+                    || !(super::Preparation { key: self.key, began_millis: began }).valid()
+                { return false; }
+                ForkWindow::Prepared { began_millis: began }
+            }
+            None => {
+                let Some(issued_millis) = issued else { return self.expired_at.is_none(); };
+                ForkWindow::Unseen { issued_millis }
+            }
+        };
+        self.expired_at.is_none_or(|stamp| window.expired(Some(WitnessedLower::from_persisted_widened(stamp))))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Retirement {
+    Unborn(ForkClosure),
+    Member { root: Id, closure: Option<ForkClosure> },
+}
+
+type StoredControl = (StoredSource, u64, u64, bool, i64);
+pub(super) type StoredRetirement = (Option<Id>, Option<(Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>)>);
+
+impl Retirement {
+    pub(crate) fn root(self) -> Option<Id> {
+        match self { Self::Unborn(_) => None, Self::Member { root, .. } => Some(root) }
+    }
+
+    pub(super) fn closure(self) -> Option<ForkClosure> {
+        match self { Self::Unborn(fence) => Some(fence), Self::Member { closure, .. } => closure }
+    }
+
+    pub(super) fn store(self) -> StoredRetirement {
+        (self.root(), self.closure().map(|closed| {
+            let birth = closed.birth.map(|b| (
+                (b.source.database, b.source.position, b.source.time), b.first_frame, b.end, b.filtered, b.began_millis,
+            ));
+            (closed.key, birth, closed.expired_at)
+        }))
+    }
+
+    pub(super) fn load(id: Id, (root, stored): StoredRetirement) -> Option<Self> {
+        let Some((key, control, expired_at)) = stored else {
+            return Some(Self::Member { root: root?, closure: None });
+        };
+        let birth = control.map(|((database, position, time), first_frame, end, filtered, began_millis)| ControlBirth {
+            source: FamilyCut { database, position, time }, first_frame, end, filtered, began_millis,
+        });
+        let closed = ForkClosure { key, birth, expired_at };
+        if id == [0; 16] || !closed.valid() { return None; }
+        match (root, birth) {
+            (Some(root), Some(_)) if root != id => Some(Self::Member { root, closure: Some(closed) }),
+            (None, None) => Some(Self::Unborn(closed)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ForkReplay<T> {
     Vacant,
     Born(T),
-    Expired,
-    Discarded,
+    Closed(ForkClosure),
     Spent,
     Occupied,
 }
@@ -273,64 +353,72 @@ pub enum ForkReservation<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Discard {
-    RetiredUnborn,
-    Ended,
+    Closed(ForkClosure),
     AttachSelected,
     Occupied,
     Spent,
 }
 
 impl Families {
-    /// Read the receipt, directory and child from one family publication.
-    /// An exact disposition survives retirement. A birth receipt alone cannot
-    /// bring back an ended child, even while its sealed history is retained.
+    /// A different operation learns only that the identity is spent.
+    pub fn fork_closure(&self, id: Id, key: Option<[u8; 32]>) -> Option<ForkClosure> {
+        self.retired.get(&id)?.closure().filter(|closed| closed.key == key)
+    }
+
+    /// The host matches a live birth against its order. It cannot supply
+    /// any expiry or discard conclusion, even when the member has gone.
     pub fn replay_fork<T>(
-        &self, id: Id, child: Option<&MemoryDatabase>, receipt: ForkReceipt<T>,
+        &self, id: Id, child: Option<&MemoryDatabase>, key: Option<[u8; 32]>, birth: Option<T>,
     ) -> Result<ForkReplay<T>, Anomaly> {
         if self.retired.contains_key(&id) {
-            return Ok(match receipt {
-                ForkReceipt::Expired => ForkReplay::Expired,
-                ForkReceipt::Discarded => ForkReplay::Discarded,
-                ForkReceipt::Missing | ForkReceipt::Born(_) => ForkReplay::Spent,
-            });
+            return Ok(self.fork_closure(id, key).map_or(ForkReplay::Spent, ForkReplay::Closed));
         }
         let Some(child) = child else {
-            return match receipt {
-                ForkReceipt::Missing if self.fresh(id) => Ok(ForkReplay::Vacant),
-                ForkReceipt::Missing | ForkReceipt::Born(_) | ForkReceipt::Discarded | ForkReceipt::Expired =>
-                    Err(invalid("Missing family member for fork replay")),
-            };
+            if birth.is_none() && self.fresh(id) { return Ok(ForkReplay::Vacant); }
+            return Err(invalid("Missing family member for fork replay"));
         };
         if child.id != id { return Err(invalid("Wrong child for fork replay")); }
         self.check_member(child)?;
-        match receipt {
-            ForkReceipt::Discarded | ForkReceipt::Expired => Err(invalid("Fork disposition without retirement")),
-            ForkReceipt::Born(_) if self.route(id) == Some(MemberRoute::Direct) => Err(invalid("A direct member has no fork receipt")),
-            ForkReceipt::Missing | ForkReceipt::Born(_) if child.is_terminal() => Ok(ForkReplay::Spent),
-            ForkReceipt::Born(birth) => Ok(ForkReplay::Born(birth)),
-            ForkReceipt::Missing => Ok(ForkReplay::Occupied),
-        }
+        if birth.is_some() && (self.route(id) == Some(MemberRoute::Direct)
+            || self.preparation(id).is_some_and(|p| p.key != key))
+        { return Err(invalid("Wrong reservation for fork replay")); }
+        if child.is_terminal() { return Ok(ForkReplay::Spent); }
+        Ok(birth.map_or(ForkReplay::Occupied, ForkReplay::Born))
     }
 
-    /// Decide a new discard under the exclusive family borrow. A replay is
-    /// answered by the installed decision, which replaces the old fork receipt.
-    pub fn discard_fork(&mut self, id: Id, reservation: ForkReservation<'_>) -> Result<Discard, Anomaly> {
-        let reserved = u128::from_be_bytes(id);
-        if !transition_step::names_reservation(reserved) { return Err(invalid("Missing reserved child identity")); }
-        match reservation {
+    pub fn discard_fork(
+        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>,
+    ) -> Result<Discard, Anomaly> {
+        self.close_fork(id, key, reservation, None)
+    }
+
+    /// Expiry is a different decision from explicit discard. Re-evaluate the
+    /// clock against the selected native preparation under the exclusive turn.
+    pub fn expire_fork(
+        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>, lower: rtdb_value::lapse::WitnessedLower,
+    ) -> Result<Discard, Anomaly> {
+        self.close_fork(id, key, reservation, Some(lower.as_timestamp()))
+    }
+
+    fn close_fork(
+        &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>, expired_at: Option<Timestamp>,
+    ) -> Result<Discard, Anomaly> {
+        if !transition_step::names_reservation(u128::from_be_bytes(id)) {
+            return Err(invalid("Missing reserved child identity"));
+        }
+        let child = match reservation {
             ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
                 UnbornSlot::Vacant => {
-                    self.retired.insert(id, None);
-                    Ok(Discard::RetiredUnborn)
+                    let closed = ForkClosure { key, birth: None, expired_at };
+                    if !closed.valid() { return Err(invalid("Unexpired fork key")); }
+                    self.retired.insert(id, Retirement::Unborn(closed));
+                    return Ok(Discard::Closed(closed));
                 }
-                UnbornSlot::Spent => Ok(Discard::Spent),
-                UnbornSlot::Occupied => Ok(Discard::Occupied),
+                UnbornSlot::Spent => return Ok(Discard::Spent),
+                UnbornSlot::Occupied => return Ok(Discard::Occupied),
             },
-            ForkReservation::Born(child) => self.discard_born(id, child),
-        }
-    }
-
-    fn discard_born(&mut self, id: Id, child: &mut MemoryDatabase) -> Result<Discard, Anomaly> {
+            ForkReservation::Born(child) => child,
+        };
         self.check_member(child)?;
         let attached = match self.route(id) {
             Some(MemberRoute::Reserved) => Some(false),
@@ -344,8 +432,17 @@ impl Families {
             BornDiscard::NoReservation => Err(invalid("Expected a fork reservation")),
             BornDiscard::KeepAttached => Ok(Discard::AttachSelected),
             BornDiscard::End => {
-                self.retire_member(child)?;
-                Ok(Discard::Ended)
+                let prepared = self.preparation(id).ok_or_else(|| invalid("Missing preparation"))?;
+                if prepared.key != key { return Err(invalid("Wrong reservation key")); }
+                let birth = ControlBirth {
+                    source: self.fork_source(id).ok_or_else(|| invalid("Missing fork source"))?,
+                    first_frame: child.first_frame_position().ok_or_else(|| invalid("Missing birth control frame"))?,
+                    end: child.head, filtered: self.filter_digest(id).is_some(), began_millis: prepared.began_millis,
+                };
+                let closed = ForkClosure { key, birth: Some(birth), expired_at };
+                if !closed.valid() { return Err(invalid("Invalid fork retirement")); }
+                self.retire_member(child, Some(closed))?;
+                Ok(Discard::Closed(closed))
             }
         }
     }
@@ -407,13 +504,13 @@ impl Families {
     /// Retire the intake identity and release the ledger's history lease together.
     pub fn drop_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
         self.require_published(db.id)?;
-        self.retire_member(db)
+        self.retire_member(db, None)
     }
 
     // Only the reservation decision can retire an unpublished child.
-    fn retire_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
+    fn retire_member(&mut self, db: &mut MemoryDatabase, closure: Option<ForkClosure>) -> Result<(), Anomaly> {
         self.check_member(db)?;
-        if !self.retire(db.id) { return Err(invalid("Unknown database to retire")); }
+        if !self.retire_as(db.id, closure) { return Err(invalid("Unknown database to retire")); }
         db.drop_database();
         Ok(())
     }
@@ -463,6 +560,7 @@ impl Families {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
+        if !preparation.valid() { return Err(invalid("Invalid fork preparation clock")); }
         self.check_turn()?;
         // Freeze the source reading and the exact canonical selection before
         // acquiring a child lease. A bad selection must not reserve its slot.

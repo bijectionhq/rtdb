@@ -24,7 +24,16 @@
 -- The local directory fences the identity of a discarded fork even when it had no birth.
 -- Only a born member contributes a birth position, retirement revision and lineage.
 -- Every birth path rejects a retired identity, including after the last live member has gone.
--- The same directory replacement publishes the fence and the host's decision for replay.
+-- The same directory replacement publishes the fence, the native disposition and the host's matching order.
+-- The directory records the original reservation key when one was supplied.
+-- A timer retirement retains and rechecks the witnessed lower bound against the original key or preparation clock on reopening.
+-- An unborn expiry proves non-admission, whereas a prepared expiry proves an unattached birth.
+-- A manual discard retains no expiry witness.
+-- A local prepared birth always retains the selected parent cut, the first control frame, the end position and filter presence.
+-- The first control frame is after the selected cut and no later than the end, even when the parent had advanced beyond the requested cut.
+-- No retired child retains its filter material or digest.
+-- An ordinary member drop is a spent identity with no reservation closure.
+-- Replay takes the key and any live birth, never a disposition supplied by the host.
 -- Fork replay reports no decision only for a fresh identity without a receipt.
 -- A matching expiry or discard survives retirement.
 -- Every other replay of an ended or fenced child reports a spent identity.

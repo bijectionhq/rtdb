@@ -15285,11 +15285,11 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         assert!(other.matches_fork(&a, closing, Some(&left)).is_err());
         assert_eq!(other.filter_digest(second), Some(second_digest));
         // Even a copy of the exact reservation belongs to its own opening.
-        use super::family::transition::{ForkReceipt, ForkReservation};
+        use super::family::transition::ForkReservation;
         let reserved = members.get_mut(&second).unwrap();
-        assert!(directory.replay_fork(second, Some(reserved), ForkReceipt::Born(())).is_err());
+        assert!(directory.replay_fork(second, Some(reserved), None, Some(())).is_err());
         assert!(directory.attach_fork(reserved).is_err());
-        assert!(directory.discard_fork(second, ForkReservation::Born(reserved)).is_err());
+        assert!(directory.discard_fork(second, None, ForkReservation::Born(reserved)).is_err());
         let root = members.get_mut(&parent).unwrap();
         assert!(matches!(directory.seal_split(root, closing, None, &[one(), two()], family::transition::TerminalRetention::NONE), Err(SealError::Database(_))));
         assert!(!root.is_terminal());
