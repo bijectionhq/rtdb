@@ -18,18 +18,49 @@
     "proof::stability_step::every_count": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::stability_step::raised": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
-    "proof::reaction_retirement_step::is_named": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
-    "proof::reaction_retirement_step::identity": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
-    "proof::reaction_retirement_step::retires": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
-    "proof::reaction_retirement_step::is_whole": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
-    "proof::reaction_retirement_step::names_once": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
-    "proof::reaction_retirement_step::revision": "rust/crates/fold-persisted/src/history/reaction_retirement/reaction_retirement_step.rs",
+    "proof::retirement_fields::named": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::first_source": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::valid_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::valid_section": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::write_policy": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::read_policy": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::write_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::retirement_fields::read_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+    "proof::laws::a_nil_firing_retires_nothing": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::repeated_sources_refuse_even_when_their_hash_is_zero": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::a_recorded_revision_has_both_fields": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::a_written_revision_reads_back": "verification/verus/w25_c02_steps/laws.rs",
     "proof::pending_step::admits_owner": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::pending_step::admits_place": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::pending_step::reaction_slot": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
+    "retirements_overwrite_old_sources": {
+      "defect": "The second source at a cursor replaces the first.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs", "find": "    previous.is_none()\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs", "function": "first_source", "category": "postcondition not satisfied"}]
+    },
+    "a_nil_firing_is_named": {
+      "defect": "A missing firing is treated as a named one.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::valid_lane(0, sources, events)", "replace": "retirement::valid_lane(1, sources, events)"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_nil_firing_retires_nothing", "category": "assertion failed"}]
+    },
+    "a_repeated_hash_is_discarded": {
+      "defect": "A repeated source loses its previous hash.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::first_source(Some(hash))", "replace": "retirement::first_source(None)"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "repeated_sources_refuse_even_when_their_hash_is_zero", "category": "assertion failed"}]
+    },
+    "retirement_forgets_a_policy_version": {
+      "defect": "A present version is lost in the decoder.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::read_policy(digest, version)", "replace": "retirement::read_policy(digest, None)"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_recorded_revision_has_both_fields", "category": "postcondition not satisfied"}]
+    },
+    "retirement_opens_a_different_revision": {
+      "defect": "Every retirement is reopened at revision zero.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::read_policy(bytes, at)", "replace": "retirement::read_policy(bytes, Some(0))"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_written_revision_reads_back", "category": "postcondition not satisfied"}]
+    },
     "w25_c02_text_boxing": {
       "defect": "Boxes a rank whose center cannot carry a box.",
       "mutate": [

@@ -118,7 +118,8 @@ impl Schema for ReactionRetirements {
                 let receipt: [u8; 32] = source.receipt.try_into().map_err(|_| invalid("Invalid retired receipt"))?;
                 let version = Version(SNAPSHOT.required(source.version, "the version of a retired source")?);
                 let hash = SNAPSHOT.required(source.hash, "the hash of a retired source")?;
-                if sources.insert(WriterChangeCursor::event(version, receipt), hash).is_some() {
+                let previous = sources.insert(WriterChangeCursor::event(version, receipt), hash);
+                if !fields::first_source(previous) {
                     return Err(invalid("A retired source is named twice"));
                 }
             }
@@ -199,6 +200,19 @@ mod tests {
         let mut capability_only = section.clone();
         capability_only.observation.policy = None;
         assert_eq!(ReactionRetirements::try_decode(&capability_only.encode().unwrap()).unwrap(), capability_only);
+    }
+
+    #[test]
+    fn a_repeated_source_refuses_even_if_its_hash_has_not_changed() {
+        let bytes = retirements().encode().unwrap();
+        let mut wire = proto::ReactionRetirements::decode(bytes.as_slice()).unwrap();
+        let sources = &mut wire.retirements[0].sources;
+        let mut repeat = sources[0].clone();
+        sources.push(repeat.clone());
+        assert!(ReactionRetirements::try_decode(&wire.encode_to_vec()).is_err());
+        repeat.hash = repeat.hash.map(|hash| !hash);
+        *wire.retirements[0].sources.last_mut().unwrap() = repeat;
+        assert!(ReactionRetirements::try_decode(&wire.encode_to_vec()).is_err());
     }
 
     #[test]

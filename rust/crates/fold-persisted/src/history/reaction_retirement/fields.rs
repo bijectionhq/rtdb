@@ -58,6 +58,12 @@ pub(super) fn read_lane<E>(
     match revised { Ok(at) => Ok((start, layout, at)), Err(error) => Err(error) }
 }
 
+/// One cursor can name only one retired source, even if a repeated hash would agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (previous is None)))]
+pub(super) fn first_source(previous: Option<u32>) -> bool {
+    previous.is_none()
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (id != 0)))]
 pub(super) fn named(id: u128) -> bool { id > 0 }
 

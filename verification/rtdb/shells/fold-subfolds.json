@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/reaction_retirement.rs"],
+      "require": {
+        "retirement source uniqueness uses both cursor coordinates and the previous hash": "let previous = sources\\.insert\\(WriterChangeCursor::event\\(version, receipt\\), hash\\);\\s*if !fields::first_source\\(previous\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);",
+        "retirement readback pairs both policy fields and validates every lane": "let policy = match fields::read_policy\\(observation\\.policy_digest, observation\\.policy_version\\) \\{[\\s\\S]*?Err\\(\\(\\)\\) => return Err\\(invalid\\([\\s\\S]*?if !decoded\\.valid\\(\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);\\s*\\}\\s*Ok\\(decoded\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/history/owner_counters/wire.rs"],
       "require": {
         "counter tenures bind their database owner and epoch on both paths": "let \\(database, owner, epoch\\) = step::write_tenure\\(tenure\\.database\\.0, tenure\\.owner, tenure\\.epoch\\);\\s*proto::CounterTenure \\{ database, owner, epoch \\}\\s*\\}\\s*fn decode_tenure\\(wire: Option<proto::CounterTenure>\\) -> Result<Tenure> \\{\\s*let fields = wire\\.map\\(\\|wire\\| \\(wire\\.database, wire\\.owner, wire\\.epoch\\)\\);\\s*let \\(database, owner, epoch\\) = step::read_tenure\\(fields\\)\\.map_err\\(\\|fault\\| match fault \\{[^}]*\\}\\)\\?;\\s*Ok\\(Tenure \\{\\s*database: DatabaseId\\(database\\),\\s*owner: SNAPSHOT\\.required\\(owner,[^\\n]*\\)\\?,\\s*epoch,\\s*\\}\\)",

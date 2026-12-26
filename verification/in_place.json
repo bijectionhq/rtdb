@@ -33990,6 +33990,7 @@
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::stands_before": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::states_rows": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+        "rtdb_fold_persisted::history::reaction_retirement::fields::first_source": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
         "rtdb_fold_persisted::history::reaction_retirement::fields::named": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
         "rtdb_fold_persisted::history::reaction_retirement::fields::read_lane": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
         "rtdb_fold_persisted::history::reaction_retirement::fields::read_policy": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
@@ -41197,6 +41198,12 @@
           "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
           "find": "    visible || put\n",
           "replace": "    put\n"
+        },
+        "a_repeated_zero_hash_is_a_new_source": {
+          "function": "rtdb_fold_persisted::history::reaction_retirement::fields::first_source",
+          "file": "rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs",
+          "find": "    previous.is_none()\n}",
+          "replace": "    match previous { Some(0) | None => true, Some(_) => false }\n}"
         },
         "a_revocation_disappears_from_the_observation": {
           "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::preserves",

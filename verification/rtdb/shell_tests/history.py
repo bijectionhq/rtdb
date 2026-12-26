@@ -10,6 +10,18 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_retirement_keeps_each_cursor_once_under_the_recorded_policy(self):
+        cursor = "retirement source uniqueness uses both cursor coordinates and the previous hash"
+        policy = "retirement readback pairs both policy fields and validates every lane"
+        for law, original, mutant in (
+            (cursor, "let previous = sources.insert(WriterChangeCursor::event(version, receipt), hash);",
+             "let previous = sources.insert(WriterChangeCursor::event(version, [0; 32]), hash);"),
+            (cursor, "if !fields::first_source(previous)", "if !fields::first_source(None)"),
+            (policy, "fields::read_policy(observation.policy_digest, observation.policy_version)", "fields::read_policy(None, None)"),
+            (policy, "if !decoded.valid()", "if false"),
+        ):
+            self.check_rejected_replacements("fold-subfolds", law, original, (mutant,))
+
     def test_counter_tenure_cannot_borrow_a_default_owner_or_epoch(self):
         for before, after in (
             ("tenure.database.0, tenure.owner, tenure.epoch", "tenure.database.0, 0, tenure.epoch"),

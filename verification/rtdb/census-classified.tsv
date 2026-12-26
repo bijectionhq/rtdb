@@ -12592,6 +12592,7 @@ rust/crates/fold-persisted/src/history/principal_revocations.rs	to_wire	shell	pu
 rust/crates/fold-persisted/src/history/principal_revocations.rs	try_decode	shell	takes each stored row that may_follow admits, refuses what take does not hold, and asks states_rows of the whole
 rust/crates/fold-persisted/src/history/principal_revocations.rs	with_trust_revocations	shell	folds the edit on a copy
 rust/crates/fold-persisted/src/history/reaction_retirement.rs	encode	shell	writes each validated address and receipted source with the fields of write_lane and write_policy
+rust/crates/fold-persisted/src/history/reaction_retirement.rs	try_decode	shell	Parses addresses and required fields, passes each preceding cursor hash to first_source and opens the lane and policy through fields before section validation.
 rust/crates/fold-persisted/src/history/reaction_retirement.rs	uuid	shell	parses the UUID and applies named to its integer identity
 rust/crates/fold-persisted/src/history/reaction_retirement.rs	valid	shell	presents receipt presence, firing identity and address ordering to valid_lane and valid_section
 rust/crates/fold-persisted/src/history/rebuilt.rs	rebuilt	shell	names every register of the head and drops the archive

@@ -1,6 +1,7 @@
 //! Composition laws for the production decisions mounted here.
 
 use crate::{
+    pending_step as pending, retirement_fields as retirement,
     revocation_carry_step as carry, stability_step::{self as stability, Boxing},
 };
 use vstd::prelude::*;
@@ -21,23 +22,38 @@ proof fn an_unsound_center_admits_only_itself(candidates: nat)
 }
 
 /// A nil firing retires nothing, whatever sources it names.
-proof fn a_nil_firing_retires_nothing(sources: int, events: bool)
-    ensures !retirement::retired(0, sources, events),
+fn a_nil_firing_retires_nothing(sources: usize, events: bool, lanes: usize) -> (whole: bool)
+    ensures !whole,
 {
+    let valid = retirement::valid_lane(0, sources, events);
+    let whole = retirement::valid_section(lanes, valid, true);
+    assert(!valid && !whole);
+    whole
+}
+
+fn repeated_sources_refuse_even_when_their_hash_is_zero(hash: u32) {
+    let first = retirement::first_source(None);
+    let again = retirement::first_source(Some(hash));
+    assert(first && !again);
 }
 
 /// A revision is taken only with both of its fields, and the fields are the ones that were read.
-proof fn a_recorded_revision_has_both_fields<D, V>(digest: Option<D>, version: Option<V>)
+fn a_recorded_revision_has_both_fields<D>(digest: Option<D>, version: Option<u64>)
+    -> (opened: Result<Option<(D, u64)>, ()>)
     ensures
-        retirement::paired(digest, version) matches Revision::Recorded(d, v) ==> digest == Some(d) && version == Some(v),
-        retirement::paired(digest, version) is Absent <==> digest is None && version is None,
+        opened matches Ok(Some((d, v))) ==> digest == Some(d) && version == Some(v),
+        opened == Ok(None) <==> digest is None && version is None,
+        opened is Err <==> (digest is Some) != (version is Some),
 {
+    retirement::read_policy(digest, version)
 }
 
 /// A revision that was written is read back.
-proof fn a_written_revision_reads_back<D, V>(digest: D, version: V)
-    ensures retirement::paired(Some(digest), Some(version)) == Revision::Recorded(digest, version),
+fn a_written_revision_reads_back<D>(digest: D, version: u64) -> (opened: Result<Option<(D, u64)>, ()>)
+    ensures opened == Ok(Some((digest, version))),
 {
+    let (bytes, at) = retirement::write_policy(Some((digest, version)));
+    retirement::read_policy(bytes, at)
 }
 
 /// A scope of one owner takes Home only where that owner is Home.
