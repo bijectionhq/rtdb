@@ -4,6 +4,7 @@
     "rust/crates/value/src/uri.rs",
     "rust/crates/host/src/logging/template.rs",
     "rust/crates/keys/src/family_head/recovery/cell.rs",
+    "rust/crates/keys/src/family_head/recovery/verified.rs",
     "rust/crates/unit-store/src/unit.rs",
     "rust/crates/host/src/logkeeper_logs.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects.rs"
