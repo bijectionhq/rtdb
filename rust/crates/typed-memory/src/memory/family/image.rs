@@ -117,7 +117,7 @@ impl Families {
         if !image_step::full_roster(keys.len(), index.members.keys().eq(keys.keys())) { return Err(invalid()); }
         let mut live = Members::new();
         index.read_families(keys, input, &mut live, None)?;
-        if !input.is_empty() { return Err(invalid()); }
+        if !image_step::image_consumed(input.len(), 0) { return Err(invalid()); }
         Ok((index, live))
     }
 
@@ -135,13 +135,7 @@ impl Families {
             }
             let ledger = Arc::new(Mutex::new(Family::decode_cohort(&heads, &histories, input)?));
             for &id in roster.values() {
-                let record = if let Some(parts) = records.as_deref_mut() {
-                    parts.remove(&id).ok_or_else(invalid)?
-                } else {
-                    let (given, record): (Id, Vec<u8>) = snapshot_read!(input);
-                    if given != id { return Err(invalid()); }
-                    record
-                };
+                let record = read_member_record(id, input, records.as_deref_mut())?;
                 let history = histories.remove(&DatabaseId(id)).ok_or_else(invalid)?;
                 let db = MemoryDatabase::decode_member(
                     id, *keys.get(&id).ok_or_else(invalid)?, &mut record.as_slice(),
@@ -211,11 +205,20 @@ fn ancestor_set(parents: &Parents, parent: &Option<(DatabaseId, Version)>) -> Re
     Ok(ancestors)
 }
 
+fn read_member_record(
+    id: Id, input: &mut &[u8], records: Option<&mut BTreeMap<Id, Vec<u8>>>,
+) -> Result<Vec<u8>, Anomaly> {
+    if let Some(parts) = records { return parts.remove(&id).ok_or_else(invalid); }
+    let (given, record): (Id, Vec<u8>) = snapshot_read!(input);
+    if !image_step::record_named(u128::from_be_bytes(given), u128::from_be_bytes(id)) { return Err(invalid()); }
+    Ok(record)
+}
+
 fn read_lineage(
     keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], root: Id, first: Id,
 ) -> Result<Arc<RowIidKey>, Anomaly> {
     let (given, wrapped): (Id, Vec<u8>) = snapshot_read!(input);
-    if given != root { return Err(invalid()); }
+    if !image_step::record_named(u128::from_be_bytes(given), u128::from_be_bytes(root)) { return Err(invalid()); }
     let anchor = keys.get(&first).ok_or_else(invalid)?;
     let lineage = Arc::new(RowIidKey::open_snapshot(anchor, &root, &wrapped).map_err(|_| invalid())?);
     if let Some(key) = keys.get(&root) {
@@ -277,7 +280,9 @@ impl Families {
         &self, members: &[&MemoryDatabase], controls: &mut BTreeMap<Id, Vec<u8>>,
     ) -> Result<Vec<u8>, Anomaly> {
         let live: BTreeMap<_, _> = members.iter().map(|&db| (db.id, db)).collect();
-        if live.len() != members.len() || !self.members.keys().eq(live.keys()) { return Err(invalid()); }
+        if !image_step::journal_roster(members.len(), live.len(), self.members.keys().eq(live.keys())) {
+            return Err(invalid());
+        }
         let mut bytes = Vec::new();
         let out = &mut bytes;
         snapshot_write!(out, self.snapshot()?);
@@ -291,10 +296,12 @@ impl Families {
         let input = &mut bytes;
         let directory: Vec<u8> = snapshot_read!(input);
         let index = Self::reopen(&directory)?;
-        if !index.members.keys().eq(keys.keys()) { return Err(invalid()); }
+        if !image_step::journal_roster(keys.len(), index.members.len(), index.members.keys().eq(keys.keys())) {
+            return Err(invalid());
+        }
         let mut members = Members::new();
         index.read_families(keys, input, &mut members, Some(&mut records))?;
-        if !input.is_empty() || !records.is_empty() { return Err(invalid()); }
+        if !image_step::image_consumed(input.len(), records.len()) { return Err(invalid()); }
         Ok((index, members))
     }
 }

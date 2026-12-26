@@ -231,6 +231,28 @@ def birthPosition (parent : Option Nat) : Nat := parent.getD 0
 
 def fullRoster (count : Nat) (sameIds : Bool) : Prop := 0 < count ∧ sameIds = true
 
+def journalRoster (supplied distinct : Nat) (sameIds : Bool) : Prop :=
+  supplied = distinct ∧ sameIds = true
+
+def recordNamed (given expected : Nat) : Prop := given = expected
+
+def imageConsumed (bytes records : Nat) : Prop := bytes = 0 ∧ records = 0
+
+/-- Neither duplicate inputs nor trailing data can be hidden behind a matching key set. -/
+theorem exact_directory {supplied distinct given expected bytes records : Nat} {sameIds : Bool}
+    (roster : journalRoster supplied distinct sameIds) (owner : recordNamed given expected)
+    (done_ : imageConsumed bytes records) :
+    sameIds = true ∧ bytes + records = 0 ∧ ¬ journalRoster (supplied + 1) distinct sameIds ∧
+      (∀ other, recordNamed given other → other = expected) ∧
+      ¬ imageConsumed (bytes + 1) records ∧ ¬ imageConsumed bytes (records + 1) := by
+  unfold recordNamed at owner ⊢
+  unfold journalRoster at roster
+  unfold imageConsumed at done_
+  refine ⟨roster.2, by rw [done_.1, done_.2], ?_, fun _ other => other.symm.trans owner, ?_, ?_⟩
+  · simp [journalRoster, roster.1]
+  · simp [imageConsumed]
+  · simp [imageConsumed]
+
 /-- Every reopened direct lease names a live pair and a retained birth cut.
 Shrinking the retained window past that cut prevents rebuilding the lease. -/
 theorem reopened_lease {active liveParent inherited : Bool} {floor head cut born later : Nat}

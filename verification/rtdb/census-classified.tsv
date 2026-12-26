@@ -38741,12 +38741,18 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests
 rust/crates/typed-memory/src/memory/family/image.rs	ancestor_set	shell	Traverses the stored parent links and refuses cycles or missing ancestors.
 rust/crates/typed-memory/src/memory/family/image.rs	authenticate	shell	Splits the body and tags, checks the header and authenticates every supplied key before directory decoding.
 rust/crates/typed-memory/src/memory/family/image.rs	check_roster	shell	Projects live and retired omissions into the roster completeness check.
+rust/crates/typed-memory/src/memory/family/image.rs	encode	shell	Upgrades the weak history handle and hands the retained entry to the full snapshot encoder.
 rust/crates/typed-memory/src/memory/family/image.rs	export_full_snapshot_bytes	shell	Checks roster equality, writes the directory and families, then seals the digest for each live member.
 rust/crates/typed-memory/src/memory/family/image.rs	from_full_snapshot_bytes	shell	Authenticates the image, reopens the exact directory and refuses trailing bytes.
+rust/crates/typed-memory/src/memory/family/image.rs	from_journal	shell	Reopens the directory for exactly the supplied key set, reads each member and requires image_consumed on both inputs.
+rust/crates/typed-memory/src/memory/family/image.rs	history_roots	shell	Projects the inclusive retained history into weak handles without acquiring new leases.
 rust/crates/typed-memory/src/memory/family/image.rs	invalid	shell	Uses the snapshot reader's invalid-image anomaly for a rejected family digest.
+rust/crates/typed-memory/src/memory/family/image.rs	journal_controls	shell	Projects supplied members into journal_roster before encoding the directory and detached controls.
 rust/crates/typed-memory/src/memory/family/image.rs	link_births	shell	Checks live parent cuts and inheritance before linking each reopened child lease.
 rust/crates/typed-memory/src/memory/family/image.rs	read_families	shell	Rebuilds per-member histories and the shared ledger in roster order before validating and linking births.
 rust/crates/typed-memory/src/memory/family/image.rs	read_lineage	shell	Opens the wrapped row key with the first member and checks the root key when present.
+rust/crates/typed-memory/src/memory/family/image.rs	read_member_record	shell	Removes a detached record under its requested key or checks an inline identity with record_named.
+rust/crates/typed-memory/src/memory/family/image.rs	same	shell	Delegates immutable history identity to weak pointer equality.
 rust/crates/typed-memory/src/memory/family/image.rs	validate_family	shell	Checks ledger membership and parent shape before comparing the reconstructed directory.
 rust/crates/typed-memory/src/memory/family/image.rs	validate_members	shell	Compares reopened ancestry, membership, birth and retained heads with the recorded family.
 rust/crates/typed-memory/src/memory/family/image.rs	write_families	shell	Locks each ledger, validates the lineage and encodes its members under the shared row identity.

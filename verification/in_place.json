@@ -105527,10 +105527,13 @@
         "rtdb_typed_memory::memory::family::image::image_step::format_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::full_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::head_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+        "rtdb_typed_memory::memory::family::image::image_step::image_consumed": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::image_origin": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+        "rtdb_typed_memory::memory::family::image::image_step::journal_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::member_history": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::needs_lease": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::parent_shape": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+        "rtdb_typed_memory::memory::family::image::image_step::record_named": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::roster_complete": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::same_lineage": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::advanced": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
@@ -107774,6 +107777,24 @@
           "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
           "find": "attached && same_ancestors && birth_position(parent) == born",
           "replace": "attached && birth_position(parent) == born"
+        },
+        "family_journal_duplicates": {
+          "function": "rtdb_typed_memory::memory::family::image::image_step::journal_roster",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "same_ids && distinct == supplied",
+          "replace": "same_ids"
+        },
+        "family_record_substitution": {
+          "function": "rtdb_typed_memory::memory::family::image::image_step::record_named",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "expected == given",
+          "replace": "expected <= given"
+        },
+        "family_journal_spare_records": {
+          "function": "rtdb_typed_memory::memory::family::image::image_step::image_consumed",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "records == 0 && bytes == 0",
+          "replace": "bytes == 0"
         },
         "w24_c18_image_birth_matches": {
           "function": "rtdb_typed_memory::memory::family::image::image_step::birth_matches",

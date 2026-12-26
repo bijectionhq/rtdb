@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_duplicate_member_fits_the_roster",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "supplied == distinct && same_ids",
+    "replace": "supplied >= distinct && same_ids",
+    "theorem": "link_journal_roster"
+  },
+  {
+    "name": "an_earlier_member_claims_the_record",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "out == (given == expected)",
+    "replace": "out == (given <= expected)",
+    "theorem": "link_record_named"
+  },
+  {
+    "name": "a_detached_tail_survives_reopen",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "bytes == 0 && records == 0",
+    "replace": "bytes == 0",
+    "theorem": "link_image_consumed"
+  },
+  {
     "name": "zero_is_a_reservation",
     "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "find": "out == (id != 0)",

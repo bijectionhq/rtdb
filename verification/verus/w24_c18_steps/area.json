@@ -56,6 +56,9 @@
     "proof::image_step::cut_retained": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::birth_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::full_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "proof::image_step::journal_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "proof::image_step::record_named": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "proof::image_step::image_consumed": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::same_lineage": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::body_length": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::format_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
@@ -88,6 +91,21 @@
     "proof::laws::an_invalid_region_cannot_survive_as_detail": "verification/verus/w24_c18_steps/laws.rs"
   },
   "controls": {
+    "family_journal_duplicates": {
+      "defect": "The input repeats an otherwise valid member.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"same_ids && distinct == supplied","replace":"same_ids"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"journal_roster","category":"postcondition not satisfied"}]
+    },
+    "family_record_substitution": {
+      "defect": "An adjacent member can take the expected record.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"expected == given","replace":"expected <= given"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"record_named","category":"postcondition not satisfied"}]
+    },
+    "family_journal_spare_records": {
+      "defect": "The directory finishes while detached records remain.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"records == 0 && bytes == 0","replace":"bytes == 0"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"image_consumed","category":"postcondition not satisfied"}]
+    },
     "w24_c18_held_copies_single_step": {
       "defect": "Accepts the first of two preparation steps.",
       "mutate": [

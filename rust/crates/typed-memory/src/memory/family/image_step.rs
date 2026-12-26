@@ -54,6 +54,26 @@ pub(crate) fn full_roster(count: usize, same_ids: bool) -> bool {
     count != 0 && same_ids
 }
 
+/// The member map is keyed by identity. Equal key sets alone can hide a duplicate input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (supplied == distinct && same_ids)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.journalRoster
+pub(crate) fn journal_roster(supplied: usize, distinct: usize, same_ids: bool) -> bool {
+    same_ids && distinct == supplied
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (given == expected)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.recordNamed
+pub(crate) fn record_named(given: u128, expected: u128) -> bool {
+    expected == given
+}
+
+/// Inline images have only a byte tail. A journal must also spend every detached record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes == 0 && records == 0)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.imageConsumed
+pub(crate) fn image_consumed(bytes: usize, records: usize) -> bool {
+    records == 0 && bytes == 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (shared_ledger && shared_key),
 ))]
@@ -142,4 +162,17 @@ fn a_reopened_member_must_recover_its_own_lineage_and_birth() {
     assert!(cut_retained(7, 7, 7));
     assert!(!cut_retained(7, 9, 6));
     assert!(!birth_matches(7, 7, false));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_directory_input_is_named_once_and_consumed_completely() {
+    assert!(journal_roster(2, 2, true));
+    assert!(!journal_roster(3, 2, true));
+    assert!(!journal_roster(2, 2, false));
+    assert!(record_named(u128::MAX, u128::MAX));
+    assert!(!record_named(1, 1 + (1 << 120)));
+    assert!(image_consumed(0, 0));
+    assert!(!image_consumed(0, 1));
+    assert!(!image_consumed(1, 0));
 }

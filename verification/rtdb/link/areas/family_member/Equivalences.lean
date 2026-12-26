@@ -3,6 +3,23 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_journal_roster (supplied distinct : Nat) (sameIds : Bool) :
+    journal_roster supplied distinct sameIds ↔ RTDB.Read.FamilyIntake.journalRoster supplied distinct sameIds := by
+  simp [journal_roster, RTDB.Read.FamilyIntake.journalRoster]
+
+theorem link_record_named (given expected : Nat) :
+    record_named given expected ↔ RTDB.Read.FamilyIntake.recordNamed given expected := by
+  simp [record_named, RTDB.Read.FamilyIntake.recordNamed]
+
+theorem link_image_consumed (bytes records : Nat) :
+    image_consumed bytes records ↔ RTDB.Read.FamilyIntake.imageConsumed bytes records := by
+  simp [image_consumed, RTDB.Read.FamilyIntake.imageConsumed]
+
+#print axioms link_journal_roster
+#print axioms link_record_named
+#print axioms link_image_consumed
+#print axioms RTDB.Read.FamilyIntake.exact_directory
+
 theorem link_names_reservation (id : Nat) :
     names_reservation id ↔ RTDB.Read.FamilyIntake.namedReservation id := by
   simp [names_reservation, RTDB.Read.FamilyIntake.namedReservation]
