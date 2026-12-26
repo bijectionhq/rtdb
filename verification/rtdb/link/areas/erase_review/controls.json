@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_unresolved_entry_counts_as_shown",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "ResolutionReading::Current(shown) => shown,",
+    "replace": "ResolutionReading::Current(shown) => true,",
+    "theorem": "link_resolution_shown"
+  },
+  {
+    "name": "a_partial_posting_review_clears_the_member",
+    "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "find": "remaining matches Some(count) && count == 0",
+    "replace": "remaining matches Some(count) && count <= 1",
+    "theorem": "link_all_shown"
+  },
+  {
     "name": "every_failed_route_can_read_a_footer",
     "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "find": "ensures out == (if lost { Ok(()) } else { Err(error) })",

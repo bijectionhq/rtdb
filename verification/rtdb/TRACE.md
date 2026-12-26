@@ -1637,7 +1637,7 @@ The table says what is registered. A run record says what passed.
 | [`requirement_step`](../verus/requirement_step/area.json) | 4 | 3 | `rust/crates/adapter-server/src/protocol/requirement_step.rs` |
 | [`reservation_book`](../verus/reservation_book/area.json) | 44 | 56 | `rust/crates/typed/src/reservation/book.rs`, `rust/crates/typed/src/reservation/stock.rs` |
 | [`reservation_grants`](../verus/reservation_grants/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/history/reservation/grants.rs` |
-| [`resolved_posting`](../verus/resolved_posting/area.json) | 20 | 18 | `rust/crates/erasure/src/passes/erasure/taken_step.rs`, `rust/crates/fold-core/src/erasure/posting_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/given_up.rs`, `rust/crates/fold-persisted/src/persisted/read_set/later.rs` |
+| [`resolved_posting`](../verus/resolved_posting/area.json) | 28 | 25 | `rust/crates/erasure/src/passes/erasure/taken_step.rs`, `rust/crates/fold-core/src/erasure/posting_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/given_up.rs`, `rust/crates/fold-persisted/src/persisted/read_set/later.rs` |
 | [`restore_cut`](../verus/restore_cut/area.json) | 3 | 3 | `rust/crates/fold-persisted/src/history/restore/restore_cut.rs` |
 | [`restore_floor`](../verus/restore_floor/area.json) | 10 | 15 | `rust/crates/tx/src/restore_proof/basis.rs`, `rust/crates/writer/src/pipeline/restore/floor_step.rs` |
 | [`restore_judge`](../verus/restore_judge/area.json) | 7 | 15 | `rust/crates/writer/src/pipeline/restore/judge_step.rs` |

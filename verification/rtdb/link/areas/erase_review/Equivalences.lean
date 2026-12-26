@@ -108,6 +108,20 @@ theorem link_needs_evidence (ended unposted owing : Bool) :
     needs_evidence ended unposted owing ↔ Review.NeedsEvidence ended unposted owing := by
   cases ended <;> cases unposted <;> cases owing <;> simp [needs_evidence, Review.NeedsEvidence]
 
+def modelResolution : ResolutionReading → Review.PostingRead
+  | .Retired => .retired
+  | .Current shown => .current shown
+
+theorem link_resolution_shown (reading : ResolutionReading) :
+    resolution_shown reading ↔ Review.ResolutionShown (modelResolution reading) := by
+  cases reading with
+  | Retired => simp [resolution_shown, Review.ResolutionShown, modelResolution]
+  | Current shown => cases shown <;> simp [resolution_shown, Review.ResolutionShown, modelResolution]
+
+theorem link_all_shown (remaining : Option Nat) :
+    all_shown remaining ↔ Review.AllShown remaining := by
+  cases remaining <;> simp [all_shown, Review.AllShown]
+
 theorem link_recheck_postings (leaves : Bool) (edits : Nat) :
     recheck_postings leaves edits ↔ Review.RecheckPostings leaves edits := by
   cases leaves <;> simp [recheck_postings, Review.RecheckPostings]
@@ -213,6 +227,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_needs_writer
 #print axioms link_owes_no_resolution
 #print axioms link_needs_evidence
+#print axioms link_resolution_shown
+#print axioms link_all_shown
 #print axioms link_recheck_postings
 #print axioms link_clear_to_write
 #print axioms link_is_asked

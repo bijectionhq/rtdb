@@ -15,6 +15,10 @@
     "proof::shown::keep_newest": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
     "proof::shown::charge": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs",
     "proof::laws::erase_in_either_order": "verification/verus/resolved_posting/laws.rs",
+    "proof::laws::one_reading_only_clears_its_own_erase": "verification/verus/resolved_posting/laws.rs",
+    "proof::laws::a_retirement_cannot_cover_a_missing_resolution": "verification/verus/resolved_posting/laws.rs",
+    "proof::taken_step::resolution_left": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::taken_step::all_shown": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::laws::rooted_member_wait": "verification/verus/resolved_posting/laws.rs",
     "proof::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::laws::late_member_veto": "verification/verus/resolved_posting/laws.rs",
@@ -56,6 +60,21 @@
       "defect": "A put arriving after an erase bypasses the floor, unlike a put already present at the erase.",
       "mutate": [{"file": "verification/verus/resolved_posting/laws.rs", "find": "crate::shown::arrival(Some(erase), put,", "replace": "crate::shown::arrival(None, put,"}],
       "expect": [{"file": "verification/verus/resolved_posting/laws.rs", "function": "erase_in_either_order", "category": "assertion failed"}]
+    },
+    "a_retirement_clears_every_erase": {
+      "defect": "One retired entry also clears the other named erases.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "find": "ResolutionReading::Retired | ResolutionReading::Current(true) => Some(before - 1),", "replace": "ResolutionReading::Retired => Some(0), ResolutionReading::Current(true) => Some(before - 1),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "function": "resolution_left", "category": "postcondition not satisfied"}]
+    },
+    "an_unresolved_erase_counts_as_retired": {
+      "defect": "An unreflected resolution spends its own entry.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "find": "ResolutionReading::Current(false) => None,", "replace": "ResolutionReading::Current(false) => Some(before - 1),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "function": "resolution_left", "category": "postcondition not satisfied"}]
+    },
+    "an_absent_image_implies_all_shown": {
+      "defect": "A member with no image can release the postings.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "find": "Some(left) => left == 0, None => false", "replace": "Some(left) => left == 0, None => true"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/taken_step.rs", "function": "all_shown", "category": "postcondition not satisfied"}]
     },
     "an_owing_member_can_use_old_evidence": {
       "defect": "A member that owes work can clear the wait with a previously published image.",

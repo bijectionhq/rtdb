@@ -12,7 +12,11 @@ use rtdb_typed::seek::is_units;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{images::owes_no_resolution, plan::{ErasePlan, Member, in_subtree}, taken_step::{Below, Standing, may_take, needs_evidence, waits_for}};
+use super::{
+    images::owes_no_resolution,
+    plan::{ErasePlan, Member, in_subtree},
+    taken_step::{Below, ResolutionReading, Standing, all_shown, may_take, needs_evidence, resolution_left, waits_for},
+};
 use crate::passes::collector::Collector;
 
 /// The erases by unit whose rows an entry of `issuer` names, and which its members resolve each for itself.
@@ -73,15 +77,21 @@ impl<'a> PostingWait<'a> {
     /// Whether the newest root of `member` shows each of the erases resolved. An erase leaves the ledger only after every
     /// member's review of it ended, so a retired one is resolved.
     async fn shown(&self, member: &Member) -> Result<bool> {
-        let Some(image) = self.collector.storage.open_head(&member.catalog)? else { return Ok(false) };
-        for &(issuer, position) in &self.erases {
-            let resolutions = match self.collector.resolutions(member.database, issuer, position).await {
-                Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => continue,
-                read => read?,
-            };
-            if !resolutions.shown(&image) { return Ok(false); }
-        }
-        Ok(true)
+        let remaining = if let Some(image) = self.collector.storage.open_head(&member.catalog)? {
+            let mut left = self.erases.len();
+            for &(issuer, position) in &self.erases {
+                let reading = match self.collector.resolutions(member.database, issuer, position).await {
+                    Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => ResolutionReading::Retired,
+                    read => ResolutionReading::Current(read?.shown(&image)),
+                };
+                let Some(next) = resolution_left(left, reading) else { return Ok(false) };
+                left = next;
+            }
+            Some(left)
+        } else {
+            None
+        };
+        Ok(all_shown(remaining))
     }
 
     /// Refuses where the postings would have to wait after all, right before a pass that takes them writes.

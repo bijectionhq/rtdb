@@ -138,6 +138,34 @@ def NoResolution (units : Nat) (resolves : Bool) : Prop := units = 0 ∨ resolve
 def NeedsEvidence (ended unposted owing : Bool) : Prop :=
   ended = false ∧ unposted = false ∧ owing = false
 
+inductive PostingRead where
+  | retired
+  | current (shown : Bool)
+
+def ResolutionShown (reading : PostingRead) : Prop :=
+  reading ≠ .current false
+
+def AllShown (remaining : Option Nat) : Prop :=
+  remaining = some 0
+
+/-- Every successful step spends one named obligation against the same image. -/
+inductive PostingReview : Nat → List PostingRead → Nat → Prop where
+  | empty (left : Nat) : PostingReview left [] left
+  | step {before left : Nat} {reading : PostingRead} {rest : List PostingRead}
+      (seen : ResolutionShown reading) (more : PostingReview before rest left) :
+      PostingReview (before + 1) (reading :: rest) left
+
+theorem a_completed_posting_review_accounts_for_every_entry {count left : Nat} {readings : List PostingRead}
+    (review : PostingReview count readings left) (complete : AllShown (some left)) :
+    count = readings.length ∧ ∀ reading ∈ readings, ResolutionShown reading := by
+  revert complete
+  induction review with
+  | empty => simp [AllShown]
+  | step seen _ ih =>
+    intro complete
+    obtain ⟨length, covered⟩ := ih complete
+    exact ⟨by simp [length], List.forall_mem_cons.mpr ⟨seen, covered⟩⟩
+
 def RecheckPostings (leaves : Bool) (edits : Nat) : Prop := leaves = false ∧ 0 < edits
 
 def ClearToWrite (waiting : Nat) : Prop := waiting = 0

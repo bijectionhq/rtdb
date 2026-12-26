@@ -10428,6 +10428,7 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unseen_versions	shell	thin erasur
 rust/crates/erasure/src/passes/erasure/plan.rs	view_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	named	shell	Limits diagnostic output to 32 member identifiers without changing the wait set
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	of	shell	Projects issuer, resolution and part addresses into a set using the same owes_no_resolution decision as the ledger review
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	shown	shell	Reads one member image and feeds each named resolution or typed retirement through resolution_left and all_shown, propagating other failures
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	require_nobody	shell	Reads the current members and maps clear_to_write to success or ERASE_MEMBER_UNRESOLVED
 rust/crates/erasure/src/passes/erasure/retractions.rs	add	shell	Folds section and backfill generations through oldest_generation and root caps through newest_cap, deduplicating identical views. ViewVersions appends only nonempty maps to the existential scan.
 rust/crates/erasure/src/passes/erasure/retractions.rs	of	shell	Looks up the exact table and file pair and borrows its retained views or an empty slice.

@@ -34,6 +34,17 @@ pub(super) enum Below {
     Unborn { parent_restored: bool },
 }
 
+/// One ledger read against a single opened image.
+/// A read failure other than retirement supplies no reading.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(super) enum ResolutionReading {
+    Retired,
+    Current(bool),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -44,6 +55,37 @@ pub(super) open spec fn answered(member: Below) -> bool {
     }
 }
 
+// lean-link: erase_review = RTDB.Erase.Review.ResolutionShown
+pub(super) open spec fn resolution_shown(reading: ResolutionReading) -> bool {
+    match reading {
+        ResolutionReading::Retired => true,
+        ResolutionReading::Current(shown) => shown,
+    }
+}
+
+}
+
+/// A retirement or a reflected resolution discharges exactly its own entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> before > 0 && resolution_shown(reading),
+        out matches Some(left) ==> left + 1 == before,
+))]
+pub(super) fn resolution_left(before: usize, reading: ResolutionReading) -> Option<usize> {
+    if before == 0 { return None; }
+    match reading {
+        ResolutionReading::Retired | ResolutionReading::Current(true) => Some(before - 1),
+        ResolutionReading::Current(false) => None,
+    }
+}
+
+/// Missing images have no count. An opened image must account for every entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining matches Some(count) && count == 0),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.AllShown
+pub(super) fn all_shown(remaining: Option<usize>) -> bool {
+    match remaining { Some(left) => left == 0, None => false }
 }
 
 /// A live member with postings that owes work must wait even if an old image appears clear.
@@ -104,6 +146,19 @@ pub(super) fn may_take(members: &[Below]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retirement_cannot_pay_for_a_second_unresolved_entry() {
+        use ResolutionReading::{Current, Retired};
+        assert!(!all_shown(None));
+        let left = resolution_left(2, Retired).unwrap();
+        assert!(!all_shown(Some(left)));
+        assert!(!all_shown(resolution_left(left, Current(false))));
+        assert!(all_shown(resolution_left(left, Current(true))));
+        assert!(all_shown(resolution_left(left, Retired)));
+        assert_eq!(resolution_left(0, Retired), None);
+        assert_eq!(resolution_left(usize::MAX, Current(true)), Some(usize::MAX - 1));
+    }
 
     #[test]
     fn an_owing_member_cannot_clear_a_posting_with_its_old_image() {

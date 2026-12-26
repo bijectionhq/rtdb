@@ -28500,10 +28500,12 @@
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::step": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::begin": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
         "rtdb_erasure::passes::erasure::swap::upload_discard_run::fate": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+        "rtdb_erasure::passes::erasure::taken_step::all_shown": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::may_take": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::needs_evidence": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "rtdb_erasure::passes::erasure::taken_step::resolution_left": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::unseen::hidden": "rust/crates/erasure/src/passes/erasure/unseen.rs",
         "rtdb_erasure::passes::erasure::unseen::may_hide": "rust/crates/erasure/src/passes/erasure/unseen.rs",
@@ -28751,6 +28753,20 @@
           "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
           "find": "audit.unfinished = audit.unfinished || self.unfinished;",
           "replace": "audit.unfinished = audit.unfinished && self.unfinished;"
+        },
+        "an_unresolved_erase_counts_as_retired": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::resolution_left",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "ResolutionReading::Current(false) => None,",
+          "replace": "ResolutionReading::Current(false) => Some(before - 1),",
+          "defect": "An unreflected resolution spends its own entry."
+        },
+        "an_absent_image_implies_all_shown": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::all_shown",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "Some(left) => left == 0, None => false",
+          "replace": "Some(left) => left == 0, None => true",
+          "defect": "A member with no image can release the postings."
         },
         "a_pass_accepts_an_owing_members_evidence": {
           "function": "rtdb_erasure::passes::erasure::taken_step::needs_evidence",

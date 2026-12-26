@@ -1,6 +1,6 @@
 use crate::carried_step::{Listed, takes};
 use crate::posting_step::{Posting, decided_here, under_erase};
-use crate::taken_step::{Below, Standing, answered, may_take, needs_evidence, waits_for};
+use crate::taken_step::{Below, ResolutionReading, Standing, all_shown, answered, may_take, needs_evidence, resolution_left, waits_for};
 use vstd::prelude::*;
 
 verus! {
@@ -12,6 +12,26 @@ fn erase_in_either_order<T>(erase: crate::later::Precedence, put: crate::later::
     let before = crate::later::is_later(Some(erase), put);
     assert((after is Put) == before);
     assert(before == !crate::later::covers(erase, put));
+}
+
+fn one_reading_only_clears_its_own_erase(before: usize, reading: ResolutionReading) {
+    let remaining = resolution_left(before, reading);
+    let complete = all_shown(remaining);
+    assert(complete <==> (before == 1 && reading != ResolutionReading::Current(false)));
+    let absent = all_shown(None);
+    assert(!absent);
+}
+
+fn a_retirement_cannot_cover_a_missing_resolution() {
+    let remaining = resolution_left(2, ResolutionReading::Retired);
+    assert(remaining == Some(1usize));
+    if let Some(left) = remaining {
+        let last = resolution_left(left, ResolutionReading::Current(false));
+        let complete = all_shown(last);
+        assert(!complete);
+        let waiting = waits_for(Below::Rooted(Standing { ended: false, resolved: complete, unposted: false }));
+        assert(waiting);
+    }
 }
 
 /// A newer row erase makes a truncated read incomplete, even if the
