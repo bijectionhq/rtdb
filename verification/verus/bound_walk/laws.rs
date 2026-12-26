@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A committed marker invalidates the clean prefix even after eviction of the marker table.
+fn a_flushed_marker_reopens_the_walk(resident: bool) {
+    let written = writes_marker(Some(true));
+    let (armed, clean) = armed_walk();
+    let allowed_now = may_walk(armed, true);
+    let read_table = must_read(resident, true);
+    let first = reads_on(false, clean);
+    assert(written && allowed_now && read_table && !first);
+}
+
 /// No full page exhausts the last ledger, and its remaining slot is unavailable to another ledger.
 fn a_full_page_preserves_the_generation(read: usize, limit: usize, ledger: usize, ledgers: usize, last: u64)
     requires ledger < ledgers,

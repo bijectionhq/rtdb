@@ -6,7 +6,8 @@
       ],
       "require": {
         "the sweep counts each key and resumes a full page on its own ledger": "while let Some\\(\\(table, place\\)\\) = ledgers\\.get\\(walk\\.table\\) && let Some\\(wanted\\) = walk_step::page_room\\(read, SWEEP_PAGE_SIZE\\) \\{\\s+let \\(lo, hi\\) = bound::generation_range\\(place, &walk\\.generation\\);\\s+let keys = self\\.ledger_keys\\(table, if walk\\.from\\.is_empty\\(\\) \\{ &lo \\} else \\{ &walk\\.from \\}, &hi, wanted\\)\\.await\\?;\\s+read \\+= keys\\.len\\(\\);\\s+match resume\\(keys\\.last\\(\\), keys\\.len\\(\\), wanted\\) \\{\\s+Some\\(\\(last, _\\)\\) => walk\\.from = after\\(last\\),\\s+None => \\{ walk\\.table \\+= 1; walk\\.from\\.clear\\(\\); \\}\\s+\\}",
-        "only the complete walk removes the generation end": "let complete = walk_step::remove_end\\(walk\\.table, ledgers\\.len\\(\\)\\);\\s+if complete \\{ rows\\.push\\(LedgerRow \\{ table: bound::bound_ends_table\\(\\)\\.table, key: walk\\.end\\.clone\\(\\) \\}\\); \\}"
+        "only the complete walk removes the generation end": "let complete = walk_step::remove_end\\(walk\\.table, ledgers\\.len\\(\\)\\);\\s+if complete \\{ rows\\.push\\(LedgerRow \\{ table: bound::bound_ends_table\\(\\)\\.table, key: walk\\.end\\.clone\\(\\) \\}\\); \\}",
+        "evicted ledgers are read at the applied cut or return the read failure": "let \\(head, table\\) = \\(self\\.applied_head\\(\\)\\?, table\\.table_ref\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)?if !walk_step::must_read\\(head\\.snapshot\\(\\)\\.contains_table\\(&table\\), head\\.catalog\\(\\)\\.flushed\\(&table\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;\\s*expiry_keys\\(&resident, &self\\.buffers, &self\\.options\\.memory, &table, head\\.cut\\(\\), from, to, wanted\\)\\.await\\s*\\}"
       }
     }
   ]

@@ -123,6 +123,16 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
+    def test_evicted_ledger_is_not_an_empty_ledger(self):
+        for original, mutant in (
+            ("head.catalog().flushed(&table).is_some()", "false"),
+            ("head.snapshot().contains_table(&table)", "false"),
+            ("from, to, wanted).await", "from, to, wanted).await.or_else(|_| Ok(Vec::new()))"),
+        ):
+            self.check_rejected_replacements(
+                "bound-walk", "evicted ledgers are read at the applied cut or return the read failure", original, (mutant,),
+            )
+
     def test_bound_walk_charges_every_key_and_removes_the_end_last(self):
         for law, original, mutant in (
             ("the sweep counts each key and resumes a full page on its own ledger",

@@ -14,7 +14,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
 use super::{
-    Role, WriterCore, bound_reclaim::{Walked, after, may_walk, reads_on, resume, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
+    Role, WriterCore, bound_reclaim::{after, walk_step::{self, Walked, may_walk, reads_on, resume, walked}}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
     writer::fewer_rows,
 };
 
@@ -44,7 +44,7 @@ pub(super) struct BoundSeeding {
 /// Whether a decided transaction writes a seed row.
 pub(super) fn begins_seed(tx: &ResolvedTransact) -> bool {
     let seeds = bound::bound_seeds_table().table.table_ref();
-    tx.effects().iter().any(|effect| step::writes_seed(match effect {
+    tx.effects().iter().any(|effect| walk_step::writes_marker(match effect {
         Effect::Put { table, .. } => Some(*table == seeds),
         _ => None,
     }))
@@ -53,7 +53,7 @@ pub(super) fn begins_seed(tx: &ResolvedTransact) -> bool {
 impl BoundSeeding {
     /// A commit wrote a seed row. A new one waits for no seed that is stuck.
     pub(super) fn arm(&mut self) {
-        (self.armed, self.clean) = step::armed_walk();
+        (self.armed, self.clean) = walk_step::armed_walk();
         self.retry_at = None;
     }
 
@@ -180,7 +180,7 @@ impl WriterCore {
         let invalid = || Anomaly::from_code(crate::errors::BOUND_SEED, "A bound's seed row is not one");
         let defined = Defined::fresh(bound::bound_seeds_table());
         let (head, table) = (self.applied_head()?, defined.def.table.table_ref());
-        if !step::seed_table_present(head.snapshot().contains_table(&table), head.catalog().flushed(&table).is_some()) { return Ok(Vec::new()); }
+        if !walk_step::must_read(head.snapshot().contains_table(&table), head.catalog().flushed(&table).is_some()) { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let range = TypedRange::between(&EntityId::Binary(from.to_vec()), None)?;
         let seek = KeySeek { range: &range, reverse: false, wanted: Some(SWEEP_PAGE_SIZE) };

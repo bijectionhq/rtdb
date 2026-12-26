@@ -7,6 +7,12 @@ A full page leaves the ledger open for another read, even when none of the keys 
 
 namespace RTDB.Writer.BoundWalk
 
+def mustRead (resident flushed : Bool) : Prop := resident = true ∨ flushed = true
+
+theorem skip_only_if_absent (resident flushed : Bool) :
+    ¬ mustRead resident flushed ↔ resident = false ∧ flushed = false := by
+  cases resident <;> cases flushed <;> simp [mustRead]
+
 def allowed (armed writer : Bool) : Prop := armed = true ∧ writer = true
 
 theorem follower_cannot_walk (armed : Bool) : ¬ allowed armed false := by

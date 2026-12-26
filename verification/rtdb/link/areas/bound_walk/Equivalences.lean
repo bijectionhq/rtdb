@@ -5,6 +5,10 @@ namespace RTDB.Link.bound_walk
 
 open RTDB.Writer
 
+theorem link_must_read_spec (resident flushed : Bool) :
+    must_read_spec resident flushed ↔ BoundWalk.mustRead resident flushed := by
+  simp [must_read_spec, BoundWalk.mustRead]
+
 theorem link_allowed (armed writer : Bool) :
     allowed armed writer ↔ BoundWalk.allowed armed writer := by
   simp [allowed, BoundWalk.allowed]
@@ -20,6 +24,7 @@ theorem link_complete (visited ledgers : Nat) :
     complete visited ledgers ↔ BoundWalk.complete visited ledgers := by
   simp [complete, BoundWalk.complete]
 
+#print axioms link_must_read_spec
 #print axioms link_allowed
 #print axioms link_room
 #print axioms link_cursor

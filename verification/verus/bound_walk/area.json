@@ -8,10 +8,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::walk_step::must_read": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::writes_marker": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::armed_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::walk_step::may_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::walk_step::page_room": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::walk_step::remove_end": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::walk_step::resume": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::laws::a_flushed_marker_reopens_the_walk": "verification/verus/bound_walk/laws.rs",
     "proof::laws::a_full_page_preserves_the_generation": "verification/verus/bound_walk/laws.rs",
     "proof::laws::a_short_final_page_has_room": "verification/verus/bound_walk/laws.rs",
     "proof::walk_step::walked": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
@@ -21,6 +25,57 @@
     "proof::laws::a_walk_of_several_pages_ends": "verification/verus/bound_walk/laws.rs"
   },
   "controls": {
+    "bound_walk_must_read": {
+      "defect": "Skips a flushed ledger after eviction.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    resident || flushed\n",
+          "replace": "    resident && flushed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "must_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_walk_writes_marker": {
+      "defect": "Arms the walk for a put in an unrelated table.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    matches!(put_in_marker_table, Some(true))\n",
+          "replace": "    put_in_marker_table.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "writes_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_walk_armed_walk": {
+      "defect": "Counts a newly armed walk as already clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    (true, false)\n",
+          "replace": "    (true, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "armed_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bound_walk_follower": {
       "defect": "A follower can start an armed walk.",
       "mutate": [

@@ -13,8 +13,8 @@ use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 use super::{Role, WriterCore, expiry::CLOCK_RETRY};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod walk_step;
-pub(super) use walk_step::{Walked, may_walk, reads_on, resume, walked};
+pub(super) mod walk_step;
+use walk_step::{Walked, may_walk, reads_on, resume, walked};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
@@ -54,16 +54,18 @@ fn ledgers() -> [(TableName, Vec<u8>); 4] {
 /// Whether a decided transaction ends a bound.
 pub(super) fn ends_bound(tx: &ResolvedTransact) -> bool {
     let ends = bound::bound_ends_table().table.table_ref();
-    tx.effects().iter().any(|effect| matches!(effect, Effect::Put { table, .. } if *table == ends))
+    tx.effects().iter().any(|effect| walk_step::writes_marker(match effect {
+        Effect::Put { table, .. } => Some(*table == ends),
+        _ => None,
+    }))
 }
 
 impl BoundReclaim {
     pub(super) fn arm(&mut self) {
-        self.armed = true;
-        self.clean = false;
+        (self.armed, self.clean) = walk_step::armed_walk();
     }
 
-    pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
+    pub(super) fn restart(&mut self) { *self = Self::default(); self.arm(); }
 }
 
 pub(super) fn after(key: &[u8]) -> Vec<u8> { [key, &[0]].concat() }
@@ -144,7 +146,7 @@ impl WriterCore {
     pub(super) async fn ledger_keys(&self, table: &TableName, from: &[u8], to: &[u8], wanted: usize) -> Result<Vec<(Vec<u8>, bool)>> {
         let (head, table) = (self.applied_head()?, table.table_ref());
         // A flushed table may lie only in the catalog. A seed that read it as empty would leave its rows uncounted.
-        if !head.snapshot().contains_table(&table) && head.catalog().flushed(&table).is_none() { return Ok(Vec::new()); }
+        if !walk_step::must_read(head.snapshot().contains_table(&table), head.catalog().flushed(&table).is_some()) { return Ok(Vec::new()); }
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         expiry_keys(&resident, &self.buffers, &self.options.memory, &table, head.cut(), from, to, wanted).await
     }

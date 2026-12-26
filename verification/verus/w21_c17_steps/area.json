@@ -59,12 +59,9 @@
     "proof::temporal_join_step::within": "rust/crates/query/src/temporal_join_step.rs",
     "proof::temporal_join_step::emit": "rust/crates/query/src/temporal_join_step.rs",
     "proof::temporal_join_step::predecessor": "rust/crates/query/src/temporal_join_step.rs",
-    "proof::bound_seed_step::writes_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-    "proof::bound_seed_step::armed_walk": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::bound_seed_step::first_request": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::bound_seed_step::page_cursor": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::bound_seed_step::page_result": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-    "proof::bound_seed_step::seed_table_present": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::bound_seed_step::generation_ended": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::bound_seed_step::visible_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
     "proof::laws::full_pages_advance_without_finishing": "verification/verus/w21_c17_steps/laws.rs",
@@ -817,40 +814,6 @@
         }
       ]
     },
-    "w21_c17_bound_seed_writes_seed": {
-      "defect": "Arms the walk for a put in an unrelated table.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "find": "    matches!(put_in_seed_table, Some(true))\n",
-          "replace": "    put_in_seed_table.is_some()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "function": "writes_seed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_bound_seed_armed_walk": {
-      "defect": "Counts a newly armed walk as already clean.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "find": "    (true, false)\n",
-          "replace": "    (true, true)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "function": "armed_walk",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c17_bound_seed_first_request": {
       "defect": "Reads another page after the walk disarms.",
       "mutate": [
@@ -898,23 +861,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
           "function": "page_result",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c17_bound_seed_seed_table_present": {
-      "defect": "Skips the flushed seed table after eviction.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "find": "    resident || flushed\n",
-          "replace": "    resident && flushed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "function": "seed_table_present",
           "category": "postcondition not satisfied"
         }
       ]

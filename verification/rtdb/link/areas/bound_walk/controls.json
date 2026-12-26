@@ -1,5 +1,12 @@
 [
   {
+    "name": "eviction_hides_a_flushed_ledger",
+    "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "find": "{ resident || flushed }",
+    "replace": "{ resident }",
+    "theorem": "link_must_read_spec"
+  },
+  {
     "name": "unarmed_writer_walks",
     "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "find": "{ armed && writer }",

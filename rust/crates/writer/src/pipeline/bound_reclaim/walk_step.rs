@@ -24,6 +24,9 @@ pub(crate) enum Walked {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: bound_walk = RTDB.Writer.BoundWalk.mustRead
+pub open spec fn must_read_spec(resident: bool, flushed: bool) -> bool { resident || flushed }
+
 // lean-link: bound_walk = RTDB.Writer.BoundWalk.allowed
 pub open spec fn allowed(armed: bool, writer: bool) -> bool { armed && writer }
 
@@ -38,6 +41,27 @@ pub open spec fn cursor<K>(last: Option<K>, rows: usize, requested: usize) -> Op
 // lean-link: bound_walk = RTDB.Writer.BoundWalk.complete
 pub open spec fn complete(visited: usize, ledgers: usize) -> bool { visited == ledgers }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (put_in_marker_table == Some(true)),
+))]
+pub(crate) fn writes_marker(put_in_marker_table: Option<bool>) -> bool {
+    matches!(put_in_marker_table, Some(true))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 && !out.1,
+))]
+pub(crate) fn armed_walk() -> (bool, bool) {
+    (true, false)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> must_read_spec(resident, flushed),
+))]
+pub(crate) fn must_read(resident: bool, flushed: bool) -> bool {
+    resident || flushed
 }
 
 /// Only an armed walk on a writer asks for admission.
@@ -100,6 +124,17 @@ mod tests {
         assert_eq!(resume::<u8>(None, 0, 1), None);
         assert!(!remove_end(3, 4));
         assert!(remove_end(4, 4));
+    }
+
+    #[test]
+    fn eviction_does_not_make_a_flushed_ledger_empty() {
+        assert!(must_read(false, true));
+        assert!(must_read(true, false));
+        assert!(!must_read(false, false));
+        assert_eq!(armed_walk(), (true, false));
+        assert!(!writes_marker(None));
+        assert!(!writes_marker(Some(false)));
+        assert!(writes_marker(Some(true)));
     }
 
     #[test]

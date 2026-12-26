@@ -105749,20 +105749,20 @@
         "rtdb_writer::pipeline::backup::backup_step::last_position": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::names_batch": "rust/crates/writer/src/pipeline/backup_step.rs",
         "rtdb_writer::pipeline::backup::backup_step::renews": "rust/crates/writer/src/pipeline/backup_step.rs",
+        "rtdb_writer::pipeline::bound_reclaim::walk_step::must_read": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+        "rtdb_writer::pipeline::bound_reclaim::walk_step::writes_marker": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+        "rtdb_writer::pipeline::bound_reclaim::walk_step::armed_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::may_walk": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::page_room": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::reads_on": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::remove_end": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::resume": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
         "rtdb_writer::pipeline::bound_reclaim::walk_step::walked": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
-        "rtdb_writer::pipeline::bound_seed::bound_seed_step::armed_walk": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::first_request": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::generation_ended": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_cursor": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_result": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-        "rtdb_writer::pipeline::bound_seed::bound_seed_step::seed_table_present": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::bound_seed::bound_seed_step::visible_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-        "rtdb_writer::pipeline::bound_seed::bound_seed_step::writes_seed": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::BirthRun::step": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::birth_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs",
         "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
@@ -109200,9 +109200,9 @@
           "find": "    visited == ledgers\n",
           "replace": "    visited <= ledgers\n"
         },
-        "w21_c17_bound_seed_armed_walk": {
-          "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::armed_walk",
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
+        "bound_walk_armed_walk": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::armed_walk",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
           "find": "    (true, false)\n",
           "replace": "    (true, true)\n"
         },
@@ -109230,9 +109230,9 @@
           "find": "    if applied { Some(cursor.is_none()) } else { None }\n",
           "replace": "    if applied { Some(cursor.is_some()) } else { None }\n"
         },
-        "w21_c17_bound_seed_seed_table_present": {
-          "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::seed_table_present",
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
+        "bound_walk_must_read": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::must_read",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
           "find": "    resident || flushed\n",
           "replace": "    resident && flushed\n"
         },
@@ -109242,11 +109242,11 @@
           "find": "    if visible_rows == 0 { None } else { Some(0) }\n",
           "replace": "    if visible_rows <= 1 { None } else { Some(0) }\n"
         },
-        "w21_c17_bound_seed_writes_seed": {
-          "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::writes_seed",
-          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
-          "find": "    matches!(put_in_seed_table, Some(true))\n",
-          "replace": "    put_in_seed_table.is_some()\n"
+        "bound_walk_writes_marker": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::writes_marker",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    matches!(put_in_marker_table, Some(true))\n",
+          "replace": "    put_in_marker_table.is_some()\n"
         },
         "w22_c04_backup_is_definite": {
           "function": "rtdb_writer::pipeline::backup::backup_step::is_definite",

@@ -18,20 +18,6 @@ pub open spec fn settled(applied: bool, cursor: Option<usize>) -> Option<bool> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (put_in_seed_table == Some(true)),
-))]
-pub(crate) fn writes_seed(put_in_seed_table: Option<bool>) -> bool {
-    matches!(put_in_seed_table, Some(true))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 && !out.1,
-))]
-pub(crate) fn armed_walk() -> (bool, bool) {
-    (true, false)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires size > 0,
     ensures out == if armed { Some(size) } else { None },
 ))]
@@ -51,13 +37,6 @@ pub(crate) fn page_cursor(rows: usize, limit: usize) -> Option<usize> {
 ))]
 pub(crate) fn page_result(applied: bool, cursor: Option<usize>) -> Option<bool> {
     if applied { Some(cursor.is_none()) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (resident || flushed),
-))]
-pub(crate) fn seed_table_present(resident: bool, flushed: bool) -> bool {
-    resident || flushed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
