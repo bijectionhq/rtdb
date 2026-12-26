@@ -35,6 +35,41 @@ struct Opening<'c> {
 /// The memory held while a version is opened.
 type Lease = Option<Arc<MemoryReservation>>;
 
+/// Select live locations before acquiring batch handles. A live leaf
+/// orders equal IIDs by insertion, which need not be version precedence.
+/// Only a proven newest-first run can stop at an early settling prefix.
+/// Feed windows must also notice puts newer than the page, so keep their
+/// entire admitted run for the page walker.
+fn live_locations(
+    history: &BelievedHistory, headers: &[EventHeader], opening: Opening<'_>, admits: impl Fn(EventHeader) -> bool,
+    memory: &Arc<MemoryBudget>,
+) -> Result<(Vec<(EventHeader, usize)>, Arc<MemoryReservation>)> {
+    let ordered = !opening.page && headers.is_sorted_by(|a, b| a.precedence() >= b.precedence());
+    let mut located = Vec::new();
+    let mut scratch = memory.reserve(0)?;
+    let mut next = 8;
+    for (offset, header) in headers.iter().copied().enumerate() {
+        if !admits(header) { continue; }
+        if located.len() == located.capacity() {
+            let more = located.len().max(1);
+            // Locations, their sort and the transient vectors of wanted().
+            let per = size_of::<(EventHeader, usize)>().saturating_mul(8);
+            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(more.saturating_mul(per))?;
+            located.reserve_exact(more);
+        }
+        located.push((header, offset));
+        if ordered && located.len() == next {
+            let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
+            // Include the first unwanted header so take_wanted also records
+            // that an older tail exists. No omitted version can precede it.
+            if history.wanted(&prefix) < prefix.len() { break; }
+            next = next.saturating_mul(2);
+        }
+    }
+    if !ordered { located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence())); }
+    Ok((located, scratch))
+}
+
 /// The rows of one read: their ids, in order, and what is held of each.
 struct Rows<'i> {
     iids: &'i [Iid],
@@ -112,13 +147,13 @@ impl Reader<'_> {
         let mut rows = Rows { iids, histories, opening };
         for segment in self.snapshot.iter_segments(table) {
             for (&iid, history) in iids.iter().zip(&mut rows.histories) {
-                let mut located = Vec::new();
-                for source in segment.iid_sources(iid, &self.memory)? {
-                    let (header, row) = source?;
-                    if self.admits_header(header) { located.push((header, row)); }
-                }
-                located.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
-                let read = |row: crate::live::RowSource| {
+                let (leaf, range) = segment.iid_rows(iid, self.memory.is_prepaid().then_some(&self.memory))?;
+                let Some(leaf) = leaf else { continue; };
+                let headers = leaf.headers.get(range.clone()).ok_or_else(miss)?;
+                let locations = leaf.located.get(range).ok_or_else(miss)?;
+                let (located, _live) = live_locations(history, headers, opening, |header| self.admits_header(header), &self.memory)?;
+                let read = |offset: usize| {
+                    let row = segment.row_at(*numbered(locations, offset, miss)?)?;
                     let (event, unread, lease) = self.open_version(row.batch.view(), row.row, opening)?;
                     Ok::<_, Anomaly>((Some(event), unread, lease))
                 };
@@ -403,6 +438,25 @@ pub(super) mod tests {
         for count in [2, 8, 9] {
             assert_eq!(histories(&rows[..count]).await, (alone[..count].to_vec(), 1));
         }
+    }
+
+    #[test]
+    fn a_live_history_stops_at_a_settling_prefix_only_when_its_order_allows_it() {
+        let mut headers: Vec<_> = (1..=100_000).rev().map(|at| version(at, Interval::ALL, put(at)).header()).collect();
+        let memory = MemoryBudget::new(1 << 16);
+        let standing = BelievedHistory::over(Window::standing(Timestamp::MIN));
+        let since = BelievedHistory::over(Window::since(49_990));
+        for (history, expected) in [(&standing, 8), (&since, 16)] {
+            let (rows, _charge) = live_locations(history, &headers, Opening::default(),
+                |header| header.system_from <= Timestamp(50_000), &memory).unwrap();
+            assert_eq!(rows.len(), expected);
+            assert_eq!(rows.first().unwrap().1, 50_000);
+        }
+        headers.truncate(12);
+        headers.swap(0, 11);
+        let (rows, _charge) = live_locations(&standing, &headers, Opening::default(), |_| true, &memory).unwrap();
+        assert_eq!(rows.len(), 12);
+        assert_eq!(rows.first().unwrap().1, 11);
     }
 
     #[tokio::test]

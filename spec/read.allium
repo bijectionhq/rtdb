@@ -286,6 +286,9 @@
 -- The catalog records no exact identities or plaintext block digests.
 -- A native point read at one valid and one system time holds the versions of a row down to the one that the resolver stops at: the first that holds the valid time at the cut, or an erase.
 -- It reads the live rows, then the file written last, then the page with the newest versions, but this order settles nothing: a file or a page is left out only where each of its versions is older than that one.
+-- Standing and since-basis reads of a live IID inspect its header order before selecting a prefix and open batch handles only for wanted versions.
+-- They may stop retaining locations only once that admitted prefix settles and the remaining headers cannot precede it.
+-- Out-of-order sources are sorted first. A feed page still observes later puts even where they are not opened.
 -- A file under a fork's or a restore's cap names no last position and is always opened, and a page whose versions are all after the cut is still read where it may hold an erase.
 -- Where the memory of the query runs out the point read gives way to the scan, which gives the same answer.
 -- A page of a feed reads each row that it names down to the versions that stood before its first commit, and leaves the versions after its last commit undecoded, except an erase of the row.
