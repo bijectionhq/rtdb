@@ -181,4 +181,27 @@ proof fn concurrent_snapshots<C, T, E, L>(
     }
 }
 
+/// LEVEL-5: a rival takes bytes between our load and the exchange, then gives them back.
+/// The observation can be arbitrary, including a count from before a release.
+/// Each successful exchange and return contributes exactly one step.
+fn delayed_root_charge<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: B, observed: usize, bytes: usize, rival: usize,
+) -> (out: (B, bool, bool))
+    requires level.up is Root, stands(*level, books.sheet()),
+    ensures
+        stands(*level, out.0.sheet()),
+        out.1 ==> observed + bytes <= level.limit,
+        out.1 && out.2 ==> books.sheet().held[level.depth as int] + bytes + rival <= level.limit,
+        out.0.sheet().held[level.depth as int]
+            == books.sheet().held[level.depth as int] + if out.1 { bytes as int } else { 0 },
+        out.0.seen().len() == books.seen().len() + (if out.1 { 1int } else { 0 }) + (if out.2 { 2int } else { 0 }),
+{
+    let mut books = books;
+    let competing = take_at(level, &mut books, rival).is_ok();
+    let charged = count(level, &mut books, observed, bytes).is_ok();
+    assert(stands(*level, books.sheet()));
+    if competing { give_at(level, &mut books, rival); }
+    (books, charged, competing)
+}
+
 }

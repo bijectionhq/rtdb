@@ -458,18 +458,23 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
 }
 
 /// Counts `bytes` at `level` itself where its limit has room.
+/// The first observation can already be stale when the exchange starts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
         && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
     out is Err ==> unmoved(*old(books), *final(books)),
     out matches Err(why) ==> no_room(*level, bytes, why),
+    observed + bytes > level.limit ==> out == Err(Denied::Full { level, bytes, shown: observed }),
 ))]
 #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
-fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
-    level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
+pub(super) fn count<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: &mut B, observed: usize, bytes: usize,
 ) -> Result<(), Denied<'a, C, T, E, L>> {
-    let mut current = books.shown(level);
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant unmoved(*old(books), *books)))]
+    let mut current = observed;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        unmoved(*old(books), *books),
+        observed + bytes > level.limit ==> current == observed,
+    ))]
     loop {
         let next = match admitted(current, bytes, level.limit) {
             Some(next) => next,
@@ -649,7 +654,8 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     let payer = &**payer;
     let (opened, before) = books.lease_of(level, lease, false);
     let Opened::Settled(mut paid) = opened else {
-        let out = count(level, books, bytes);
+        let observed = books.shown(level);
+        let out = count(level, books, observed, bytes);
         #[cfg(verus_keep_ghost)]
         proof! {
             if out is Ok {
@@ -680,7 +686,8 @@ fn take_prepaid<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
         one_step(*level, asked, leased, second, own);
         then_watched(*level, start, asked, first, second, third, own);
     }
-    match count(level, books, bytes) {
+    let observed = books.shown(level);
+    match count(level, books, observed, bytes) {
         Ok(()) => {
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -770,7 +777,8 @@ pub(super) fn take_at<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     match take_above(level, books, bytes) { Ok(()) => {} Err(refusal) => return Err(refusal) }
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost given = books.sheet(); let ghost second = books.seen(); }
-    match count(level, books, bytes) {
+    let observed = books.shown(level);
+    match count(level, books, observed, bytes) {
         Ok(()) => {
             #[cfg(verus_keep_ghost)]
             proof! {

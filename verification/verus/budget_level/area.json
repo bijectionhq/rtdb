@@ -28,9 +28,61 @@
     "proof::laws::returned": "verification/verus/budget_level/laws.rs",
     "proof::laws::a_claim_goes_back_once": "verification/verus/budget_level/laws.rs",
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs",
-    "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs"
+    "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs",
+    "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_refusal_invents_a_larger_count": {
+      "defect": "The reported count still explains the refusal but differs from the initial observation that rejected the charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Denied::Full { level, bytes, shown: current }",
+          "replace": "Denied::Full { level, bytes, shown: usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delayed_claim_forgets_its_load": {
+      "defect": "A claimant starts its exchange with zero usage despite observing a full counter.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "let charged = count(level, &mut books, observed, bytes).is_ok();",
+          "replace": "let charged = count(level, &mut books, 0, bytes).is_ok();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "delayed_root_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rival_leaves_its_charge_behind": {
+      "defect": "The competing caller's release publishes a step but retains all its bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "if competing { give_at(level, &mut books, rival); }",
+          "replace": "if competing { give_at(level, &mut books, 0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "delayed_root_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_callers_each_spend_the_full_limit": {
       "defect": "Testing each contribution separately admits a combined count above the limit.",
       "mutate": [
