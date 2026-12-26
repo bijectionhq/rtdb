@@ -81,6 +81,7 @@ pub(crate) fn same_class(one: Option<usize>, other: Option<usize>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_class && !same_column),
 ))]
+// lean-link: equal_columns = RTDB.Query.Relational.impliesEquality
 pub(crate) fn implies(same_column: bool, same_class: bool) -> bool {
     same_class && !same_column
 }

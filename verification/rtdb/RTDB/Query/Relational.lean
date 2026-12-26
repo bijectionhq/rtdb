@@ -1210,6 +1210,52 @@ private theorem equation_carries (antisymm : ∀ a b, order b a = (order a b).sw
       rw [trans_eq b a c back (compared_eq_true order known)]
       rfl
 
+/-- A reflexive path through the classes says nothing about a nullable cell. -/
+def impliesEquality (sameColumn sameClass : Bool) : Prop :=
+  sameClass = true ∧ sameColumn = false
+
+private theorem joined_or_identical (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq)
+    (equations : List (Nat × Nat)) (row : Nat → Option α)
+    (hold : ∀ e ∈ equations, compared order .eq (row e.1) (row e.2) = some true)
+    {a b : Nat} (joined : Joined equations a b) :
+    a = b ∨ compared order .eq (row a) (row b) = some true := by
+  induction joined with
+  | equation given => exact .inr (hold _ given)
+  | refl => exact .inl rfl
+  | symm _ ih =>
+    rcases ih with same | equal
+    · exact .inl same.symm
+    · exact .inr ((compared_eq_symm order antisymm _ _).trans equal)
+  | @trans a b c _ _ ab bc =>
+    rcases ab with rfl | first
+    · exact bc
+    rcases bc with rfl | second
+    · exact .inr first
+    right
+    have back : compared order .eq (row b) (row a) = some true :=
+      (compared_eq_symm order antisymm _ _).trans first
+    cases last : row c with
+    | none =>
+      rw [last] at second
+      cases middle : row b <;> simp [middle, compared] at second
+    | some value =>
+      rw [last] at second
+      exact equation_carries order antisymm trans_eq value back second
+
+/-- Every comparison eliminated by the class test is true on rows satisfying the input equations. -/
+theorem implied_equality_holds (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq)
+    (equations : List (Nat × Nat)) (row : Nat → Option α)
+    (hold : ∀ e ∈ equations, compared order .eq (row e.1) (row e.2) = some true)
+    (a b : Nat) (sameClass : Bool) (sound : sameClass = true → Joined equations a b)
+    (chosen : impliesEquality (decide (a = b)) sameClass) :
+    compared order .eq (row a) (row b) = some true := by
+  rcases chosen with ⟨shared, distinct⟩
+  rcases joined_or_identical order antisymm trans_eq equations row hold (sound shared) with same | equal
+  · simp [same] at distinct
+  · exact equal
+
 /-- In a row where the equations hold, joined columns equal the same constants. The equality may tie values that
 differ: `-0.0` with `0.0`, `1.0` with `1.00`. -/
 theorem joined_constants (antisymm : ∀ a b, order b a = (order a b).swap)

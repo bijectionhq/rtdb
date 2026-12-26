@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_class_discharges_its_own_null_check",
+    "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "find": "    same_class && !same_column\n",
+    "replace": "    same_class\n",
+    "theorem": "link_implies"
+  },
+  {
     "name": "a_merge_moves_the_other_class",
     "file": "rust/crates/plan/src/equal_columns.rs",
     "find": "    if label == from { to } else { label }",

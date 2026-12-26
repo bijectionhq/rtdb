@@ -4,13 +4,41 @@
     "rust/crates/plan/src/rules/equalities.rs"
   ],
   "flags": [
+    "--edition",
+    "2024",
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::equal_columns::merge": "rust/crates/plan/src/equal_columns.rs",
-    "proof::equal_columns::classes": "rust/crates/plan/src/equal_columns.rs"
+    "proof::equal_columns::classes": "rust/crates/plan/src/equal_columns.rs",
+    "proof::equality_step::has_classes": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::same_class": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::equality_step::implies": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+    "proof::laws::implied_columns_agree": "verification/verus/equal_columns/laws.rs"
   },
   "controls": {
+    "class_membership_drops_null_checks": {
+      "defect": "The class test and its contract both forget that a nullable self-comparison filters rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "    same_class && !same_column\n",
+          "replace": "    same_class\n"
+        },
+        {
+          "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
+          "find": "out <==> (same_class && !same_column)",
+          "replace": "out <==> same_class"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/equal_columns/laws.rs",
+          "function": "implied_columns_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_column_keeps_its_class": {
       "defect": "The last column of the schema keeps its old class.",
       "mutate": [
