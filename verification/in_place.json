@@ -22117,6 +22117,7 @@
         "rtdb_domain::names::syntax::one_run": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::run": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::valid_root_id": "rust/crates/domain/src/names/syntax.rs",
+        "rtdb_domain::names::syntax::valid_data_pool": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::valid_segment": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::cell": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::covers": "rust/crates/domain/src/principal_revocation.rs",
@@ -22262,8 +22263,14 @@
         "a_data_pool_takes_a_reserved_name": {
           "function": "rtdb_domain::names::PoolName::admitted",
           "file": "rust/crates/domain/src/names.rs",
-          "find": " || is_reserved_pool(name.as_str())",
-          "replace": ""
+          "find": "!valid_data_pool(name.as_str())",
+          "replace": "!valid_segment(name.as_str())"
+        },
+        "reserved_name_is_available_for_data": {
+          "function": "rtdb_domain::names::syntax::valid_data_pool",
+          "file": "rust/crates/domain/src/names/syntax.rs",
+          "find": "valid_segment(name) && !is_reserved_pool(name)",
+          "replace": "valid_segment(name)"
         },
         "a_key_is_hashed_as_nothing": {
           "function": "rtdb_domain::tenant::layout::put_identity",

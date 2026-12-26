@@ -12,6 +12,7 @@
     "proof::syntax::run": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::is_zone_id": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::is_reserved_pool": "rust/crates/domain/src/names/syntax.rs",
+    "proof::syntax::valid_data_pool": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::valid_segment": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::valid_root_id": "rust/crates/domain/src/names/syntax.rs",
     "proof::syntax::all_digits": "rust/crates/domain/src/names/syntax.rs",
@@ -22,6 +23,11 @@
     "proof::a_segment_also_fits_a_root": "verification/verus/operator_names/proof.rs"
   },
   "controls": {
+    "reserved_name_is_available_for_data": {
+      "defect": "A data pool can use a reserved name that fits the segment grammar.",
+      "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"valid_segment(name) && !is_reserved_pool(name)","replace":"valid_segment(name)"}],
+      "expect": [{"file":"rust/crates/domain/src/names/syntax.rs","function":"valid_data_pool","category":"postcondition not satisfied"}]
+    },
     "dot_in_segment": {
       "defect": "A data name accepts root punctuation.",
       "mutate": [{"file":"rust/crates/domain/src/names/syntax.rs","find":"b'0'..=b'9' | b'-'),","replace":"b'0'..=b'9' | b'-' | b'.'),"}],

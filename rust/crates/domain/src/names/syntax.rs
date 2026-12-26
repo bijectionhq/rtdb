@@ -182,7 +182,14 @@ pub(super) fn valid_root_id(value: &str) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reserved_pool(name@)))]
-pub(super) fn is_reserved_pool(name: &str) -> bool { name_validation_step::service_pool(name) || name == "keepers" }
+fn is_reserved_pool(name: &str) -> bool { name_validation_step::service_pool(name) || name == "keepers" }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (segment(encode_utf8(name@)) && !reserved_pool(name@)),
+))]
+pub(super) fn valid_data_pool(name: &str) -> bool {
+    valid_segment(name) && !is_reserved_pool(name)
+}
 
 const REVISION_DIGITS: usize = 40;
 

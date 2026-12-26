@@ -31,7 +31,7 @@ pub struct AvailabilityZoneId(String);
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod syntax;
 
-use syntax::{is_reserved_pool, is_zone_id, valid_root_id, valid_segment};
+use syntax::{is_zone_id, valid_data_pool, valid_root_id, valid_segment};
 #[cfg(verus_keep_ghost)]
 use syntax::{reserved_pool, root_id, segment, zone_id};
 
@@ -129,7 +129,7 @@ impl PoolName {
         out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::INVALID_POOL_NAME),
     ))]
     fn admitted(name: String) -> Result<Self> {
-        if !valid_segment(name.as_str()) || is_reserved_pool(name.as_str()) {
+        if !valid_data_pool(name.as_str()) {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
         }
         Ok(Self(name))
@@ -310,7 +310,9 @@ mod tests {
         assert!(PoolName::try_from("x".repeat(64)).is_err());
         assert!(DomainName::try_from("x".repeat(64)).is_err());
         assert!(serde_json::from_str::<PoolName>(r#""control""#).is_err());
+        assert!(serde_json::from_str::<PoolName>(r#""ingress""#).is_err());
         assert!(serde_json::from_str::<PoolName>(r#""keepers""#).is_err());
+        assert!(PoolName::try_from("keepers-1".to_owned()).is_ok());
         assert_eq!(serde_json::from_str::<PoolName>(r#""warehouse-1""#).unwrap().as_str(), "warehouse-1");
         assert_eq!(serde_json::from_str::<DomainName>(r#""domain-1""#).unwrap().as_str(), "domain-1");
 

@@ -3,12 +3,30 @@
     {
       "paths": ["rust/crates/domain/src/names.rs"],
       "require": {
+        "zones preserve exactly the admitted bytes": "impl AvailabilityZoneId \\{[^{}]*pub fn parse\\(value: &str\\) -> Option<Self> \\{\\s*if is_zone_id\\(value\\.as_bytes\\(\\)\\) \\{ Some\\(Self\\(value\\.to_owned\\(\\)\\)\\) \\} else \\{ None \\}\\s*\\}",
+        "cell admission wraps the original segment or its cell refusal": "impl CellName \\{[^{}]*fn admitted\\(name: String\\) -> Result<Self> \\{\\s*if !valid_segment\\(name\\.as_str\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::INVALID_CELL_NAME, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(name\\)\\)\\s*\\}",
+        "pool admission uses the complete data pool grammar": "impl PoolName \\{[^{}]*fn admitted\\(name: String\\) -> Result<Self> \\{\\s*if !valid_data_pool\\(name\\.as_str\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::INVALID_POOL_NAME, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(name\\)\\)\\s*\\}",
+        "domain admission wraps the original segment or its domain refusal": "impl DomainName \\{[^{}]*fn admitted\\(name: String\\) -> Result<Self> \\{\\s*if !valid_segment\\(name\\.as_str\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::INVALID_DOMAIN_NAME, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(name\\)\\)\\s*\\}",
+        "root admission preserves the full root alphabet": "impl RootId \\{[^{}]*fn admitted\\(name: String\\) -> Result<Self> \\{\\s*if !valid_root_id\\(name\\.as_str\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::INVALID_ROOT_ID, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(name\\)\\)\\s*\\}",
         "cell names keep their own admission result and display the stored text": "impl TryFrom<String> for CellName \\{\\s*type Error = Anomaly;\\s*fn try_from\\(name: String\\) -> Result<Self> \\{\\s*Self::admitted\\(name\\)\\s*\\}\\s*\\}\\s*impl From<CellName> for String \\{\\s*fn from\\(name: CellName\\) -> Self \\{ name\\.0 \\}\\s*\\}\\s*impl fmt::Display for CellName \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.0\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
         "data pool names keep the reserved name check and display the stored text": "impl TryFrom<String> for PoolName \\{\\s*type Error = Anomaly;\\s*fn try_from\\(name: String\\) -> Result<Self> \\{\\s*Self::admitted\\(name\\)\\s*\\}\\s*\\}\\s*impl From<PoolName> for String \\{\\s*fn from\\(name: PoolName\\) -> Self \\{ name\\.0 \\}\\s*\\}\\s*impl fmt::Display for PoolName \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.0\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
         "domain names keep their own admission result and display the stored text": "impl TryFrom<String> for DomainName \\{\\s*type Error = Anomaly;\\s*fn try_from\\(name: String\\) -> Result<Self> \\{\\s*Self::admitted\\(name\\)\\s*\\}\\s*\\}\\s*impl From<DomainName> for String \\{\\s*fn from\\(name: DomainName\\) -> Self \\{ name\\.0 \\}\\s*\\}\\s*impl fmt::Display for DomainName \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.0\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
         "root ids keep their own admission result and display the stored text": "impl TryFrom<String> for RootId \\{\\s*type Error = Anomaly;\\s*fn try_from\\(name: String\\) -> Result<Self> \\{\\s*Self::admitted\\(name\\)\\s*\\}\\s*\\}\\s*impl From<RootId> for String \\{\\s*fn from\\(name: RootId\\) -> Self \\{ name\\.0 \\}\\s*\\}\\s*impl fmt::Display for RootId \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.0\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
         "a node wraps the tested UUID or returns the typed refusal": "pub fn new\\(id: Uuid\\) -> Result<Self> \\{\\s*if !names_step::names_node\\(id\\.as_u128\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::INVALID_NODE_ID, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(id\\)\\)\\s*\\}",
         "node deserialization keeps the checked conversion and display uses the stored UUID": "#\\[serde\\(try_from = \"Uuid\", into = \"Uuid\"\\)\\]\\s*pub struct NodeId\\(Uuid\\);[\\s\\S]*?impl TryFrom<Uuid> for NodeId \\{\\s*type Error = Anomaly;\\s*fn try_from\\(id: Uuid\\) -> Result<Self> \\{\\s*Self::new\\(id\\)\\s*\\}\\s*\\}\\s*impl From<NodeId> for Uuid \\{\\s*fn from\\(id: NodeId\\) -> Self \\{\\s*id\\.0\\s*\\}\\s*\\}\\s*impl fmt::Display for NodeId \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.0\\.fmt\\(formatter\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/domain/src/cell_account.rs"],
+      "require": {
+        "account admission preserves leading zeroes or returns the account refusal": "pub fn parse\\(account: &str\\) -> Result<Self> \\{\\s*if !is_account_id\\(account\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_value::errors::ACCOUNT_ID, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(account\\.to_owned\\(\\)\\)\\)\\s*\\}",
+        "account conversion forwards the entire input": "impl TryFrom<String> for AccountId \\{\\s*type Error = Anomaly;\\s*fn try_from\\(account: String\\) -> Result<Self> \\{ Self::parse\\(&account\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/domain/src/revision.rs"],
+      "require": {
+        "revision conversion propagates the result of set admission": "impl TryFrom<BTreeSet<String>> for RevisionSet \\{\\s*type Error = &'static str;\\s*fn try_from\\(revisions: BTreeSet<String>\\) -> Result<Self, Self::Error> \\{\\s*Self::new\\(revisions\\)\\.ok_or\\(\"[^\"]*\"\\)\\s*\\}\\s*\\}"
       }
     }
   ]

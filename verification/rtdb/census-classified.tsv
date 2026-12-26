@@ -8709,14 +8709,19 @@ rust/crates/domain/src/admission.rs	recorded	shell	Propagates structural and rea
 rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end
 rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
+rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
+rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
+rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
 rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
 rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID
+rust/crates/domain/src/names.rs	parse	shell	operator-names binds the zone grammar to the original bytes and optional zone
 rust/crates/domain/src/names.rs	try_from	shell	operator-names checks that each conversion forwards its input and admission result intact
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
 rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
 rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in the order of their principals
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
+rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
 rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names
 rust/crates/domain/src/tenant.rs	contains_audience	shell	asks the set whether it holds the other one
