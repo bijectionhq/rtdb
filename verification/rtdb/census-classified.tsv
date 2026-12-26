@@ -26994,6 +26994,7 @@ rust/crates/session/src/admission.rs	transact	shell	admitted_write, transact and
 rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in the writer of its coordinates
 rust/crates/session/src/admission.rs	tx_status	shell	reads the receipt between two checks of the attachment
 rust/crates/session/src/admission.rs	write_provenance	shell	passes the permit or the configured grant to its own provenance
+rust/crates/session/src/analytical.rs	disjoint_slices	shell	Pairs the admitted count of contiguous ranges from id_slices with the same number of reader indices and copies the mask. The session-state gate checks the complete projection.
 rust/crates/session/src/analytical.rs	full	shell	pairs the two fixed identity extrema
 rust/crates/session/src/analytical.rs	new	shell	IidRange translates inhabited into INVALID_OPTIONS and PartitionSliceSpec validates the assembled ticket
 rust/crates/session/src/analytical.rs	partition_uniform	shell	has_slice admits the first index before id_slices divides the space and each pair is written in big-endian order

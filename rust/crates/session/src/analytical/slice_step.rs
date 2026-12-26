@@ -10,14 +10,27 @@ use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: session_admission = RTDB.Query.ExplicitSession.sliceContains
+pub(crate) open spec fn contains_id_spec(start: u128, stop: u128, id: u128) -> bool {
+    start <= id && id <= stop
+}
+
+// lean-link: session_admission = RTDB.Query.ExplicitSession.readerIndex
+pub(crate) open spec fn has_slice_spec(index: u32, count: u32) -> bool {
+    count > index
+}
+
 pub(crate) open spec fn holds(slice: (u128, u128), id: u128) -> bool {
-    slice.0 <= id <= slice.1
+    contains_id_spec(slice.0, slice.1, id)
 }
 
 }
 
 /// The same inclusive membership used in the proof of exactly one reader per identity.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(slice, id)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == holds(slice, id),
+    out == contains_id_spec(slice.0, slice.1, id),
+))]
 pub(super) fn contains_id(slice: (u128, u128), id: u128) -> bool {
     slice.0 <= id && id <= slice.1
 }
@@ -33,6 +46,7 @@ pub(super) fn inhabited(start: u128, end: u128) -> bool {
 
 /// A partition exists exactly when it has a first slice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == has_slice_spec(index, count),
     out <==> 0 < count && index < count,
 ))]
 pub(super) fn has_slice(index: u32, count: u32) -> bool {

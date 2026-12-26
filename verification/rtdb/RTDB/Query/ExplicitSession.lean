@@ -2,6 +2,35 @@ import Std
 
 namespace RTDB.Query.ExplicitSession
 
+def sliceContains (start stop identity : Nat) : Prop :=
+  start ≤ identity ∧ identity ≤ stop
+
+def readerIndex (index count : Nat) : Prop :=
+  0 < count ∧ index < count
+
+theorem ticket_indices_are_exactly_the_readers (index count : Nat) :
+    index ∈ List.range count ↔ readerIndex index count := by
+  rw [List.mem_range]
+  unfold readerIndex
+  omega
+
+#print axioms ticket_indices_are_exactly_the_readers
+
+theorem adjacent_slices_never_share_an_identity (start boundary stop identity : Nat)
+    (left : sliceContains start boundary identity) :
+    ¬ sliceContains (boundary + 1) stop identity := by
+  unfold sliceContains at *
+  omega
+
+theorem the_last_identity_belongs_to_the_left_reader (start boundary stop : Nat)
+    (inhabited : start ≤ boundary) :
+    sliceContains start boundary boundary ∧ ¬ sliceContains (boundary + 1) stop boundary := by
+  unfold sliceContains
+  omega
+
+#print axioms adjacent_slices_never_share_an_identity
+#print axioms the_last_identity_belongs_to_the_left_reader
+
 /-- Only a single page supplies a count to portal binding. -/
 def portalRow : Option Nat → Prop
   | none => False
