@@ -66182,6 +66182,7 @@
         "rtdb_value::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
         "rtdb_value::ending::ended": "rust/crates/value/src/ending.rs",
         "rtdb_value::ending::first_limit": "rust/crates/value/src/ending.rs",
+        "rtdb_value::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
         "rtdb_value::epochs::advance_step::DomainAdvance::all": "rust/crates/value/src/epochs/domain_epoch.rs",
         "rtdb_value::epochs::advance_step::DomainAdvance::bucket": "rust/crates/value/src/epochs/domain_epoch.rs",
         "rtdb_value::epochs::advance_step::DomainAdvance::buckets": "rust/crates/value/src/epochs/domain_epoch.rs",
@@ -67159,7 +67160,9 @@
         "rtdb_value::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
         "rtdb_value::timestamp::Timestamp::following": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::following_or_last": "rust/crates/value/src/timestamp.rs",
+        "rtdb_value::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
         "rtdb_value::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
+        "rtdb_value::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
         "rtdb_value::timestamp::Timestamp::partial_cmp": "rust/crates/value/src/timestamp_order.rs",
         "rtdb_value::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
@@ -67751,6 +67754,24 @@
           "file": "rust/crates/value/src/order/number.rs",
           "find": "(1, unscaled * ten_to((-places) as nat), 1)",
           "replace": "(1, unscaled, 1)"
+        },
+        "a_bad_fraction_is_misreported_as_overflow": {
+          "function": "rtdb_value::timestamp::Timestamp::from_epoch_parts",
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "Err(Anomaly::from_code(crate::errors::INVALID_INSTANT,",
+          "replace": "Err(Anomaly::from_code(crate::errors::TIME_OVERFLOW,"
+        },
+        "a_last_timestamp_reports_an_invalid_instant": {
+          "function": "rtdb_value::epoch_timestamp::no_following_chronon",
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "from_code(crate::errors::TIME_OVERFLOW, \"Timestamp has",
+          "replace": "from_code(crate::errors::INVALID_INSTANT, \"Timestamp has"
+        },
+        "a_timestamp_advances_twice": {
+          "function": "rtdb_value::timestamp::Timestamp::next",
+          "file": "rust/crates/value/src/epoch_timestamp.rs",
+          "find": "self.following(no_following_chronon)",
+          "replace": "self.following_or_last().following(no_following_chronon)"
         },
         "a_negative_time_moves_forward_a_second": {
           "function": "rtdb_value::timestamp::Timestamp::epoch_parts",
