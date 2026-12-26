@@ -111,6 +111,61 @@ pub fn left_this_pool_error(
     is_gone || is_not_here || has_moved_to || is_moving_code
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DropProof<T> {
+    Unbound { managed: Option<bool> },
+    Ordered { listed: T, admitted: bool },
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DropRoute<T> {
+    Refuse,
+    Unbound,
+    Trace(T),
+}
+
+/// Only an admitted order can name a chain to follow.
+/// A managed birth always needs an order, even during cleanup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match evidence {
+        DropProof::Unbound { managed } => if managed == Some(true) { DropRoute::Refuse } else { DropRoute::Unbound },
+        DropProof::Ordered { listed, admitted } => if admitted { DropRoute::Trace(listed) } else { DropRoute::Refuse },
+    },
+))]
+pub(super) fn drop_route<T>(evidence: DropProof<T>) -> DropRoute<T> {
+    match evidence {
+        DropProof::Unbound { managed: Some(true) } => DropRoute::Refuse,
+        DropProof::Unbound { .. } => DropRoute::Unbound,
+        DropProof::Ordered { listed, admitted: true } => DropRoute::Trace(listed),
+        DropProof::Ordered { admitted: false, .. } => DropRoute::Refuse,
+    }
+}
+
+/// The traversal advances only on a signed predecessor it has not visited.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match signed { Some((prior, fresh)) => if fresh { Some(prior) } else { None }, None => None },
+))]
+pub(super) fn next_link<T>(signed: Option<(T, bool)>) -> Option<T> {
+    match signed {
+        Some((prior, true)) => Some(prior),
+        Some((_, false)) | None => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_managed_drop_needs_authority_and_a_chain_without_repeats() {
+    assert_eq!(drop_route::<u64>(DropProof::Unbound { managed: Some(true) }), DropRoute::Refuse);
+    assert_eq!(drop_route::<u64>(DropProof::Unbound { managed: Some(false) }), DropRoute::Unbound);
+    assert_eq!(drop_route::<u64>(DropProof::Unbound { managed: None }), DropRoute::Unbound);
+    assert_eq!(drop_route(DropProof::Ordered { listed: 7, admitted: false }), DropRoute::Refuse);
+    assert_eq!(drop_route(DropProof::Ordered { listed: 7, admitted: true }), DropRoute::Trace(7));
+    assert_eq!(next_link(Some((7, true))), Some(7));
+    assert_eq!(next_link(Some((7, false))), None);
+    assert_eq!(next_link::<u64>(None), None);
+}
+
 /// Whether `drop_outcome` admits the sealed evidence as matching the requested named drop.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_named && same_name),

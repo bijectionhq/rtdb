@@ -19,6 +19,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::terminal_step::next_link": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+    "proof::terminal_step::drop_route": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::memory_step::child_limit": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::up_has_parent": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::up_is_beyond": "rust/crates/budget/src/memory/memory_step.rs",
@@ -151,6 +153,57 @@
     "proof::laws::fork_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs"
   },
   "controls": {
+    "cyclic_signed_predecessor": {
+      "defect": "A signed cycle continues the drop traversal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "Some((_, false)) | None => None,",
+          "replace": "Some((prior, false)) => Some(prior), None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "next_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inadmissible_order_traces": {
+      "defect": "A rejected order uses a predecessor chain in place of authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "DropProof::Ordered { admitted: false, .. } => DropRoute::Refuse,",
+          "replace": "DropProof::Ordered { listed, admitted: false } => DropRoute::Trace(listed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "drop_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "managed_birth_without_order": {
+      "defect": "An unbound drop discards a reachable managed birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "DropProof::Unbound { managed: Some(true) } => DropRoute::Refuse,",
+          "replace": "DropProof::Unbound { managed: Some(true) } => DropRoute::Unbound,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "drop_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_read_forgets_its_initial_reservation": {
       "defect": "The owner's charge excludes the bytes already held.",
       "mutate": [

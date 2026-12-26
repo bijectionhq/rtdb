@@ -705,7 +705,7 @@ rust/crates/cell/src/lifecycle/acts/suspend_run.rs	rust/crates/cell	kernel	8	4	0
 rust/crates/cell/src/lifecycle/acts/suspension.rs	rust/crates/cell	kernel	25	0	0	0	0	1	0	24	0	0	0	0	-
 rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs	rust/crates/cell	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w18_c08_steps
 rust/crates/cell/src/lifecycle/acts/terminal.rs	rust/crates/cell	kernel	55	0	0	1	0	6	0	46	0	2	0	0	-
-rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs	rust/crates/cell	kernel	18	14	0	0	0	0	0	0	0	4	14	0	w11_cchb_steps
+rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs	rust/crates/cell	kernel+test	23	16	0	0	0	0	0	0	1	6	16	0	w11_cchb_steps
 rust/crates/cell/src/lifecycle/acts/tests.rs	rust/crates/cell	test	172	0	0	0	0	0	0	0	172	0	0	0	-
 rust/crates/cell/src/lifecycle/acts/unbound_run.rs	rust/crates/cell	kernel	12	3	0	0	0	0	0	0	0	9	2	0	unbound_run
 rust/crates/cell/src/lifecycle/acts/verbs.rs	rust/crates/cell	kernel	11	0	0	0	0	8	0	3	0	0	0	0	-

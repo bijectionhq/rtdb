@@ -358,28 +358,31 @@ impl LifecycleActs {
     /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
     /// nothing here.
     async fn require_listed(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else {
-            // Internal cleanup of unpublished births uses drop_unbound_locked.
-            // A reachable managed birth cannot be discarded that way by a named order.
-            if self.records.named(&self.cell, db).await?.is_some_and(|birth| birth.value.custody == rtdb_history::disposal::Custody::Managed) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
-                    format!("{db} requires its custodian's decision before drop")));
+        use rtdb_cell_records::records::DropHolds;
+        use rtdb_history::disposal::{Custody, Operation};
+        use terminal_step::{DropProof, DropRoute};
+
+        let evidence = match holds {
+            DropHolds::Unbound => DropProof::Unbound {
+                managed: self.records.named(&self.cell, db).await?.map(|birth| birth.value.custody == Custody::Managed),
+            },
+            DropHolds::Ordered(statement) => {
+                statement.require_dropped(db)?;
+                let custody = self.records.custody(&self.cell, db).await?;
+                DropProof::Ordered { listed: statement.listed, admitted: custody.admits(Operation::Drop, statement.evidence()) }
             }
-            return Ok(());
         };
-        statement.require_dropped(db)?;
-        if !self.records.custody(&self.cell, db).await?.admits(rtdb_history::disposal::Operation::Drop, statement.evidence()) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
-                format!("{db} requires its custodian's decision before drop")));
-        }
+        let listed = match terminal_step::drop_route(evidence) {
+            DropRoute::Refuse => return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                format!("{db} requires its custodian's decision before drop"))),
+            DropRoute::Unbound => return Ok(()),
+            DropRoute::Trace(listed) => listed,
+        };
         let (mut at, mut line) = (db, std::collections::BTreeSet::from([db]));
-        while at != statement.listed {
-            match self.heads.signed_predecessor(at).await? {
-                Some(lost) if line.insert(lost) => at = lost,
-                _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT, format!(
-                    "The hold decision was taken for {}, and no signed birth shows that {db} continues it", statement.listed,
-                ))),
-            }
+        while at != listed {
+            let signed = self.heads.signed_predecessor(at).await?.map(|lost| (lost, line.insert(lost)));
+            at = terminal_step::next_link(signed).ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                format!("The hold decision was taken for {listed}, and no signed birth shows that {db} continues it")))?;
         }
         Ok(())
     }

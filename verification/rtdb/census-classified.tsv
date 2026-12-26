@@ -4985,7 +4985,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	map_unbound_end	shell	thin wrapp
 rust/crates/cell/src/lifecycle/acts/terminal.rs	owner_from_fork_disposition	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	read_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 4 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	read_live_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	require_listed	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	require_listed	shell	Reads custody for drop_route and supplies signed predecessors with the insertion result of the visited set to next_link.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	require_terminal_standing	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	retire_unborn_import	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	seat_after_clearance	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)

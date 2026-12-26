@@ -7134,6 +7134,8 @@
         "rust/crates/cell/src/lifecycle/tenure.rs"
       ],
       "required": {
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::next_link": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::agent::admission::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
         "rtdb_cell::agent::admission::slots_step::open_limit": "rust/crates/cell/src/agent/admission/slots_step.rs",
         "rtdb_cell::agent::admission::slots_step::part_used": "rust/crates/cell/src/agent/admission/slots_step.rs",
@@ -7754,6 +7756,24 @@
         "rtdb_cell::residency::visit_step::park_at": "rust/crates/cell/src/residency/visit_step.rs"
       },
       "controls": {
+        "cyclic_signed_predecessor": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::next_link",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "Some((_, false)) | None => None,",
+          "replace": "Some((prior, false)) => Some(prior), None => None,"
+        },
+        "inadmissible_order_traces": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "DropProof::Ordered { admitted: false, .. } => DropRoute::Refuse,",
+          "replace": "DropProof::Ordered { listed, admitted: false } => DropRoute::Trace(listed),"
+        },
+        "managed_birth_without_order": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_route",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "DropProof::Unbound { managed: Some(true) } => DropRoute::Refuse,",
+          "replace": "DropProof::Unbound { managed: Some(true) } => DropRoute::Unbound,"
+        },
         "a_deleted_receipt_says_never": {
           "function": "rtdb_cell::lifecycle::receipt_step::outsider_step",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
