@@ -198,7 +198,36 @@ pub struct ForkAdmission {
     pub attached_at: Option<Timestamp>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ForkWindowRefusal {
+    KeyConflict,
+    Occupied,
+    Spent,
+}
+
 impl Families {
+    /// Resolve a keyed order under the same borrow as its birth or close.
+    /// A caller must first match the host-specific terms of the order.
+    pub fn fork_window(&self, id: Id, key: [u8; 32]) -> Result<rtdb_value::lapse::ForkWindow, ForkWindowRefusal> {
+        use rtdb_value::lapse::ForkWindow;
+        if self.fork_key_conflicts(id, key) { return Err(ForkWindowRefusal::KeyConflict); }
+        if self.retired.contains_key(&id) { return Err(ForkWindowRefusal::Spent); }
+        if let Some(admission) = self.fork_admission(id) {
+            if admission.preparation.key != Some(key) { return Err(ForkWindowRefusal::Occupied); }
+            return Ok(match admission.attached_at {
+                Some(_) => ForkWindow::Attached,
+                None => ForkWindow::Prepared { began_millis: admission.preparation.began_millis },
+            });
+        }
+        if !self.fresh(id) { return Err(ForkWindowRefusal::Occupied); }
+        let (issued_millis, _) = rtdb_value::retry_identity::lifecycle_parts(&key).ok_or(ForkWindowRefusal::KeyConflict)?;
+        Ok(ForkWindow::Unseen { issued_millis })
+    }
+
+    /// The number of distinct keyed orders, including retired ones.
+    /// Hosts check this and each binding when reopening their own receipts.
+    pub fn fork_order_count(&self) -> usize { self.orders.len() }
+
     pub fn fork_admission(&self, id: Id) -> Option<ForkAdmission> {
         match self.members.get(&id)?.origin {
             Origin::Fork { admission, .. } => Some(admission),
@@ -1271,7 +1300,12 @@ mod tests {
             &db, 0, transition::ForkOrder { child: KeptCopy { id, token_key: [8; 32] }, feed_key: Some([9; 32]), preparation },
             ForkShare::Branch(None), Timestamp(1_000),
         );
+        use rtdb_value::lapse::ForkWindow;
+        assert_eq!(directory.fork_window(child, key), Ok(ForkWindow::Unseen { issued_millis: 0 }));
         let branch = prepare(&mut directory, child).unwrap();
+        assert_eq!(directory.fork_window(child, key), Ok(ForkWindow::Prepared { began_millis: 1 }));
+        assert_eq!(directory.fork_window(vacant, key), Err(ForkWindowRefusal::KeyConflict));
+        assert_eq!(directory.fork_window(child, [7; 32]), Err(ForkWindowRefusal::Occupied));
         assert!(prepare(&mut directory, vacant).is_err());
         assert!(directory.attach_fork_at(&branch, lower(999)).is_err());
         directory.attach_fork_at(&branch, lower(1_000)).unwrap();
@@ -1280,6 +1314,8 @@ mod tests {
         let (mut opened, mut members) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
         assert_eq!(opened.reservation_count(), 0);
         assert_eq!(opened.preparation(child), None);
+        assert_eq!(opened.fork_window(child, key), Ok(ForkWindow::Attached));
+        assert_eq!(opened.fork_order_count(), 1);
         assert_eq!(opened.fork_admission(child), Some(ForkAdmission { preparation, attached_at: Some(Timestamp(1_000)) }));
         assert_eq!(opened.replay_fork(child, members.get(&child), Some(key), Some(1)).unwrap(), ForkReplay::Born(1));
         assert!(opened.replay_fork(child, members.get(&child), Some([7; 32]), Some(1)).is_err());
@@ -1293,6 +1329,8 @@ mod tests {
         }
         opened.drop_member(members.get_mut(&child).unwrap()).unwrap();
         let mut dropped = Families::reopen(&opened.snapshot().unwrap()).unwrap();
+        assert_eq!(dropped.fork_window(child, key), Err(ForkWindowRefusal::Spent));
+        assert_eq!(dropped.fork_order_count(), 1);
         assert!(dropped.holds_fork_order(child, key));
         assert!(dropped.matches_retired_fork(child, db.family_cut(), Some([9; 32])));
         assert!(!dropped.matches_retired_fork(child, db.family_cut(), None));

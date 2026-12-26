@@ -29,6 +29,8 @@
 -- Reopening rejects an attachment before preparation or outside the key or reservation window.
 -- A retry key identifies at most one child, including after attachment, disposal, ordinary drop and recovery.
 -- An attached child cannot replay another key's birth.
+-- The directory selects the retry clock for a vacant identity, the preparation clock for a reserved child and no expiry for an attached child.
+-- Hosts can check completeness of their retained orders by matching every distinct key and the total count against that directory.
 -- A spent order retains its key binding without any selection material.
 -- The local directory fences the identity of a discarded fork even when it had no birth.
 -- Only a born member contributes a birth position, retirement revision and lineage.
