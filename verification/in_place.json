@@ -80419,9 +80419,16 @@
         "rtdb_sql_syntax::token_reader::TokenReader::peek": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::place": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::previous": "rust/crates/sql-syntax/src/token_reader.rs",
-        "rtdb_sql_syntax::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs"
+        "rtdb_sql_syntax::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs",
+        "rtdb_sql_syntax::transaction_option::option_name": "rust/crates/sql-syntax/src/transaction_option.rs"
       },
       "controls": {
+        "time_zone_loses_second_token": {
+          "function": "rtdb_sql_syntax::transaction_option::option_name",
+          "file": "rust/crates/sql-syntax/src/transaction_option.rs",
+          "find": "return Some((Name::TimeZone, 2));",
+          "replace": "return Some((Name::TimeZone, 1));"
+        },
         "a_reader_goes_back_to_the_start": {
           "function": "rtdb_sql_syntax::token_reader::TokenReader::go_to",
           "file": "rust/crates/sql-syntax/src/token_reader.rs",

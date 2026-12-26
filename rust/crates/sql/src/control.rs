@@ -7,7 +7,7 @@ use rtdb_plan::{
     ReadOnlyOptions, ReadWriteOptions, ResetTarget, SourceSpan, TransactionOptions,
 };
 use rtdb_sql_syntax::{
-    Lexer, ParseBudget, Punct, Span, Token, TokenKind, ast, parse_tokens_statement,
+    Lexer, ParseBudget, Punct, Span, Token, TokenKind, ast, ast::TransactionOptionName as Key, parse_tokens_statement,
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -401,7 +401,7 @@ fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<
 fn lower_tx_options(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -> Result<TransactionOptions<ast::Expr>> {
     let has_with_group = modes
         .iter()
-        .any(|m| matches!(m, ast::TransactionMode::ReadOnlyWith(_) | ast::TransactionMode::ReadWriteWith(_)));
+        .any(|m| matches!(m, ast::TransactionMode::ReadOnly(Some(_)) | ast::TransactionMode::ReadWrite(Some(_))));
     if has_with_group { return lower_tx_groups(input, modes, span); }
     let once = |held, next| step::only_once(held, next)
         .ok_or_else(|| sql_error("Transaction access mode was specified more than once", input, span));
@@ -409,10 +409,10 @@ fn lower_tx_options(input: &str, modes: Vec<ast::TransactionMode>, span: Span) -
     let mut values = BTreeMap::new();
     for mode in modes {
         match mode {
-            ast::TransactionMode::ReadOnly => access = Some(once(access, AccessMode::ReadOnly)?),
-            ast::TransactionMode::ReadWrite => access = Some(once(access, AccessMode::ReadWrite)?),
+            ast::TransactionMode::ReadOnly(_) => access = Some(once(access, AccessMode::ReadOnly)?),
+            ast::TransactionMode::ReadWrite(_) => access = Some(once(access, AccessMode::ReadWrite)?),
             ast::TransactionMode::IsolationLevel(_) => {}
-            other => insert_tx_opt(input, &mut values, other)?,
+            ast::TransactionMode::Option(option) => insert_tx_opt(input, &mut values, option)?,
         }
     }
     finish_tx_options(input, access, values, span)
@@ -424,9 +424,10 @@ fn lower_tx_groups(input: &str, modes: Vec<ast::TransactionMode>, span: Span) ->
     for mode in modes {
         let (access, opts) = match mode {
             ast::TransactionMode::IsolationLevel(_) => continue,
-            ast::TransactionMode::ReadOnlyWith(opts) => (AccessMode::ReadOnly, opts),
-            ast::TransactionMode::ReadWriteWith(opts) => (AccessMode::ReadWrite, opts),
-            _ => return Err(sql_error("Invalid transaction option group", input, span)),
+            ast::TransactionMode::ReadOnly(Some(opts)) => (AccessMode::ReadOnly, opts),
+            ast::TransactionMode::ReadWrite(Some(opts)) => (AccessMode::ReadWrite, opts),
+            ast::TransactionMode::Option(_) | ast::TransactionMode::ReadOnly(None) | ast::TransactionMode::ReadWrite(None) =>
+                return Err(sql_error("Invalid transaction option group", input, span)),
         };
         let group = finish_tx_options(input, Some(access), collect_tx_opts(input, opts)?, span)?;
         options = TransactionOptions { access: group.access, timezone: step::latest(options.timezone, group.timezone) };
@@ -434,7 +435,9 @@ fn lower_tx_groups(input: &str, modes: Vec<ast::TransactionMode>, span: Span) ->
     Ok(options)
 }
 
-fn collect_tx_opts(input: &str, opts: Vec<ast::TransactionMode>) -> Result<BTreeMap<&'static str, ControlValue<ast::Expr>>> {
+type TransactionValues = BTreeMap<Key, ControlValue<ast::Expr>>;
+
+fn collect_tx_opts(input: &str, opts: Vec<ast::TransactionOption>) -> Result<TransactionValues> {
     let mut values = BTreeMap::new();
     for opt in opts {
         insert_tx_opt(input, &mut values, opt)?;
@@ -444,55 +447,39 @@ fn collect_tx_opts(input: &str, opts: Vec<ast::TransactionMode>) -> Result<BTree
 
 fn insert_tx_opt(
     input: &str,
-    values: &mut BTreeMap<&'static str, ControlValue<ast::Expr>>,
-    mode: ast::TransactionMode,
+    values: &mut TransactionValues,
+    option: ast::TransactionOption,
 ) -> Result<()> {
-    if let Some((name, value)) = tx_opt(mode) { values.insert(name, option_value(input, value, name == "async")?); }
+    values.insert(option.name, option_value(input, option.value, option.name)?);
     Ok(())
 }
 
-fn option_value(input: &str, value: ast::ControlOptionValue, literal_only: bool) -> Result<ControlValue<ast::Expr>> {
+fn option_value(input: &str, value: ast::ControlOptionValue, name: Key) -> Result<ControlValue<ast::Expr>> {
     match value {
         ast::ControlOptionValue::Default => Ok(ControlValue::Default),
-        ast::ControlOptionValue::Expr(expr) if step::value_admitted(literal_only, is_literal(&expr)) => Ok(ControlValue::Expression(expr)),
+        ast::ControlOptionValue::Expr(expr) if step::value_admitted(name, is_literal(&expr)) => Ok(ControlValue::Expression(expr)),
         ast::ControlOptionValue::Expr(expr) => Err(sql_error("ASYNC requires a literal or DEFAULT", input, expr.span)),
     }
-}
-
-/// The name and the value of a mode that is an option. An access mode and an isolation level are none.
-fn tx_opt(mode: ast::TransactionMode) -> Option<(&'static str, ast::ControlOptionValue)> {
-    Some(match mode {
-        ast::TransactionMode::TimeZone(v) => ("timezone", v),
-        ast::TransactionMode::SnapshotToken(v) => ("snapshot_token", v),
-        ast::TransactionMode::SnapshotTime(v) => ("snapshot_time", v),
-        ast::TransactionMode::ClockTime(v) => ("clock_time", v),
-        ast::TransactionMode::AwaitToken(v) => ("await_token", v),
-        ast::TransactionMode::SystemTime(v) => ("system_time", v),
-        ast::TransactionMode::Metadata(v) => ("metadata", v),
-        ast::TransactionMode::Async(v) => ("async", v),
-        ast::TransactionMode::ReadOnly | ast::TransactionMode::ReadWrite | ast::TransactionMode::IsolationLevel(_)
-        | ast::TransactionMode::ReadOnlyWith(_) | ast::TransactionMode::ReadWriteWith(_) => return None,
-    })
 }
 
 fn finish_tx_options(
     input: &str,
     access: Option<AccessMode>,
-    mut values: BTreeMap<&'static str, ControlValue<ast::Expr>>,
+    mut values: TransactionValues,
     span: Span,
 ) -> Result<TransactionOptions<ast::Expr>> {
-    let timezone = values.remove("timezone");
+    let timezone = values.remove(&Key::TimeZone);
     let access = match access {
         Some(AccessMode::ReadOnly) => Some(ControlAccessOptions::ReadOnly(ReadOnlyOptions {
-            snapshot_token: values.remove("snapshot_token"),
-            snapshot_time: values.remove("snapshot_time"),
-            clock_time: values.remove("clock_time"),
-            await_token: values.remove("await_token"),
+            snapshot_token: values.remove(&Key::SnapshotToken),
+            snapshot_time: values.remove(&Key::SnapshotTime),
+            clock_time: values.remove(&Key::ClockTime),
+            await_token: values.remove(&Key::AwaitToken),
         })),
         Some(AccessMode::ReadWrite) => Some(ControlAccessOptions::ReadWrite(ReadWriteOptions {
-            system_time: values.remove("system_time"),
-            metadata: values.remove("metadata"),
-            asynchronous: values.remove("async"),
+            system_time: values.remove(&Key::SystemTime),
+            metadata: values.remove(&Key::Metadata),
+            asynchronous: values.remove(&Key::Async),
         })),
         None => None,
     };

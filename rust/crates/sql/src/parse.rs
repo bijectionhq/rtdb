@@ -677,21 +677,10 @@ pub(crate) fn assign_statement_params_simple(statement: &mut ast::Statement, nex
 }
 
 fn assign_tx_mode_simple(mode: &mut ast::TransactionMode, next: &mut usize) {
-    match mode {
-        ast::TransactionMode::ReadOnlyWith(opts) | ast::TransactionMode::ReadWriteWith(opts) => {
-            for opt in opts {
-                assign_tx_mode_simple(opt, next);
-            }
+    for option in mode.options_mut() {
+        if let ast::ControlOptionValue::Expr(expr) = &mut option.value {
+            assign_expr_simple(expr, next);
         }
-        ast::TransactionMode::SnapshotTime(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::SnapshotToken(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::ClockTime(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::AwaitToken(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::TimeZone(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::SystemTime(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::Metadata(ast::ControlOptionValue::Expr(e))
-        | ast::TransactionMode::Async(ast::ControlOptionValue::Expr(e)) => assign_expr_simple(e, next),
-        _ => {}
     }
 }
 
@@ -954,19 +943,10 @@ impl OperandResolver<'_> {
     }
 
     fn visit_tx_mode(&mut self, mode: &mut ast::TransactionMode) -> Result<()> {
-        match mode {
-            ast::TransactionMode::ReadOnlyWith(opts) | ast::TransactionMode::ReadWriteWith(opts) => {
-                for opt in opts { self.visit_tx_mode(opt)?; }
+        for option in mode.options_mut() {
+            if let ast::ControlOptionValue::Expr(expr) = &mut option.value {
+                self.visit_expr(expr)?;
             }
-            ast::TransactionMode::SnapshotTime(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::SnapshotToken(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::ClockTime(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::AwaitToken(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::TimeZone(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::SystemTime(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::Metadata(ast::ControlOptionValue::Expr(e))
-            | ast::TransactionMode::Async(ast::ControlOptionValue::Expr(e)) => self.visit_expr(e)?,
-            _ => {}
         }
         Ok(())
     }

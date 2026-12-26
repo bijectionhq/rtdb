@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_sql_syntax;
+
+#[path = "../../../rust/crates/sql-syntax/src/transaction_option.rs"]
+mod transaction_option;
+pub mod ast {
+    pub use crate::transaction_option::TransactionOptionName;
+}
+
 #[path = "../../../rust/crates/plan/src/can_fail_step.rs"]
 mod can_fail_step;
 #[path = "../../../rust/crates/sql/src/control_step.rs"]

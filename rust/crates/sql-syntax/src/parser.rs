@@ -612,29 +612,12 @@ impl<'b> Parser<'b> {
         }
     }
 
-    fn parse_transaction_option(&mut self) -> Result<TransactionMode, ParseError> {
-        if let Some(mode) = self.try_parse_tx_time_option()? { return Ok(mode); }
-        match self.canonical_kw() {
-            Some("SNAPSHOT_TOKEN") => { self.advance(); Ok(TransactionMode::SnapshotToken(self.parse_control_option_value()?)) }
-            Some("AWAIT_TOKEN") => { self.advance(); Ok(TransactionMode::AwaitToken(self.parse_control_option_value()?)) }
-            Some("METADATA") => { self.advance(); Ok(TransactionMode::Metadata(self.parse_control_option_value()?)) }
-            Some("ASYNC") => { self.advance(); Ok(TransactionMode::Async(self.parse_control_option_value()?)) }
-            _ => Err(self.unexpected(Expected::Rule("transaction option"))),
-        }
-    }
-
-    fn try_parse_tx_time_option(&mut self) -> Result<Option<TransactionMode>, ParseError> {
-        match self.canonical_kw() {
-            Some("SNAPSHOT_TIME") => { self.advance(); Ok(Some(TransactionMode::SnapshotTime(self.parse_control_option_value()?))) }
-            Some("CLOCK_TIME") => { self.advance(); Ok(Some(TransactionMode::ClockTime(self.parse_control_option_value()?))) }
-            Some("SYSTEM_TIME") => { self.advance(); Ok(Some(TransactionMode::SystemTime(self.parse_control_option_value()?))) }
-            Some("TIMEZONE") => { self.advance(); Ok(Some(TransactionMode::TimeZone(self.parse_control_option_value()?))) }
-            Some("TIME") if self.is_kw_at(1, "ZONE") => {
-                self.advance(); self.advance();
-                Ok(Some(TransactionMode::TimeZone(self.parse_control_option_value()?)))
-            }
-            _ => Ok(None),
-        }
+    fn parse_transaction_option(&mut self) -> Result<TransactionOption, ParseError> {
+        let (name, width) = self.canonical_kw()
+            .and_then(|word| crate::transaction_option::option_name(word, self.is_kw_at(1, "ZONE")))
+            .ok_or_else(|| self.unexpected(Expected::Rule("transaction option")))?;
+        for _ in 0..width { self.advance(); }
+        Ok(TransactionOption { name, value: self.parse_control_option_value()? })
     }
 
     fn parse_transaction_modes(&mut self, allow_empty: bool) -> Result<Vec<TransactionMode>, ParseError> {
@@ -658,20 +641,19 @@ impl<'b> Parser<'b> {
         if self.eat_kw("READ") {
             return self.parse_tx_read_mode(allow_empty);
         }
-        self.parse_transaction_option()
+        self.parse_transaction_option().map(TransactionMode::Option)
     }
 
     fn parse_tx_read_mode(&mut self, allow_empty: bool) -> Result<TransactionMode, ParseError> {
         let read_only = if self.eat_kw("ONLY") { true } else { self.expect_kw("WRITE")?; false };
-        if step::transaction_read_with_admitted(allow_empty, self.is_kw("WITH")) {
+        let options = if step::transaction_read_with_admitted(allow_empty, self.is_kw("WITH")) {
             self.advance();
-            let opts = self.parse_tx_with_options()?;
-            return Ok(if read_only { TransactionMode::ReadOnlyWith(opts) } else { TransactionMode::ReadWriteWith(opts) });
-        }
-        Ok(if read_only { TransactionMode::ReadOnly } else { TransactionMode::ReadWrite })
+            Some(self.parse_tx_with_options()?)
+        } else { None };
+        Ok(if read_only { TransactionMode::ReadOnly(options) } else { TransactionMode::ReadWrite(options) })
     }
 
-    fn parse_tx_with_options(&mut self) -> Result<Vec<TransactionMode>, ParseError> {
+    fn parse_tx_with_options(&mut self) -> Result<Vec<TransactionOption>, ParseError> {
         self.expect_punct(Punct::LParen)?;
         let mut opts = Vec::new();
         while !self.is_punct(Punct::RParen) {

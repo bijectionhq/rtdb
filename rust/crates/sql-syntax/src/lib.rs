@@ -24,6 +24,8 @@ pub(crate) mod parser_step;
 pub mod precedence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod token_reader;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_option;
 pub mod errors;
 
 pub use budget::ParseBudget;

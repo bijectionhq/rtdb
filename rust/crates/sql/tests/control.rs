@@ -19,6 +19,20 @@ fn sql_parser_begin_with_preserves_defaults_parameters_and_access_specific_optio
 }
 
 #[test]
+fn transaction_options_keep_source_positions_before_the_last_value_wins() {
+    let grouped = parse("BEGIN READ ONLY WITH (TIME ZONE ?, SNAPSHOT_TIME ?, TIMEZONE ?, CLOCK_TIME ?)");
+    assert_eq!(grouped, parse("BEGIN READ ONLY, TIMEZONE ?, SNAPSHOT_TIME ?, TIME ZONE ?, CLOCK_TIME ?"));
+    let ControlStatement::Begin(options) = grouped else { panic!() };
+    assert!(matches!(options.timezone, Some(ControlValue::Expression(Expr::Parameter { index: 2, .. }))));
+    let Some(ControlAccessOptions::ReadOnly(read)) = options.access else { panic!() };
+    assert!(matches!(read.snapshot_time, Some(ControlValue::Expression(Expr::Parameter { index: 1, .. }))));
+    assert!(matches!(read.clock_time, Some(ControlValue::Expression(Expr::Parameter { index: 3, .. }))));
+    assert!(read.snapshot_token.is_none());
+    assert!(parse_control("BEGIN READ ONLY WITH (TIME ?)", &Default::default()).is_err());
+    assert!(parse_control("BEGIN READ WRITE WITH (ASYNC ?, ASYNC TRUE)", &Default::default()).is_err());
+}
+
+#[test]
 fn set_clock_time_is_its_own_control_statement() {
     assert!(matches!(
         parse("SET CLOCK_TIME = TIMESTAMP '2027-01-15T00:00:00Z'"),

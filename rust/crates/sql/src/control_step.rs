@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_sql_syntax::ast::TransactionOptionName;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -157,9 +159,10 @@ pub(super) fn latest<T>(held: Option<T>, group: Option<T>) -> Option<T> {
     }
 }
 
-/// Whether an option may have such a value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (literal_only && !literal)))]
-pub(super) fn value_admitted(literal_only: bool, literal: bool) -> bool {
+/// Of the transaction options only ASYNC restricts expressions to literals.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (name is Async && !literal)))]
+pub(super) fn value_admitted(name: TransactionOptionName, literal: bool) -> bool {
+    let literal_only = matches!(name, TransactionOptionName::Async);
     !literal_only || literal
 }
 

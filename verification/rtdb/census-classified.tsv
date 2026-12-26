@@ -26969,6 +26969,7 @@ rust/crates/sql-indexes/src/vector/read.rs	sql_lower_bound	shell	Lowers a router
 rust/crates/sql-indexes/src/vector/read.rs	unscored_key	shell	Turns the verdict of unscored into an order key.
 rust/crates/sql-syntax/src/ast.rs	exprs	shell	Views the tuple payload or borrows the scalar as a singleton slice
 rust/crates/sql-syntax/src/ast.rs	normalized	shell	Forwards the decoded text and the stored quoting flag to normalize_ident
+rust/crates/sql-syntax/src/ast.rs	options_mut	shell	Borrows the stored WITH group, a single option as a slice or an empty slice without altering the source order.
 rust/crates/sql-syntax/src/ast.rs	span	shell	Projects the stored tuple span or the scalar expression span
 rust/crates/sql-syntax/src/budget.rs	charge_bytes	shell	Retains the reservation from the memory port for each nonzero charge
 rust/crates/sql-syntax/src/budget.rs	charge_work	shell	Installs the parser_step::charge_work total or translates refusal into PARSE_WORK_LIMIT
@@ -27166,7 +27167,7 @@ rust/crates/sql-syntax/src/parser.rs	parse_substring_expr	shell	thin recursive-d
 rust/crates/sql-syntax/src/parser.rs	parse_substring_length	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_tokens_statement	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_transaction_modes	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	parse_transaction_option	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
+rust/crates/sql-syntax/src/parser.rs	parse_transaction_option	shell	Advances by the width of the key returned by transaction_option::option_name and parses its value.
 rust/crates/sql-syntax/src/parser.rs	parse_trim_expr	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_tx_read_mode	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_tx_with_options	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -27216,7 +27217,6 @@ rust/crates/sql-syntax/src/parser.rs	try_parse_special_type	shell	thin recursive
 rust/crates/sql-syntax/src/parser.rs	try_parse_subquery_prefix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	try_parse_temporal_type	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	try_parse_text_or_binary_type	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	try_parse_tx_time_option	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	try_parse_typed_string_literal	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	try_parse_unary_or_subquery_prefix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	try_position_candidate	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
@@ -27517,7 +27517,7 @@ rust/crates/sql/src/control.rs	control_parser_bytes	shell	parser_bytes decides o
 rust/crates/sql/src/control.rs	control_size	shell	puts one fixed error code and its text together
 rust/crates/sql/src/control.rs	copy_format	shell	names each format
 rust/crates/sql/src/control.rs	finish_tx_options	shell	options_belong decides whether an option is left that the access mode does not take
-rust/crates/sql/src/control.rs	insert_tx_opt	shell	enters the option that tx_opt names
+rust/crates/sql/src/control.rs	insert_tx_opt	shell	Stores the admitted value under its parsed TransactionOptionName.
 rust/crates/sql/src/control.rs	is_control_head	shell	names the first words of the control commands
 rust/crates/sql/src/control.rs	is_literal	shell	literal decides over the shape of the expression
 rust/crates/sql/src/control.rs	literal_shape	shell	names the shape of an expression
@@ -27636,7 +27636,7 @@ rust/crates/sql/src/parse.rs	assign_expr_simple_trim_and_collection	shell	thin S
 rust/crates/sql/src/parse.rs	assign_like_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	assign_optional_slice_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	assign_statement_params_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
-rust/crates/sql/src/parse.rs	assign_tx_mode_simple	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	assign_tx_mode_simple	shell	Passes each option expression in source order to assign_expr_simple.
 rust/crates/sql/src/parse.rs	bind	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	bind_in	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	cacheable_read_bytes	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
@@ -27708,7 +27708,7 @@ rust/crates/sql/src/parse.rs	visit_table_factor	shell	thin SQL parser parameter-
 rust/crates/sql/src/parse.rs	visit_table_with_joins	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_temporal	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_temporals	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
-rust/crates/sql/src/parse.rs	visit_tx_mode	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
+rust/crates/sql/src/parse.rs	visit_tx_mode	shell	Passes each option expression in source order to visit_expr.
 rust/crates/sql/src/parse.rs	visit_update	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_values	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step
 rust/crates/sql/src/parse.rs	visit_window_spec	shell	thin SQL parser parameter-allocation/XTQL/token-split shell delegating decisions to verified parse_step

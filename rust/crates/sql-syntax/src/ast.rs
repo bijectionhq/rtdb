@@ -6,6 +6,7 @@
 //! depends on `rtdb-lang`.
 
 use crate::diagnostic::Span;
+pub use crate::transaction_option::TransactionOptionName;
 
 /// A single SQL identifier preserving quoting and source span.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,21 +259,31 @@ pub enum DiscardTarget {
     Temp,
 }
 
+/// A WITH group contains only named options, never another access mode or isolation level.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransactionOption {
+    pub name: TransactionOptionName,
+    pub value: ControlOptionValue,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TransactionMode {
-    ReadOnly,
-    ReadWrite,
-    ReadOnlyWith(Vec<TransactionMode>),
-    ReadWriteWith(Vec<TransactionMode>),
+    /// None for a bare access mode, Some for a WITH group, even an empty one.
+    ReadOnly(Option<Vec<TransactionOption>>),
+    ReadWrite(Option<Vec<TransactionOption>>),
     IsolationLevel(IsolationLevel),
-    SnapshotTime(ControlOptionValue),
-    SnapshotToken(ControlOptionValue),
-    ClockTime(ControlOptionValue),
-    AwaitToken(ControlOptionValue),
-    TimeZone(ControlOptionValue),
-    SystemTime(ControlOptionValue),
-    Metadata(ControlOptionValue),
-    Async(ControlOptionValue),
+    Option(TransactionOption),
+}
+
+impl TransactionMode {
+    /// Visit option expressions in source order before binding duplicate keys.
+    pub fn options_mut(&mut self) -> &mut [TransactionOption] {
+        match self {
+            Self::ReadOnly(Some(options)) | Self::ReadWrite(Some(options)) => options,
+            Self::Option(option) => std::slice::from_mut(option),
+            Self::ReadOnly(None) | Self::ReadWrite(None) | Self::IsolationLevel(_) => &mut [],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
