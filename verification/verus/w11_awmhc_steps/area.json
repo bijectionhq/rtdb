@@ -50,6 +50,10 @@
     "proof::hosted_step::created_reads_receipt_salt": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::fork_replay_terms_conflict": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::recorded_source_admitted": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+    "proof::hosted_step::replay_parent": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+    "proof::hosted_step::replay_end": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+    "proof::laws::an_unrelated_fork_cannot_disclose_its_end": "verification/verus/w11_awmhc_steps/laws.rs",
+    "proof::laws::a_signed_parent_preserves_its_end_even_before_publication": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::hosted_step::discard_another_is_forbidden": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::shown_fork_from_birth": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
     "proof::hosted_step::restore_import_valid": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
@@ -161,6 +165,16 @@
     "proof::laws::exchange_keeps_recorded_facts": "verification/verus/w11_awmhc_steps/laws.rs"
   },
   "controls": {
+    "a_foreign_parent_sees_the_fork": {
+      "defect": "A parent without signed or recorded evidence learns about the fork.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","find":"    if !hosted || recorded { return true; }","replace":"    if hosted || recorded { return true; }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","function":"replay_parent","category":"postcondition not satisfied"}]
+    },
+    "an_unread_fork_spends_the_id": {
+      "defect": "An unread birth becomes a permanent spent id refusal.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","find":"    if unread || lost { EndReplay::Unsettled }","replace":"    if lost { EndReplay::Unsettled }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","function":"replay_end","category":"postcondition not satisfied"}]
+    },
     "w11_cow_tree_step_load_reserve_bytes_drops_overhead": {
       "defect": "load_reserve_bytes omits the 4096-byte page overhead.",
       "mutate": [

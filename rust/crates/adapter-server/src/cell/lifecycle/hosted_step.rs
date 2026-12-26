@@ -174,6 +174,48 @@ pub fn discard_another_is_forbidden(has_capability: bool) -> bool {
     has_capability
 }
 
+/// In the gap before publication a hosted replay must establish its parent from the signed birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!hosted || recorded || signed_parent == Some(true)),
+))]
+pub(super) fn replay_parent(hosted: bool, recorded: bool, signed_parent: Option<bool>) -> bool {
+    if !hosted || recorded { return true; }
+    match signed_parent {
+        Some(true) => true,
+        Some(false) | None => false,
+    }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EndReplay<T> {
+    Disclose(T),
+    Spent,
+    Unsettled,
+}
+
+/// Only a confirmed parent may learn the end. Loss and unread evidence do not prove an unrelated id spent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ours ==> out == EndReplay::Disclose(end),
+    (out is Spent) <==> !ours && !unread && !lost,
+    (out is Unsettled) <==> !ours && (unread || lost),
+))]
+pub(super) fn replay_end<T>(end: T, ours: bool, unread: bool, lost: bool) -> EndReplay<T> {
+    if ours { return EndReplay::Disclose(end); }
+    if unread || lost { EndReplay::Unsettled } else { EndReplay::Spent }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_unproven_parent_cannot_learn_of_loss_or_spend_an_unread_id() {
+    let ours = replay_parent(true, false, Some(true));
+    let unrelated = replay_parent(true, false, Some(false));
+    assert_eq!(replay_end(7, ours, false, true), EndReplay::Disclose(7));
+    assert_eq!(replay_end(7, unrelated, false, true), EndReplay::Unsettled);
+    assert_eq!(replay_end(7, unrelated, true, false), EndReplay::Unsettled);
+    assert_eq!(replay_end(7, unrelated, false, false), EndReplay::Spent);
+}
+
 /// Whether a signed fork birth matches the discard target's feed key and branch point.
 #[cfg_attr(verus_keep_ghost, verus_spec(same =>
     ensures

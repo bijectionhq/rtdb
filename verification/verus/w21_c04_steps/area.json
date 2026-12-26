@@ -26,6 +26,8 @@
     "proof::loss_step::refusal_number": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
     "proof::fork_page_step::takes_more": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::fork_page_step::count_fork": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+    "proof::laws::a_hidden_suffix_is_charged_at_the_next_visible_fork": "verification/verus/w21_c04_steps/laws.rs",
     "proof::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::withheld": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
     "proof::fork_page_step::finish_page": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -63,6 +65,11 @@
     "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
   },
   "controls": {
+    "a_visible_fork_loses_the_hidden_prefix": {
+      "defect": "The caller loses the count of hidden forks before the cursor.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","find":"        (passed_over(named_over, trailing), 0)","replace":"        (named_over, 0)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs","function":"count_fork","category":"postcondition not satisfied"}]
+    },
     "loss_accepts_another_cell": {
       "defect": "A loss request can address a different cell.",
       "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs","find":"    requested == serving\n","replace":"    true\n"}],

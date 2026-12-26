@@ -79,11 +79,9 @@ impl Request {
             Self::Drop(_) => Verb::Drop,
             Self::Fork(_) => Verb::Fork,
             Self::DiscardFork(_) => Verb::DiscardFork,
-            Self::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }) => Verb::CopyAttach,
-            Self::Attach(_) => Verb::Attach,
+            Self::Attach(request) => verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. })),
             Self::Restore(_) => Verb::Restore,
-            Self::SealTerminal(request) if !request.evidence.split_children.is_empty() => Verb::Split,
-            Self::SealTerminal(_) => Verb::SealTerminal,
+            Self::SealTerminal(request) => verb_step::terminal(request.evidence.split_children.len()),
             Self::Suspend(_) => Verb::Suspend,
             Self::Resume(_) => Verb::Resume,
         }
@@ -133,10 +131,11 @@ impl BoundLifecycle {
     fn admit(&self, verb: Verb) -> Reply<Gate> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
 
     async fn run(&self, request: Request) -> Ordered<Done> {
-        self.admit(request.verb()).map_err(Refused::before_order)?;
+        let verb = request.verb();
+        self.admit(verb).map_err(Refused::before_order)?;
         if let Some(capability) = &self.capability {
             // An inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
-            if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
+            if matches!(verb, Verb::CopyAttach)
                 && !copies_to_fresh_audience(FreshCopy {
                     reads: capability.rights().contains(rtdb_auth::Right::Read),
                     every_row: capability.reader_scope() == rtdb_value::labels::ReaderScope::Unrestricted,

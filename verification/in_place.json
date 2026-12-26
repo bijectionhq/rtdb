@@ -3692,6 +3692,8 @@
         "rtdb_adapter_server::cell::lifecycle::hosted_step::fork_replay_terms_conflict": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::placement_refusal_masked": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::recorded_source_admitted": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_end": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_parent": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::refused_birth_needs_reach": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_refusal_is_settled": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
         "rtdb_adapter_server::cell::lifecycle::hosted_step::restore_import_valid": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
@@ -3715,6 +3717,7 @@
         "rtdb_adapter_server::cell::lifecycle::reach_step::birth_told": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reach_step::reaches": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reach_step::split_goes_on": "rust/crates/adapter-server/src/cell/lifecycle/reach_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::count_fork": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::finish_page": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::page_end": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::passed_over": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
@@ -3722,9 +3725,11 @@
         "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::withheld": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
         "rtdb_adapter_server::cell::lifecycle::suspension_step::more_forks": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
         "rtdb_adapter_server::cell::lifecycle::suspension_step::scope_answer": "rust/crates/adapter-server/src/cell/lifecycle/suspension_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::verb_step::attachment": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::lifecycle::verb_step::copies_to_fresh_audience": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::lifecycle::verb_step::gate": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::lifecycle::verb_step::needed": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+        "rtdb_adapter_server::cell::lifecycle::verb_step::terminal": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
         "rtdb_adapter_server::cell::row_due::ticket_step::read_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
         "rtdb_adapter_server::cell::row_due::ticket_step::ticket_width": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
         "rtdb_adapter_server::cell::row_due::ticket_step::write_firing": "rust/crates/adapter-server/src/cell/row_due/ticket_step.rs",
@@ -4410,6 +4415,36 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "    !delegated && valid_route",
           "replace": "    valid_route"
+        },
+        "a_fresh_attachment_skips_the_parent": {
+          "function": "rtdb_adapter_server::cell::lifecycle::verb_step::attachment",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "    if fresh { Verb::CopyAttach } else { Verb::Attach }",
+          "replace": "    Verb::Attach"
+        },
+        "an_empty_split_uses_split_access": {
+          "function": "rtdb_adapter_server::cell::lifecycle::verb_step::terminal",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "    if children == 0 { Verb::SealTerminal } else { Verb::Split }",
+          "replace": "    Verb::Split"
+        },
+        "a_foreign_parent_sees_the_fork": {
+          "function": "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_parent",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if !hosted || recorded { return true; }",
+          "replace": "    if hosted || recorded { return true; }"
+        },
+        "an_unread_fork_spends_the_id": {
+          "function": "rtdb_adapter_server::cell::lifecycle::hosted_step::replay_end",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if unread || lost { EndReplay::Unsettled }",
+          "replace": "    if lost { EndReplay::Unsettled }"
+        },
+        "a_visible_fork_loses_the_hidden_prefix": {
+          "function": "rtdb_adapter_server::cell::lifecycle::reads::fork_page_step::count_fork",
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/reads/fork_page_step.rs",
+          "find": "        (passed_over(named_over, trailing), 0)",
+          "replace": "        (named_over, 0)"
         },
         "a_drop_is_admitted_like_a_copy": {
           "function": "rtdb_adapter_server::cell::lifecycle::verb_step::gate",

@@ -2,9 +2,23 @@ use vstd::prelude::*;
 
 use crate::access_step::{held, lifecycle_admits, lifecycle_admitted, lifecycle_holds, orders, AccessVerb, Reach};
 use crate::call_step::{audience, carriage, to_capability, CellCall};
-use crate::verb_step::{copies, gate, needed, Verb};
+use crate::verb_step::{attachment, copies, gate, needed, terminal, Verb};
 
 verus! {
+
+pub(crate) fn only_a_fresh_attachment_reaches_the_copy_gate(fresh: bool) {
+    let verb = attachment(fresh);
+    let decision = gate(verb, false, true);
+    assert(decision is AtParent <==> fresh);
+    assert(decision is Refused <==> !fresh);
+}
+
+pub(crate) fn split_access_requires_children(children: usize) {
+    let verb = terminal(children);
+    let access = needed(verb);
+    assert(children == 0 ==> access is None);
+    assert(children > 0 ==> access == Some(AccessVerb::Split));
+}
 
 /// A capability that may not read learns only the limits of its pool.
 pub(crate) fn a_capability_without_read_gets_only_the_envelope(call: CellCall) {

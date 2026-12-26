@@ -12,6 +12,10 @@
     "proof::call_step::carriage": "rust/crates/adapter-server/src/cell/service/call_step.rs",
     "proof::call_step::to_capability": "rust/crates/adapter-server/src/cell/service/call_step.rs",
     "proof::verb_step::needed": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::verb_step::attachment": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::verb_step::terminal": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+    "proof::laws::only_a_fresh_attachment_reaches_the_copy_gate": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::split_access_requires_children": "verification/verus/cell_call_access/laws.rs",
     "proof::verb_step::gate": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
     "proof::verb_step::copies_to_fresh_audience": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
     "proof::laws::a_capability_without_read_gets_only_the_envelope": "verification/verus/cell_call_access/laws.rs",
@@ -31,6 +35,16 @@
     "proof::laws::no_other_access_learns_of_a_loss": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
+    "a_fresh_attachment_skips_the_parent": {
+      "defect": "A fresh audience bypasses the copy gate.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs","find":"    if fresh { Verb::CopyAttach } else { Verb::Attach }","replace":"    Verb::Attach"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs","function":"attachment","category":"postcondition not satisfied"}]
+    },
+    "an_empty_split_uses_split_access": {
+      "defect": "An order without any children can seal a database under split access.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs","find":"    if children == 0 { Verb::SealTerminal } else { Verb::Split }","replace":"    Verb::Split"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs","function":"terminal","category":"postcondition not satisfied"}]
+    },
     "every_capability_reads_a_restore_chain": {
       "defect": "The chain of restores opens to a capability without Read, as the envelope of the pool does.",
       "mutate": [

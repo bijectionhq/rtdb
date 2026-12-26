@@ -136,7 +136,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a hosted caller learns the end only of a fork that is tied to its parent": "let\\s+ours\\s+=\\s+capability\\.is_none\\(\\)\\s+\\|\\|\\s+recorded\\.is_some\\(\\)\\s+\\|\\|\\s+self\\.ended_fork_of\\(&key,\\s+\\(parent_db,\\s+child\\),\\s+birth\\.as_deref\\(\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s+Err\\(match\\s+end\\s+\\{\\s+end\\s+if\\s+ours\\s+=>\\s+Refused::replayed\\(told_end\\(child,\\s+&end\\)\\),\\s+(?://[^\\n]*\\n\\s*)*DatabaseEnd::Dropped\\s+\\|\\s+DatabaseEnd::Ended\\s+if\\s+!unread\\s+=>\\s+Refused::replayed\\(Reason::ForkIdSpent\\(Empty\\s+\\{\\}\\)\\),\\s+(?://[^\\n]*\\n\\s*)*_\\s+=>\\s+Refused::open\\(unavailable\\(\\)\\),",
+        "a hosted caller learns the end only of a fork that is tied to its parent": "let ours = hosted_step::replay_parent\\(capability\\.is_some\\(\\), recorded\\.is_some\\(\\), None\\)\\s*\\|\\| self\\.ended_fork_of\\(&key, \\(parent_db, child\\), birth\\.as_deref\\(\\)\\)\\.await\\.map_err\\(before\\)\\?;\\s*let lost = matches!\\(&end, DatabaseEnd::Lost\\(_\\)\\);\\s*Err\\(match hosted_step::replay_end\\(end, ours, unread, lost\\) \\{\\s*hosted_step::EndReplay::Disclose\\(end\\) => Refused::replayed\\(told_end\\(child, &end\\)\\),\\s*hosted_step::EndReplay::Spent => Refused::replayed\\(Reason::ForkIdSpent\\(Empty \\{\\}\\)\\),\\s*hosted_step::EndReplay::Unsettled => Refused::open\\(unavailable\\(\\)\\),",
         "an ended fork of another parent is refused": "Some\\(source\\)\\s+if\\s+source\\s+==\\s+Some\\(parent\\.0\\.into_bytes\\(\\)\\)\\s+=>\\s+Ok\\(true\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(Reason::Forbidden\\(Empty\\s+\\{\\}\\)\\),"
       }
     },

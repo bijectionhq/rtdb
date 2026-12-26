@@ -534,9 +534,8 @@ impl LifecycleApi {
                             let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| before(refusal(&e)))?;
                             let forked = birth.forked(self.frame_facts).map_err(|e| before(refusal(&e)))?;
                             // The birth record is written after the birth. Until then only the signed birth names the parent.
-                            if capability.is_some() && recorded.is_none()
-                                && forked.and_then(|born| born.point()).is_none_or(|point| point.cut.basis.database.0 != parent_db.0.into_bytes())
-                            {
+                            let signed_parent = forked.and_then(|born| born.point()).map(|point| point.cut.basis.database.0 == parent_db.0.into_bytes());
+                            if !hosted_step::replay_parent(capability.is_some(), recorded.is_some(), signed_parent) {
                                 return Err(before(Reason::Forbidden(Empty {})));
                             }
                             let terms = forked.map(|born| born.terms());
@@ -569,14 +568,13 @@ impl LifecycleApi {
                         }
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Refused::settled(Reason::NoDecision(Empty {}))),
                         Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
-                            let ours = capability.is_none() || recorded.is_some()
+                            let ours = hosted_step::replay_parent(capability.is_some(), recorded.is_some(), None)
                                 || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await.map_err(before)?;
-                            Err(match end {
-                                end if ours => Refused::replayed(told_end(child, &end)),
-                                // The birth that could not be read may name this parent, and a spent id is told for good.
-                                DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Refused::replayed(Reason::ForkIdSpent(Empty {})),
-                                // A child was born, so there is a decision, and nothing says whether it was the caller's.
-                                _ => Refused::open(unavailable()),
+                            let lost = matches!(&end, DatabaseEnd::Lost(_));
+                            Err(match hosted_step::replay_end(end, ours, unread, lost) {
+                                hosted_step::EndReplay::Disclose(end) => Refused::replayed(told_end(child, &end)),
+                                hosted_step::EndReplay::Spent => Refused::replayed(Reason::ForkIdSpent(Empty {})),
+                                hosted_step::EndReplay::Unsettled => Refused::open(unavailable()),
                             })
                         }
                         Ok(_) => Err(Refused::open(unavailable())),

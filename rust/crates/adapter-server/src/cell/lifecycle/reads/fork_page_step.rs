@@ -40,6 +40,19 @@ pub(crate) fn passed_over(named_over: u64, trailing: u64) -> u64 {
     if trailing <= u64::MAX - named_over { named_over + trailing } else { u64::MAX }
 }
 
+/// Keep the hidden suffix separate until a visible child supplies a new cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    named ==> out.0 == total(named_over, trailing) && out.1 == 0,
+    !named ==> out.0 == named_over && out.1 == total(trailing, 1),
+))]
+pub(super) fn count_fork(named_over: u64, trailing: u64, named: bool) -> (u64, u64) {
+    if named {
+        (passed_over(named_over, trailing), 0)
+    } else {
+        (named_over, passed_over(trailing, 1))
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Last <==> !follows,

@@ -168,13 +168,11 @@ impl LifecycleReads {
     ) -> Reply<Passed> {
         for fork in forks {
             let binding = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(|error| refusal(&error))?;
-            if !reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName) {
-                trailing += 1;
-                continue;
+            let named = reaches_born(capability, actor, fork.child, binding.as_ref(), Wants::ForkName);
+            (named_over, trailing) = fork_page_step::count_fork(named_over, trailing, named);
+            if named {
+                page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
             }
-            named_over = fork_page_step::passed_over(named_over, trailing);
-            trailing = 0;
-            page.forks.push(render_fork(fork, binding.as_ref().is_some_and(attached)));
         }
         Ok(Passed { named_over, trailing })
     }
@@ -197,7 +195,16 @@ impl LifecycleReads {
 
 #[cfg(test)]
 mod tests {
-    use super::fork_page_step::finish_page;
+    use super::fork_page_step::{count_fork, finish_page};
+
+    #[test]
+    fn a_later_visible_child_charges_the_hidden_suffix_once() {
+        let (prefix, suffix) = count_fork(2, 1, false);
+        assert_eq!(finish_page(true, Some(7), prefix, suffix), Some((2, Some(7))));
+        let (prefix, suffix) = count_fork(prefix, suffix, true);
+        assert_eq!(finish_page(true, Some(9), prefix, suffix), Some((4, Some(9))));
+        assert_eq!(count_fork(0, u64::MAX, false), (0, u64::MAX));
+    }
 
     #[test]
     fn a_fork_cursor_counts_only_the_hidden_prefix_before_its_last_visible_name() {

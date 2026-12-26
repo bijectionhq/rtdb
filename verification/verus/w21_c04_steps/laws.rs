@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_hidden_suffix_is_charged_at_the_next_visible_fork(prefix: u64, suffix: u64, last: u64, next: u64) {
+    let hidden = fork_page_step::count_fork(prefix, suffix, false);
+    let cursor = fork_page_step::finish_page(true, Some(last), hidden.0, hidden.1);
+    assert(cursor == Some((prefix, Some(last))));
+    let visible = fork_page_step::count_fork(hidden.0, hidden.1, true);
+    let advanced = fork_page_step::finish_page(true, Some(next), visible.0, visible.1);
+    assert(advanced == Some((fork_page_step::total(prefix, hidden.1) as u64, Some(next))));
+    assert(visible.1 == 0);
+}
+
 /// M59. Both the decision and any accepted wire tag survive the reverse trip.
 fn a_told_basis_is_read_back(basis: loss_step::Basis, tag: i32) {
     let written = loss_step::basis_number(basis);

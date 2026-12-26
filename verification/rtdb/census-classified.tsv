@@ -1375,6 +1375,7 @@ rust/crates/adapter-server/src/cell/lifecycle.rs	resume	shell	one order; another
 rust/crates/adapter-server/src/cell/lifecycle.rs	run	shell	admit and copies_to_fresh_audience decide; dispatches the order
 rust/crates/adapter-server/src/cell/lifecycle.rs	seal_terminal	shell	one order; another kind of answer is refused
 rust/crates/adapter-server/src/cell/lifecycle.rs	suspend	shell	one order; another kind of answer is refused
+rust/crates/adapter-server/src/cell/lifecycle.rs	verb	shell	Maps each request to its own verb, delegating audience and child-count selection to attachment and terminal
 rust/crates/adapter-server/src/cell/lifecycle.rs	with_replication	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	authorize_copy_parent	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -1384,6 +1385,7 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	create_installation	shel
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	delete_installation	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	desk_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	discard_of_ended	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	dispatch	shell	Builds each desk request under its own order and reach checks, replays through replay_parent, replay_end and fork_replay_terms_conflict, and renders the selected receipt
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	ended_fork_of	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fork_discard_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	fork_end_fate	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -1438,6 +1440,7 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	terminal_split	shell	put
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	told_end	shell	puts each value in the field that names it; open callees: name_gone (adapter-server/src/cell/heads.rs), of_end (cell/src/head_evidence.rs)
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	with_replication	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	admit_loss_holds	shell	Requires the capability and the loss verb's own access, reads the ended binding, then applies reaches_born for the same lost database
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	answered	shell	Projects the answer oneof and uses refusal_number to bind the standing decision to its reason
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	database	shell	Constructs the UUID or RPC status after names_database checks width and nil
 rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	decide_loss_holds	shell	Applies admit_loss_holds and same_cell before forwarding the order to the desk and mapping the result
@@ -1452,8 +1455,10 @@ rust/crates/adapter-server/src/cell/lifecycle/loss_holds.rs	wire_holds	shell	Pac
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	attached	shell	names the one access that no Attach recorded
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	decided_end	shell	reads the loss record of a lost database only, and told_end words the end
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	list_forks	shell	admits the verb and parent, gathers visible names from the desk and forwards the count and last disclosed cursor from finish_page
+rust/crates/adapter-server/src/cell/lifecycle/reads.rs	name_forks	shell	Reads each child's birth, supplies the same reaches_born answer to count_fork and the page renderer, and carries the resulting counts forward
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	reaches_born	shell	gathers what the birth says of the caller; reach_step::reaches decides
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	read_suspension	shell	takes the right first, then one read of the desk; an ended or absent head goes to decided_end or unserved
+rust/crates/adapter-server/src/cell/lifecycle/reads.rs	require_reach	shell	Loads the hosted caller's binding and maps a negative reaches_born decision to the common forbidden refusal
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	tell_parent	shell	fork_page_step::takes_more decides whether the newer answer stands; a lost parent names its successor
 rust/crates/adapter-server/src/cell/lifecycle/reads.rs	unserved	shell	reads the binding, and gone_answer decides
 rust/crates/adapter-server/src/cell/row_due.rs	decode_cbor	shell	reads each CBOR item at its typed width, distinguishes null from malformed bytes and passes the final reader position to read_firing

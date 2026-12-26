@@ -15,6 +15,21 @@ use vstd::prelude::*;
 
 verus! {
 
+fn an_unrelated_fork_cannot_disclose_its_end(unread: bool, lost: bool, proof: u64) {
+    let no_parent = replay_parent(true, false, None);
+    let different_parent = replay_parent(true, false, Some(false));
+    assert(!no_parent && !different_parent);
+    let decision = replay_end(proof, different_parent, unread, lost);
+    assert(!(decision is Disclose));
+    assert(decision is Spent <==> !unread && !lost);
+}
+
+fn a_signed_parent_preserves_its_end_even_before_publication(proof: u64) {
+    let ours = replay_parent(true, false, Some(true));
+    let decision = replay_end(proof, ours, false, true);
+    assert(decision == EndReplay::Disclose(proof));
+}
+
 /// One malformed predicate has three distinct disclosure rules.
 fn predicate_disclosure_depends_on_the_operation() {
     let token = refusal_route::<u8>(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate);

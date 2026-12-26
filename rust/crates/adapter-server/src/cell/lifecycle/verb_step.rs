@@ -68,6 +68,22 @@ pub(super) open spec fn copies(verb: Verb) -> bool {
 
 } // verus!
 
+/// Fresh publication must also pass the parent's export checks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if fresh { Verb::CopyAttach } else { Verb::Attach }),
+))]
+pub(super) fn attachment(fresh: bool) -> Verb {
+    if fresh { Verb::CopyAttach } else { Verb::Attach }
+}
+
+/// Split access cannot authorize a bare terminal seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if children > 0 { Verb::Split } else { Verb::SealTerminal }),
+))]
+pub(super) fn terminal(children: usize) -> Verb {
+    if children == 0 { Verb::SealTerminal } else { Verb::Split }
+}
+
 /// The access that `verb` needs, or `None` for a verb that nobody gets.
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needed(verb)))]
 pub(super) fn needed(verb: Verb) -> Option<AccessVerb> {
@@ -111,4 +127,13 @@ pub(super) fn gate(verb: Verb, covers: bool, holds: bool) -> Gate {
 ))]
 pub(super) fn copies_to_fresh_audience(grant: FreshCopy) -> bool {
     grant.reads && grant.every_row && grant.exports && grant.export_access
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_copy_needs_the_parent_and_a_split_needs_children() {
+    assert_eq!(gate(attachment(true), false, true), Gate::AtParent);
+    assert_eq!(gate(attachment(false), false, true), Gate::Refused);
+    assert_eq!(needed(terminal(0)), None);
+    assert_eq!(needed(terminal(1)), Some(AccessVerb::Split));
 }
