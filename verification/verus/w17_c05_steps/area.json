@@ -80,6 +80,8 @@
     "proof::equality_step::with_byte": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::with_bytes": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::signed_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+    "proof::equality_step::uri_word": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::is_first": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -1095,6 +1097,40 @@
         {
           "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
           "function": "truth_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_high_count": {
+      "defect": "Read the upper 64 bits instead of the signed lower 64 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "    count as i64\n}",
+          "replace": "    (count >> 64) as i64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "function": "signed_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_parse_failure": {
+      "defect": "Give an unparseable URI the hash of a true Boolean.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "match parsed { Ok(word) => word, Err(_) => 0 }",
+          "replace": "match parsed { Ok(word) => word, Err(_) => 17 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "function": "uri_word",
           "category": "postcondition not satisfied"
         }
       ]

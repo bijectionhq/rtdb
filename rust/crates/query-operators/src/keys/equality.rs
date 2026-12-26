@@ -2,7 +2,7 @@ use std::{borrow::Cow, hash::{Hash, Hasher}};
 
 use rtdb_value::{decimal_float::decimal_bytes_to_f64, error::Result, gather::{Gather, gather}, list_value::ListView, order::{DecimalCoeff, OrderKey, TimePlace, Word}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
-use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
+use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member, interval_hash}, number_word::NumberWord}};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -83,20 +83,20 @@ impl KeyHash {
     /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`) and [`nearest`] reads only the value of a number. A URI
     /// can be written in more ways than one and is read by its normal form.
     fn key(self, key: &OrderKey<'_>) -> u32 {
+        // The walk of the members hashes a collection.
         match key.word(nearest) {
-            Word::Absent => 0,
+            Word::Absent | Word::Members => 0,
             Word::Truth(truth) => equality_step::truth_hash(truth),
             Word::Number(bits) => number(NumberWord::double(bits)),
             Word::Bytes(bytes) => rtdb_columnar::xxhash32(bytes, 0),
-            Word::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
-            Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(seconds as i64), nanos),
-            Word::Time(TimePlace::Skipped { seconds, nanos }) => equality_step::skipped_hash(fold_member(integer(seconds as i64), nanos)),
-            Word::One(count) => integer(count as i64),
+            Word::Uri(text) => equality_step::uri_word(UriParts::parse(text).map(|uri| fnv(uri.form()))),
+            Word::Time(TimePlace::At { seconds, nanos }) => fold_member(integer(equality_step::signed_count(seconds)), nanos),
+            Word::Time(TimePlace::Skipped { seconds, nanos }) =>
+                equality_step::skipped_hash(fold_member(integer(equality_step::signed_count(seconds)), nanos)),
+            Word::One(count) => integer(equality_step::signed_count(count)),
             Word::Two(first, second) => fold_member(integer(first), integer(second)),
             Word::Three(first, second, third) =>
-                fold_member(fold_member(integer(first.into()), integer(second.into())), integer(third)),
-            // The walk of the members hashes a collection.
-            Word::Members => 0,
+                interval_hash(integer(first.into()), integer(second.into()), integer(third)),
         }
     }
 
@@ -337,6 +337,18 @@ mod equality_allocation_tests {
 mod join_hash_tests {
     use super::*;
     use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
+
+    #[test]
+    fn a_wide_count_keeps_its_low_sign_and_an_interval_keeps_all_three_hashes() {
+        for hashing in [KeyHash::join("UTC"), KeyHash::group("UTC")] {
+            for (count, low) in [(i128::MIN, 0), (i128::MAX, -1), (1i128 << 63, i64::MIN), (-(1i128 << 64) + 7, 7)] {
+                assert_eq!(hashing.key(&OrderKey::DurationNanos(count)), integer(low));
+            }
+            let interval = OrderKey::IntervalMonthDayNano { months: -2, days: 7, nanos: 43 };
+            assert_eq!(hashing.key(&interval), fold_member(fold_member(integer(-2), integer(7)), integer(43)));
+            assert_eq!(hashing.key(&OrderKey::Uri(Cow::Borrowed("bad%"))), 0);
+        }
+    }
 
     #[test]
     fn nested_fields_and_entries_fold_both_children_before_the_unordered_sum() {

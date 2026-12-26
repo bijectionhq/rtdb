@@ -11,10 +11,28 @@
   ],
   "required_functions": {
     "proof::production::fold_member": "rust/crates/query-operators/src/keys/member_hash.rs",
+    "proof::production::interval_hash": "rust/crates/query-operators/src/keys/member_hash.rs",
     "proof::production::add_member": "rust/crates/query-operators/src/keys/member_hash.rs",
     "proof::production::sum_is_total": "rust/crates/query-operators/src/keys/member_hash.rs"
   },
   "controls": {
+    "the_interval_swaps_its_first_two_fields": {
+      "defect": "Mix the day before the month in the interval hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "find": "fold_member(fold_member(months, days), nanos)",
+          "replace": "fold_member(fold_member(days, months), nanos)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "function": "interval_hash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_fold_forgets_the_order": {
       "defect": "A list hashes to the sum of its members, so a step no longer follows the fold that the model states.",
       "mutate": [

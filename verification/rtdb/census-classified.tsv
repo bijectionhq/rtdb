@@ -24225,6 +24225,7 @@ rust/crates/query-operators/src/keys/equality.rs	has_uri	shell	looks for a URI i
 rust/crates/query-operators/src/keys/equality.rs	holds	shell	one answer for each kind of node; `member_count` reads it
 rust/crates/query-operators/src/keys/equality.rs	integer	shell	hashes the word of an integer
 rust/crates/query-operators/src/keys/equality.rs	join	shell	parses the zone; one that does not parse places nothing
+rust/crates/query-operators/src/keys/equality.rs	key	shell	Forwards each OrderKey::word payload to its scalar or normalized URI hash, signed count and ordered folds under the page-exclusion dispatch law.
 rust/crates/query-operators/src/keys/equality.rs	leaf	shell	the key of each kind of value, as its comparison reads it
 rust/crates/query-operators/src/keys/equality.rs	level	shell	Passes the counted range to gather, forwarding each ListNode position to child and errors to the caller.
 rust/crates/query-operators/src/keys/equality.rs	list_has_uri	shell	looks for a URI in a list of values

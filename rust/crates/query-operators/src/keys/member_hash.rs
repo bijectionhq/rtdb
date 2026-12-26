@@ -53,6 +53,14 @@ pub proof fn sum_is_total(members: Seq<nat>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as nat == folded(hash as nat, member as nat)))]
 pub fn fold_member(hash: u32, member: u32) -> u32 { ((hash as u64 * 31 + member as u64) % 4_294_967_296) as u32 }
 
+/// An interval contributes months, days and nanoseconds in that order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as nat == folded(folded(months as nat, days as nat), nanos as nat),
+))]
+pub(crate) fn interval_hash(months: u32, days: u32, nanos: u32) -> u32 {
+    fold_member(fold_member(months, days), nanos)
+}
+
 /// Adds one more member to the hash of a set, a map or a struct.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as nat == added(sum as nat, member as nat)))]
 pub fn add_member(sum: u32, member: u32) -> u32 { ((sum as u64 + member as u64) % 4_294_967_296) as u32 }

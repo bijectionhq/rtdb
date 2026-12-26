@@ -74927,14 +74927,17 @@
         "rtdb_query_operators::keys::equality::equality_step::member_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::pair_at": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+        "rtdb_query_operators::keys::equality::equality_step::signed_count": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::skipped_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::stir": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::truth_hash": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+        "rtdb_query_operators::keys::equality::equality_step::uri_word": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::with_byte": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::with_bytes": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::equality::equality_step::with_cell": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
         "rtdb_query_operators::keys::member_hash::add_member": "rust/crates/query-operators/src/keys/member_hash.rs",
         "rtdb_query_operators::keys::member_hash::fold_member": "rust/crates/query-operators/src/keys/member_hash.rs",
+        "rtdb_query_operators::keys::member_hash::interval_hash": "rust/crates/query-operators/src/keys/member_hash.rs",
         "rtdb_query_operators::keys::member_hash::sum_is_total": "rust/crates/query-operators/src/keys/member_hash.rs",
         "rtdb_query_operators::keys::number_word::NumberWord::double": "rust/crates/query-operators/src/keys/number_word.rs",
         "rtdb_query_operators::keys::number_word::NumberWord::integer": "rust/crates/query-operators/src/keys/number_word.rs",
@@ -76427,6 +76430,12 @@
           "find": "            (Self::Native, Self::Native) => Self::Native,",
           "replace": "            (Self::Native, _) => Self::Native,"
         },
+        "the_interval_swaps_its_first_two_fields": {
+          "function": "rtdb_query_operators::keys::member_hash::interval_hash",
+          "file": "rust/crates/query-operators/src/keys/member_hash.rs",
+          "find": "fold_member(fold_member(months, days), nanos)",
+          "replace": "fold_member(fold_member(days, months), nanos)"
+        },
         "the_fold_forgets_the_order": {
           "function": "rtdb_query_operators::keys::member_hash::fold_member",
           "file": "rust/crates/query-operators/src/keys/member_hash.rs",
@@ -77833,6 +77842,18 @@
           "find": "    cell.wrapping_mul(0xcc9e_2d51u32).rotate_left(15)\n",
           "replace": "    cell.wrapping_mul(0xcc9e_2d51u32)\n",
           "defect": "Leaves the turn of the bits of a cell out."
+        },
+        "w17_c05_high_count": {
+          "function": "rtdb_query_operators::keys::equality::equality_step::signed_count",
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "    count as i64\n}",
+          "replace": "    (count >> 64) as i64\n}"
+        },
+        "w17_c05_parse_failure": {
+          "function": "rtdb_query_operators::keys::equality::equality_step::uri_word",
+          "file": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
+          "find": "match parsed { Ok(word) => word, Err(_) => 0 }",
+          "replace": "match parsed { Ok(word) => word, Err(_) => 17 }"
         },
         "w17_c05_equality_skipped_hash": {
           "function": "rtdb_query_operators::keys::equality::equality_step::skipped_hash",

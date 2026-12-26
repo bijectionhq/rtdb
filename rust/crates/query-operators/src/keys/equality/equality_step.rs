@@ -115,6 +115,28 @@ pub(crate) fn truth_hash(truth: bool) -> u32 {
     if truth { 17 } else { 19 }
 }
 
+/// Hash wide counts and seconds by the signed low word, even across a sign change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as u64 == count as u64,
+    (out < 0) <==> count as u64 >= 0x8000_0000_0000_0000u64,
+))]
+pub(crate) fn signed_count(count: i128) -> i64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((count as i64) as u64 == count as u64) by (bit_vector);
+        assert(((count as i64) < 0i64) == ((count as u64) >= 0x8000_0000_0000_0000u64)) by (bit_vector);
+    }
+    count as i64
+}
+
+/// Only a successfully parsed URI contributes its normalized hash.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match parsed { Ok(word) => out == word, Err(_) => out == 0 },
+))]
+pub(crate) fn uri_word<E>(parsed: Result<u32, E>) -> u32 {
+    match parsed { Ok(word) => word, Err(_) => 0 }
+}
+
 /// The hash of a local time that its zone skips, which is another one than that of the instant it resolves to.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == placed ^ 0x5a1f_93d7u32,
