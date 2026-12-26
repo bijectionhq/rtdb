@@ -8,7 +8,9 @@ use rtdb_value::error::Result;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEvent, RoutePosition};
 
-use super::balancer_step::{complete_load, defer_tip, rate_sample, read_servers, recent_load, scan_after};
+use super::balancer_step::{
+    capacity_product, complete_load, defer_tip, has_read_capacity, load_or_zero, load_sum, rate_sample, read_servers, recent_load, scan_after,
+};
 
 const MINUTE: u64 = 60_000;
 const JOURNAL_SCAN_LIMIT: usize = 1_024;
@@ -66,14 +68,14 @@ struct Demand {
 
 impl Demand {
     fn add(&mut self, counts: &DatabaseLoadCounts) {
-        self.total = self.total.saturating_add(counts.total);
+        self.total = load_sum(self.total, counts.total);
         for &(database, count) in &counts.heaviest {
             let accrued = self.databases.entry(database).or_default();
-            *accrued = accrued.saturating_add(count);
+            *accrued = load_sum(*accrued, count);
         }
     }
 
-    fn on(&self, database: Db) -> u64 { self.databases.get(&database).copied().unwrap_or(0) }
+    fn on(&self, database: Db) -> u64 { load_or_zero(self.databases.get(&database).copied()) }
 }
 
 struct Capacity {
@@ -90,7 +92,7 @@ impl Capacity {
         fraction(total, self.shared_max).max(fraction(largest, self.single_max))
     }
 
-    fn largest(&self) -> u64 { self.demand.databases.values().copied().max().unwrap_or(0) }
+    fn largest(&self) -> u64 { load_or_zero(self.demand.databases.values().copied().max()) }
 
     fn pressure(&self) -> f64 { self.occupancy(self.demand.total, self.largest()) }
 
@@ -139,13 +141,13 @@ impl PoolPressure {
             }
         }
         let writes = view.writer_capacity(now).filter(|_| complete_load(writers, write_samples)).map(|estimate| {
-            let per_writer = estimate.appends_per_second.saturating_mul(60);
-            Capacity { demand: write_demand, shared_max: per_writer.saturating_mul(writers), single_max: per_writer }
+            let per_writer = capacity_product(estimate.appends_per_second, 60);
+            Capacity { demand: write_demand, shared_max: capacity_product(per_writer, writers), single_max: per_writer }
         });
-        let reads = (complete_load(writers, read_samples) && target > 0).then(|| {
+        let reads = has_read_capacity(writers, read_samples, target).then(|| {
             let followers = view.live_follower_count(now) as u64;
             let serving = read_servers(followers, writers);
-            let max = target.saturating_mul(serving);
+            let max = capacity_product(target, serving);
             Capacity { demand: read_demand, shared_max: max, single_max: max }
         });
         Self { writes, reads, journal }
@@ -170,7 +172,7 @@ impl PoolPressure {
 
     pub(super) fn accepts(&self, source: &Self, database: Db) -> bool {
         self.dimensions().into_iter().zip(source.dimensions()).all(|(destination, source)| {
-            let incoming = source.map_or(0, |source| source.demand.on(database));
+            let incoming = load_or_zero(source.map(|source| source.demand.on(database)));
             match destination {
                 Some(destination) => destination.accepts(incoming),
                 None => incoming == 0,
@@ -205,6 +207,14 @@ mod tests {
         assert!(!complete_load(0, 0));
         assert!(!complete_load(2, 1));
         assert!(complete_load(2, 2));
+        assert!(!has_read_capacity(2, 2, 0));
+        assert!(!has_read_capacity(2, 1, 1));
+        assert!(has_read_capacity(2, 2, 1));
+        assert_eq!(capacity_product(u64::MAX, 2), u64::MAX);
+        assert_eq!(capacity_product(u64::MAX, 0), 0);
+        assert_eq!(load_sum(u64::MAX - 1, 2), u64::MAX);
+        assert_eq!(load_or_zero(None), 0);
+        assert_eq!(load_or_zero(Some(u64::MAX)), u64::MAX);
         assert_eq!(read_servers(0, 2), 2);
         assert_eq!(read_servers(1, 2), 1);
     }

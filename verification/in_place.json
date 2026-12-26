@@ -6719,6 +6719,10 @@
         "rtdb_cell::control::balancer::balance_rest::counts": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balance_rest::may_order": "rust/crates/cell/src/control/balancer/balance_rest.rs",
         "rtdb_cell::control::balancer::balance_rest::rest_millis": "rust/crates/cell/src/control/balancer/balance_rest.rs",
+        "rtdb_cell::control::balancer::balancer_step::capacity_product": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::has_read_capacity": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::load_or_zero": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "rtdb_cell::control::balancer::balancer_step::load_sum": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::carries_on": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
         "rtdb_cell::control::balancer::balancer_step::defer_tip": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -7505,6 +7509,30 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
           "find": "source == requested.0 && replacement == requested.1",
           "replace": "source == requested.1 && replacement == requested.0"
+        },
+        "cell_capacity_ignores_units": {
+          "function": "rtdb_cell::control::balancer::balancer_step::capacity_product",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "rate.saturating_mul(units)",
+          "replace": "rate"
+        },
+        "cell_read_capacity_accepts_zero_target": {
+          "function": "rtdb_cell::control::balancer::balancer_step::has_read_capacity",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "complete_load(writers, samples) && target > 0",
+          "replace": "complete_load(writers, samples)"
+        },
+        "cell_missing_demand_counts_once": {
+          "function": "rtdb_cell::control::balancer::balancer_step::load_or_zero",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "match count { Some(n) => n, None => 0 }",
+          "replace": "match count { Some(n) => n, None => 1 }"
+        },
+        "cell_load_forgets_observed": {
+          "function": "rtdb_cell::control::balancer::balancer_step::load_sum",
+          "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+          "find": "observed.saturating_add(incoming)",
+          "replace": "incoming"
         },
         "cell_complete_load_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::complete_load",

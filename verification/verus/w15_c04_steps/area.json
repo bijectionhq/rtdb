@@ -6,6 +6,7 @@
     "rust/crates/sql-indexes/src/common.rs",
     "rust/crates/cell-records/src/records/principal_receipt_births.rs",
     "rust/crates/host/src/metrics/histogram.rs",
+    "rust/crates/cell/src/control/balancer/pressure.rs",
     "rust/crates/cell/src/control/balancer.rs"
   ],
   "flags": [
@@ -99,6 +100,10 @@
     "proof::balancer_step::rate_sample": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::scan_after": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::recent_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::capacity_product": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::has_read_capacity": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::load_or_zero": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+    "proof::balancer_step::load_sum": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::complete_load": "rust/crates/cell/src/control/balancer/balancer_step.rs",
     "proof::balancer_step::read_servers": "rust/crates/cell/src/control/balancer/balancer_step.rs"
   },
@@ -1343,6 +1348,50 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "cell_capacity_ignores_units": {
+      "defect": "The rate for one server is used for the whole pool.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "rate.saturating_mul(units)", "replace": "rate"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "capacity_product", "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_read_capacity_accepts_zero_target": {
+      "defect": "A complete sample with zero target establishes read capacity.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "complete_load(writers, samples) && target > 0", "replace": "complete_load(writers, samples)"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "has_read_capacity", "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_missing_demand_counts_once": {
+      "defect": "A missing count contributes one unit of demand.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "match count { Some(n) => n, None => 0 }", "replace": "match count { Some(n) => n, None => 1 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "load_or_zero", "category": "postcondition not satisfied"
+      }]
+    },
+    "cell_load_forgets_observed": {
+      "defect": "A new sample replaces all prior load.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "find": "observed.saturating_add(incoming)", "replace": "incoming"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
+        "function": "load_sum", "category": "postcondition not satisfied"
+      }]
     },
     "cell_complete_load_boundary": {
       "defect": "an empty pool is counted as fully sampled",

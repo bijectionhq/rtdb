@@ -4345,6 +4345,10 @@ rust/crates/cell/src/control/balancer.rs	routed_name	shell	reads the route of a 
 rust/crates/cell/src/control/balancer.rs	take_class	shell	writes the own holder into the class record unless balancer_step::holds_class finds it there
 rust/crates/cell/src/control/balancer.rs	takers	shell	keeps the pools of the same domain whose load accepts the database
 rust/crates/cell/src/control/balancer.rs	waits_after_return	shell	passes the last return to the verified balance_rest::may_order
+rust/crates/cell/src/control/balancer/pressure.rs	add	shell	iterates recorded counts and stores load_sum for both the total and each database
+rust/crates/cell/src/control/balancer/pressure.rs	largest	shell	passes the maximum observed count to load_or_zero for the empty case
+rust/crates/cell/src/control/balancer/pressure.rs	on	shell	looks up the database and delegates the missing-count rule to load_or_zero
+rust/crates/cell/src/control/balancer/pressure.rs	pressure	shell	forwards the total and largest database count to occupancy; open callees: occupancy (this file)
 rust/crates/cell/src/control/fence_recovery.rs	address	shell	resolves the pool and Cell into a head address
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/fence_recovery.rs	ask_member	shell	sends one request and decodes its fence answer

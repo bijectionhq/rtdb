@@ -149,3 +149,36 @@ pub(super) fn complete_load(writers: u64, samples: u64) -> bool {
 pub(super) fn read_servers(followers: u64, writers: u64) -> u64 {
     if followers > 0 { followers } else { writers }
 }
+
+/// Only complete measurements with a positive target can establish read capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (samples == writers && writers != 0 && target != 0),
+))]
+pub(super) fn has_read_capacity(writers: u64, samples: u64, target: u64) -> bool {
+    complete_load(writers, samples) && target > 0
+}
+
+/// A missing database or an empty list contributes no demand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures count == Some(out) || (count is None && out == 0),
+))]
+pub(super) fn load_or_zero(count: Option<u64>) -> u64 {
+    match count { Some(n) => n, None => 0 }
+}
+
+/// Neither aggregate nor individual demand may wrap to a lower observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= observed, out >= incoming,
+        out <= observed + incoming, out == observed + incoming || out == u64::MAX,
+))]
+pub(super) fn load_sum(observed: u64, incoming: u64) -> u64 {
+    observed.saturating_add(incoming)
+}
+
+/// Scale a rate by seconds or servers, capping only when the exact capacity cannot fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if rate * units > u64::MAX { u64::MAX as int } else { rate * units },
+))]
+pub(super) fn capacity_product(rate: u64, units: u64) -> u64 {
+    rate.saturating_mul(units)
+}
