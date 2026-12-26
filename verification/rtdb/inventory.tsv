@@ -7019,6 +7019,7 @@ rust/crates/value/src/big_endian.rs	token_place	verus	keep	r-w1-core	A read toke
 rust/crates/value/src/big_endian.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/big_endian.rs	unit_set	verus	keep	r-w1-core	Units of a delete (no Lean rule): the writer takes exactly the unit sets that the reader admits, they read back, and each set has one encoding (unit_set)	design	active
 rust/crates/value/src/big_endian.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
+rust/crates/value/src/big_endian.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/big_endian.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
 rust/crates/value/src/big_endian.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version bytes in written order (w19_c05_steps)	design	active
 rust/crates/value/src/big_endian.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
@@ -7127,6 +7128,7 @@ rust/crates/value/src/calendar/civil_date.rs	operator_row	verus	keep	r-w4-query	
 rust/crates/value/src/calendar/civil_date.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/value/src/calendar/civil_date.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
 rust/crates/value/src/canonical.rs	codec	verus	keep	math-core-rtdb-coverage	A catalog page decoder accepts stored bytes exactly when they equal the encoding of the page they decode to (is_encoding)	design	active
+rust/crates/value/src/canonical.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
 rust/crates/value/src/claim/limits.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	design	active
 rust/crates/value/src/codec.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
@@ -7521,6 +7523,7 @@ rust/crates/value/src/float_bits.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Que
 rust/crates/value/src/float_bits.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/float_bits.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/float_bits.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
+rust/crates/value/src/float_bits.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/float_bits.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
 rust/crates/value/src/float_bits.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/float_bits.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
@@ -7545,8 +7548,10 @@ rust/crates/value/src/framing.rs	reply_inputs	verus	keep	r-w10-system	Bijection 
 rust/crates/value/src/framing.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/value/src/framing.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/value/src/framing.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/framing.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/hashing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
 rust/crates/value/src/held.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
+rust/crates/value/src/held.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/id.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	inferred	active
 rust/crates/value/src/id.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads	inferred	active
 rust/crates/value/src/id.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -7604,6 +7609,7 @@ rust/crates/value/src/id/table.rs	reaction_enrolled	verus	keep	r-w1-core	An inte
 rust/crates/value/src/id/table.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/table.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/id/table.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/identity.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/iid_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/iid_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/value/src/iid_order.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
@@ -7660,6 +7666,7 @@ rust/crates/value/src/index_key/field.rs	sql_key_order	verus	keep	r-w4-query	RTD
 rust/crates/value/src/index_key/field.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 rust/crates/value/src/index_key/field.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 rust/crates/value/src/index_key/field.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/index_key/field.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/index_key/field.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/index_key/field.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/index_key/fields.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
@@ -7696,6 +7703,7 @@ rust/crates/value/src/index_key/ordered.rs	sql_key_order	verus	keep	r-w4-query	R
 rust/crates/value/src/index_key/ordered.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 rust/crates/value/src/index_key/ordered.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 rust/crates/value/src/index_key/ordered.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/index_key/ordered.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/index_key/ordered.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/index_key/ordered.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/index_key/place.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
@@ -7895,6 +7903,7 @@ rust/crates/value/src/lex.rs	trie_node	verus	keep	r-w1-core	Shared input of trie
 rust/crates/value/src/lex.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/lex.rs	unit_set	verus	keep	r-w1-core	Shared input of unit_set: the lexicographic order of bytes	inferred	active
 rust/crates/value/src/lex.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
+rust/crates/value/src/lex.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/lex.rs	view_overlay	verus	keep	r-w1-core	Overlay in the key of a page view (no Lean rule): an entry reads back as written, and accepted bytes are the ones that are written for what they hold (view_overlay)	design	active
 rust/crates/value/src/lex.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version comparisons preserve byte order (w19_c05_steps)	design	active
 rust/crates/value/src/lex.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
@@ -7992,6 +8001,7 @@ rust/crates/value/src/logical/time_unit.rs	operator_type	verus	keep	r-w4-query	P
 rust/crates/value/src/logical/time_unit.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
 rust/crates/value/src/logical/time_unit.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/logical/time_unit.rs	timestamp_floor	verus	keep	r-w1-core	A tick of any unit is in the last microsecond that is not after it, and rounding keeps order.	design	active
+rust/crates/value/src/logical/time_unit.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/logical/time_unit.rs	w19_c15_steps	verus	keep	r-w4-query	Series precision is chosen from the production timestamp units (w19_c15_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
 rust/crates/value/src/lookup.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
@@ -8146,6 +8156,7 @@ rust/crates/value/src/rows.rs	interest_keys	verus	keep	r-w1-core	The interest in
 rust/crates/value/src/rows.rs	join_frontier	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	inferred	active
 rust/crates/value/src/rows.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/value/src/rows.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+rust/crates/value/src/same_value.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/scalar_list.rs	coercion	verus	keep	r-w4-query	One judge says what is refused when a number or a local time enters a type, and why (coercion)	design	active
 rust/crates/value/src/scalar_list.rs	w20_c08_steps	verus	keep	r-w1-core	W20-C08: Pure steps for control seats, scalar lists, paged index runs, hosted turns, page bounds and list unnesting. (w20_c08_steps)	inferred	active
 rust/crates/value/src/scalar_list/scalar_list_step.rs	w20_c08_steps	verus	keep	r-w1-core	W20-C08: Pure steps for control seats, scalar lists, paged index runs, hosted turns, page bounds and list unnesting. (w20_c08_steps)	design	active
@@ -8174,6 +8185,7 @@ rust/crates/value/src/scalar_order.rs	settled_keys	verus	keep	r-w1-core	The orde
 rust/crates/value/src/scalar_order.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 rust/crates/value/src/scalar_order.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/scalar_order.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/scalar_order.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/scalar_order.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
 rust/crates/value/src/scalar_order.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/scalar_order.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
@@ -8398,6 +8410,7 @@ rust/crates/value/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work
 rust/crates/value/src/timestamp_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/value/src/timestamp_order.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/value/src/tree.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
+rust/crates/value/src/tree.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/tree.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
 rust/crates/value/src/truth.rs	bound_cutoff	verus	keep	pass-K	Shared input of bound_cutoff: SQL's three truth values and how they are joined	inferred	active
 rust/crates/value/src/truth.rs	bound_tie	verus	keep	r-w4-query	Shared input of bound_tie: SQL's three truth values and how they are joined	inferred	active
@@ -8440,6 +8453,7 @@ rust/crates/value/src/truth.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Rel
 rust/crates/value/src/truth.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/truth.rs	truth_rows	verus	keep	r-w4-query	Shared input of truth_rows: SQL's three truth values and how they are joined	inferred	active
 rust/crates/value/src/truth.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/truth.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/truth.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
 rust/crates/value/src/truth.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/truth.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
@@ -8478,7 +8492,10 @@ rust/crates/value/src/valid_coverage.rs	visible_slices	verus	keep	r-w4-query	RTD
 rust/crates/value/src/value.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
 rust/crates/value/src/value.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/value/src/value.rs	period_relation	verus	keep	r-w4-query	Caller of period_relation Period::new, which refuses bounds that hold no instant	design	active
+rust/crates/value/src/value.rs	value_identity	verus	keep	r-w1-core	Caller of the equality and identity walks over a flattened value	design	active
 rust/crates/value/src/value.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	inferred	active
+rust/crates/value/src/value/opened.rs	value_identity	verus	keep	r-w1-core	Caller of the equality and identity walks over a flattened value	design	active
+rust/crates/value/src/value/pairs.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/value/value_step.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	design	active
 rust/crates/value/src/varint.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/varint.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
@@ -17794,6 +17811,12 @@ verification/verus/value_columns/laws.rs	-	verus	keep	r-w4-query	RTDB.Read.Value
 verification/verus/value_columns/laws.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	design	active
 verification/verus/value_columns/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	design	active
 verification/verus/value_columns/proof.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	design	active
+verification/verus/value_identity/area.json	-	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
+verification/verus/value_identity/area.json	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
+verification/verus/value_identity/laws.rs	-	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
+verification/verus/value_identity/laws.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
+verification/verus/value_identity/proof.rs	-	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
+verification/verus/value_identity/proof.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: the comparison of two node tables agrees with their identity bytes	design	active
 verification/verus/value_line/area.json	-	verus	keep	r-w2-fold	A value along one version line: standing, rewound, kept_reads, entered, rise_of (custody dependency, named global generations); trimmed and replayed as a FoldableLog (fold line_log)	design	active
 verification/verus/value_line/area.json	value_line	verus	keep	r-w2-fold	A value along one version line: standing, rewound, kept_reads, entered, rise_of (custody dependency, named global generations); trimmed and replayed as a FoldableLog (fold line_log)	design	active
 verification/verus/value_line/laws.rs	-	verus	keep	r-w2-fold	A value along one version line: standing, rewound, kept_reads, entered, rise_of (custody dependency, named global generations); trimmed and replayed as a FoldableLog (fold line_log)	design	active

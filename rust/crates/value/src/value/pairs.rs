@@ -39,5 +39,8 @@ pub(super) fn member<T>(pairs: &[(T, T)], at: usize) -> Option<&T> {
 }
 
 /// How many members `pairs` pairs have.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures 2 * pairs <= usize::MAX ==> out == 2 * pairs))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    2 * pairs <= usize::MAX ==> out == 2 * pairs,
+    2 * pairs > usize::MAX ==> out == usize::MAX,
+))]
 pub(super) fn members(pairs: usize) -> usize { if pairs <= usize::MAX / 2 { 2 * pairs } else { usize::MAX } }

@@ -1,0 +1,140 @@
+{
+  "summary": "The equality used by Value::is_same agrees with the bytes used for set membership for any two well-formed node tables. Every child reference descends and each node has its declared arity. Pair reads preserve both halves in order. Flattening Arrow arrays and IndexMap records into such tables remains a caller obligation.",
+  "caller_sources": [
+    "rust/crates/value/src/value.rs",
+    "rust/crates/value/src/value/opened.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
+    "proof::identity::parts": "rust/crates/value/src/identity.rs",
+    "proof::identity::flag": "rust/crates/value/src/identity.rs",
+    "proof::identity::unit_number": "rust/crates/value/src/identity.rs",
+    "proof::identity::small": "rust/crates/value/src/identity.rs",
+    "proof::identity::same_content": "rust/crates/value/src/identity.rs",
+    "proof::identity::same": "rust/crates/value/src/identity.rs",
+    "proof::identity::parts_bind": "rust/crates/value/src/identity.rs",
+    "proof::identity::a_head_ends": "rust/crates/value/src/identity.rs",
+    "proof::identity::heads_bind": "rust/crates/value/src/identity.rs",
+    "proof::identity::Identity::new": "rust/crates/value/src/identity.rs",
+    "proof::identity::Identity::head": "rust/crates/value/src/identity.rs",
+    "proof::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs",
+    "proof::pairs::half": "rust/crates/value/src/value/pairs.rs",
+    "proof::pairs::member": "rust/crates/value/src/value/pairs.rs",
+    "proof::pairs::members": "rust/crates/value/src/value/pairs.rs",
+    "proof::same_value::same": "rust/crates/value/src/same_value.rs",
+    "proof::same_value::identify": "rust/crates/value/src/same_value.rs",
+    "proof::same_value::bytes_name_a_value": "rust/crates/value/src/same_value.rs",
+    "proof::tree::agree": "rust/crates/value/src/tree.rs",
+    "proof::tree::walk": "rust/crates/value/src/tree.rs",
+    "proof::laws::each_node_names_a_whole_tree": "verification/verus/value_identity/laws.rs",
+    "proof::laws::identical_bytes_iff_same": "verification/verus/value_identity/laws.rs",
+    "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
+  },
+  "controls": {
+    "a_timestamp_loses_its_zone_presence": {
+      "defect": "A timestamp with an explicitly empty zone and a timestamp without one acquire identical parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "unit_number(unit), flag(zone.is_some()), zone",
+          "replace": "unit_number(unit), 0, zone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_comparison_skips_the_third_word": {
+      "defect": "The comparison equates distinct interval tails.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "find": " && a.third == b.third",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/identity.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parent_keeps_no_members": {
+      "defect": "A nonleaf identity stops immediately after writing the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/same_value.rs",
+          "find": "    out.head(node.head);",
+          "replace": "    out.head(node.head);\n    if node.members.len() > 0 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/same_value.rs",
+          "function": "identify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_oversized_map_wraps_to_no_members": {
+      "defect": "A member count past the addressable limit becomes zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "find": "{ 2 * pairs } else { usize::MAX }",
+          "replace": "{ 2 * pairs } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/pairs.rs",
+          "function": "members",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_right_hand_identity_is_ignored": {
+      "defect": "The set checks the left encoding against itself and drops distinct members.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_identity/laws.rs",
+          "find": "is_encoding(x.as_slice(), y.as_slice())",
+          "replace": "is_encoding(x.as_slice(), x.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_identity/laws.rs",
+          "function": "identical_bytes_iff_same",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_value_repeats_its_key": {
+      "defect": "The walk takes the key twice in place of each key and value pair.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_identity/laws.rs",
+          "find": "pairs::member(entries, at + 1)",
+          "replace": "pairs::member(entries, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_identity/laws.rs",
+          "function": "map_entry_keeps_both_halves",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
