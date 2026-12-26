@@ -418,7 +418,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "a pass that takes the postings asks for the members again right before it writes": "if !erased\\.leaves_postings && !ring_edits\\.is_empty\\(\\) \\{ wait\\.require_nobody\\(\\)\\.await\\?; \\}\\s*attempt\\.swapped = true;"
+        "a pass that takes the postings asks for the members again right before it writes": "if super::taken_step::recheck_postings\\(erased\\.leaves_postings, ring_edits\\.len\\(\\)\\) \\{ wait\\.require_nobody\\(\\)\\.await\\?; \\}\\s*attempt\\.swapped = true;"
       }
     },
     {
@@ -426,6 +426,7 @@
         "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
       ],
       "require": {
+        "the write gate counts every fresh waiter and refuses unresolved members": "fn require_nobody\\(&self\\) -> Result<\\(\\)> \\{\\s*let members = self\\.members\\(\\)\\.await\\?;\\s*if super::taken_step::clear_to_write\\(members\\.len\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::ERASE_MEMBER_UNRESOLVED,",
         "the postings wait for every living member below the issuer, as its newest root shows it": "for database in plan\\.scope\\(self\\.issuer\\)\\.await\\? \\{[\\s\\S]*?attempts\\.extend\\(recorded\\.edges[\\s\\S]*?let members = plan\\.members\\(self\\.issuer, &plan\\.scope\\(self\\.issuer\\)\\.await\\?\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(self\\.family, member\\)\\)[\\s\\S]*?let resolved = !ended && !unposted && self\\.resolved\\(member\\)\\.await\\?;[\\s\\S]*?standing\\.insert\\(child, Below::Unborn \\{ parent_restored \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
       }
     },

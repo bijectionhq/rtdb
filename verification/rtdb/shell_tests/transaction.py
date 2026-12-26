@@ -1615,6 +1615,8 @@ class TransactionShellTests(ShellCase):
              "if self.leaves_postings { tables.retain(", ("if false { tables.retain(",)),
             ("a pass that takes the postings asks for the members again right before it writes",
              "wait.require_nobody().await?;", ("",)),
+            ("the write gate counts every fresh waiter and refuses unresolved members",
+             "super::taken_step::clear_to_write(members.len())", ("super::taken_step::clear_to_write(0)",)),
             ("the postings wait for every living member below the issuer, as its newest root shows it",
              "self.resolved(member).await?;\n            standing", ("true;\n            standing",)),
         ):
