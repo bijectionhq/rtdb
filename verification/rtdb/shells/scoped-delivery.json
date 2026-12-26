@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_demand.rs"
+      ],
+      "require": {
+        "a projected image uses its put, declared column and read set": "pub fn visible_to_labels\\(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope\\) -> bool \\{\\s*let membership = event\\.operation\\.document\\(\\)\\.zip\\(visibility\\)\\s*\\.and_then\\(\\|\\(cells, column\\)\\| column\\.label\\(cells\\)\\)\\s*\\.map\\(\\|label\\| labels\\.read\\.contains\\(label\\)\\);\\s*image::permits_image\\(membership\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/visibility.rs"
       ],
       "require": {

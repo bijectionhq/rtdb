@@ -1,6 +1,7 @@
 {
   "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for. A file whose last position is older than the version that settles a row holds nothing newer, and a read since a basis goes on until the versions of the basis settle the row (RTDB.Read.BelievedRead).",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_demand.rs",
     "rust/crates/fold-persisted/src/persisted/visible.rs"
   ],
   "flags": [
@@ -9,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::image::permits_image": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
     "proof::valid_coverage::ValidCoverage::new": "rust/crates/value/src/valid_coverage.rs",
     "proof::valid_coverage::ValidCoverage::begun": "rust/crates/value/src/valid_coverage.rs",
     "proof::valid_coverage::ValidCoverage::covers": "rust/crates/value/src/valid_coverage.rs",
@@ -84,6 +86,11 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "an_unheld_label_exposes_the_image": {
+      "defect": "A put with a named label outside the read set is shown.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs", "find": "Some(held) => held,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs", "function": "permits_image", "category": "postcondition not satisfied"}]
+    },
     "only_two_finite_ends_narrow_a_window": {
       "defect": "A half-bounded window keeps the entire prefix.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "    from != i64::MIN || to != i64::MAX\n}", "replace": "    from != i64::MIN && to != i64::MAX\n}"}],

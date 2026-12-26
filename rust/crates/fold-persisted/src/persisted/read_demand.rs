@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_catalog::{Admission, Limits, UnpublishedBudget};
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::event::StoredEvent;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::labels::Visibility;
 use crate::snapshot::ReadBasis;
@@ -11,6 +11,8 @@ use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Ba
 use crate::HeadState;
 use super::{ReadKey, ReadSet, prefetch, projected_basis, surviving_data_time};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod search;
 
@@ -99,6 +101,8 @@ pub fn basis_ahead() -> Anomaly {
 }
 
 pub fn visible_to_labels(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
-    let StoredOperation::Put(cells) = &event.operation else { return false };
-    visibility.and_then(|visibility| visibility.label(cells)).is_some_and(|label| labels.read.contains(label))
+    let membership = event.operation.document().zip(visibility)
+        .and_then(|(cells, column)| column.label(cells))
+        .map(|label| labels.read.contains(label));
+    image::permits_image(membership)
 }

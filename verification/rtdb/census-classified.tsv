@@ -13193,6 +13193,7 @@ rust/crates/fold-persisted/src/persisted/read_demand.rs	read_with_limit	shell	gi
 rust/crates/fold-persisted/src/persisted/read_demand.rs	replay_admission	shell	passes the addressable limit to read_admission under the index-prefetch shell law
 rust/crates/fold-persisted/src/persisted/read_demand.rs	source_cut	shell	unwraps the retained scoped_cut result or maps the undone position to its history refusal
 rust/crates/fold-persisted/src/persisted/read_demand.rs	unknown_number	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/read_demand.rs	visible_to_labels	shell	selects the put document and declared column, then passes optional read-set membership to permits_image under scoped-delivery
 rust/crates/fold-persisted/src/persisted/read_set.rs	aside_of	shell	passes the call on with its own arguments
 rust/crates/fold-persisted/src/persisted/read_set.rs	batch_time	shell	one lookup, or a miss
 rust/crates/fold-persisted/src/persisted/read_set.rs	believed	shell	passes the standing versions to the check of their cells

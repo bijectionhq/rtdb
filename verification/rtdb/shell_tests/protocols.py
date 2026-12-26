@@ -1982,6 +1982,10 @@ class ProtocolsShellTests(ShellCase):
 
     def test_row_image_scope_mutants(self):
         for law, original, replacement in (
+            ("a projected image uses its put, declared column and read set",
+             "labels.read.contains(label)", "labels.write.contains(label)"),
+            ("a projected image uses its put, declared column and read set",
+             "image::permits_image(membership)", "membership.is_some()"),
             ("the image declaration uses the version at the admitted head",
              "(definition.dropped, definition.visibility.as_ref())", "(false, definition.visibility.as_ref())"),
             ("only put cells and the declared column reach the image check",

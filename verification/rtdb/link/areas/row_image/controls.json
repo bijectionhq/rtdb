@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_scoped_reader_sees_an_image_without_membership_evidence",
+    "file": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",
+    "find": "out == (membership == Some(true))",
+    "replace": "out == (membership != Some(false))",
+    "theorem": "link_permits_image"
+  },
+  {
     "name": "a_put_needs_no_declaration",
     "file": "rust/crates/database/src/visibility/visibility_step.rs",
     "find": "    declared && put",
