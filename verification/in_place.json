@@ -24187,6 +24187,15 @@
         "rtdb_fold_persisted::persisted::read_set::account::Account::covers": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::Account::fetched": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::is_open": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_rank": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_route": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::position_of": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::believed::believed_step::scratch_bytes": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::carried_step::takes": "rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::feed_step::addressed": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::feed_step::asks_key": "rust/crates/fold-persisted/src/persisted/read_set/feed_step.rs",
@@ -28119,6 +28128,60 @@
           "file": "rust/crates/fold-persisted/src/index/paged/paged_step.rs",
           "find": "    taken >= length && decoded <= cache / 4\n",
           "replace": "    taken >= length\n"
+        },
+        "w20_c09_believed_archive_floor": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::archive_floor",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if inherits { 0 } else { position_of(settled) }",
+          "replace": "position_of(settled)"
+        },
+        "w20_c09_believed_earlier_settled": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::earlier_settled",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if a < b { a } else { b }",
+          "replace": "if a > b { a } else { b }"
+        },
+        "w20_c09_believed_is_open": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::is_open",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "    in_part && takes_file\n",
+          "replace": "    takes_file\n"
+        },
+        "w20_c09_believed_leaves_older": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::leaves_older",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "    wanted < available\n",
+          "replace": "    wanted <= available\n"
+        },
+        "w20_c09_believed_open_mode": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::open_mode",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "else if feed { OpenMode::Feed }",
+          "replace": "else if feed { OpenMode::Whole }"
+        },
+        "w20_c09_believed_page_rank": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_rank",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "match newest { Some(at) => at, None => i64::MAX }",
+          "replace": "match newest { Some(at) => at, None => i64::MIN }"
+        },
+        "w20_c09_believed_page_route": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::page_route",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if pages > rows { PageRoute::NewestFirst }",
+          "replace": "if pages >= rows { PageRoute::NewestFirst }"
+        },
+        "w20_c09_believed_position_of": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::position_of",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "match settled { Some(at) => at, None => 0 }",
+          "replace": "match settled { Some(at) => at, None => u64::MAX }"
+        },
+        "w20_c09_believed_scratch_bytes": {
+          "function": "rtdb_fold_persisted::persisted::read_set::believed::believed_step::scratch_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "count.saturating_mul(stride)",
+          "replace": "count"
         },
         "w8_head_birth_census_ignores_deferred": {
           "function": "rtdb_fold_persisted::head::head_step::birth_census_matches",

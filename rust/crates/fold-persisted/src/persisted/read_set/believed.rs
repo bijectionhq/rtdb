@@ -18,6 +18,10 @@ use crate::persisted::{
 use rtdb_format::{page_ids, page_walk::leaves_out};
 use rtdb_value::coord::Version;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod believed_step;
+use believed_step::{OpenMode, PageRoute};
+
 // A version that a restore undid is never offered: the file that holds it is read under the cap of the restore, which hides
 // the version before it is judged, a file written later has the cap applied, and the live versions start again at the cut.
 
@@ -53,8 +57,8 @@ fn live_locations(
         if located.len() == located.capacity() {
             let more = located.len().max(1);
             // Locations, their sort and the transient vectors of wanted().
-            let per = size_of::<(EventHeader, usize)>().saturating_mul(8);
-            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(more.saturating_mul(per))?;
+            let per = believed_step::scratch_bytes(8, size_of::<(EventHeader, usize)>());
+            Arc::get_mut(&mut scratch).ok_or_else(miss)?.extend(believed_step::scratch_bytes(more, per))?;
             located.reserve_exact(more);
         }
         located.push((header, offset));
@@ -62,7 +66,7 @@ fn live_locations(
             let prefix: Vec<_> = located.iter().map(|(header, _)| *header).collect();
             // Include the first unwanted header so take_wanted also records
             // that an older tail exists. No omitted version can precede it.
-            if history.wanted(&prefix) < prefix.len() { break; }
+            if believed_step::leaves_older(history.wanted(&prefix), prefix.len()) { break; }
             next = next.saturating_mul(2);
         }
     }
@@ -82,7 +86,7 @@ impl Rows<'_> {
     fn open_to(&self, part: &[u8], last: Option<u64>) -> Vec<Iid> {
         rtdb_value::rows::gather(self.iids.len(), |at| {
             let (iid, history) = (self.iids.get(at)?, self.histories.get(at)?);
-            (path_contains(part, *iid) && history.takes_file(last)).then_some(*iid)
+            believed_step::is_open(path_contains(part, *iid), history.takes_file(last)).then_some(*iid)
         })
     }
 
@@ -91,9 +95,10 @@ impl Rows<'_> {
         page_fetch::any_takes(&self.histories, page_ids::selected_on(self.iids, bounds), |history| history.takes_page(newest))
     }
 
-    /// The least position of the versions that settle the rows, or 0 while one of them is open.
-    fn settled_from(&self) -> Version {
-        Version(self.histories.iter().map(|history| history.settled_at().unwrap_or(0)).min().unwrap_or(0))
+    /// The least settling position, or zero while any row is open.
+    fn settled_from(&self) -> Option<u64> {
+        self.histories.iter().map(|history| believed_step::position_of(history.settled_at()))
+            .reduce(believed_step::earlier_settled)
     }
 }
 
@@ -141,7 +146,7 @@ impl Reader<'_> {
     async fn windowed_histories(
         &self, table: &TableRef, asked: &[(Iid, Window)], opening: Opening<'_>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<BelievedHistory>> {
-        let _scratch = self.memory.reserve(asked.len().saturating_mul(2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
+        let _scratch = self.memory.reserve(believed_step::scratch_bytes(asked.len(), 2 * size_of::<Iid>() + size_of::<BelievedHistory>()))?;
         let (ids, histories): (Vec<Iid>, Vec<_>) = asked.iter().map(|(iid, window)| (*iid, BelievedHistory::over(*window))).unzip();
         let iids = ids.as_slice();
         let mut rows = Rows { iids, histories, opening };
@@ -170,7 +175,7 @@ impl Reader<'_> {
             }
             // The key of an archived run says nothing of this history where a fork or a restore inherits runs.
             let inherits = self.snapshot.inherited_cold_cap(table, Version(0)).is_some();
-            let written = if inherits { Version(0) } else { rows.settled_from() };
+            let written = Version(believed_step::archive_floor(inherits, rows.settled_from()));
             let cold = matching_cold_tries(
                 &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), written,
                 |entry| Ok(iids.iter().any(|&iid| entry.matches_iid(iid))), None,
@@ -200,21 +205,23 @@ impl Reader<'_> {
         let mut routed = route_pages(self.storage, &self.memory, check, slug, file, |first, last| selected.meets(first, last)).await?;
         let learning = learned_route(evidence, pool, selected, files, file, &routed);
         if let Some(route) = routed.retain_points(&self.memory, check, &open, learning).await? { evidence.publish(route); }
-        if rows.opening.page {
-            if routed.pages.len() <= open.len() {
+        match believed_step::page_route(rows.opening.page, routed.pages.len(), open.len()) {
+            PageRoute::Prefetch => {
                 return visit_routed_pages(
                     routed, &self.memory, &self.cancellation, rows.opening.columns, None, self.prefetch,
                     |_, events| self.take_page(table, file, (events, false, None), rows, charge),
                 ).await;
             }
-        } else if routed.pages.len() <= open.len() {
-            let pages: Vec<usize> = routed.pages.keys().copied().collect();
-            for page in pages {
-                check()?;
-                let (events, sorted, _charge) = routed.routed_page(page, &self.memory).await?;
-                self.take_page(table, file, (&events, sorted, None), rows, charge)?;
+            PageRoute::Direct => {
+                let pages: Vec<usize> = routed.pages.keys().copied().collect();
+                for page in pages {
+                    check()?;
+                    let (events, sorted, _charge) = routed.routed_page(page, &self.memory).await?;
+                    self.take_page(table, file, (&events, sorted, None), rows, charge)?;
+                }
+                return Ok(());
             }
-            return Ok(());
+            PageRoute::NewestFirst => {}
         }
         // More pages than rows: the file parts the history of a row by time, and the newest page comes first.
         drop(routed);
@@ -222,7 +229,7 @@ impl Reader<'_> {
         let mut pages: Vec<_> = matching_pages(&keyed.pages, self.looks(page_choice::Rows::Each(&open)))
             .map(|page| (page.page, page.iids, page.times.max_system_from))
             .collect();
-        pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(newest.unwrap_or(Timestamp::MAX)));
+        pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(believed_step::page_rank(newest.map(|time| time.0))));
         for (page, bounds, newest) in pages {
             check()?;
             if !rows.takes_page(bounds, newest) || !keyed.admits_points(page, &open, &self.memory).await? { continue; }
@@ -255,15 +262,19 @@ impl Reader<'_> {
     }
 
     fn open_version(&self, batch: &EventBatch, row: usize, opening: Opening<'_>) -> Result<(StoredEvent, Vec<String>, Lease)> {
-        if opening.aside {
-            let (event, unread) = batch.read_event_set_aside(row)?;
-            return Ok((event, unread, None));
+        match believed_step::open_mode(opening.aside, opening.page) {
+            OpenMode::SetAside => {
+                let (event, unread) = batch.read_event_set_aside(row)?;
+                Ok((event, unread, None))
+            }
+            OpenMode::Whole => Ok((batch.read_event(row)?, Vec::new(), None)),
+            OpenMode::Feed => {
+                let lease = batch.reserve_event_read(row, opening.columns, &self.memory)?;
+                let event = batch.read_event_with_put_columns(row, opening.columns)?;
+                self.storage.record_feed_event(false, || feed_event_bytes(&event).ok());
+                Ok((event, Vec::new(), Some(lease)))
+            }
         }
-        if !opening.page { return Ok((batch.read_event(row)?, Vec::new(), None)); }
-        let lease = batch.reserve_event_read(row, opening.columns, &self.memory)?;
-        let event = batch.read_event_with_put_columns(row, opening.columns)?;
-        self.storage.record_feed_event(false, || feed_event_bytes(&event).ok());
-        Ok((event, Vec::new(), Some(lease)))
     }
 
     /// Reads those versions of one source, newest first, that stand beside the ones held, and leaves the rest undecoded.
@@ -278,7 +289,7 @@ impl Reader<'_> {
         if located.is_empty() { return Ok(()); }
         let headers: Vec<EventHeader> = located.iter().map(|(header, _)| *header).collect();
         let wanted = history.wanted(&headers);
-        let older = wanted < headers.len();
+        let older = believed_step::leaves_older(wanted, headers.len());
         let erased = self.snapshot.lineage_erasures();
         let mut events = Vec::with_capacity(wanted);
         for (header, row) in located.into_iter().take(wanted) {

@@ -12099,6 +12099,14 @@ rust/crates/fold-persisted/src/persisted/read_set.rs	seek	shell	one lookup, or a
 rust/crates/fold-persisted/src/persisted/read_set.rs	shown	shell	one lookup, or a miss
 rust/crates/fold-persisted/src/persisted/read_set.rs	since	shell	one lookup; else changed_since reads the whole history
 rust/crates/fold-persisted/src/persisted/read_set.rs	standing	shell	held_from decides; else believed reads the whole history
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_to	shell	Enumerates the row identifiers selected by the path and file predicates through is_open.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_version	shell	Dispatches the open_mode result to the corresponding event reader and retains the feed read lease.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	page_histories	shell	Projects the feed window and selected columns into windowed_histories.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	settled_from	shell	Reduces settling positions with position_of and earlier_settled.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	standing_histories	shell	Builds standing windows with set-aside reads and returns the event and column parts.
+rust/crates/fold-persisted/src/persisted/read_set/believed.rs	takes_page	shell	Applies any_takes to the page selection and each row history’s takes_page result.
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	byte_range	shell	makes the range from the two bounds; an empty upper one is open
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	depend_on_units	shell	reads the units that `attached` lists of each column, and any unit where it lists none
 rust/crates/fold-persisted/src/persisted/read_set/cells.rs	extend_events	shell	counts the row of each put

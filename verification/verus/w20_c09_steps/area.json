@@ -489,6 +489,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c09_believed_archive_floor": {
+      "defect": "An inherited run is pruned using this branch’s settling position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if inherits { 0 } else { position_of(settled) }",
+          "replace": "position_of(settled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "archive_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_earlier_settled": {
+      "defect": "The latest settling row closes the archive for earlier rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if a < b { a } else { b }",
+          "replace": "if a > b { a } else { b }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "earlier_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_is_open": {
+      "defect": "A file in a different partition is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "    in_part && takes_file\n",
+          "replace": "    takes_file\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_leaves_older": {
+      "defect": "The exact end of a history is treated as an older tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "    wanted < available\n",
+          "replace": "    wanted <= available\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "leaves_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_open_mode": {
+      "defect": "A feed opens whole puts without charging them.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "else if feed { OpenMode::Feed }",
+          "replace": "else if feed { OpenMode::Whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "open_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_page_rank": {
+      "defect": "An unknown page time places the page after newer versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "match newest { Some(at) => at, None => i64::MAX }",
+          "replace": "match newest { Some(at) => at, None => i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "page_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_page_route": {
+      "defect": "An unsplit history drops out of the direct and prefetch paths at equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "if pages > rows { PageRoute::NewestFirst }",
+          "replace": "if pages >= rows { PageRoute::NewestFirst }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "page_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_position_of": {
+      "defect": "An open row is treated as settled at the last possible position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "match settled { Some(at) => at, None => 0 }",
+          "replace": "match settled { Some(at) => at, None => u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "position_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c09_believed_scratch_bytes": {
+      "defect": "The scratch reservation counts rows without their stride.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "find": "count.saturating_mul(stride)",
+          "replace": "count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
+          "function": "scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
