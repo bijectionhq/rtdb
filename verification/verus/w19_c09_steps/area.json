@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::opening_of": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -53,6 +54,8 @@
     "proof::parking_step::is_still_cut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::uncut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::is_own_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+    "proof::laws::custody_opening_agrees": "verification/verus/w19_c09_steps/laws.rs",
+    "proof::laws::newest_covers_both": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::one_other_answer_ends_the_span": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::nothing_seen_is_no_version": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_position_of_the_same_cut_seals": "verification/verus/w19_c09_steps/laws.rs",
@@ -216,6 +219,41 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w19_c09_edep_placed": {
+      "defect": "A placed log is reported as the single log.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if placed { Opening::CriticalPlaced }", "replace": "if placed { Opening::SingleLog }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "opening_of", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_wire": {
+      "defect": "A placed opening can be encoded as base evidence.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "Opening::CriticalPlaced => false,", "replace": "Opening::CriticalPlaced => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "has_wire_form", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_wrong_cut": {
+      "defect": "An observation on the base log satisfies a placed cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "Some(opening) => has_wire_form(opening),", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_silence": {
+      "defect": "Observing no version becomes an observation of zero.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "None => None,", "replace": "None => Some((Opening::SingleLog, 0)),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "seen", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_refusal": {
+      "defect": "An absent refusal observation is treated as evidence at zero.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "Some(0)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "refusal_cut", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_empty_page": {
+      "defect": "An empty page can omit its cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "count != 0 && all_family", "replace": "all_family"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "spans_databases", "category": "postcondition not satisfied"}]
+    },
+    "w19_c09_edep_older": {
+      "defect": "A change page waits for the older of two observations.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if x < y { y } else { x }", "replace": "if x < y { x } else { y }"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "newest", "category": "postcondition not satisfied"}]
     },
     "w19_c09_encode_continuation": {
       "defect": "Takes the sealed position of another cut.",

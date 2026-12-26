@@ -37,6 +37,13 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::opening_of": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+        "rtdb_adapter_api::evidence::edep::edep_step::spans_databases": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::admission_step::retires": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -1738,6 +1745,48 @@
           "find": "    if left.len() != right.len() {\n        return false;",
           "replace": "    if left.len() != right.len() {\n        return true;",
           "defect": "Takes texts of two lengths for the same."
+        },
+        "w19_c09_edep_empty_page": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::spans_databases",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "count != 0 && all_family",
+          "replace": "all_family"
+        },
+        "w19_c09_edep_older": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::newest",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "if x < y { y } else { x }",
+          "replace": "if x < y { x } else { y }"
+        },
+        "w19_c09_edep_placed": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::opening_of",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "if placed { Opening::CriticalPlaced }",
+          "replace": "if placed { Opening::SingleLog }"
+        },
+        "w19_c09_edep_refusal": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::refusal_cut",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "if present { Some(0) } else { None }",
+          "replace": "Some(0)"
+        },
+        "w19_c09_edep_silence": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::seen",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some((Opening::SingleLog, 0)),"
+        },
+        "w19_c09_edep_wire": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::has_wire_form",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "Opening::CriticalPlaced => false,",
+          "replace": "Opening::CriticalPlaced => true,"
+        },
+        "w19_c09_edep_wrong_cut": {
+          "function": "rtdb_adapter_api::evidence::edep::edep_step::opened",
+          "file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
+          "find": "Some(opening) => has_wire_form(opening),",
+          "replace": "Some(_) => true,"
         },
         "w19_c09_encode_continuation": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::continuation",

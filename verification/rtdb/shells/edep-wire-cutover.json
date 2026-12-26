@@ -95,9 +95,18 @@
         "rust/crates/adapter-api/src/evidence/edep.rs"
       ],
       "require": {
-        "D5 admits only matching cut and dependency openings": "None => Sent::Nothing,\\s*Some\\(None\\) => Sent::Unnamed,\\s*Some\\(Some\\(edep_evidence::Observation::Base\\(version\\)\\)\\) => Sent::Version\\(\\*version\\),\\s*Some\\(Some\\(edep_evidence::Observation::NoneThrough\\(looked\\)\\)\\) => Sent::NoneThrough\\(\\*looked\\),\\s*\\};\\s*let version = observed\\(sent, cut\\)\\.map_err\\(flawed\\)\\?;\\s*if opening\\.is_some_and\\(\\|expected\\| Opening::SingleLog != expected\\) \\{",
-        "D5 a page is admitted at its own cut, with every footprint": "let admitted = admit\\(page\\.edep_evidence\\.as_ref\\(\\), opening, page_position\\(page\\)\\?\\)\\?;\\s*check_footprints\\(page\\)\\?;",
-        "D5 a footprint states its page's dependency": "if footprint\\.edep_evidence == page\\.edep_evidence \\{ Ok\\(\\(\\)\\) \\} else"
+        "D5 admits only matching cut and dependency openings": "let version = observed\\(sent\\(evidence\\), cut\\)\\.map_err\\(flawed\\)\\?;\\s*if !edep_step::opened\\(opening\\) \\{\\s*return Err\\(invalid\\(\"The custody dependency disagrees with its cut opening\"\\)\\);\\s*\\}\\s*Ok\\(edep_step::seen\\(version\\)\\)",
+        "D5 a page is admitted at its own cut, with every footprint": "let admitted = admit\\(page\\.edep_evidence\\.as_ref\\(\\), opening, page_position\\(page\\)\\?\\)\\?;\\s*check_footprints\\(page\\)\\.map_err\\(invalid\\)\\?;\\s*Ok\\(admitted\\)",
+        "D5 encoding requires a wire opening and preserves zero and the negative horizon": "if !edep_step::has_wire_form\\(opening\\) \\{ return Err\\(unsupported_extension\\(\\)\\); \\}\\s*let observation = dependency\\.map_or\\(Observation::NoneThrough\\(looked\\), Observation::Base\\);\\s*Ok\\(Some\\(EdepEvidence \\{ observation: Some\\(observation\\) \\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/wire/data.rs"
+      ],
+      "require": {
+        "D5 the wire preserves absence, empty evidence, zero and the negative horizon": "match evidence\\.map\\(\\|evidence\\| evidence\\.observation\\.as_ref\\(\\)\\) \\{\\s*None => Sent::Nothing,\\s*Some\\(None\\) => Sent::Unnamed,\\s*Some\\(Some\\(edep_evidence::Observation::Base\\(version\\)\\)\\) => Sent::Version\\(\\*version\\),\\s*Some\\(Some\\(edep_evidence::Observation::NoneThrough\\(looked\\)\\)\\) => Sent::NoneThrough\\(\\*looked\\),\\s*\\}",
+        "D5 a footprint states its page's dependency": "let observation = sent\\(page\\.edep_evidence\\.as_ref\\(\\)\\);\\s*for footprint in page\\.answers\\.iter\\(\\)\\.flat_map\\(super::Answer::stated_footprints\\) \\{\\s*if !agrees\\(observation, sent\\(footprint\\.edep_evidence\\.as_ref\\(\\)\\)\\) \\{\\s*return Err\\("
       }
     }
   ]

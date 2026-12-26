@@ -100,7 +100,12 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_ag
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	signed_cut decides over the fields that the evidence must hold; open callees: required (adapter-api/src/evidence/certificate.rs), signed_cut (this file), present (this file)
 rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	signed_cut decides over the fields that the page must hold; open callees: signed_cut (this file), present (this file), required (adapter-api/src/evidence/certificate.rs)
 rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	packages the statement with the signer version and returns its signed bytes
-rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	admit and check_footprints decide; open callees: admit (this file), page_position (this file), check_footprints (this file)
+rust/crates/adapter-api/src/evidence/edep.rs	admit	shell	passes the wire observation to observed at the supplied cut and uses opened and seen for the log
+rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	applies admit at page_position and checks every footprint against the page
+rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evidence only at the cut returned by refusal_cut
+rust/crates/adapter-api/src/evidence/edep.rs	encode_refused	shell	forwards the version to encode only when refusal_cut returns a cut
+rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
+rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
 rust/crates/adapter-api/src/evidence/floors.rs	decode_cbor	shell	gives the fields of read_statement their names
 rust/crates/adapter-api/src/evidence/floors.rs	encode_cbor	shell	passes the fields of the seal to write_statement
 rust/crates/adapter-api/src/evidence/floors.rs	put_bytes	shell	hashes a length and the bytes behind it

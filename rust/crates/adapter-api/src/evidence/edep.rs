@@ -9,15 +9,13 @@ use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificat
 
 pub use rtdb_value::custody_observation as observation;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Opening {
-    SingleLog,
-    CriticalPlaced,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edep_step;
+pub use edep_step::Opening;
 
 impl Opening {
     pub fn from_placed(placed: bool) -> Self {
-        if placed { Self::CriticalPlaced } else { Self::SingleLog }
+        edep_step::opening_of(placed)
     }
 
     pub fn of(cut: &CutCertificate) -> Result<Self> {
@@ -34,10 +32,10 @@ pub fn admit(
     evidence: Option<&EdepEvidence>, opening: Option<Opening>, cut: u64,
 ) -> Result<Option<(Opening, u64)>> {
     let version = observed(sent(evidence), cut).map_err(flawed)?;
-    if opening.is_some_and(|expected| Opening::SingleLog != expected) {
+    if !edep_step::opened(opening) {
         return Err(invalid("The custody dependency disagrees with its cut opening"));
     }
-    Ok(version.map(|version| (Opening::SingleLog, version)))
+    Ok(edep_step::seen(version))
 }
 
 fn flawed(flaw: Flaw) -> Anomaly {
@@ -53,8 +51,8 @@ fn flawed(flaw: Flaw) -> Anomaly {
 pub fn admit_refused(
     evidence: Option<&EdepEvidence>, opening: Option<Opening>,
 ) -> Result<Option<(Opening, u64)>> {
-    if evidence.is_none() { return Ok(None); }
-    admit(evidence, opening, 0)
+    let Some(cut) = edep_step::refusal_cut(evidence.is_some()) else { return Ok(None) };
+    admit(evidence, opening, cut)
 }
 
 impl wire::Refusal {
@@ -109,8 +107,10 @@ fn named(cut: Option<&wire::Cut>) -> Result<Option<u64>> {
 
 /// The position that a page's cut names. Only a page of a family's subjects spans databases and names none.
 fn page_position(page: &wire::ReadPage) -> Result<u64> {
-    let spans = !page.answers.is_empty()
-        && page.answers.iter().all(|answer| matches!(answer.answer, Some(wire::answer::Answer::FamilySubjects(_))));
+    let spans = edep_step::spans_databases(
+        page.answers.len(),
+        page.answers.iter().all(|answer| matches!(answer.answer, Some(wire::answer::Answer::FamilySubjects(_)))),
+    );
     looked_to(named(page.cut.as_ref())?, spans).map_err(flawed)
 }
 
@@ -128,15 +128,15 @@ pub fn encode(
 ) -> Result<Option<EdepEvidence>> {
     use edep_evidence::Observation;
 
-    if opening != Opening::SingleLog { return Err(unsupported_extension()); }
+    if !edep_step::has_wire_form(opening) { return Err(unsupported_extension()); }
     let observation = dependency.map_or(Observation::NoneThrough(looked), Observation::Base);
     Ok(Some(EdepEvidence { observation: Some(observation) }))
 }
 
 /// Renders what a refused read had observed. A refusal that observed no version carries nothing.
 pub fn encode_refused(dependency: Option<u64>, opening: Opening) -> Result<Option<EdepEvidence>> {
-    if dependency.is_none() { return Ok(None); }
-    encode(dependency, opening, 0)
+    let Some(cut) = edep_step::refusal_cut(dependency.is_some()) else { return Ok(None) };
+    encode(dependency, opening, cut)
 }
 
 impl wire::ReadPage {
@@ -162,11 +162,7 @@ impl wire::RowChangePage {
         let Some(owner) = owner else { return Ok(page) };
         if owner.owner.is_none() { return Err(invalid("Change progress names no owner")); }
         let progress = admit(owner.edep_evidence.as_ref(), opening, owner.version)?;
-        match (page, progress) {
-            (Some((a, x)), Some((b, y))) if a == b => Ok(Some((a, x.max(y)))),
-            (Some(_), Some(_)) => Err(invalid("Change page and owner progress name different logs")),
-            _ => Ok(page.or(progress)),
-        }
+        edep_step::newest(page, progress).map_err(|_| invalid("Change page and owner progress name different logs"))
     }
 }
 
@@ -247,6 +243,9 @@ mod tests {
     #[test]
     fn a_refusal_without_a_dependency_says_nothing() {
         assert_eq!(encode_refused(None, Opening::SingleLog).unwrap(), None);
+        assert_eq!(encode_refused(None, Opening::CriticalPlaced).unwrap(), None);
+        assert_eq!(admit_refused(None, Some(Opening::CriticalPlaced)).unwrap(), None);
+        assert!(encode_refused(Some(0), Opening::CriticalPlaced).is_err());
         assert_eq!(admit_refused(None, Some(Opening::SingleLog)).unwrap(), None);
         let zero = encode_refused(Some(0), Opening::SingleLog).unwrap();
         assert_eq!(admit_refused(zero.as_ref(), None).unwrap(), Some((Opening::SingleLog, 0)));
@@ -300,6 +299,8 @@ mod tests {
         assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 0)));
         page.owner_complete_through.as_mut().unwrap().edep_evidence = encode(Some(5), Opening::SingleLog, 9).unwrap();
         assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, 5)));
+        page.edep_evidence = encode(Some(u64::MAX), Opening::SingleLog, 7).unwrap();
+        assert_eq!(page.admitted_edep().unwrap(), Some((Opening::SingleLog, u64::MAX)));
         page.through = None;
         assert!(page.admitted_edep().is_err());
     }
