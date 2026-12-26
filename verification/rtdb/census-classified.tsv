@@ -1009,7 +1009,9 @@ rust/crates/adapter-server/src/admin/root_admin.rs	set_store_admission	shell	mak
 rust/crates/adapter-server/src/admin/root_admin.rs	transport_error	shell	words an error under the code of the root admin
 rust/crates/adapter-server/src/admin/root_admin.rs	widen	shell	makes one call and words its error
 rust/crates/adapter-server/src/cell/heads.rs	basis_bytes	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/cell/heads.rs	floor_evidence	shell	Projects the boundary seal and frame together, takes the inherited cut from the birth proof and dispatches the three cases through write_floor
 rust/crates/adapter-server/src/cell/heads.rs	moved	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/cell/heads.rs	unbound	shell	Projects the binding refusal into Unbound and renders only the state permitted by tells
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	admitted_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	answer	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -2152,6 +2154,7 @@ rust/crates/adapter-server/src/protocol/seal_evidence.rs	exact_version_frame	she
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	expected_restored_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	fence_backed	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	fence_checkpoint	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	floor_proof	shell	Projects the protobuf evidence oneof and the actual optional frame into read_floor
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	fork_birth	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	frame_evidence	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	frame_fact_error	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2177,7 +2180,7 @@ rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_frame_with_repli
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_genesis_floor	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_parked_exact	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_parked_fence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
-rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_restorable_floor	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_restorable_floor	shell	Checks the requested database, opens the floor through floor_proof and delegates each admitted variant to its seal verifier
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_restore_chain_page	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_restore_chain_reply	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	verify_restored_opening	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -2385,6 +2388,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	refused_head	shell	projects fi
 rust/crates/adapter-server/src/verbs/directory.rs	refused_scope	shell	builds a reply that states only a refusal
 rust/crates/adapter-server/src/verbs/directory.rs	release_scope	shell	the release of the backend decides; maps its two answers
 rust/crates/adapter-server/src/verbs/directory.rs	require_census	shell	maps a verdict to one refusal
+rust/crates/adapter-server/src/verbs/directory.rs	restorable_floor	shell	Opens the admitted pair with floor_proof and delegates exact, genesis and fork checks to exact_floor, genesis_floor and fork_floor_fits
 rust/crates/adapter-server/src/verbs/directory.rs	restorable_floors_reply	shell	maps admit_inventory failure to the internal directory status
 rust/crates/adapter-server/src/verbs/directory.rs	restore_chain_reply	shell	verify_restore_chain_reply decides
 rust/crates/adapter-server/src/verbs/directory.rs	restore_marks	shell	own_cut and restore_told decide

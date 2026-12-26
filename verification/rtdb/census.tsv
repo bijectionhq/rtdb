@@ -148,7 +148,7 @@ rust/crates/adapter-server/src/admin/operator_step.rs	rust/crates/adapter-server
 rust/crates/adapter-server/src/admin/root_admin.rs	rust/crates/adapter-server	kernel	26	0	0	1	0	0	4	21	0	0	0	0	-
 rust/crates/adapter-server/src/admin/root_admin/operator_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	w20_c05_steps
 rust/crates/adapter-server/src/admin/service_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w22_c09_steps
-rust/crates/adapter-server/src/cell/heads.rs	rust/crates/adapter-server	kernel+test	9	0	0	0	0	4	0	2	3	0	0	0	-
+rust/crates/adapter-server/src/cell/heads.rs	rust/crates/adapter-server	kernel+test	9	0	0	0	0	2	0	4	3	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/address_step.rs	rust/crates/adapter-server	kernel	8	4	0	0	0	0	0	0	0	4	4	0	database_address
 rust/crates/adapter-server/src/cell/heads/route.rs	rust/crates/adapter-server	kernel	78	0	0	6	0	2	1	69	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/database_end.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
@@ -293,9 +293,9 @@ rust/crates/adapter-server/src/protocol/renewal_step.rs	rust/crates/adapter-serv
 rust/crates/adapter-server/src/protocol/renewed.rs	rust/crates/adapter-server	kernel+test	6	0	0	1	0	0	0	3	2	0	0	0	-
 rust/crates/adapter-server/src/protocol/requirement.rs	rust/crates/adapter-server	kernel+test	7	0	0	0	0	3	0	2	2	0	0	0	-
 rust/crates/adapter-server/src/protocol/requirement_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	requirement_step
-rust/crates/adapter-server/src/protocol/seal_evidence.rs	rust/crates/adapter-server	kernel	41	0	0	0	0	0	0	40	0	1	0	0	-
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	rust/crates/adapter-server	kernel	42	0	0	0	0	0	0	41	0	1	0	0	-
 rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs	rust/crates/adapter-server	kernel	11	6	0	0	0	0	0	0	0	5	6	0	restore_pages
-rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs	rust/crates/adapter-server	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w12_ta_steps
+rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs	rust/crates/adapter-server	kernel+test	20	17	0	0	0	0	0	0	1	2	17	0	w12_ta_steps
 rust/crates/adapter-server/src/protocol/seal_evidence/tests.rs	rust/crates/adapter-server	test	75	0	0	0	0	0	0	0	75	0	0	0	-
 rust/crates/adapter-server/src/protocol/status.rs	rust/crates/adapter-server	kernel	54	0	0	1	0	1	0	52	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/class.rs	rust/crates/adapter-server	kernel+test	8	5	0	0	0	0	0	0	1	2	5	0	refusal_effect
@@ -316,7 +316,7 @@ rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	k
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
 rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	3	0	8	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/data/reply_step.rs	rust/crates/adapter-server	kernel+test	13	9	0	0	0	0	0	0	4	0	9	0	w20_c05_steps
-rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	58	0	0	0	0	4	0	54	0	0	0	0	-
+rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	58	0	0	0	0	3	0	55	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	44	34	0	0	0	0	0	0	7	3	34	0	w18_c10_steps;w19_c02_steps
 rust/crates/adapter-server/src/verbs/lifecycle.rs	rust/crates/adapter-server	kernel+test	45	0	0	0	0	2	0	12	31	0	0	0	-
 rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs	rust/crates/adapter-server	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w20_c03_steps

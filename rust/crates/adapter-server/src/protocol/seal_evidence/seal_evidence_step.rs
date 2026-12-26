@@ -24,6 +24,50 @@ pub enum GenesisSource {
     UnknownSegment,
 }
 
+/// An exact floor carries both its seal and its frame before packing and after admission.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FloorProof<E, G, B> {
+    Exact(E),
+    Genesis(G),
+    Fork(B),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match evidence {
+        FloorProof::Exact((seal, frame)) => out == (FloorProof::Exact(seal), Some(frame)),
+        FloorProof::Genesis(genesis) => out == (FloorProof::Genesis(genesis), None),
+        FloorProof::Fork(birth) => out == (FloorProof::Fork(birth), None),
+    },
+))]
+pub(crate) fn write_floor<E, G, B, F>(evidence: FloorProof<(E, F), G, B>) -> (FloorProof<E, G, B>, Option<F>) {
+    match evidence {
+        FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), Some(frame)),
+        FloorProof::Genesis(genesis) => (FloorProof::Genesis(genesis), None),
+        FloorProof::Fork(birth) => (FloorProof::Fork(birth), None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (evidence, frame) {
+        (Some(FloorProof::Exact(seal)), Some(held)) => out == Some(FloorProof::Exact((seal, held))),
+        (Some(FloorProof::Genesis(genesis)), None) => out == Some(FloorProof::Genesis(genesis)),
+        (Some(FloorProof::Fork(birth)), None) => out == Some(FloorProof::Fork(birth)),
+        _ => out is None,
+    },
+))]
+pub(crate) fn read_floor<E, G, B, F>(
+    evidence: Option<FloorProof<E, G, B>>, frame: Option<F>,
+) -> Option<FloorProof<(E, F), G, B>> {
+    match (evidence, frame) {
+        (Some(FloorProof::Exact(seal)), Some(held)) => Some(FloorProof::Exact((seal, held))),
+        (Some(FloorProof::Genesis(genesis)), None) => Some(FloorProof::Genesis(genesis)),
+        (Some(FloorProof::Fork(birth)), None) => Some(FloorProof::Fork(birth)),
+        (None, _) | (Some(FloorProof::Exact(_)), None)
+        | (Some(FloorProof::Genesis(_) | FloorProof::Fork(_)), Some(_)) => None,
+    }
+}
+
 /// Whether a parked head cut matches the parked `through` position and the head's `database_id`.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -210,4 +254,24 @@ pub fn fork_floor_matches(
 ))]
 pub fn frame_fact_is_unsupported_extension(is_extension_unsupported: bool) -> bool {
     is_extension_unsupported
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{FloorProof, read_floor, write_floor};
+
+    #[test]
+    fn only_a_floor_proved_by_an_exact_seal_carries_a_frame() {
+        use FloorProof::{Exact, Fork, Genesis};
+        for proof in [Exact((1, 2)), Genesis(3), Fork(4)] {
+            let (wire, frame) = write_floor(proof);
+            assert!(read_floor(Some(wire), frame).is_some());
+        }
+        assert_eq!(read_floor::<u8, u8, u8, u8>(Some(Exact(1)), Some(2)), Some(Exact((1, 2))));
+        assert_eq!(read_floor::<u8, u8, u8, u8>(Some(Exact(1)), None), None);
+        assert_eq!(read_floor::<u8, u8, u8, u8>(Some(Genesis(3)), Some(2)), None);
+        assert_eq!(read_floor::<u8, u8, u8, u8>(Some(Fork(4)), Some(2)), None);
+        assert_eq!(read_floor::<u8, u8, u8, u8>(None, Some(2)), None);
+        assert_eq!(read_floor::<u8, u8, u8, u8>(None, None), None);
+    }
 }

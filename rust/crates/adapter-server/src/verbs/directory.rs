@@ -564,13 +564,13 @@ fn invalid_floor() -> Status { internal("invalid adapter restorable floor") }
 
 /// An Exact floor holds the frame at its own version. One above the cut of the head is in the log that the head opened.
 fn exact_floor(
-    cut: &proto::Cut, floor: &proto::RestorableFloor, exact: &proto::SealEvidence, at: u64,
+    cut: &proto::Cut, floor: &proto::RestorableFloor, pair: (&proto::SealEvidence, &proto::FrameEvidence), at: u64,
     awake: Option<&logkeeper_contract::SegmentGenesis>, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
+    let (exact, frame) = pair;
     let start = directory_step::exact_start(
         floor.cut.as_ref().and_then(|start| start.position), exact.kind == proto::SealKind::Exact as i32,
     ).ok_or_else(invalid_floor)?;
-    let frame = floor.exact_frame.as_ref().ok_or_else(invalid_floor)?;
     let held = seal_evidence::exact_floor_frame(&cut.database_id, start, exact, frame, facts).map_err(|_| invalid_floor())?;
     let (genesis, _) = seal_evidence::decode(exact, None).map_err(|_| invalid_floor())?;
     if directory_step::opening_reaches(held.0, at, awake == Some(&genesis)) { Ok(()) } else { Err(invalid_floor()) }
@@ -598,15 +598,14 @@ pub(crate) fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
-    use proto::restorable_floor::Evidence;
+    use seal_evidence::FloorProof;
     let invalid = invalid_floor;
     let base = floor_base(cut, floor)?;
     let (start, at) = (base.told().map_err(|_| invalid())?, cut.told().map_err(|_| invalid())?.position);
-    match &floor.evidence {
-        Some(Evidence::Exact(exact)) => exact_floor(cut, floor, exact, at, awake, facts)?,
-        Some(Evidence::Genesis(genesis)) => genesis_floor(floor, &start, genesis, at, awake.is_some())?,
-        Some(Evidence::ForkBirth(proof)) => {
-            if floor.exact_frame.is_some() { return Err(invalid()); }
+    match seal_evidence::floor_proof(floor).ok_or_else(invalid)? {
+        FloorProof::Exact(pair) => exact_floor(cut, floor, pair, at, awake, facts)?,
+        FloorProof::Genesis(genesis) => genesis_floor(floor, &start, genesis, at, awake.is_some())?,
+        FloorProof::Fork(proof) => {
             let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(proof).map_err(|_| invalid())?;
             // The inherited version is logical. An imported stream begins at physical zero.
             if !directory_step::fork_floor_fits(
@@ -615,7 +614,6 @@ pub(crate) fn restorable_floor(
                 return Err(invalid());
             }
         }
-        None => return Err(invalid()),
     }
     Ok(())
 }

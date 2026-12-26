@@ -3696,8 +3696,10 @@
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::read_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::restored_opening_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+        "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::write_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
         "rtdb_adapter_server::protocol::status::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
         "rtdb_adapter_server::protocol::status::class::outcome_unknown": "rust/crates/adapter-server/src/protocol/status/class.rs",
         "rtdb_adapter_server::protocol::status::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
@@ -4293,6 +4295,18 @@
           "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
           "find": "if !recorded && uncertain { exchange } else { prior }",
           "replace": "if !recorded { exchange } else { prior }"
+        },
+        "floor_drops_frame": {
+          "function": "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::write_floor",
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), Some(frame)),",
+          "replace": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), None),"
+        },
+        "floor_accepts_framed_fork": {
+          "function": "rtdb_adapter_server::protocol::seal_evidence::seal_evidence_step::read_floor",
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "| (Some(FloorProof::Genesis(_) | FloorProof::Fork(_)), Some(_)) => None,",
+          "replace": "| (Some(FloorProof::Genesis(_)), Some(_)) => None,\n        (Some(FloorProof::Fork(birth)), Some(_)) => Some(FloorProof::Fork(birth)),"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",
