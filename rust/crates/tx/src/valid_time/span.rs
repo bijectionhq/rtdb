@@ -11,6 +11,29 @@ use super::written::{fits, micros, named};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: row_span = RTDB.Transaction.RowLifetime.expiry
+pub open spec fn expires_at_spec(time: i64, micros: u64) -> Option<i64> {
+    let finish = time as int + micros as int;
+    if micros > 0 && micros as int <= i64::MAX as int && finish <= i64::MAX as int {
+        Some(finish as i64)
+    } else {
+        None
+    }
+}
+
+// lean-link: row_span = RTDB.Transaction.RowLifetime.splitAt
+pub open spec fn lives_until_spec(lo: i64, hi: i64, expires: Option<i64>) -> i64 {
+    match expires {
+        Some(expiry) => if expiry <= lo { lo } else if expiry < hi { expiry } else { hi },
+        None => hi,
+    }
+}
+
+}
+
 /// The least instant at which a write that commits at `cut` or later can start. A decision that read its row from there on has
 /// read all that the write meets, whenever it commits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -39,6 +62,7 @@ pub fn least_start(valid: Option<ValidTime>, cut: Timestamp) -> Timestamp {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires from <= to,
     ensures
+        out == lives_until_spec(from, to, expires),
         from <= out && out <= to,
         expires is None ==> out == to,
         expires matches Some(end) ==> forall|at: i64| from <= at && at < to ==> (#[trigger] is_before(at, out) <==> is_before(at, end)),
@@ -57,6 +81,7 @@ pub fn lives_until(from: i64, to: i64, expires: Option<i64>) -> i64 {
 /// the last timestamp.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == expires_at_spec(time, micros),
         out matches Some(end) ==> time < end && end == time + micros,
         out is None ==> micros == 0 || micros > i64::MAX || time + micros > i64::MAX,
 ))]
@@ -92,5 +117,9 @@ mod tests {
         assert_eq!([2, 3, 5, 9, 12].map(|end| lives_until(3, 9, Some(end))), [3, 3, 5, 9, 9]);
         assert_eq!((expires_at(5, 0), expires_at(5, 2)), (None, Some(7)));
         assert_eq!((expires_at(5, i64::MAX as u64), expires_at(-5, i64::MAX as u64 + 1)), (None, None));
+        assert_eq!(expires_at(i64::MIN, i64::MAX as u64), Some(-1));
+        assert_eq!(expires_at(i64::MAX - 1, 1), Some(i64::MAX));
+        assert_eq!(expires_at(i64::MAX - 1, 2), None);
+        assert_eq!(lives_until(5, 5, Some(4)), 5);
     }
 }

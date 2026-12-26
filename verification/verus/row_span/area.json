@@ -117,6 +117,23 @@
         }
       ]
     },
+    "a_valid_lifetime_disappears": {
+      "defect": "A representable expiry drops the put instead of deciding its visibility.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_span/laws.rs",
+          "find": "Some(at < until)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_span/laws.rs",
+          "function": "a_put_row_lives_from_its_start_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_backdated_write_starts_below_the_read": {
       "defect": "A decision reads from its commit time although its write starts earlier.",
       "mutate": [

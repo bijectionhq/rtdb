@@ -245,6 +245,7 @@ import RTDB.Transaction.Predecessor
 import RTDB.Transaction.UnchangedAnswer
 import RTDB.Transaction.WholeChange
 import RTDB.Transaction.RowHistory
+import RTDB.Transaction.RowLifetime
 import RTDB.System.Compose.StoredHistory
 import RTDB.System.ExpiredRows
 import RTDB.Transaction.GuardAnswers

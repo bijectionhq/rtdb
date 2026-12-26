@@ -73097,6 +73097,18 @@
           "find": "matches!(self, Self::Literal(_))",
           "replace": "matches!(self, Self::Relative { .. })"
         },
+        "valid_time_span_discards_maximum_duration": {
+          "function": "rtdb_tx::valid_time::span::expires_at",
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if micros == 0 || micros > i64::MAX as u64 { return None; }",
+          "replace": "if micros == 0 || micros >= i64::MAX as u64 { return None; }"
+        },
+        "valid_time_span_keeps_expired_row": {
+          "function": "rtdb_tx::valid_time::span::lives_until",
+          "file": "rust/crates/tx/src/valid_time/span.rs",
+          "find": "if end <= from { return from; }",
+          "replace": "if end <= from { return to; }"
+        },
         "valid_time_span_least_start_ignores_literal": {
           "function": "rtdb_tx::valid_time::span::least_start",
           "file": "rust/crates/tx/src/valid_time/span.rs",

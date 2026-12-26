@@ -1,0 +1,16 @@
+[
+  {
+    "name": "overflow_the_lifetime_before_the_epoch",
+    "file": "rust/crates/tx/src/valid_time/span.rs",
+    "find": "micros > 0 && micros as int <= i64::MAX as int && finish <= i64::MAX as int",
+    "replace": "micros > 0 && finish <= i64::MAX as int",
+    "theorem": "link_expires_at_spec"
+  },
+  {
+    "name": "keep_a_put_that_expired_before_its_interval",
+    "file": "rust/crates/tx/src/valid_time/span.rs",
+    "find": "if expiry <= lo { lo } else if expiry < hi",
+    "replace": "if expiry <= lo { hi } else if expiry < hi",
+    "theorem": "link_lives_until_spec"
+  }
+]

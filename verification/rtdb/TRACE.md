@@ -1697,7 +1697,7 @@ The table says what is registered. A run record says what passed.
 | [`row_runs`](../verus/row_runs/area.json) | 18 | 18 | `rust/crates/columnar/src/row_runs.rs` |
 | [`row_shown`](../verus/row_shown/area.json) | 3 | 5 | `rust/crates/tx/src/transact/row_shown.rs` |
 | [`row_slice`](../verus/row_slice/area.json) | 8 | 6 | `rust/crates/query-operators/src/row_slice.rs` |
-| [`row_span`](../verus/row_span/area.json) | 5 | 8 | `rust/crates/tx/src/valid_time/span.rs` |
+| [`row_span`](../verus/row_span/area.json) | 5 | 9 | `rust/crates/tx/src/valid_time/span.rs` |
 | [`row_stop`](../verus/row_stop/area.json) | 8 | 6 | `rust/crates/query-scan/src/page_round.rs`, `rust/crates/query-scan/src/row_stop.rs` |
 | [`row_tiles`](../verus/row_tiles/area.json) | 14 | 14 | `rust/crates/query-operators/src/morsel/config.rs`, `rust/crates/query-operators/src/row_tiles.rs` |
 | [`row_window`](../verus/row_window/area.json) | 5 | 8 | `rust/crates/columnar/src/row_window.rs` |
@@ -1972,7 +1972,7 @@ The table says what is registered. A run record says what passed.
 | [`writer_turns`](../verus/writer_turns/area.json) | 9 | 8 | `rust/crates/writer/src/pipeline/writer/turns.rs` |
 | [`writer_upkeep`](../verus/writer_upkeep/area.json) | 7 | 6 | `rust/crates/writer/src/pipeline/writer/attempt_error.rs`, `rust/crates/writer/src/pipeline/writer/upkeep_step.rs` |
 | [`written_order`](../verus/written_order/area.json) | 17 | 16 | `rust/crates/typed/src/query/tuple_expr/written_order.rs` |
-| [`written_valid_time`](../verus/written_valid_time/area.json) | 5 | 3 | `rust/crates/tx/src/valid_time/written.rs` |
+| [`written_valid_time`](../verus/written_valid_time/area.json) | 7 | 4 | `rust/crates/tx/src/valid_time/written.rs` |
 | [`written_value`](../verus/written_value/area.json) | 13 | 14 | `rust/crates/typed/src/query/tuple_expr/written_value.rs` |
 | [`xor_window`](../verus/xor_window/area.json) | 30 | 16 | `rust/crates/format/src/float_xor/value_stream.rs`, `rust/crates/format/src/float_xor/window_step.rs` |
 | [`zone_compiled`](../verus/zone_compiled/area.json) | 24 | 28 | `rust/crates/format/src/zone_map/compiled.rs`, `rust/crates/format/src/zone_map/summary.rs` |

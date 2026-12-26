@@ -22,7 +22,9 @@ pub(crate) fn a_write_starts_nowhere_below_what_was_read(valid: Option<ValidTime
 /// A row that is put with a lifetime is live from its start until it ends, and at no instant after that.
 pub(crate) fn a_put_row_lives_from_its_start_to_its_end(time: i64, to: i64, ttl: u64, at: i64) -> (live: Option<bool>)
     requires time <= at, at < to,
-    ensures live matches Some(live) ==> live == (at < time + ttl),
+    ensures
+        (live is Some) == (0 < ttl && ttl <= i64::MAX && time + ttl <= i64::MAX),
+        live matches Some(live) ==> live == (at < time + ttl),
 {
     match expires_at(time, ttl) {
         None => None,
