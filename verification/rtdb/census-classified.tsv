@@ -87,8 +87,10 @@ rust/crates/adapter-api/src/evidence/certificate.rs	read_cut_frame	shell	sealed_
 rust/crates/adapter-api/src/evidence/certificate.rs	reduce_scan	shell	writes the page window into the certificate
 rust/crates/adapter-api/src/evidence/certificate.rs	required	shell	refuses an absent wire field
 rust/crates/adapter-api/src/evidence/certificate.rs	scan_predecessor	shell	keeps the digest and the opening of the delivered certificate
+rust/crates/adapter-api/src/evidence/certificate.rs	scan_successor	shell	Reads the single answer and required section cursor. certificate_step admits the exact completion shape without extra continuations.
 rust/crates/adapter-api/src/evidence/certificate.rs	sealed_frame	shell	seal_inlined decides, and SealedFrame::decode reads the parts
 rust/crates/adapter-api/src/evidence/certificate.rs	stands_at_signed_time	shell	signed_time_stands decides
+rust/crates/adapter-api/src/evidence/certificate.rs	strict_scan	shell	Authenticates the strict request, selection, writer and frame and forwards cut-bound token pairs to ScanRequest::admit_page for held-history admission.
 rust/crates/adapter-api/src/evidence/certificate.rs	succeeds_loss	shell	dispatches by the origin of the birth
 rust/crates/adapter-api/src/evidence/certificate.rs	told_cut	shell	hands the cut to Cut::told and names the refusal
 rust/crates/adapter-api/src/evidence/certificate.rs	unsupported_extension	shell	names the refusal of a cut that needs an installed verifier

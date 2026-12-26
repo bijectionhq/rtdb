@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both cursors of a continuing page bind this cut and retain their distinct positions.
+fn strict_scan_handoff(before: u64, after: u64, prior_cut: bool, next_cut: bool) {
+    let tokens = certificate_step::scan_tokens(Some((prior_cut, before)), Some((next_cut, after)));
+    assert(tokens is Some <==> (prior_cut && next_cut));
+    assert(tokens matches Some(pair) ==> pair == (Some(before), Some(after)));
+    let next = certificate_step::scan_next(false, false, false, Some(after));
+    assert(next == Ok(Some(after)));
+}
+
 /// Among real inherited cuts, the signed endpoint is exactly the one that admits an exact read.
 proof fn exact_birth_is_the_last_inherited_cut(position: u64, stated: Option<i64>, through: u64, signed: i64)
     ensures

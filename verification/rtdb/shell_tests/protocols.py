@@ -130,6 +130,20 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
+    def test_strict_scan_cursor_and_signed_history_handoff(self):
+        handoff = "Strict scans authenticate the exact query, selected certificate and writer before handing paired cursor tokens to held history"
+        shape = "Strict scan successors come only from the single continuing section without another cursor"
+        for law, original, mutant in (
+            (handoff, "step::scan_item(queries.len(), strict)", "step::scan_item(1, strict)"),
+            (handoff, "self.admit_writer(&frame)?;", ""),
+            (handoff, "next.map(|cursor| (cursor.cut.as_ref() == Some(cut), cursor.token.as_ref()))",
+             "next.map(|cursor| (true, cursor.token.as_ref()))"),
+            (handoff, "window, previous, before, after", "window, previous, after, before"),
+            (shape, "step::scan_shape(page.complete, true)", "true"),
+            (shape, "(rows, Some(required(&section.resume)?))", "(rows, None)"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

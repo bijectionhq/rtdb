@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::certificate_step::scan_item": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::scan_shape": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::scan_next": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::certificate_step::scan_tokens": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+    "proof::laws::strict_scan_handoff": "verification/verus/w14_c07_steps/laws.rs",
     "proof::certificate_step::anchor_matches": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::birth_end": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::birth_inputs": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -120,6 +125,74 @@
     "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
   },
   "controls": {
+    "w14_c07_scan_multiple": {
+      "defect": "Admit the first element of a batch as a strict scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    if count == 1 { first } else { None }",
+          "replace": "    if count > 0 { first } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "scan_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_scan_shape": {
+      "defect": "Treat a continuing section as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    complete != section",
+          "replace": "    complete == section"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "scan_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_scan_ranked": {
+      "defect": "Admit an independent ranked cursor alongside a scan continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "if keyset || ranked || metadata { Err(()) } else { Ok(next) }",
+          "replace": "if keyset || metadata { Err(()) } else { Ok(next) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "scan_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_scan_swap": {
+      "defect": "Hand the successor to the held-history check as the predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    Some((predecessor, successor))",
+          "replace": "    Some((successor, predecessor))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "function": "scan_tokens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_certificate_anchor_matches": {
       "defect": "Accepts a different identity or digest of the same length.",
       "mutate": [

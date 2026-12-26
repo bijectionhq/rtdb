@@ -219,3 +219,47 @@ pub(super) fn event_window_admitted(start: Option<usize>, end: Option<usize>, la
 pub(super) fn owner_evidence_bare(same_owner: bool, sealed: bool, frame: bool, certificate: bool, inherited: bool) -> bool {
     same_owner && !sealed && !frame && !certificate && !inherited
 }
+
+/// Only one strict query and one answer can participate in a scan page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count == 1 { first } else { None },
+))]
+pub(super) fn scan_item<T>(count: usize, first: Option<T>) -> Option<T> {
+    if count == 1 { first } else { None }
+}
+
+/// Only ordinary rows terminate a scan. Section rows must continue it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (complete != section)))]
+pub(super) fn scan_shape(complete: bool, section: bool) -> bool {
+    complete != section
+}
+
+/// A scan cursor is the only continuation. Neither a row keyset nor a ranked page can accompany it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> bare(keyset, ranked, metadata),
+    out matches Ok(cursor) ==> cursor == next,
+))]
+pub(super) fn scan_next<T>(keyset: bool, ranked: bool, metadata: bool, next: Option<T>) -> Result<Option<T>, ()> {
+    if keyset || ranked || metadata { Err(()) } else { Ok(next) }
+}
+
+/// Each present cursor must bind the page cut. Keep both opaque tokens in their original slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> ((before matches Some((same, _)) ==> same) && (after matches Some((same, _)) ==> same)),
+    out matches Some(pair) ==> (
+        before == (match pair.0 { Some(token) => Some((true, token)), None => None })
+        && after == (match pair.1 { Some(token) => Some((true, token)), None => None })),
+))]
+pub(super) fn scan_tokens<T>(before: Option<(bool, T)>, after: Option<(bool, T)>) -> Option<(Option<T>, Option<T>)> {
+    let predecessor = match before {
+        Some((false, _)) => return None,
+        Some((true, token)) => Some(token),
+        None => None,
+    };
+    let successor = match after {
+        Some((false, _)) => return None,
+        Some((true, token)) => Some(token),
+        None => None,
+    };
+    Some((predecessor, successor))
+}

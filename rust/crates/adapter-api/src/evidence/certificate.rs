@@ -250,10 +250,8 @@ impl super::reply::ReplyVerifier<'_> {
         previous: Option<&core::ScanContinuation>,
     ) -> Result<(Verified, Option<core::ScanContinuation>)> {
         let invalid = || Invalid::ScanWindow.anomaly();
-        let [query] = queries else { return Err(invalid()) };
-        if !matches!(query.shape, Some(proto::query::Shape::StrictScan(_))) {
-            return Err(invalid());
-        }
+        let strict = queries.first().filter(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
+        let query = step::scan_item(queries.len(), strict).ok_or_else(invalid)?;
         let cut = required(&page.cut)?;
         let at = told_cut(cut)?;
         if at.database != self.database { return Err(Invalid::Identity.anomaly()); }
@@ -269,19 +267,17 @@ impl super::reply::ReplyVerifier<'_> {
         let mut original = query.clone();
         let supplied = original.section_after.take();
         let next = scan_successor(page)?;
-        if supplied.iter().chain(next).any(|cursor| cursor.cut.as_ref() != Some(cut)) {
-            return Err(invalid());
-        }
+        let (before, after) = step::scan_tokens(
+            supplied.as_ref().map(|cursor| (cursor.cut.as_ref() == Some(cut), cursor.token.as_ref())),
+            next.map(|cursor| (cursor.cut.as_ref() == Some(cut), cursor.token.as_ref())),
+        ).ok_or_else(invalid)?;
         let request = core::ScanRequest {
             cut: rtdb_value::coord::Cut::new(at.database, at.position),
             time_micros: at.time_micros,
             query: super::read_selection::query_digest(&[original]),
             selection: binding.selection().clone(),
         };
-        request.admit_page(
-            &state.history, &frame, window, previous,
-            supplied.as_ref().map(|cursor| cursor.token.as_ref()), next.map(|cursor| cursor.token.as_ref()),
-        ).map_err(Invalid::anomaly)
+        request.admit_page(&state.history, &frame, window, previous, before, after).map_err(Invalid::anomaly)
     }
 }
 
@@ -290,19 +286,17 @@ impl super::reply::ReplyVerifier<'_> {
 fn scan_successor(page: &proto::ReadPage) -> Result<Option<&proto::SectionCursor>> {
     use proto::answer::{Answer, section_page::Fragment};
     let invalid = || Invalid::ScanWindow.anomaly();
-    let [answer] = page.answers.as_slice() else { return Err(invalid()) };
+    let answer = step::scan_item(page.answers.len(), page.answers.first()).ok_or_else(invalid)?;
     let (rows, next) = match required(&answer.answer)? {
-        Answer::Rows(rows) if page.complete => (rows, None),
-        Answer::SectionPage(section) if !page.complete => {
+        Answer::Rows(rows) if step::scan_shape(page.complete, false) => (rows, None),
+        Answer::SectionPage(section) if step::scan_shape(page.complete, true) => {
             let Fragment::Rows(rows) = required(&section.fragment)? else { return Err(invalid()) };
             (rows, Some(required(&section.resume)?))
         }
         _ => return Err(invalid()),
     };
-    if rows.resume.is_some() || rows.ranked_resume.is_some() || rows.ranked_meta.is_some() {
-        return Err(invalid());
-    }
-    Ok(next)
+    step::scan_next(rows.resume.is_some(), rows.ranked_resume.is_some(), rows.ranked_meta.is_some(), next)
+        .map_err(|()| invalid())
 }
 
 /// Verifies the evidence of a wire read for the caller's selection, including the single-log downgrade check.
@@ -724,6 +718,40 @@ mod tests {
     use bytes::Bytes;
 
     use super::*;
+
+    #[test]
+    fn strict_scan_rows_have_exactly_one_continuation_kind() {
+        use proto::answer::{Answer, Rows, SectionPage, section_page::Fragment};
+        let mut page = proto::ReadPage { complete: true, ..Default::default() };
+        assert!(scan_successor(&page).is_err());
+        page.answers.push(proto::Answer { answer: Some(Answer::Rows(Rows::default())), ..Default::default() });
+        assert_eq!(scan_successor(&page).unwrap(), None);
+        page.answers.push(page.answers[0].clone());
+        assert!(scan_successor(&page).is_err());
+        page.answers.truncate(1);
+        page.complete = false;
+        assert!(scan_successor(&page).is_err());
+        let next = proto::SectionCursor { cut: Some(Default::default()), token: Bytes::from_static(b"next") };
+        let section = |rows, resume| Some(Answer::SectionPage(SectionPage { fragment: Some(Fragment::Rows(rows)), resume }));
+        page.answers[0].answer = section(Rows::default(), None);
+        assert!(scan_successor(&page).is_err());
+        page.answers[0].answer = section(Rows::default(), Some(next.clone()));
+        assert_eq!(scan_successor(&page).unwrap(), Some(&next));
+        page.complete = true;
+        assert!(scan_successor(&page).is_err());
+        page.complete = false;
+        for rows in [
+            Rows { resume: Some(Default::default()), ..Default::default() },
+            Rows { ranked_resume: Some(Default::default()), ..Default::default() },
+            Rows { ranked_meta: Some(Default::default()), ..Default::default() },
+        ] {
+            page.answers[0].answer = section(rows, Some(next.clone()));
+            assert!(scan_successor(&page).is_err());
+        }
+        assert_eq!(step::scan_tokens(Some((true, 1)), Some((true, 2))), Some((Some(1), Some(2))));
+        assert_eq!(step::scan_tokens(Some((false, 1)), Some((true, 2))), None);
+        assert_eq!(step::scan_tokens(Some((true, 1)), Some((false, 2))), None);
+    }
 
     #[test]
     fn only_a_real_signed_endpoint_serves_both_exact_and_inherited_reads() {

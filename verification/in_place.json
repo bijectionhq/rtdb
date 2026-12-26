@@ -35,6 +35,10 @@
         "rtdb_adapter_api::evidence::certificate::certificate_step::owner_page_bounds": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::real_position": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::scan_evidence_bare": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::scan_item": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::scan_next": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::scan_shape": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+        "rtdb_adapter_api::evidence::certificate::certificate_step::scan_tokens": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::signed_time_stands": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::version_agrees": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
@@ -1921,6 +1925,34 @@
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
           "find": "    stated == requested\n}",
           "replace": "    stated >= requested\n}"
+        },
+        "w14_c07_scan_multiple": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_item",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    if count == 1 { first } else { None }",
+          "replace": "    if count > 0 { first } else { None }",
+          "defect": "Admit the first element of a batch as a strict scan."
+        },
+        "w14_c07_scan_ranked": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_next",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "if keyset || ranked || metadata { Err(()) } else { Ok(next) }",
+          "replace": "if keyset || metadata { Err(()) } else { Ok(next) }",
+          "defect": "Admit an independent ranked cursor alongside a scan continuation."
+        },
+        "w14_c07_scan_shape": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_shape",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    complete != section",
+          "replace": "    complete == section",
+          "defect": "Treat a continuing section as complete."
+        },
+        "w14_c07_scan_swap": {
+          "function": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_tokens",
+          "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
+          "find": "    Some((predecessor, successor))",
+          "replace": "    Some((successor, predecessor))",
+          "defect": "Hand the successor to the held-history check as the predecessor."
         },
         "w15_c07_fences_confirms_end": {
           "function": "rtdb_adapter_api::typed::fences::fences_step::confirms_end",
