@@ -26,17 +26,18 @@
     "proof::pages_step::page_end": "rust/crates/format/src/parquet/pages/pages_step.rs",
     "proof::pages_step::next_chunk": "rust/crates/format/src/parquet/pages/pages_step.rs",
     "proof::pages_step::tail_at": "rust/crates/format/src/parquet/pages/pages_step.rs",
-    "proof::selection_step::field_count": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::is_statement": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::whole": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::names_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::may_seal": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::answers_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::pool_step::selection_cut": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::can_seal": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::bound_queries": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::follows": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::pool_step::ordered_windows": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::selection_step::scan_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "proof::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::checkpoint_step::stamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::unstamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -63,12 +64,35 @@
     "proof::laws::a_dictionary_opens_its_chunk": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::windows_apart_stay_apart": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_certificate_answers_one_kind_of_read": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_seal_keeps_its_digest": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::a_reused_oid_retains_its_name": "verification/verus/w22_c09_steps/laws.rs",
+    "proof::laws::installation_cancellation_is_never_an_answer": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::what_was_told_is_read": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::only_a_settled_switch_goes_on": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::each_allocation_is_charged": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_charge_never_shrinks": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "selection_other_digest": {
+      "defect": "The signature for a different request passes.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    same\n}","replace":"    true\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"attests","category":"postcondition not satisfied"}]
+    },
+    "selection_renamed_oid": {
+      "defect": "Two queries give one OID different names.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"Some(false) => false,","replace":"Some(false) => true,"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"oid_stands","category":"postcondition not satisfied"}]
+    },
+    "selection_row_cells": {
+      "defect": "A table selection admits a row witness.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    tables && ordered && row_cells == 0\n","replace":"    tables && ordered\n"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"binds","category":"postcondition not satisfied"}]
+    },
+    "selection_alias": {
+      "defect": "A single table receives two different OIDs.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    distinct_oids == distinct_names\n","replace":"    distinct_oids >= distinct_names\n"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"one_oid_each","category":"postcondition not satisfied"}]
+    },
     "w22_c09_pages_columns_fit": {
       "defect": "Takes a row group without columns.",
       "mutate": [

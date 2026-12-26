@@ -1,5 +1,6 @@
 //! Compositions of the shipped contracts at the boundaries of the six callers.
 
+use crate::{pages_step, pool_step, seal_step, selection_step, service_step};
 use vstd::prelude::*;
 
 verus! {
@@ -26,11 +27,41 @@ proof fn a_dictionary_opens_its_chunk(data: i64, dictionary: i64)
         pages_step::first_byte(data, Some(dictionary)) <= pages_step::first_byte(data, None),
 {
 }
+fn windows_apart_stay_apart(ordered: bool, end: u128, start: u64, later: u64) {
+    let first = pool_step::ordered_windows(ordered, end, start);
+    let next = pool_step::ordered_windows(ordered, end, later);
+    assert(first && start <= later ==> next);
+    assert(end > u64::MAX ==> !first && !next);
+}
 
+fn a_certificate_answers_one_kind_of_read(exact: Option<bool>, certified: bool, count: usize) {
+    let window = pool_step::scan_window(exact, certified, count);
+    assert(window && certified ==> exact == Some(true) && count == 1);
+    assert(window && !certified ==> exact is None);
+}
 
+fn a_seal_keeps_its_digest(digest: [u8; 32], expected: [u8; 32], finished: bool) {
+    let fields = seal_step::seal_items();
+    let accepted = seal_step::is_seal(fields);
+    assert(accepted);
+    match seal_step::finish_seal(finished, digest) {
+        Some(carried) => {
+            let bound = selection_step::attests(carried, expected);
+            assert(finished && (bound <==> digest == expected));
+        },
+        None => assert(!finished),
+    }
+}
 
+fn a_reused_oid_retains_its_name(oid: u32, same: bool, names: usize, ids: usize) {
+    let allowed = selection_step::oid_stands(oid, Some(same));
+    let complete = selection_step::one_oid_each(names, ids);
+    assert((allowed && complete) <==> (oid > 0 && same && names == ids));
+}
 
-
-
+fn installation_cancellation_is_never_an_answer<T, E>() {
+    let outcome = service_step::ending::<T, E>(None);
+    assert(outcome is Lost);
+}
 
 }

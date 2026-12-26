@@ -133,6 +133,10 @@
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regions_ascend": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::oid_stands": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+        "rtdb_adapter_api::evidence::read_selection::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::bucket_regional_key_count_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::covered_cut_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::declared_loss_birth_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -2145,6 +2149,30 @@
           "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
           "find": "    database && birth\n",
           "replace": "    database\n"
+        },
+        "selection_other_digest": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::attests",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "    same\n}",
+          "replace": "    true\n}"
+        },
+        "selection_zero_oid": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::oid_stands",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "None | Some(true) => oid != 0,",
+          "replace": "None | Some(true) => true,"
+        },
+        "selection_wrong_tables": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::binds",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "    tables && ordered && row_cells == 0\n",
+          "replace": "    ordered && row_cells == 0\n"
+        },
+        "selection_alias": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::one_oid_each",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "    distinct_oids == distinct_names\n",
+          "replace": "    distinct_oids >= distinct_names\n"
         },
         "w20_end_other_pool": {
           "function": "rtdb_adapter_api::evidence::pool_step::in_scope",

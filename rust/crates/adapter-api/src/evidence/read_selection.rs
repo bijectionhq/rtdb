@@ -1,5 +1,8 @@
 //! Authentication of the catalog bindings used to select a placed read's cut.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -8,12 +11,12 @@ use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::{Invalid, Selection};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_typed::read::{ReadBinding, RowCell, point_keys};
-use rtdb_value::{error::Result};
-use rtdb_domain::{cell::CellRange};
+use rtdb_typed::read::{ReadBinding, RowCell};
+use rtdb_value::error::Result;
+use rtdb_domain::cell::CellRange;
 use sha2::{Digest as _, Sha256};
 
-use super::pool_step;
+use super::{pool_step, seal_step};
 use crate::{data::v1 as proto, typed};
 
 struct ReadSelectionSeal {
@@ -28,19 +31,19 @@ impl Signable for ReadSelectionSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.digest))
+        super::cbor(|b| b.array(seal_step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 4 {
+        if !seal_step::is_seal(decoder.array()?) {
             return None;
         }
         let activation = decoder.u64()?;
         let cell = decoder.str()?.to_owned();
         let pool = decoder.str()?.to_owned();
         let digest = decoder.bytes()?.try_into().ok()?;
-        decoder.finished().then_some(Self {
+        seal_step::finish_seal(decoder.finished(), Self {
             activation,
             cell,
             pool,
@@ -149,7 +152,7 @@ impl BoundSelection {
     pub fn row_cells(&self) -> &[Vec<RowCell>] { &self.row_cells }
 
     pub(super) fn opens(&self, cut: &proto::Cut, wire: &proto::CutCertificate) -> bool {
-        &self.cut == cut && self.certificate_digest == super::certificate::page_digest(wire)
+        &self.cut == cut && selection_step::attests(self.certificate_digest, super::certificate::page_digest(wire))
     }
 
 }
@@ -172,7 +175,7 @@ pub fn verify(
     }
     let statement = Signed::<ReadSelectionSeal>::from_bytes(&bindings.seal)?.verify(slot.key())?;
     if !pool_step::in_scope(statement.cell == cell, statement.pool == pool, statement.activation, slot.version())
-        || statement.digest != digest(cut, certificate, query_digest(queries))?
+        || !selection_step::attests(statement.digest, digest(cut, certificate, query_digest(queries))?)
     {
         return Err(invalid());
     }
@@ -188,11 +191,8 @@ pub fn verify(
                 .iter()
                 .map(|entry| {
                     let table = typed::table(entry.table.as_ref()).map_err(|_| invalid())?;
-                    if entry.oid == 0
-                        || oids
-                            .insert(entry.oid, table.clone())
-                            .is_some_and(|prior| prior != table)
-                    {
+                    let prior = oids.insert(entry.oid, table.clone()).map(|prior| prior == table);
+                    if !selection_step::oid_stands(entry.oid, prior) {
                         return Err(invalid());
                     }
                     Ok((table, entry.oid))
@@ -203,17 +203,13 @@ pub fn verify(
                 .iter()
                 .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
                 .collect::<Result<Vec<_>>>()?;
-            if !tables.iter().map(|(name, _)| name).eq(expected.iter())
-                || !windows.is_sorted_by(|before, after| {
+            if !selection_step::binds(
+                tables.iter().map(|(name, _)| name).eq(expected.iter()),
+                windows.is_sorted_by(|before, after| {
                     pool_step::ordered_windows(before < after, before.end_wide(), after.start)
-                })
-            {
-                return Err(invalid());
-            }
-            let row_cells: Vec<_> = binding.row_cells.iter().map(|row| RowCell {
-                place: row.place.to_vec(), id: row.id.to_vec(), cell: row.cell,
-            }).collect();
-            if !row_cells.is_empty() {
+                }),
+                binding.row_cells.len(),
+            ) {
                 return Err(invalid());
             }
             let exact_window = match &query.shape {
@@ -226,12 +222,12 @@ pub fn verify(
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),
                 windows,
-                row_cells,
+                row_cells: Vec::new(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
     let (tables, windows) = ReadBinding::coverage(&bindings);
-    if oids.into_values().collect::<BTreeSet<_>>().len() != tables.len() {
+    if !selection_step::one_oid_each(oids.into_values().collect::<BTreeSet<_>>().len(), tables.len()) {
         return Err(invalid());
     }
     Ok(BoundSelection {
@@ -246,6 +242,19 @@ pub fn verify(
 mod tests {
     use super::*;
     use rtdb_typed::model::TableName;
+
+    #[test]
+    fn a_selection_seal_has_four_fields_and_no_suffix() {
+        let seal = ReadSelectionSeal { activation: 7, cell: "c".into(), pool: "p".into(), digest: [3; 32] };
+        let mut bytes = seal.encode_cbor();
+        let opened = ReadSelectionSeal::decode_cbor(&bytes).unwrap();
+        assert_eq!((opened.activation, opened.cell, opened.pool, opened.digest), (7, seal.cell, seal.pool, [3; 32]));
+        bytes.push(0);
+        assert!(ReadSelectionSeal::decode_cbor(&bytes).is_none());
+        let _ = bytes.pop();
+        bytes[0] = 0x85;
+        assert!(ReadSelectionSeal::decode_cbor(&bytes).is_none());
+    }
 
     #[test]
     fn seal_binds_original_queries_catalog_windows_and_cut() {
@@ -293,6 +302,18 @@ mod tests {
         let selected = verify(&cut, &certificate, &request).unwrap();
         assert_eq!(selected.selection().tables, [19]);
         assert_eq!(selected.selection().windows, windows);
+        assert!(selected.opens(&cut, &certificate));
+        for (first, second, valid) in [(19, 19, true), (0, 0, false), (19, 20, false)] {
+            let mut candidate = proto::CutCertificate { version: 7, ..Default::default() };
+            let repeated = [request[0].clone(), request[0].clone()];
+            let pair = [first, second].map(|oid| ReadBinding {
+                tables: BTreeMap::from([(TableName::new("app", "rows").unwrap(), oid)]),
+                windows: windows.clone(),
+                row_cells: Vec::new(),
+            });
+            seal(&cut, &mut candidate, query_digest(&repeated), &pair, "cell", "pool", &signer).unwrap();
+            assert_eq!(verify(&cut, &candidate, &repeated).is_ok(), valid);
+        }
         assert!(super::verify(&cut, &certificate, &request, "cell", "other", &slot).is_err());
         assert!(verify(&cut, &certificate, &[]).is_err());
         assert!(seal(&cut, &mut certificate, query_digest(&request), &bindings, "cell", "pool", &signer).is_err());
@@ -312,6 +333,7 @@ mod tests {
         altered[0].predicate.as_mut().unwrap().places[0] = Bytes::from_static(b"tenant-b");
         assert!(verify(&cut, &certificate, &altered).is_err());
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
+        assert!(!selected.opens(&cut, &certificate));
         assert!(verify(&cut, &certificate, &request).is_err());
     }
 
