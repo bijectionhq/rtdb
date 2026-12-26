@@ -79,9 +79,9 @@ impl MemoryDatabase {
             rtdb_typed::errors::INVALID_PREDICATE, "Invalid family binding selection",
         );
         let position = position.unwrap_or_default();
-        if !SubjectScan::selects_routes(routes) || position.table > 1 || position.part != 0 || limit == 0
-            || position.after.as_ref().is_some_and(|at| !routes.admits_place(&at.place))
-        {
+        let start = memory_step::subject_start(SubjectScan::selects_routes(routes), position.table, position.part, limit)
+            .ok_or_else(invalid)?;
+        if position.after.as_ref().is_some_and(|at| !routes.admits_place(&at.place)) {
             return Err(invalid());
         }
         self.check_fault("read")?;
@@ -98,26 +98,12 @@ impl MemoryDatabase {
             (family.erase_epoch(), family.closed_units(member), family.reflect(member, held)?)
         };
         let names = [binding::table(), binding::attachment_table()];
-        for name in &names {
-            for state in [self.state.as_ref(), held] {
-                let table = state.tables.get(name);
-                let label_column = table.and_then(|table| table.visibility.as_ref())
-                    .map(|visibility| visibility.column.as_str());
-                match memory_step::subject_access(
-                    name == &routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
-                ) {
-                    SubjectAccess::Skip => continue,
-                    SubjectAccess::Refuse => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
-                    SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
-                }
-            }
-        }
+        self.require_member_routes(&names, held, routes, scope)?;
         let cover = report.evidence().cover;
         let mut result = SubjectPage { ceiling, custody_edep: cover, ..Default::default() };
-        let start = position.table as usize;
         for (index, name) in names.iter().enumerate().skip(start) {
             let Some(table) = held.tables.get(name) else { continue };
-            let after = if index == start { position.after } else { None };
+            let after = memory_step::subject_resume(start, index, position.after);
             let (place, after) = match after {
                 Some(at) if !at.suffix.is_empty() => (Some(at.place.clone()), Some(at)),
                 at => {
@@ -157,12 +143,32 @@ impl MemoryDatabase {
             break;
         }
         let family = self.erasures.lock().expect("memory erase ledger");
-        if family.erase_epoch() != epoch {
+        if !memory_step::scan_mask(epoch, family.erase_epoch()) {
             report.observe_cover(family.mask_cover(member)?)?;
             let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
         }
         Ok(result)
+    }
+
+    fn require_member_routes(
+        &self, names: &[TableName; 2], held: &State, routes: &Predicate, scope: &ReaderScope,
+    ) -> Result<()> {
+        for name in names {
+            for state in [self.state.as_ref(), held] {
+                let table = state.tables.get(name);
+                let label_column = table.and_then(|table| table.visibility.as_ref())
+                    .map(|visibility| visibility.column.as_str());
+                match memory_step::subject_access(
+                    name == &routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
+                ) {
+                    SubjectAccess::Skip => continue,
+                    SubjectAccess::Refuse => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+                    SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
+                }
+            }
+        }
+        Ok(())
     }
 
     fn stage_read_answer(

@@ -2,6 +2,26 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def subjectPosition (routes : Bool) (table part limit : Nat) : Prop :=
+  routes = true ∧ table ≤ 1 ∧ part = 0 ∧ 0 < limit
+
+def resumeTable (start current : Nat) : Prop := start = current
+
+def scanMask (opened observed : Nat) : Prop := opened = observed
+
+/-- Skipping a missing binding table starts a fresh attachment scan.
+Neither relation can publish under an erase epoch later than its opening. -/
+theorem subject_scan_boundaries {routes : Bool} {table part limit current opened observed : Nat}
+    (admitted : subjectPosition routes table part limit) (later : table < current)
+    (held : scanMask opened observed) :
+    routes = true ∧ (table = 0 ∨ table = 1) ∧ part = 0 ∧ 0 < limit ∧
+      ¬ resumeTable table current ∧ ¬ scanMask opened (observed + 1) := by
+  obtain ⟨selected, bound, onlyPart, funded⟩ := admitted
+  unfold scanMask at held
+  refine ⟨selected, by omega, onlyPart, funded, Nat.ne_of_lt later, ?_⟩
+  unfold scanMask
+  omega
+
 def headEdge (earlier first later second : Nat) : Prop := earlier < later ∧ first < second
 
 def expiredHead (position floor : Nat) : Prop := position < floor

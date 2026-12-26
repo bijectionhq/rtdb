@@ -34,6 +34,11 @@
     "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
     "proof::laws::lost_generation_blocks_ranges": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::subject_access": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::subject_start": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::subject_resume": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::scan_mask": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::laws::subject_cursor_stays_in_its_relation": "verification/verus/typed_engine_steps/laws.rs",
+    "proof::laws::subject_scan_preserves_authority": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -207,6 +212,26 @@
       "defect": "One new place goes unreported.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "if count > 0 { Some(predecessor) }", "replace": "if count > 1 { Some(predecessor) }"}],
       "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "conflict", "category": "postcondition not satisfied"}]
+    },
+    "subject_restarts_attachments": {
+      "defect": "A valid continuation of the attachment scan returns to the binding relation.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"    Some(table as usize)\n}","replace":"    Some(0)\n}"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_start","category":"postcondition not satisfied"}]
+    },
+    "subject_accepts_extra_part": {
+      "defect": "An embedded member accepts a second owner partition.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"table >= 2 || part != 0 || limit == 0","replace":"table >= 2 || limit == 0"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_start","category":"postcondition not satisfied"}]
+    },
+    "subject_cursor_crosses_tables": {
+      "defect": "An absent binding relation hands its position to the attachment relation.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"if current != start { None } else { after }","replace":"after"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_resume","category":"postcondition not satisfied"}]
+    },
+    "subject_ignores_mask_change": {
+      "defect": "The scan releases a page across an advancing erasure epoch.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"    observed == opened\n}","replace":"    observed >= opened\n}"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"scan_mask","category":"postcondition not satisfied"}]
     },
     "skip_missing_requested_table": {
       "defect": "A missing requested table bypasses the route check.",

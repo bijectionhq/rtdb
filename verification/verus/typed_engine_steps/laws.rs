@@ -11,6 +11,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A member position belongs to one of the two relations and carries no cursor to the next.
+pub fn subject_cursor_stays_in_its_relation(
+    routes: bool, table: u32, part: u32, limit: u32, token: u64, later: usize,
+) {
+    if let Some(start) = crate::memory_step::subject_start(routes, table, part, limit) {
+        assert(routes && table <= 1 && part == 0 && limit > 0);
+        assert(start as int == table as int && start < 2);
+        let here = crate::memory_step::subject_resume(start, start, Some(token));
+        let next = crate::memory_step::subject_resume(start, later, Some(token));
+        assert(here == Some(token));
+        assert(start < later ==> next is None);
+    }
+}
+
+/// Even a table with no matching candidates cannot skip route protection or mask revalidation.
+pub fn subject_scan_preserves_authority(present: bool, label: bool, opened: usize, observed: usize) {
+    let access = crate::memory_step::subject_access(true, present, label);
+    let stable = crate::memory_step::scan_mask(opened, observed);
+    assert(!(access is Skip));
+    assert((access is CheckRoutes) ==> (!present || label));
+    assert(opened < observed ==> !stable);
+}
+
 /// At a split only the newly opened slot moves, and it comes from the bucket being split.
 /// On a width change the old mask is the low half of this same slot range.
 pub fn point_split_moves_one_slot(slot: usize, count: usize, half: usize)

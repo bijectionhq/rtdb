@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_second_embedded_part",
+    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "find": "routes && table <= 1 && part == 0 && limit > 0",
+    "replace": "routes && table <= 1 && part <= 1 && limit > 0",
+    "theorem": "link_subject_position"
+  },
+  {
+    "name": "the_binding_cursor_skips_attachments",
+    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "find": "    start == current\n}",
+    "replace": "    start <= current\n}",
+    "theorem": "link_resume_table"
+  },
+  {
+    "name": "a_subject_page_uses_a_stale_erase_mask",
+    "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "find": "out == (opened == observed)",
+    "replace": "out == (opened <= observed)",
+    "theorem": "link_scan_mask"
+  },
+  {
     "name": "a_duplicate_member_fits_the_roster",
     "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "find": "supplied == distinct && same_ids",

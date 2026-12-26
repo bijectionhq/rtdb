@@ -31768,6 +31768,7 @@ rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded
 rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
+rust/crates/typed-memory/src/memory/reads.rs	require_member_routes	shell	Projects live and retained declarations of both subject tables into subject_access and forwards the required route checks.
 rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
 rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	apply_collection	shell	Applies the selected RaisedFloor under the ledger lock, drops erased keys even on a stationary floor and returns the selected cut with its original clamp.

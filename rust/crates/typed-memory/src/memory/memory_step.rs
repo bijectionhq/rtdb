@@ -611,6 +611,43 @@ pub fn visibility_admission(same: Option<bool>, put: bool, dropped: bool) -> Vis
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.subjectPosition
+pub open spec fn subject_position(routes: bool, table: u32, part: u32, limit: u32) -> bool {
+    routes && table <= 1 && part == 0 && limit > 0
+}
+
+// lean-link: family_member = RTDB.Read.FamilyIntake.resumeTable
+pub open spec fn resume_table(start: usize, current: usize) -> bool {
+    start == current
+}
+}
+
+/// The embedded binding and attachment relations each own just one part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == subject_position(routes, table, part, limit),
+    out matches Some(index) ==> index as int == table as int && index < 2,
+))]
+pub(super) fn subject_start(routes: bool, table: u32, part: u32, limit: u32) -> Option<usize> {
+    if !routes || table >= 2 || part != 0 || limit == 0 { return None; }
+    Some(table as usize)
+}
+
+/// Skipping an absent table cannot spend its cursor in a different relation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if resume_table(start, current) { after } else { None }),
+))]
+pub(super) fn subject_resume<T>(start: usize, current: usize, after: Option<T>) -> Option<T> {
+    if current != start { None } else { after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (opened == observed)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.scanMask
+pub(super) fn scan_mask(opened: usize, observed: usize) -> bool {
+    observed == opened
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -661,4 +698,19 @@ pub fn publication_check(empty_range: bool, pending: bool) -> PublicationCheck {
     } else {
         PublicationCheck::NoCheck
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn subject_pages_preserve_the_table_of_a_cursor_and_require_the_opening_mask() {
+    assert_eq!(subject_start(true, 0, 0, 1), Some(0));
+    assert_eq!(subject_start(true, 1, 0, 1), Some(1));
+    assert_eq!(subject_start(false, 0, 0, 1), None);
+    assert_eq!(subject_start(true, 2, 0, 1), None);
+    assert_eq!(subject_start(true, 1, 1, 1), None);
+    assert_eq!(subject_start(true, 0, 0, 0), None);
+    assert_eq!(subject_resume(1, 1, Some(vec![2])), Some(vec![2]));
+    assert_eq!(subject_resume(0, 1, Some(vec![2])), None);
+    assert!(scan_mask(3, 3));
+    assert!(!scan_mask(3, 4));
 }

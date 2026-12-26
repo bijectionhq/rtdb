@@ -3,6 +3,23 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_subject_position (routes : Bool) (table part limit : Nat) :
+    subject_position routes table part limit ↔ RTDB.Read.FamilyIntake.subjectPosition routes table part limit := by
+  simp [subject_position, RTDB.Read.FamilyIntake.subjectPosition, and_assoc]
+
+theorem link_resume_table (start current : Nat) :
+    resume_table start current ↔ RTDB.Read.FamilyIntake.resumeTable start current := by
+  simp [resume_table, RTDB.Read.FamilyIntake.resumeTable]
+
+theorem link_scan_mask (opened observed : Nat) :
+    scan_mask opened observed ↔ RTDB.Read.FamilyIntake.scanMask opened observed := by
+  simp [scan_mask, RTDB.Read.FamilyIntake.scanMask]
+
+#print axioms link_subject_position
+#print axioms link_resume_table
+#print axioms link_scan_mask
+#print axioms RTDB.Read.FamilyIntake.subject_scan_boundaries
+
 theorem link_journal_roster (supplied distinct : Nat) (sameIds : Bool) :
     journal_roster supplied distinct sameIds ↔ RTDB.Read.FamilyIntake.journalRoster supplied distinct sameIds := by
   simp [journal_roster, RTDB.Read.FamilyIntake.journalRoster]

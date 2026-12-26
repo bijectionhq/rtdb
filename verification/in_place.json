@@ -105843,7 +105843,10 @@
         "rtdb_typed_memory::memory::memory_step::receipt_stays_comparable": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::receipt_undone_by_restore": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::should_build_points_index": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::scan_mask": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::subject_access": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::subject_resume": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::subject_start": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::table_coverage_counts": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::valid_feed_ordinal": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -106453,6 +106456,36 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "    if unrestricted {\n        MaskedPutAction::ErasedClearBefore",
           "replace": "    if true {\n        MaskedPutAction::ErasedClearBefore"
+        },
+        "subject_restarts_attachments": {
+          "function": "rtdb_typed_memory::memory::memory_step::subject_start",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    Some(table as usize)\n}",
+          "replace": "    Some(0)\n}"
+        },
+        "subject_accepts_extra_part": {
+          "function": "rtdb_typed_memory::memory::memory_step::subject_start",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "table >= 2 || part != 0 || limit == 0",
+          "replace": "table >= 2 || limit == 0"
+        },
+        "subject_cursor_crosses_tables": {
+          "function": "rtdb_typed_memory::memory::memory_step::subject_resume",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if current != start { None } else { after }",
+          "replace": "after"
+        },
+        "subject_ignores_mask_change": {
+          "function": "rtdb_typed_memory::memory::memory_step::scan_mask",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    observed == opened\n}",
+          "replace": "    observed >= opened\n}"
+        },
+        "skip_missing_requested_table": {
+          "function": "rtdb_typed_memory::memory::memory_step::subject_access",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if !present && !requested {",
+          "replace": "if !present || !requested {"
         },
         "memory_point_first_slot_is_split": {
           "function": "rtdb_typed_memory::memory::memory_step::point_growth",
