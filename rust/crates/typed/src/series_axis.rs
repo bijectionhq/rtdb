@@ -402,6 +402,21 @@ pub(crate) fn before(at: i64, samples: usize, spacing: &Spacing, end: i64) -> us
     low
 }
 
+/// The next visible frame and the requested range both cut off this frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires framed(at, samples, *spacing),
+    ensures
+        out.0 <= samples, out.1 <= samples,
+        forall|i: int| 0 <= i < samples ==> (out.0 <= i < out.1) ==
+            (from <= at + #[trigger] offset_of(*spacing, i) < to && at + offset_of(*spacing, i) < next),
+))]
+pub(crate) fn frame_bounds(
+    at: i64, samples: usize, spacing: &Spacing, from: i64, to: i64, next: i64,
+) -> (usize, usize) {
+    let end = if next < to { next } else { to };
+    (before(at, samples, spacing, from), before(at, samples, spacing, end))
+}
+
 /// What decides the reading at `at`. `before` is the nearest sample below it, `next` the nearest at or above it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == decided(method, gap, at, before, next)))]
 pub(crate) fn basis(method: Method, gap: i64, at: i64, before: Option<i64>, next: Option<i64>) -> Basis {

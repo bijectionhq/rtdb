@@ -29,7 +29,8 @@
     "proof::laws::panes_follow": "verification/verus/series_axis/laws.rs",
     "proof::laws::a_sample_has_one_pane": "verification/verus/series_axis/laws.rs",
     "proof::laws::a_range_of_a_frame": "verification/verus/series_axis/laws.rs",
-    "proof::laws::the_support_is_enough": "verification/verus/series_axis/laws.rs"
+    "proof::laws::the_support_is_enough": "verification/verus/series_axis/laws.rs",
+    "proof::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
     "equal_instants_count_as_ascending": {
@@ -283,6 +284,40 @@
         {
           "file": "verification/verus/series_axis/laws.rs",
           "function": "a_range_of_a_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlap_is_counted_twice": {
+      "defect": "Samples of an earlier frame survive the next start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "if next < to { next } else { to }",
+          "replace": "if next > to { next } else { to }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "frame_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_sample_is_lost": {
+      "defect": "The walk starts at the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "before(at, samples, spacing, from), before(at, samples, spacing, end)",
+          "replace": "before(at, samples, spacing, end), before(at, samples, spacing, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "frame_bounds",
           "category": "postcondition not satisfied"
         }
       ]

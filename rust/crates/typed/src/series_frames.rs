@@ -89,9 +89,6 @@ impl Frame {
 
     /// The instant of sample `index`, which `new` admitted on the axis.
     fn instant(&self, index: usize) -> i64 { series_axis::instant(self.at, self.samples, &self.spacing, index) }
-
-    /// The samples before `at`.
-    fn before(&self, at: i64) -> usize { series_axis::before(self.at, self.samples, &self.spacing, at) }
 }
 
 /// One sample of a visible frame.
@@ -169,7 +166,8 @@ impl FrameWalk {
     fn emit<A: Admission, E>(
         &self, frame: Frame, end: i64, memory: &mut A, mut emit: impl FnMut(&Sample<'_>, &mut A) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        let answer = (frame.before(self.from)..frame.before(self.to.min(end)))
+        let (first, past) = series_axis::frame_bounds(frame.at, frame.samples, &frame.spacing, self.from, self.to, end);
+        let answer = (first..past)
             .try_for_each(|index| emit(&Sample { frame: &frame, index }, memory));
         memory.release(frame.held_bytes());
         answer
@@ -209,6 +207,8 @@ mod tests {
         assert_eq!(samples(0, 100, &frames[..1]).len(), 4);
         assert!(samples(40, 100, &frames).is_empty());
         assert!(samples(10, 10, &frames).is_empty());
+        assert_eq!(samples(20, 21, &frames), vec![(20, Some(9.0))]);
+        assert!(samples(31, 20, &frames).is_empty());
     }
 
     #[test]

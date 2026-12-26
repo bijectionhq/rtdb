@@ -27691,6 +27691,9 @@ rust/crates/typed/src/series_buckets.rs	takes	shell	compares two numbers for tak
 rust/crates/typed/src/series_buckets.rs	too_many	shell	one fixed anomaly
 rust/crates/typed/src/series_buckets.rs	turn	shell	moves the entered panes to the older stack, each merged with those after it
 rust/crates/typed/src/series_buckets.rs	value	shell	gives each kind of number its value
+rust/crates/typed/src/series_frames.rs	emit	shell	walks the indices selected by frame_bounds and releases the frame on either callback outcome
+rust/crates/typed/src/series_frames.rs	finish	shell	flushes the held frame using the exclusive axis end if present
+rust/crates/typed/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
 rust/crates/typed/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/submit.rs	adds_owner_counters	shell	thin forwarding shell delegating to its underlying helper or verified rule
