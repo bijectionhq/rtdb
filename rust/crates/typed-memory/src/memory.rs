@@ -56,6 +56,7 @@ mod snapshot;
 pub use snapshot::MaterializedSnapshot;
 
 mod ancestry;
+pub mod change_window;
 pub mod family;
 pub mod feeds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

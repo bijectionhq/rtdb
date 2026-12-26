@@ -1668,6 +1668,8 @@ entity TypedFeedPage {
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- A whole-commit merge intersects every admitted source's coverage, even when it contributes no event.
+    -- An embedded window drains each partial commit under one immutable opening and charges every fragment before clipping.
+    -- A restore stays tentative until all the interests have been judged, because any one of them can expire the cursor.
     -- The merged prefix respects the group count and native image byte target, retaining at least the first visible whole commit.
     -- The page ends at its last kept group only when the common interval contains an omitted group.
     -- Interleaving preserves receipt fragment order, and projecting overlapping interests preserves the greatest equal fragment multiplicity of any one interest.
