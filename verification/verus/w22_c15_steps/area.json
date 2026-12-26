@@ -1,10 +1,11 @@
 {
-  "summary": "Record opening, witness coverage, fresh cuts, statement batches, requested dues and grouped expiry admissions.",
+  "summary": "Record opening, witness coverage, fresh cuts, statement batches, portal rows, Flight document admission, requested dues and grouped expiry admissions.",
   "caller_sources": [
     "rust/crates/tx/src/transact/opened.rs",
     "rust/crates/adapter-server/src/protocol/interests/witnesses.rs",
     "rust/crates/log/src/fresh.rs",
     "rust/crates/session/src/statement_batch.rs",
+    "rust/crates/session/src/inputs.rs",
     "rust/crates/cell-due/src/asked_dues.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs"
   ],
@@ -43,6 +44,8 @@
     "proof::fresh_step::settled_cut": "rust/crates/log/src/fresh_step.rs",
     "proof::fresh_step::upgrade_probe": "rust/crates/log/src/fresh_step.rs",
     "proof::statement_batch_step::single": "rust/crates/session/src/statement_batch_step.rs",
+    "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
+    "proof::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
     "proof::statement_batch_step::sql_kind": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::control_kind": "rust/crates/session/src/statement_batch_step.rs",
     "proof::statement_batch_step::is_query": "rust/crates/session/src/statement_batch_step.rs",
@@ -516,6 +519,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_portal_binds_an_empty_page": {
+      "defect": "The bound page does not contain a row to execute.",
+      "mutate": [{"file": "rust/crates/session/src/inputs/input_step.rs", "find": "Some(1) => Some(arguments),", "replace": "Some(0) => Some(arguments),"}],
+      "expect": [{"file": "rust/crates/session/src/inputs/input_step.rs", "function": "bind_one", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_flight_decode_tries_ingest": {
+      "defect": "A malformed payload receives a second interpretation as an external upload.",
+      "mutate": [{"file": "rust/crates/session/src/inputs/input_step.rs", "find": "Err(error) => Some(Err(error)),\n    }\n}", "replace": "Err(_) => None,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/session/src/inputs/input_step.rs", "function": "flight_page", "category": "postcondition not satisfied"}]
     },
     "w22_c15_statement_batch_single": {
       "defect": "Reports an exhausted batch as a single statement.",

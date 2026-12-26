@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_portal_takes_zero_rows",
+    "file": "rust/crates/session/src/inputs/input_step.rs",
+    "find": "    single_page_rows == Some(1usize)\n}",
+    "replace": "    single_page_rows == Some(0usize)\n}",
+    "theorem": "link_portal_row"
+  },
+  {
+    "name": "a_failed_decode_selects_ingest",
+    "file": "rust/crates/session/src/inputs/input_step.rs",
+    "find": "    decoded == Some(false)\n}",
+    "replace": "    decoded != Some(true)\n}",
+    "theorem": "link_needs_ingest"
+  },
+  {
     "name": "a_wire_deadline_can_carry_a_whole_second",
     "file": "rust/crates/session/src/settings/settings_step.rs",
     "find": "nanos >= 0 && nanos < 1000000000",

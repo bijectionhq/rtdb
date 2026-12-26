@@ -84820,6 +84820,8 @@
         "rtdb_session::connection::write_retry::write_retry_step::public_reason": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::reveals_hold": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::send_cause": "rust/crates/session/src/connection/write_retry_step.rs",
+        "rtdb_session::inputs::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
+        "rtdb_session::inputs::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
         "rtdb_session::key_births::settle_step::at_home": "rust/crates/session/src/key_births/settle_step.rs",
         "rtdb_session::key_births::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
         "rtdb_session::key_births::settle_step::local_receipt": "rust/crates/session/src/key_births/settle_step.rs",
@@ -86409,6 +86411,18 @@
           "file": "rust/crates/session/src/statement_batch_step.rs",
           "find": "    if multiple { many } else { empty }\n",
           "replace": "    if !multiple { many } else { empty }\n"
+        },
+        "a_portal_binds_an_empty_page": {
+          "function": "rtdb_session::inputs::input_step::bind_one",
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Some(1) => Some(arguments),",
+          "replace": "Some(0) => Some(arguments),"
+        },
+        "a_failed_flight_decode_tries_ingest": {
+          "function": "rtdb_session::inputs::input_step::flight_page",
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Err(error) => Some(Err(error)),\n    }\n}",
+          "replace": "Err(_) => None,\n    }\n}"
         },
         "w22_c15_statement_batch_single": {
           "function": "rtdb_session::statement_batch::statement_batch_step::single",

@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod input_step;
+
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
@@ -22,7 +25,7 @@ impl BoundSqlArguments {
         SqlArguments::from_canonical_arrow_row(batch, memory).map(Self)
     }
 
-    #[allow(clippy::expect_used, reason = "`from_canonical_row` alone makes this type, and it binds one Arrow page.")]
+    #[allow(clippy::expect_used, reason = "Both the canonical row constructor and single_row bind exactly one Arrow page.")]
     pub fn page(&self) -> &FundedBatch {
         self.0.single_arrow_page().expect("a bound portal owns one argument page")
     }
@@ -78,8 +81,8 @@ impl UploadedSqlArguments {
     }
 
     pub fn single_row(&self) -> Option<BoundSqlArguments> {
-        let page = self.single_page()?;
-        (page.as_record_batch().num_rows() == 1).then(|| BoundSqlArguments(self.0.clone()))
+        let rows = self.single_page().map(|page| page.as_record_batch().num_rows());
+        input_step::bind_one(rows, &self.0).cloned().map(BoundSqlArguments)
     }
 
     pub fn append(&mut self, next: Self) -> Result<()> {
@@ -106,8 +109,8 @@ impl IngestDocuments {
 
     pub fn from_flight(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         validate_page(batch)?;
-        match ArrowDocuments::from_batch(batch, memory)? {
-            Some(documents) => Ok(Self(documents)),
+        match input_step::flight_page(ArrowDocuments::from_batch(batch, memory)) {
+            Some(decoded) => decoded.map(Self),
             None => Self::from_arrow(batch, memory),
         }
     }
@@ -143,6 +146,26 @@ impl From<PutDocuments> for TxOp {
     fn from(write: PutDocuments) -> Self {
         write.0
     }
+}
+
+#[cfg(test)]
+#[test]
+fn exactly_one_arrow_page_of_one_row_binds_a_portal() {
+    use arrow_array::{Int64Array, RecordBatch};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let upload = |values: Vec<i64>| {
+        let batch = RecordBatch::try_from_iter([("argument", Arc::new(Int64Array::from(values)) as ArrayRef)]).unwrap();
+        UploadedSqlArguments::from_arrow(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap()
+    };
+    assert!(upload(vec![]).single_row().is_none());
+    assert!(upload(vec![2, 3]).single_row().is_none());
+    let mut one = upload(vec![7]);
+    let bound = one.single_row().unwrap();
+    one.append(upload(vec![])).unwrap();
+    assert_eq!(one.row_count(), 1);
+    assert!(one.single_row().is_none());
+    assert_eq!(bound.page().as_record_batch().num_rows(), 1);
 }
 
 #[cfg(test)]

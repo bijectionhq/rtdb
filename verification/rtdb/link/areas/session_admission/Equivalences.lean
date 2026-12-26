@@ -5,6 +5,17 @@ namespace RTDB.Link.session_admission
 
 open RTDB.Query
 
+theorem link_portal_row (singlePageRows : Option Nat) :
+    portal_row singlePageRows ↔ ExplicitSession.portalRow singlePageRows := by
+  cases singlePageRows <;> simp [portal_row, ExplicitSession.portalRow]
+
+theorem link_needs_ingest (decoded : Option Bool) :
+    needs_ingest decoded ↔ ExplicitSession.needsIngest decoded := by
+  cases decoded <;> simp [needs_ingest, ExplicitSession.needsIngest]
+
+#print axioms link_portal_row
+#print axioms link_needs_ingest
+
 theorem link_commit_accepted (decided : Option Bool) :
     commit_accepted decided ↔ ExplicitSession.commitAccepted decided := by
   rcases decided with _ | ⟨_ | _⟩ <;> simp [commit_accepted, ExplicitSession.commitAccepted]

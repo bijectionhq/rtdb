@@ -338,6 +338,19 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 
+    def test_session_arrow_inputs_retain_the_original_page_and_failure(self):
+        portal = "portal binding takes a single page and counts its actual rows"
+        flight = "Flight conversion validates first and preserves decoder errors"
+        for law, original, mutant in (
+            (portal, "let rows = self.single_page().map(|page| page.as_record_batch().num_rows());",
+             "let rows = Some(self.row_count());"),
+            (portal, "input_step::bind_one(rows, &self.0)", "input_step::bind_one(Some(1), &self.0)"),
+            (flight, "validate_page(batch)?;\n        match input_step::flight_page", "match input_step::flight_page"),
+            (flight, "Some(decoded) => decoded.map(Self),", "Some(_) => Self::from_arrow(batch, memory),"),
+            (flight, "ArrowDocuments::from_batch(batch, memory)", "Ok(None)"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_only_the_redeemed_statement_token_may_execute(self):
         admission = "a SQL token cannot replace a write capture at admission"
         execution = "execution compares the resolved token with the admitted token and passes through the clock and cap"

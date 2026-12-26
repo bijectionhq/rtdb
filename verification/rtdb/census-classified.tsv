@@ -27216,9 +27216,11 @@ rust/crates/session/src/inputs.rs	coalesce	shell	wraps the answer of ArrowDocume
 rust/crates/session/src/inputs.rs	execution_types	shell	passes the call on with its own arguments
 rust/crates/session/src/inputs.rs	from_arrow	shell	wraps the answer of the inner constructor
 rust/crates/session/src/inputs.rs	from_canonical_row	shell	wraps the answer of SqlArguments::from_canonical_arrow_row; open callees: from_canonical_arrow_row (tx/src/values.rs)
+rust/crates/session/src/inputs.rs	from_flight	shell	Validates the batch and applies flight_page to the document decoder. Only its absent result calls from_arrow on that same batch.
 rust/crates/session/src/inputs.rs	from_payload	shell	wraps the answer of ArrowDocuments::from_owned_payload; open callees: from_owned_payload (columnar/src/documents/batch.rs)
 rust/crates/session/src/inputs.rs	rows	shell	wraps the answer of TxOp::put_rows
 rust/crates/session/src/inputs.rs	single_page	shell	passes the call on with its own arguments; open callees: single_arrow_page (tx/src/values.rs)
+rust/crates/session/src/inputs.rs	single_row	shell	Supplies the single page row count to bind_one and wraps its selected arguments without combining pages
 rust/crates/session/src/inputs.rs	validate_page	shell	passes the call on with its own arguments; open callees: validate_client_columns (columnar/src/client_input.rs)
 rust/crates/session/src/key_births.rs	another_place	shell	constructs RetryAnotherPlace with prior use unknown
 rust/crates/session/src/key_births.rs	own_receipt	shell	local_receipt checks both birth identifiers and returns the original receipt, with absence mapped to Unavailable

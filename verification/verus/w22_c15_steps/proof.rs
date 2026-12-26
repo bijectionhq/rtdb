@@ -12,6 +12,8 @@ mod witnesses_step;
 mod fresh_step;
 #[path = "../../../rust/crates/session/src/statement_batch_step.rs"]
 mod statement_batch_step;
+#[path = "../../../rust/crates/session/src/inputs/input_step.rs"]
+mod input_step;
 #[path = "../../../rust/crates/cell-due/src/asked_dues_step.rs"]
 mod asked_dues_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries_step.rs"]

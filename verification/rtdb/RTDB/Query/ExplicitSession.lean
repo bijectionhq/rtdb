@@ -2,6 +2,28 @@ import Std
 
 namespace RTDB.Query.ExplicitSession
 
+/-- Only a single page supplies a count to portal binding. -/
+def portalRow : Option Nat → Prop
+  | none => False
+  | some rows => rows = 1
+
+/-- A successful document decode tells whether it recognized the layout.
+An error supplies no such answer. -/
+def needsIngest : Option Bool → Prop
+  | none => False
+  | some recognized => recognized = false
+
+theorem a_portal_cannot_bind_across_pages :
+    ¬ portalRow none ∧ ¬ portalRow (some 0) ∧ portalRow (some 1) := by
+  simp [portalRow]
+
+theorem only_a_recognized_absence_permits_ingest (answer : Option Bool) :
+    needsIngest answer ↔ answer = some false := by
+  cases answer <;> simp [needsIngest]
+
+#print axioms a_portal_cannot_bind_across_pages
+#print axioms only_a_recognized_absence_permits_ingest
+
 /-- An idle commit has no decision.
 A writer's decision is final even for a submitted transaction. -/
 def commitAccepted : Option Bool → Prop

@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/inputs.rs"
+      ],
+      "require": {
+        "portal binding takes a single page and counts its actual rows": "fn single_page\\(&self\\) -> Option<&FundedBatch> \\{\\s*self\\.0\\.single_arrow_page\\(\\)\\s*\\}\\s*pub fn single_row\\(&self\\) -> Option<BoundSqlArguments> \\{\\s*let rows = self\\.single_page\\(\\)\\.map\\(\\|page\\| page\\.as_record_batch\\(\\)\\.num_rows\\(\\)\\);\\s*input_step::bind_one\\(rows, &self\\.0\\)\\.cloned\\(\\)\\.map\\(BoundSqlArguments\\)\\s*\\}",
+        "Flight conversion validates first and preserves decoder errors": "fn from_flight\\(batch: &FundedBatch, memory: &Arc<MemoryBudget>\\) -> Result<Self> \\{\\s*validate_page\\(batch\\)\\?;\\s*match input_step::flight_page\\(ArrowDocuments::from_batch\\(batch, memory\\)\\) \\{\\s*Some\\(decoded\\) => decoded\\.map\\(Self\\),\\s*None => Self::from_arrow\\(batch, memory\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/snapshot_token.rs"
       ],
       "require": {
