@@ -1064,6 +1064,7 @@ class StorageShellTests(ShellCase):
         finish = "the published prefix must finish on the exact sealed record and reconstructed image"
         for law, original, mutant in (
             (prefix, "(&file).take(head.committed)", "(&file).take(length)"),
+            (prefix, "sequence: head.base, prior: [0; 32]", "sequence: head.sequence, prior: [0; 32]"),
             (prefix, "checkpoint_end(head.committed,", "checkpoint_end(length,"),
             (finish, "replay_complete(stream.limit(),", "replay_complete(0,"),
             (finish, "prior == head.tail", "true"),
