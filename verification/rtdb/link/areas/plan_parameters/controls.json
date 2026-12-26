@@ -1,0 +1,37 @@
+[
+  {
+    "name": "require_surplus_arguments",
+    "file": "rust/crates/plan/src/parameter_step.rs",
+    "find": "out == (slots <= values)",
+    "replace": "out == (slots < values)",
+    "theorem": "link_covers_slots"
+  },
+  {
+    "name": "report_the_zero_based_slot",
+    "file": "rust/crates/plan/src/parameter_step.rs",
+    "find": "out == (index as nat) + 1",
+    "replace": "out == (index as nat)",
+    "theorem": "link_parameter_number"
+  },
+  {
+    "name": "address_first_value",
+    "file": "rust/crates/plan/src/parameter_step.rs",
+    "find": "Ok(values[index as int])",
+    "replace": "Ok(values[0])",
+    "theorem": "link_bound_value_spec"
+  },
+  {
+    "name": "normalize_absent_patch_endpoint",
+    "file": "rust/crates/plan/src/parameter_step.rs",
+    "find": "if slot == Some(Slot::Ordinary)",
+    "replace": "if slot == Some(Slot::Endpoint)",
+    "theorem": "link_bind_value"
+  },
+  {
+    "name": "accept_non_temporal_patch_endpoint",
+    "file": "rust/crates/plan/src/parameter_step.rs",
+    "find": "if slot == Some(Slot::Endpoint) { None }",
+    "replace": "if slot == Some(Slot::Endpoint) { Some(value) }",
+    "theorem": "link_bind_value"
+  }
+]

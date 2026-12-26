@@ -19,6 +19,7 @@ import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
 import RTDB.Query.Operators
 import RTDB.Query.OuterJoin
+import RTDB.Query.Parameters
 import RTDB.Query.PartitionedTopK
 import RTDB.Query.Precedence
 import RTDB.Query.Periods
