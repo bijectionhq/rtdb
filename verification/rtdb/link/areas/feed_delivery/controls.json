@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_scoped_page_repeats_the_projected_cursor",
+    "file": "rust/crates/session/src/visibility/page_step.rs",
+    "find": "floor < raw && after < projected && projected <= upper",
+    "replace": "floor < raw && after <= projected && projected <= upper",
+    "theorem": "link_scoped_window"
+  },
+  {
+    "name": "an_erase_stops_at_its_projected_number",
+    "file": "rust/crates/session/src/visibility/page_step.rs",
+    "find": "else if descending { ScopedErase::Expired }\n    else { ScopedErase::Stop(raw) }",
+    "replace": "else if descending { ScopedErase::Expired }\n    else { ScopedErase::Stop(projected) }",
+    "theorem": "link_erase_at_spec"
+  },
+  {
     "name": "a_repeated_generation_stamp_cuts_the_page_again",
     "file": "rust/crates/database/src/feeds/page_span.rs",
     "find": "generation == at && after < at",

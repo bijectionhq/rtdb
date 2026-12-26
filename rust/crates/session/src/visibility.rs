@@ -1,6 +1,8 @@
 mod image_step;
 use image_step::Image;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
+use page_step::ScopedErase;
 
 use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
@@ -94,10 +96,13 @@ impl ServingScope {
         // The scope's own labels tell whether it may hold an erased row, and no image is left to show it by.
         let ends = source.erase_end(&request.tables, &scope, after == 0, raw_after.position(), bound.through, |_, _, _| false).await?;
         let ends = match ends {
-            Some(end) => (self.number_at(&source, end).await? <= upper).then_some(end),
+            Some(end) => match page_step::erase_at(end, self.number_at(&source, end).await?, upper, descending) {
+                ScopedErase::Beyond => None,
+                ScopedErase::Stop(raw) => Some(raw),
+                ScopedErase::Expired => return Err(cursor_expired()),
+            },
             None => None,
         };
-        if descending && ends.is_some() { return Err(cursor_expired()); }
         // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
         let dropped = if descending { None } else {
             self.drop_end(&source, request, &applied, after == 0, raw_after.position(), bound.through).await?.filter(|(_, number, _)| *number <= upper)

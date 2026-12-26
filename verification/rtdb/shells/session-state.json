@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/visibility.rs"
+      ],
+      "require": {
+        "the scoped erase projects its own batch and preserves the raw stop": "let ends = source\\.erase_end\\(&request\\.tables, &scope, after == 0, raw_after\\.position\\(\\), bound\\.through, \\|_, _, _\\| false\\)\\.await\\?;\\s*let ends = match ends \\{\\s*Some\\(end\\) => match page_step::erase_at\\(end, self\\.number_at\\(&source, end\\)\\.await\\?, upper, descending\\) \\{\\s*ScopedErase::Beyond => None,\\s*ScopedErase::Stop\\(raw\\) => Some\\(raw\\),\\s*ScopedErase::Expired => return Err\\(cursor_expired\\(\\)\\),\\s*\\},\\s*None => None,\\s*\\};[\\s\\S]*?let stop = first_stop\\(ends, dropped\\.as_ref\\(\\)\\.map\\(\\|\\(at, _, _\\)\\| \\*at\\)\\);",
+        "the scoped scan checks raw retention and the projected interval of the same batch": "let projected = storage\\.projected\\(head, memory, &self\\.labels, batch\\.cut\\)\\.await\\?;\\s*if !page_step::in_page\\(batch\\.cut\\.basis\\.position\\(\\), source\\.floor, projected\\.position\\(\\), after, upper\\) \\{ continue; \\}",
+        "a partial scoped page resumes from its last emitted projected group": "let coverage = interval\\.page\\(groups\\.last\\(\\)\\.filter\\(\\|_\\| more\\)\\.map\\(\\|group\\| \\{\\s*let last = group\\.cut\\.basis\\.position\\(\\);\\s*page_step::resume_at\\(last, descending\\)\\s*\\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/restart.rs"
       ],
       "require": {

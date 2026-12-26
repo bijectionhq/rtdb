@@ -45,6 +45,25 @@ def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ =
 def within (at_ after through : Nat) (resumes : Bool) : Prop :=
   (after < at_ ∨ (resumes = true ∧ at_ = after)) ∧ at_ ≤ through
 
+/-- Retention is raw. A scoped cursor resumes between whole projected groups. -/
+def scopedWindow (raw floor projected after upper : Nat) : Prop :=
+  floor < raw ∧ within projected after upper false
+
+inductive ScopedErase where
+  | later
+  | stop (batch : Nat)
+  | expired
+
+def eraseAt (raw projected upper : Nat) (descending : Bool) : ScopedErase :=
+  if projected ≤ upper then
+    if descending then .expired else .stop raw
+  else .later
+
+theorem a_scoped_page_cannot_pass_an_erase_in_its_window {raw floor projected after upper : Nat}
+    (inside : scopedWindow raw floor projected after upper) :
+    eraseAt raw projected upper true = .expired ∧ eraseAt raw projected upper false = .stop raw := by
+  simp [eraseAt, inside.2.2]
+
 /-- A drop starts a new generation. Later definitions retain its stamp. -/
 def splitsGeneration (after : Nat) (inside : Bool) (at_ generation through : Nat) : Prop :=
   generation = at_ ∧ (if inside then after else after + 1) < at_ ∧ at_ ≤ through

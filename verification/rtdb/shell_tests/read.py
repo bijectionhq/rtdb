@@ -51,6 +51,20 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_scoped_pages_respect_both_coordinate_systems(self):
+        erase = "the scoped erase projects its own batch and preserves the raw stop"
+        window = "the scoped scan checks raw retention and the projected interval of the same batch"
+        cursor = "a partial scoped page resumes from its last emitted projected group"
+        for law, original, mutant in (
+            (erase, "self.number_at(&source, end).await?", "end"),
+            (erase, "ScopedErase::Stop(raw) => Some(raw)", "ScopedErase::Stop(raw) => Some(upper)"),
+            (erase, "ScopedErase::Expired => return Err(cursor_expired())", "ScopedErase::Expired => None"),
+            (window, "source.floor, projected.position(), after, upper", "after, batch.cut.basis.position(), after, upper"),
+            (cursor, "groups.last().filter(|_| more)", "groups.first().filter(|_| more)"),
+            (cursor, "page_step::resume_at(last, descending)", "last"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_whole_row_erase_uses_every_shown_content_above_its_floor(self):
         floor = "shown holds only puts above the latest whole-row erase"
         content = "shown charges new units and holds the newest witness keyed by projected content"

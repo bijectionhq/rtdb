@@ -10,6 +10,24 @@ namespace RTDB.Link.feed_delivery
 
 open RTDB.Read
 
+theorem link_scoped_window (raw floor projected after upper : Nat) :
+    scoped_window raw floor projected after upper ↔ FeedPage.scopedWindow raw floor projected after upper := by
+  simp [scoped_window, FeedPage.scopedWindow, FeedPage.within, and_assoc]
+
+private def eraseOf : FeedPage.ScopedErase → ScopedErase
+  | .later => .Beyond
+  | .stop batch => .Stop batch
+  | .expired => .Expired
+
+theorem link_erase_at_spec (raw projected upper : Nat) (descending : Bool) :
+    erase_at_spec raw projected upper descending = eraseOf (FeedPage.eraseAt raw projected upper descending) := by
+  by_cases inside : projected ≤ upper
+  · cases descending <;> simp [erase_at_spec, FeedPage.eraseAt, eraseOf, inside, Nat.not_lt.mpr inside]
+  · cases descending <;> simp [erase_at_spec, FeedPage.eraseAt, eraseOf, inside, Nat.not_le.mp inside]
+
+#print axioms link_scoped_window
+#print axioms link_erase_at_spec
+
 theorem link_splits_generation (after : Nat) (inside : Bool) (at_ generation through : Nat) :
     splits_generation after inside at_ generation through ↔
       FeedPage.splitsGeneration after inside at_ generation through := by

@@ -82472,6 +82472,9 @@
         "rtdb_session::txn::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::visibility::page_step::erase_at": "rust/crates/session/src/visibility/page_step.rs",
+        "rtdb_session::visibility::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
+        "rtdb_session::visibility::page_step::resume_at": "rust/crates/session/src/visibility/page_step.rs",
         "rtdb_session::node_runtime::database::database_step::codec": "rust/crates/session/src/node_runtime/database_step.rs",
         "rtdb_session::node_runtime::database::database_step::initial_counters": "rust/crates/session/src/node_runtime/database_step.rs",
         "rtdb_session::node_runtime::database::database_step::opening": "rust/crates/session/src/node_runtime/database_step.rs",
@@ -82482,6 +82485,24 @@
         "rtdb_session::node_runtime::database::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs"
       },
       "controls": {
+        "scoped_erase_uses_the_projected_stop": {
+          "function": "rtdb_session::visibility::page_step::erase_at",
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "find": "if descending { ScopedErase::Expired } else { ScopedErase::Stop(raw) }",
+          "replace": "if descending { ScopedErase::Expired } else { ScopedErase::Stop(projected) }"
+        },
+        "scoped_page_repeats_the_cursor": {
+          "function": "rtdb_session::visibility::page_step::in_page",
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "find": "raw > floor && projected > after",
+          "replace": "raw > floor && projected >= after"
+        },
+        "scoped_downward_resume_repeats_the_last_group": {
+          "function": "rtdb_session::visibility::page_step::resume_at",
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "find": "if descending && last > 0 { last - 1 } else { last }",
+          "replace": "last"
+        },
         "statement_null_names_a_token": {
           "function": "rtdb_session::statement_settings::token_step::Asks::of",
           "file": "rust/crates/session/src/statement_settings/token_step.rs",
