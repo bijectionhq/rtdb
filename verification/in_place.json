@@ -286,6 +286,7 @@
         "rtdb_adapter_api::typed::epochs::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::write_cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::confirms_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::exact_width": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::none_repeated": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
@@ -716,6 +717,12 @@
           "file": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
           "find": "PoolRpc::FamilyScan | PoolRpc::Other => None,",
           "replace": "PoolRpc::FamilyScan | PoolRpc::Other => Some(family),"
+        },
+        "epoch_omits_zero_clock": {
+          "function": "rtdb_adapter_api::typed::epochs::epoch_step::write_cut_time",
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "find": "if position == 0 { None } else { Some(time) }",
+          "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
         },
         "epoch_accepts_unchanged": {
           "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",

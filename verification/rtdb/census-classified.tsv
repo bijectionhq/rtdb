@@ -625,6 +625,7 @@ rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/epochs.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
+rust/crates/adapter-api/src/typed/epochs.rs	cut_to_wire	shell	Copies the database and explicit position and delegates presence of the timestamp to write_cut_time
 rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_from_wire	shell	uses read_inputs and changed around the expectation and observation codecs, then cut_from_wire and present for history
 rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_to_wire	shell	Passes the reconstructed difference through changed and same_claim and packs the framed observation, cut and history bit via write_mismatch
 rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optional protobuf entries through DomainName::new, read_bucket and EpochExpectation::new
@@ -1854,6 +1855,7 @@ rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	d
 rust/crates/adapter-server/src/data/service/publication.rs	publication	shell	Routes the decoded target with publication_verb and asks_at through unary_write, installing the request digest on the local call
 rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
 rust/crates/adapter-server/src/data/service/publication.rs	publish_pages	shell	Uses asks_at for the serving writer, holds the charge across the stream and forwards local pages under the account checks or relays peer replies under the caller deadline
+rust/crates/adapter-server/src/data/service/reaction_lanes.rs	lookup_reaction_layout	shell	Admits the database and reaction UUID, invokes the scoped writer read and releases its layout, cut and witness together
 rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff

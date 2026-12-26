@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/data/service/reaction_lanes.rs"],
+      "require": {
+        "The layout lookup binds the writer read to the supplied database and reaction": "fn lookup_reaction_layout\\([^{]*\\{\\s*let request = self\\.unary_request\\(request, UnaryBudget::Read\\(2\\)\\)\\?;\\s*let body = &request\\.body;\\s*crate::protocol::decode::data::database\\(&body\\.database_id\\)\\?;\\s*let id = rtdb_typed::submit::reaction::reaction_id\\(&body\\.id\\)\\s*\\.ok_or_else\\([^\\n]*\\)\\?;\\s*self\\.unary_writer_read\\(\\s*WriterRead::LookupReactionLayout, request, \\|body\\| \\(&body\\.database, body\\.writer_epoch, &body\\.database_id\\)",
+        "The same scoped layout supplies the released cut generation count and witness": "run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let read = run\\(&admitted, call\\.lookup_reaction_layout\\(id\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(pre\\)\\?;\\s*run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let release = read_release\\(&admitted, &call\\)\\.await\\?;\\s*Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(proto::LookupReactionLayoutReply \\{\\s*cut: Some\\(rtdb_adapter_api::typed::epochs::cut_to_wire\\(read\\.cut\\)\\),\\s*layout_generation: Some\\(read\\.layout\\.generation\\.0\\),\\s*lane_count: Some\\(read\\.layout\\.count\\.get\\(\\)\\),\\s*witness: read\\.witness\\.into\\(\\),\\s*\\}, NoErasable::ReactionLayout\\), release\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/evidence/clock_bounds.rs"],
       "require": {
         "Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal": "fn reason\\(refusal: Refusal\\) -> &\\x27static str \\{\\s*match refusal \\{\\s*Refusal::Carried => \"Clock bounds evidence carries invalid X-7 bounds\",\\s*Refusal::Encoded => \"Cannot encode invalid X-7 clock bounds\",\\s*Refusal::Sealed => \"Cannot seal invalid X-7 clock bounds\",\\s*Refusal::Unbound => \"The clock bounds seal does not bind the reply cut and bounds\",\\s*Refusal::Unexpected => \"Unexpected pool seal on unsealed clock bounds evidence\",\\s*\\}\\s*\\}"
@@ -31,6 +38,7 @@
     {
       "paths": ["rust/crates/adapter-api/src/typed/epochs.rs"],
       "require": {
+        "Cut encoding keeps the position and delegates timestamp presence to the same cut": "let position = cut\\.basis\\.position\\(\\);\\s*proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(&cut\\.basis\\.database_id\\(\\)\\),\\s*position: Some\\(position\\),\\s*time_micros: epoch_step::write_cut_time\\(position, cut\\.system_time\\.0\\),",
         "Both epoch directions zip the full admitted frame": "(?s)let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &observed\\.domains\\)\\?;.*?domains: entries\\.iter\\(\\)\\s*\\.zip\\(observations\\).*?let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &wire\\.domains\\).*?for \\(want, got\\) in entries\\.iter\\(\\)\\.zip\\(observations\\)",
         "A reported mismatch reproduces exactly the receiver's change": "let changed = mismatch_step::changed\\(expected\\.changes\\(&mismatch\\.observed\\)\\)\\.ok\\(\\)\\?;\\s*if !mismatch_step::same_claim\\(&changed, &mismatch\\.changed\\) \\{ return None; \\}\\s*let \\(expected, observed, cut, history_truncated\\) = mismatch_step::write_mismatch\\(\\s*expectation_to_wire\\(expected\\), observed_epochs_to_wire\\(expected, &mismatch\\.observed\\)\\?, cut, history_truncated,"
       }

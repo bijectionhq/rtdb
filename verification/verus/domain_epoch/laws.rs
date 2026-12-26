@@ -3,12 +3,29 @@
 use crate::advance_step::DomainAdvance;
 use crate::declared::{DomainBucket, DomainShape, PartitionValue, row_string, value_string};
 use crate::domain_epoch::{DomainEpoch, epoch_at};
-use crate::epoch_step::{BucketOutOfRange, aligned, exact_frame, read_bucket, write_bucket};
+use crate::epoch_step::{BucketOutOfRange, aligned, cut_time, exact_frame, read_bucket, write_bucket, write_cut_time};
 use crate::expected::{EpochChange, EpochExpectation, ObservedEpochs, aligned as observations_align, entry_moved};
 use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, same_claim, write_mismatch};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
+
+/// M59. Genesis is canonically undated. Every later position retains its exact signed time.
+fn cut_time_round_trip(position: u64, time: i64) {
+    let encoded = write_cut_time(position, time);
+    let decoded = cut_time(position, encoded);
+    assert(decoded is Ok);
+    if let Ok(actual) = decoded {
+        assert(actual == if position == 0 { 0i64 } else { time });
+    }
+}
+
+fn accepted_cut_time_reencodes(position: u64, wire: Option<i64>) {
+    if let Ok(time) = cut_time(position, wire) {
+        let encoded = write_cut_time(position, time);
+        assert(encoded == wire);
+    }
+}
 
 /// M59. Neither direction can consume a prefix of either list and discard the rest.
 fn observation_frame_round_trip<'a, E, O>(entries: &'a [E], seen: &'a [O])

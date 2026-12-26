@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/epochs.rs",
     "rust/crates/value/src/domain.rs",
-    "rust/crates/value/src/epochs.rs"
+    "rust/crates/value/src/epochs.rs",
+    "rust/crates/adapter-server/src/data/service/reaction_lanes.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -65,7 +66,10 @@
     "proof::epoch_step::exact_frame": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
     "proof::laws::observation_frame_round_trip": "verification/verus/domain_epoch/laws.rs",
     "proof::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
-    "proof::laws::emitted_change_is_nonempty": "verification/verus/domain_epoch/laws.rs"
+    "proof::laws::emitted_change_is_nonempty": "verification/verus/domain_epoch/laws.rs",
+    "proof::epoch_step::write_cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::laws::cut_time_round_trip": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::accepted_cut_time_reencodes": "verification/verus/domain_epoch/laws.rs"
   },
   "controls": {
     "epoch_forgets_history": {
@@ -921,6 +925,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
           "function": "same_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_omits_zero_clock": {
+      "defect": "A real commit at the epoch loses its timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "find": "if position == 0 { None } else { Some(time) }",
+          "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "function": "write_cut_time",
           "category": "postcondition not satisfied"
         }
       ]

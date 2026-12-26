@@ -1,6 +1,5 @@
 //! Wire codecs between `rtdb_value::epochs` structural epoch types and `rtdb.data.v1` protobuf messages.
 
-#[cfg(test)]
 use bytes::Bytes;
 use rtdb_value::{
     coord::{Cut, TimedCut},
@@ -119,13 +118,12 @@ pub fn epoch_mismatch_to_wire(
 }
 
 /// Encodes a [`TimedCut`] onto a wire [`proto::Cut`].
-#[cfg(test)]
 pub fn cut_to_wire(cut: TimedCut) -> proto::Cut {
     let position = cut.basis.position();
     proto::Cut {
         database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
         position: Some(position),
-        time_micros: (position > 0).then_some(cut.system_time.0),
+        time_micros: epoch_step::write_cut_time(position, cut.system_time.0),
     }
 }
 
@@ -261,6 +259,13 @@ mod tests {
 
     #[test]
     fn cut_time_distinguishes_genesis_from_a_commit_at_zero() {
+        for (position, micros, expected) in [(0, 3, None), (1, 0, Some(0)), (u64::MAX, i64::MIN, Some(i64::MIN))] {
+            let basis = Cut::new([9; 16], position);
+            let wire = cut_to_wire(TimedCut { basis, system_time: Timestamp(micros) });
+            assert_eq!(wire.position, Some(position));
+            assert_eq!(wire.time_micros, expected);
+            assert_eq!(cut_from_wire(&wire).unwrap(), TimedCut { basis, system_time: Timestamp(expected.unwrap_or(0)) });
+        }
         let mut cut = proto::Cut {
             database_id: Bytes::from_static(&[9; 16]), position: Some(0), time_micros: None,
         };

@@ -86,6 +86,14 @@ pub(super) enum TimeProblem {
     UndatedCommit,
 }
 
+/// The empty database has no batch time to send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if position == 0 { None::<i64> } else { Some(time) },
+))]
+pub(super) fn write_cut_time(position: u64, time: i64) -> Option<i64> {
+    if position == 0 { None } else { Some(time) }
+}
+
 /// Only genesis supplies its own time. An explicit zero on a later cut is still a timestamp.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
