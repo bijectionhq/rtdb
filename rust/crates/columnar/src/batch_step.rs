@@ -69,9 +69,7 @@ pub fn filter_arrow_column_sliceable(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some(v) ==> (v as int == (width as int) * (entry_bytes as int) + 256),
-        entry_bytes > 0 ==> (
-            out is None <==> ((width as int) * (entry_bytes as int) + 256 > usize::MAX as int)
-        ),
+        out is None <==> ((width as int) * (entry_bytes as int) + 256 > usize::MAX as int),
 ))]
 pub fn column_batch_capacity_bytes(width: usize, entry_bytes: usize) -> Option<usize> {
     let scaled = if entry_bytes == 0 {
@@ -98,6 +96,19 @@ pub fn column_batch_capacity_bytes(width: usize, entry_bytes: usize) -> Option<u
         return None;
     }
     Some(scaled + 256)
+}
+
+/// Scratch for mixed and scalar result gathering, including field copies and fixed overhead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> 192 * cells + 8 * field_bytes + 4096 <= usize::MAX,
+        out matches Some(bytes) ==> bytes == 192 * cells + 8 * field_bytes + 4096,
+))]
+pub fn result_scratch_bytes(cells: usize, field_bytes: usize) -> Option<usize> {
+    if cells > (usize::MAX - 4096) / 192 { return None; }
+    let base = 192 * cells + 4096;
+    if field_bytes > (usize::MAX - base) / 8 { return None; }
+    Some(base + 8 * field_bytes)
 }
 
 /// Maps a column `position` into the trailing `appended` reservation slice, if it belongs there.

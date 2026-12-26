@@ -11118,6 +11118,7 @@
         "rtdb_columnar::batch_step::relayout_nulls_permitted": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_should_compact": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_source_eligible": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::result_scratch_bytes": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::selected_rows_contiguous_precheck": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::take_arrow_output_mode": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::take_row_keeps_selection": "rust/crates/columnar/src/batch_step.rs",

@@ -660,8 +660,7 @@ pub struct ColumnBatch {
 
 impl ColumnBatch {
     pub fn with_column_capacity(len: usize, width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let entry = size_of::<Column>() + size_of::<Arc<MemoryReservation>>();
-        let reservation = memory.reserve(batch_step::column_batch_capacity_bytes(width, entry).ok_or_else(size_error)?)?;
+        let reservation = memory.reserve(projection_page_bytes(width)?)?;
         Ok(Self { columns: Vec::with_capacity(width), len, reservation, appended: Vec::with_capacity(width) })
     }
 
@@ -724,7 +723,7 @@ impl ColumnBatch {
 
     /// A page of columns allocated under `reservation`, whose charge becomes exactly what they retain.
     pub fn settled(columns: Vec<Column>, len: usize, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
-        let base = columns.capacity().checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let base = batch_step::column_batch_capacity_bytes(columns.capacity(), size_of::<Column>()).ok_or_else(size_error)?;
         let bytes = columns.iter().try_fold(base, |bytes, column| bytes.checked_add(column.retained_bytes()?).ok_or_else(size_error))?;
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(crate::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         lease.settle_to(bytes)?;
@@ -732,8 +731,7 @@ impl ColumnBatch {
     }
     pub fn try_clone(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let width = self.columns.len();
-        let base = width.checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+        let base = projection_page_bytes(width)?;
         let bytes = self.columns.iter().try_fold(base, |bytes, column| {
             let copied = match column {
                 Column::Arrow { logical, .. } => logical.as_ref().map_or(Ok(0), |logical| {
@@ -800,11 +798,7 @@ impl ColumnBatch {
     pub fn from_funded(batch: crate::FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let schema = batch.schema();
         let mut columns = Vec::with_capacity(batch.num_columns());
-        let mut metadata = batch
-            .num_columns()
-            .checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let mut metadata = projection_page_bytes(batch.num_columns())?;
         for (field, column) in schema.fields().iter().zip(batch.columns()) {
             let logical = crate::from_field(field)?;
             metadata = metadata
@@ -835,10 +829,7 @@ impl ColumnBatch {
     /// Builds a batch from rows of values, packing each column into Arrow and charging it to `memory`.
     pub fn from_rows(rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let width = rows.first().map_or(0, Vec::len);
-        let bound = width
-            .checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let bound = projection_page_bytes(width)?;
         let reservation = memory.reserve(bound)?;
         let mut columns = Vec::with_capacity(width);
         let mut appended = Vec::with_capacity(width);
@@ -858,19 +849,14 @@ impl ColumnBatch {
     }
 
     pub fn empty_with_width(width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = width
-            .checked_mul(std::mem::size_of::<Column>() + 512)
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let bytes = batch_step::column_batch_capacity_bytes(width, size_of::<Column>() + 512).ok_or_else(size_error)?;
         let reservation = memory.reserve(bytes)?;
         Self::settled((0..width).map(|_| Column::empty()).collect(), 0, reservation)
     }
 
     /// Materialises every row into `Vec<Vec<Value>>`, charging the scratch allocation to `memory`.
     pub fn to_rows(&self, memory: &Arc<MemoryBudget>) -> Result<Vec<Vec<Value>>> {
-        let mut bound = self.len.checked_mul(std::mem::size_of::<Vec<Value>>())
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let mut bound = batch_step::column_batch_capacity_bytes(self.len, size_of::<Vec<Value>>()).ok_or_else(size_error)?;
         for row in 0..self.len {
             let row_bound = self.columns.iter().try_fold(256usize, |bound, column| bound.checked_add(column.bound(row)?).ok_or_else(size_error))?;
             bound = bound.checked_add(row_bound).ok_or_else(size_error)?;
@@ -1560,8 +1546,7 @@ fn accumulate_array_copy_bytes(field: &ArrowField, array: &dyn Array, mut bytes:
 impl SelectedColumn {
     pub fn copy_mixed_result(&self, column: &Column, target: &LogicalType, field: &ArrowField, memory: &Arc<MemoryBudget>)
         -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-        let base = self.cells.len().checked_mul(192).and_then(|bytes| bytes.checked_add(field.size().checked_mul(8)?))
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+        let base = batch_step::result_scratch_bytes(self.cells.len(), field.size()).ok_or_else(size_error)?;
         let mut scratch = memory.reserve(base)?;
         let (arrays, picks, declined, widen, mut bytes) = self.partition_mixed_cells(target, field, base, memory)?;
         if !batch_step::mixed_result_worthwhile(!arrays.is_empty(), !widen.is_empty(), !declined.is_empty()) { return Ok(None); }
@@ -1625,9 +1610,7 @@ impl SelectedColumn {
     fn gather_scalar_result(&self, target: &LogicalType, field: &ArrowField, memory: &Arc<MemoryBudget>)
         -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
         let Some(scalar) = plain_scalar(target).filter(|scalar| copyable(scalar)) else { return Ok(None); };
-        let base = self.cells.len().checked_mul(192)
-            .and_then(|bytes| bytes.checked_add(field.size().checked_mul(8)?))
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+        let base = batch_step::result_scratch_bytes(self.cells.len(), field.size()).ok_or_else(size_error)?;
         let Ok(mut scratch) = memory.reserve(base) else { return Ok(None); };
         let Some((arrays, picks, bound)) = self.collect_scalar_picks(scalar, target, field, base)? else { return Ok(None); };
         if sole_charge(&mut scratch)?.cover(bound).is_err() { return Ok(None); }
@@ -2565,6 +2548,23 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn batch_reservations_reject_the_first_unrepresentable_charge() {
+        assert_eq!(batch_step::column_batch_capacity_bytes(usize::MAX, 0), Some(256));
+        assert_eq!(batch_step::column_batch_capacity_bytes(usize::MAX - 256, 1), Some(usize::MAX));
+        assert_eq!(batch_step::column_batch_capacity_bytes(usize::MAX - 255, 1), None);
+        assert_eq!(batch_step::column_batch_capacity_bytes(usize::MAX, 2), None);
+
+        assert_eq!(batch_step::result_scratch_bytes(2, 3), Some(4504));
+        let cells = (usize::MAX - 4096) / 192;
+        let base = 192 * cells + 4096;
+        let field = (usize::MAX - base) / 8;
+        assert_eq!(batch_step::result_scratch_bytes(cells, field), Some(base + 8 * field));
+        assert_eq!(batch_step::result_scratch_bytes(cells, field + 1), None);
+        assert_eq!(batch_step::result_scratch_bytes(cells + 1, 0), None);
+        assert_eq!(batch_step::result_scratch_bytes(0, usize::MAX), None);
+    }
 
     #[test]
     fn from_rows_and_to_rows_round_trip_without_owned_page() {

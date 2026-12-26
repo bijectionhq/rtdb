@@ -18,6 +18,7 @@
     "proof::col_batch_step::filter_slice_within_budget": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::filter_arrow_column_sliceable": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::column_batch_capacity_bytes": "rust/crates/columnar/src/batch_step.rs",
+    "proof::col_batch_step::result_scratch_bytes": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::appended_slot_index": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::unnest_next_capacity": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::unnest_ordinal_fits": "rust/crates/columnar/src/batch_step.rs",
@@ -125,6 +126,11 @@
       "defect": "Drops 256-byte base overhead from column batch capacity.",
       "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    Some(scaled + 256)\n}", "replace": "    Some(scaled)\n}"}],
       "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "column_batch_capacity_bytes", "category": "postcondition not satisfied"}]
+    },
+    "col_result_scratch_drops_field": {
+      "defect": "Omits field copies from the mixed and scalar scratch charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    Some(base + 8 * field_bytes)", "replace": "    Some(base)"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "result_scratch_bytes", "category": "postcondition not satisfied"}]
     },
     "col_appended_slot_index_off_by_one": {
       "defect": "Refuses the first appended slot position.",
