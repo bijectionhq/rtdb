@@ -1,0 +1,100 @@
+{
+  "summary": "Half-open placement windows lift to exactly the indicated cells, including the last cell. Intersecting two standing ranges finds a common range exactly when they overlap and both ranges cover the result.",
+  "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
+  "caller_sources": ["rust/crates/domain/src/cell.rs"],
+  "required_functions": {
+    "proof::big_endian::word32": "rust/crates/value/src/big_endian.rs",
+    "proof::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::end_parts": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::overlaps": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::covers": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::intersect": "rust/crates/domain/src/cell/interval.rs",
+    "proof::interval::CellRange::is_place_aligned": "rust/crates/domain/src/cell/interval.rs",
+    "proof::hash_range::KeyHashRange::new": "rust/crates/domain/src/cell/hash_range.rs",
+    "proof::hash_range::KeyHashRange::start": "rust/crates/domain/src/cell/hash_range.rs",
+    "proof::hash_range::KeyHashRange::end": "rust/crates/domain/src/cell/hash_range.rs",
+    "proof::hash_range::KeyHashRange::contains": "rust/crates/domain/src/cell/hash_range.rs",
+    "proof::hash_range::KeyHashRange::in_place": "rust/crates/domain/src/cell/hash_range.rs",
+    "proof::laws::intersection_agrees_with_overlap": "verification/verus/placement_intervals/laws.rs",
+    "proof::laws::lifting_preserves_membership": "verification/verus/placement_intervals/laws.rs"
+  },
+  "controls": {
+    "an_empty_range_is_accepted": {
+      "defect": "A singleton boundary manufactures an owner for an empty slice.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"if start < end && end <= TOP", "replace":"if start <= end && end <= TOP"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"wide", "category":"postcondition not satisfied"}]
+    },
+    "top_wraps_to_zero": {
+      "defect": "Narrowing the exclusive end of the last place returns the first cell.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"if end < TOP {", "replace":"if end <= TOP {"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"narrow", "category":"postcondition not satisfied"}]
+    },
+    "the_last_cell_is_lost": {
+      "defect": "An unbounded slice stops just before the last cell.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"None => TOP,", "replace":"None => TOP - 1,"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"end_wide", "category":"postcondition not satisfied"}]
+    },
+    "the_coordinate_is_dropped": {
+      "defect": "A cut within a place is reported as the beginning of that place.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"(end % u128::from(PLACE_CELLS)) as u32)", "replace":"0)"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"end_parts", "category":"postcondition not satisfied"}]
+    },
+    "touching_counts_as_overlap": {
+      "defect": "Two adjacent ranges claim a common cell.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"\n        meet\n", "replace":"\n        meet || u128::from(self.start) == other.end_wide()\n"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"overlaps", "category":"postcondition not satisfied"}]
+    },
+    "cover_ignores_the_right_edge": {
+      "defect": "An owner covers every tail that begins after its start.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"\n        covered\n", "replace":"\n        self.start <= other.start\n"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"covers", "category":"postcondition not satisfied"}]
+    },
+    "the_intersection_extends_past_one_owner": {
+      "defect": "The later end becomes the common end.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"if self.end_wide() < other.end_wide()", "replace":"if self.end_wide() > other.end_wide()"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"intersect", "category":"postcondition not satisfied"}]
+    },
+    "a_fragment_is_a_whole_place": {
+      "defect": "The exclusive end alone decides alignment.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/interval.rs", "find":"self.start % PLACE_CELLS == 0 && self.end_wide()", "replace":"self.end_wide()"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/interval.rs", "function":"is_place_aligned", "category":"postcondition not satisfied"}]
+    },
+    "a_window_rejects_the_final_coordinate": {
+      "defect": "A hash window cannot reach the end of its place.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "find":"end <= super::PLACE_CELLS", "replace":"end < super::PLACE_CELLS"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "function":"new", "category":"postcondition not satisfied"}]
+    },
+    "a_window_forgets_its_start": {
+      "defect": "Serializing a window always starts at zero.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "find":"-> u32 { self.start }", "replace":"-> u32 { 0 }"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "function":"start", "category":"postcondition not satisfied"}]
+    },
+    "a_window_forgets_its_end": {
+      "defect": "Every window ends at the place boundary.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "find":"-> u64 { self.end }", "replace":"-> u64 { super::PLACE_CELLS }"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "function":"end", "category":"postcondition not satisfied"}]
+    },
+    "a_window_includes_its_end": {
+      "defect": "Two windows can both own their shared boundary.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "find":"u64::from(coordinate) < self.end", "replace":"u64::from(coordinate) <= self.end"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "function":"contains", "category":"postcondition not satisfied"}]
+    },
+    "a_window_lifts_into_another_place": {
+      "defect": "All hash windows are mapped to the first place.",
+      "mutate": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "find":"u64::from(word32(prefix)) * super::PLACE_CELLS", "replace":"0u64"}],
+      "expect": [{"file":"rust/crates/domain/src/cell/hash_range.rs", "function":"in_place", "category":"postcondition not satisfied"}]
+    },
+    "a_slice_checks_only_itself": {
+      "defect": "A comparison checks the left slice twice.",
+      "mutate": [{"file":"verification/verus/placement_intervals/laws.rs", "find":"left.intersect(&right)", "replace":"left.intersect(&left)"}],
+      "expect": [{"file":"verification/verus/placement_intervals/laws.rs", "function":"intersection_agrees_with_overlap", "category":"assertion failed"}]
+    },
+    "membership_checks_the_wrong_coordinate": {
+      "defect": "A placement decision consults the first hash for every row.",
+      "mutate": [{"file":"verification/verus/placement_intervals/laws.rs", "find":"window.contains(coordinate)", "replace":"window.contains(0)"}],
+      "expect": [{"file":"verification/verus/placement_intervals/laws.rs", "function":"lifting_preserves_membership", "category":"assertion failed"}]
+    }
+  }
+}

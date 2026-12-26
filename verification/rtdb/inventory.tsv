@@ -1500,6 +1500,9 @@ rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	move	r-w6-
 rust/crates/domain/src/admission.rs	w15_c02_steps	verus	keep	r-w1-core	Position coordinates and actor evidence of a recorded write permit [spec/trust.allium]	design	active
 rust/crates/domain/src/audience_step.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active
 rust/crates/domain/src/audience_step.rs	audience_step	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
+rust/crates/domain/src/cell.rs	placement_intervals	verus	keep	r-w1-core	Adapters between place bounds, typed refusals and cell ranges (placement_intervals)	design	active
+rust/crates/domain/src/cell/hash_range.rs	placement_intervals	verus	keep	r-w1-core	Lifting a half-open hash window into one physical place preserves membership (placement_intervals)	design	active
+rust/crates/domain/src/cell/interval.rs	placement_intervals	verus	keep	r-w1-core	The canonical end, overlap and intersection of cell ranges (placement_intervals)	design	active
 rust/crates/domain/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
 rust/crates/domain/src/name_validation_step.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	design	active
 rust/crates/domain/src/names.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	inferred	active
@@ -7024,6 +7027,7 @@ rust/crates/value/src/big_endian.rs	lineage_body	verus	keep	r-w1-core	A lineage 
 rust/crates/value/src/big_endian.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads; injective, prefix-free and ordered index suffixes	design	active
 rust/crates/value/src/big_endian.rs	own_cut	verus	keep	r-w2-fold	Fixed signed time and pending fields in a recorded cut	design	active
 rust/crates/value/src/big_endian.rs	owner_counter_step	verus	keep	r-w2-fold	Shared input of owner_counter_step: the sixteen big-endian bytes of a snapshot total	inferred	active
+rust/crates/value/src/big_endian.rs	placement_intervals	verus	keep	r-w1-core	A place prefix names a big-endian coordinate (placement_intervals)	design	active
 rust/crates/value/src/big_endian.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
 rust/crates/value/src/big_endian.rs	reaction_key	verus	keep	r-w4-query	Shared input of reaction_key: big-endian words of fixed width	inferred	active
 rust/crates/value/src/big_endian.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -15145,6 +15149,12 @@ verification/verus/placed_caller/laws.rs	-	verus	keep	r-w1-core	Control admits a
 verification/verus/placed_caller/laws.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
 verification/verus/placed_caller/proof.rs	-	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
 verification/verus/placed_caller/proof.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placement_intervals/area.json	-	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
+verification/verus/placement_intervals/area.json	placement_intervals	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
+verification/verus/placement_intervals/laws.rs	-	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
+verification/verus/placement_intervals/laws.rs	placement_intervals	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
+verification/verus/placement_intervals/proof.rs	-	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
+verification/verus/placement_intervals/proof.rs	placement_intervals	verus	keep	r-w1-core	A hash window names exactly its cells and overlapping slices have a common range (placement_intervals)	design	active
 verification/verus/places/area.json	-	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 verification/verus/places/area.json	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 verification/verus/places/proof.rs	-	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active

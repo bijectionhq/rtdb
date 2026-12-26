@@ -18319,18 +18319,18 @@
       },
       "required": {
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
-        "rtdb_domain::cell::CellRange::checked": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::contains": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::covers": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::end_parts": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::end_wide": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::intersect": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::is_place_aligned": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::narrow": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::of_place": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::overlaps": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::CellRange::wide": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::checked": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::contains": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::covers": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::end_parts": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::intersect": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::is_place_aligned": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::of_place": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::overlaps": "rust/crates/domain/src/cell/interval.rs",
+        "rtdb_domain::cell::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::contains": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::end": "rust/crates/domain/src/cell/hash_range.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::in_place": "rust/crates/domain/src/cell/hash_range.rs",
@@ -18480,13 +18480,13 @@
           "replace": "from_code(rtdb_value::errors::INVALID_DOMAIN_NAME"
         },
         "a_cell_range_accepts_equal_bounds": {
-          "function": "rtdb_domain::cell::CellRange::checked",
+          "function": "rtdb_domain::cell::interval::CellRange::checked",
           "file": "rust/crates/domain/src/cell.rs",
           "find": "if range.end_wide() <= u128::from(start) {",
           "replace": "if range.end_wide() < u128::from(start) {"
         },
         "a_cell_range_refuses_the_end_of_a_place": {
-          "function": "rtdb_domain::cell::CellRange::checked_end",
+          "function": "rtdb_domain::cell::interval::CellRange::checked_end",
           "file": "rust/crates/domain/src/cell.rs",
           "find": "if coordinate > PLACE_CELLS {",
           "replace": "if coordinate >= PLACE_CELLS {"
@@ -18498,8 +18498,8 @@
           "replace": "Some(_) => true,"
         },
         "a_common_part_starts_with_the_earlier_range": {
-          "function": "rtdb_domain::cell::CellRange::intersect",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::intersect",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "if self.start < other.start { other.start }",
           "replace": "if self.start > other.start { other.start }"
         },
@@ -18570,14 +18570,14 @@
           "replace": "                let _ = new_rows.pop();\n                return Ok(new_rows);"
         },
         "a_place_ends_a_cell_early": {
-          "function": "rtdb_domain::cell::CellRange::of_place",
+          "function": "rtdb_domain::cell::interval::CellRange::of_place",
           "file": "rust/crates/domain/src/cell.rs",
           "find": "u128::from(start) + u128::from(PLACE_CELLS)",
           "replace": "u128::from(start) + u128::from(PLACE_CELLS - 1)"
         },
         "a_range_covers_all_that_starts_in_it": {
-          "function": "rtdb_domain::cell::CellRange::covers",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::covers",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "self.start <= other.start && other.end_wide() <= self.end_wide()",
           "replace": "self.start <= other.start"
         },
@@ -18600,8 +18600,8 @@
           "replace": "-> u32 { 0 }"
         },
         "a_range_that_ends_in_a_place_is_aligned": {
-          "function": "rtdb_domain::cell::CellRange::is_place_aligned",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::is_place_aligned",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "self.start % PLACE_CELLS == 0 && self.end_wide() % u128::from(PLACE_CELLS) == 0",
           "replace": "self.start % PLACE_CELLS == 0"
         },
@@ -18690,8 +18690,8 @@
           "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::new() } }"
         },
         "an_empty_range_is_taken": {
-          "function": "rtdb_domain::cell::CellRange::wide",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::wide",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "if start < end && end <= TOP",
           "replace": "if start <= end && end <= TOP"
         },
@@ -18720,8 +18720,8 @@
           "replace": "return Ok(Vec::new());"
         },
         "an_open_range_ends_at_once": {
-          "function": "rtdb_domain::cell::CellRange::end_wide",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::end_wide",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "            None => TOP,",
           "replace": "            None => 0,"
         },
@@ -18768,19 +18768,19 @@
           "replace": "ensures out.stands(), exists|p: Digest| #[trigger] out.holds(p)))]\n    pub fn new()"
         },
         "ranges_that_touch_overlap": {
-          "function": "rtdb_domain::cell::CellRange::overlaps",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::overlaps",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "        }\n        meet\n    }",
           "replace": "        }\n        meet || u128::from(other.start) == self.end_wide()\n    }"
         },
         "the_end_of_a_range_loses_its_low_part": {
-          "function": "rtdb_domain::cell::CellRange::end_parts",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::end_parts",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "(end % u128::from(PLACE_CELLS)) as u32)",
           "replace": "0)"
         },
         "the_home_cell_lies_in_every_range": {
-          "function": "rtdb_domain::cell::CellRange::contains",
+          "function": "rtdb_domain::cell::interval::CellRange::contains",
           "file": "rust/crates/domain/src/cell.rs",
           "find": "        match cell {\n            Cell::Home => false,",
           "replace": "        match cell {\n            Cell::Home => true,"
@@ -18798,8 +18798,8 @@
           "replace": ""
         },
         "the_top_is_narrowed_to_a_cell": {
-          "function": "rtdb_domain::cell::CellRange::narrow",
-          "file": "rust/crates/domain/src/cell.rs",
+          "function": "rtdb_domain::cell::interval::CellRange::narrow",
+          "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "{ if end < TOP {",
           "replace": "{ if end <= TOP {"
         },

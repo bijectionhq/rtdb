@@ -3,13 +3,15 @@
 use rtdb_value::big_endian::word32;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian::value32;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// A half-open window over the table's placement coordinate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "(u32, u64)", into = "(u32, u64)")]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "(u32, u64)", into = "(u32, u64)"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct KeyHashRange {
     start: u32,
@@ -64,16 +66,4 @@ impl KeyHashRange {
     /// Whether `coordinate` lies in the half-open window.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.holds(coordinate as int)))]
     pub fn contains(self, coordinate: u32) -> bool { self.start <= coordinate && u64::from(coordinate) < self.end }
-}
-
-impl TryFrom<(u32, u64)> for KeyHashRange {
-    type Error = &'static str;
-
-    fn try_from((start, end): (u32, u64)) -> std::result::Result<Self, Self::Error> {
-        Self::new(start, end).ok_or("The hash range is outside the placement coordinate")
-    }
-}
-
-impl From<KeyHashRange> for (u32, u64) {
-    fn from(range: KeyHashRange) -> Self { (range.start, range.end) }
 }

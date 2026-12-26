@@ -195,6 +195,18 @@ class TransactionShellTests(ShellCase):
     def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
         shell = "one-placer"
         for law, original, mutants in (
+            ("a rejected range reports exactly the start passed for validation",
+             'Self::checked(start, end).map_err(|error| error.with_context("start", start.into()))',
+             ('Self::checked(start, None).map_err(|error| error.with_context("start", start.into()))',
+              'Self::checked(start, end).map_err(|error| error.with_context("start", 0.into()))')),
+            ("a rejected bound reports the coordinate of the requested place",
+             'Self::checked_end(place, coordinate).map_err(|error| error.with_context("coordinate", coordinate.into()))',
+             ('Self::checked_end(0, coordinate).map_err(|error| error.with_context("coordinate", coordinate.into()))',
+              'Self::checked_end(place, coordinate).map_err(|error| error.with_context("coordinate", place.into()))')),
+            ("a decoded hash window goes through the same range constructor",
+             'Self::new(start, end).ok_or("The hash range is outside the placement coordinate")',
+             ('Self::new(0, end).ok_or("The hash range is outside the placement coordinate")',
+              'Self::new(start, PLACE_CELLS).ok_or("The hash range is outside the placement coordinate")')),
             ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
              "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),",
              ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, b\"\")),")),

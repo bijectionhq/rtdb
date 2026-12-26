@@ -8129,8 +8129,9 @@ rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/domain/src/admission.rs	from_coordinates	shell	NonZeroU64 and position_stands check the epoch and identifiers. Retains the exact version and both identifiers.
 rust/crates/domain/src/admission.rs	from_recorded_structure	shell	Projects each permit arm to its identifier and actor facts. TenantSelector::valid and recordable decide acceptance.
 rust/crates/domain/src/admission.rs	recorded	shell	Propagates structural and realm checks in order. The realm check remains open in require_realm.
-rust/crates/domain/src/cell.rs	end_bound	shell	puts the refused bound beside the typed refusal of the proved check in this file
-rust/crates/domain/src/cell.rs	new	shell	puts the refused bound beside the typed refusal of the proved check in this file
+rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end
+rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
+rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
 rust/crates/domain/src/names.rs	fmt	shell	writes the name or the id through its own formatter
 rust/crates/domain/src/names.rs	new	shell	names_node of names_step.rs decides; builds the refusal or wraps the id
 rust/crates/domain/src/names.rs	parse	shell	validates zone size and composes the letter, number and zone marker checks

@@ -1151,8 +1151,9 @@ rust/crates/deploy/src/storage_rights.rs	rust/crates/deploy	kernel	2	0	0	0	0	0	0
 rust/crates/deploy/tests/probe.rs	rust/crates/deploy	test	5	0	0	0	0	0	0	0	5	0	0	0	-
 rust/crates/domain/src/admission.rs	rust/crates/domain	kernel+test	14	0	0	5	0	3	0	3	2	1	0	0	-
 rust/crates/domain/src/audience_step.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
-rust/crates/domain/src/cell.rs	rust/crates/domain	kernel+test	18	0	0	0	0	14	0	0	4	0	0	0	-
-rust/crates/domain/src/cell/hash_range.rs	rust/crates/domain	kernel	7	0	0	3	0	4	0	0	0	0	0	0	-
+rust/crates/domain/src/cell.rs	rust/crates/domain	kernel+test	13	0	0	1	0	4	0	3	5	0	0	0	-
+rust/crates/domain/src/cell/hash_range.rs	rust/crates/domain	kernel	5	5	0	0	0	0	0	0	0	0	5	0	placement_intervals
+rust/crates/domain/src/cell/interval.rs	rust/crates/domain	kernel	8	8	0	0	0	0	0	0	0	0	8	0	placement_intervals
 rust/crates/domain/src/cell_account.rs	rust/crates/domain	kernel	5	0	0	1	0	2	0	0	0	2	0	0	-
 rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	8	0	0	1	0	5	0	0	2	0	0	0	-
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
@@ -4545,7 +4546,7 @@ rust/crates/value/src/algebra/join.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	
 rust/crates/value/src/aligned.rs	rust/crates/value	kernel+test	19	0	0	2	0	9	0	0	7	1	0	0	-
 rust/crates/value/src/aligned/layout.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	aligned_frame
 rust/crates/value/src/bare_variant.rs	rust/crates/value	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps
+rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;placement_intervals;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps
 rust/crates/value/src/bin_start.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	bin_start;time_bins
 rust/crates/value/src/built_in_schema.rs	rust/crates/value	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/value/src/byte_difference.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
