@@ -17,6 +17,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The scoped scan follows the ordinary cursor rule, and neither order repeats the last group.
+fn scoped_resume_excludes_the_last_group(raw: u64, floor: u64, at: u64, after: u64, upper: u64) {
+    let admitted = crate::page_step::in_page(raw, floor, at, after, upper);
+    assert(admitted == (raw > floor && is_within(at, after, upper, false)));
+    if admitted {
+        let up = crate::page_step::resume_at(at, false);
+        let down = crate::page_step::resume_at(at, true);
+        assert(!is_within(at, up, upper, false));
+        assert(!is_within(at, after, down, false));
+        assert(after <= down < at);
+    }
+}
+
 fn an_admitted_page_reads_to_the_interval_end(after: u64, until: Option<u64>, head: u64)
     requires after <= head, until matches Some(end) ==> after <= end,
 {

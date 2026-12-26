@@ -22992,6 +22992,7 @@ rust/crates/session/src/txn.rs	plan_pause	shell	Budget::delay and Budget::allows
 rust/crates/session/src/txn.rs	sample	shell	takes the time since the sample before; one that goes back is the longest duration
 rust/crates/session/src/txn.rs	try_from	shell	projects the access mode of the wire and refuses a missing one
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
+rust/crates/session/src/visibility.rs	number_at	shell	reads the batch time at the supplied position and projects that cut under the scope labels
 rust/crates/session/src/visibility.rs	query	shell	admit_scoped decides; its read goes on under the reader's labels; open callees: admit_scoped (database/src/visibility.rs)
 rust/crates/sql-ident/src/lib.rs	fold_unquoted_ident	shell	unquoted::fold decides the text
 rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS

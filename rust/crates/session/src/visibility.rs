@@ -1,3 +1,5 @@
+mod page_step;
+
 use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -109,7 +111,7 @@ impl ServingScope {
         for batch in ordered {
             if stop.is_some_and(|stop| batch.cut.basis.position() >= stop.at) { break; }
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
-            if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
+            if !page_step::in_page(batch.cut.basis.position(), source.floor, projected.position(), after, upper) { continue; }
             let writes = &batch.writes;
             let before = storage.standing_rows(
                 head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
@@ -156,7 +158,7 @@ impl ServingScope {
         };
         let coverage = interval.page(groups.last().filter(|_| more).map(|group| {
             let last = group.cut.basis.position();
-            if descending { last.saturating_sub(1) } else { last }
+            page_step::resume_at(last, descending)
         }));
         if source.images_typed_rows(&groups) {
             // The cut that a read of this scope at the page's end takes.

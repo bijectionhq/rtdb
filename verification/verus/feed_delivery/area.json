@@ -22,6 +22,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
+    "proof::page_step::resume_at": "rust/crates/session/src/visibility/page_step.rs",
+    "proof::laws::scoped_resume_excludes_the_last_group": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::await_progress": "rust/crates/database/src/feeds/page_end.rs",
     "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
@@ -123,6 +126,40 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "scoped_floor_included": {
+      "defect": "A projected page includes a batch at the raw retention floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "find": "raw > floor && projected > after",
+          "replace": "raw >= floor && projected > after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "function": "in_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "descending_repeats_group": {
+      "defect": "A descending page includes the last group again.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "find": "if descending && last > 0 { last - 1 } else { last }",
+          "replace": "last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/visibility/page_step.rs",
+          "function": "resume_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "feed_waits_with_more": {
       "defect": "A reader waits despite another page already being available.",
       "mutate": [
