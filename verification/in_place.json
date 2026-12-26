@@ -49575,6 +49575,7 @@
         "rtdb_plan::catalog_step::two_part_checks_database": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::catalog_step::user_column_name_valid": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::column_need::asked": "rust/crates/plan/src/column_need.rs",
+        "rtdb_plan::column_need::needs_witness": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::column_need::stays": "rust/crates/plan/src/column_need.rs",
         "rtdb_plan::constants::constants_step::advance": "rust/crates/plan/src/constants_step.rs",
         "rtdb_plan::constants::constants_step::allocated": "rust/crates/plan/src/constants_step.rs",
@@ -50310,6 +50311,12 @@
           "file": "rust/crates/plan/src/backfill_span.rs",
           "find": ".saturating_add(value).saturating_add(stored)",
           "replace": ".saturating_add(value)"
+        },
+        "plan_unused_join_side_has_no_column": {
+          "function": "rtdb_plan::column_need::needs_witness",
+          "file": "rust/crates/plan/src/column_need.rs",
+          "find": "requested == 0 && matches!(operator, Operator::Join)",
+          "replace": "requested > 0 && matches!(operator, Operator::Join)"
         },
         "plan_stale_declaration": {
           "function": "rtdb_plan::access_step::declared_claim",

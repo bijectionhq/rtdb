@@ -20535,6 +20535,8 @@ rust/crates/plan/src/rules.rs	under_node	shell	thin planner rewrite shell delega
 rust/crates/plan/src/rules.rs	unwrap_column_order_projection	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	values_rows_info	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
 rust/crates/plan/src/rules.rs	visit	shell	thin planner rewrite shell delegating rewrite guard, projection-shape, and join-reorder decisions to verified rules_step
+rust/crates/plan/src/rules/columns.rs	asked_of	shell	Projects schema membership for asked and extends the resulting set with the first field when needs_witness selects it
+rust/crates/plan/src/rules/columns.rs	prune	shell	Runs prune_at within the planner stack reserve
 rust/crates/plan/src/rules/decorrelate.rs	aggregate_never_fails	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	answered_by	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	append_lifted_computed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step

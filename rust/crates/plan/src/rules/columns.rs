@@ -8,7 +8,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::error::Result;
 use crate::{ColumnId, Field, NamedExpr, Relation, RelationNode, Schema, WindowFunction};
-use crate::column_need::{Operator, asked, stays};
+use crate::column_need::{Operator, asked, needs_witness, stays};
 use crate::rewrite::over_children;
 use super::{Rewrite, broken};
 
@@ -24,7 +24,7 @@ pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
 fn asked_of(operator: Operator, required: &BTreeSet<ColumnId>, read: &BTreeSet<ColumnId>, input: &Relation) -> BTreeSet<ColumnId> {
     let shown = || input.schema().fields().iter().map(|field| field.id);
     let mut columns: BTreeSet<_> = shown().filter(|id| asked(operator, required.contains(id), read.contains(id))).collect();
-    if columns.is_empty() && matches!(operator, Operator::Join) { columns.extend(shown().next()); }
+    if needs_witness(operator, columns.len()) { columns.extend(shown().next()); }
     columns
 }
 
