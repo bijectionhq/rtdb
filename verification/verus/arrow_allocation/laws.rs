@@ -1,11 +1,39 @@
 // What is reserved covers what decoding allocates, however it holds the bytes.
 
-use crate::allocation::{block_total, copies, rounded, summed, BLOCK_ALIGNMENT};
+use crate::allocation::{block_total, copies, copy_metadata, copy_summed, rounded, summed, CopyCost, BLOCK_ALIGNMENT};
 use crate::message_frame::least_multiple;
 use crate::validity::{flags, null_rows};
 use vstd::prelude::*;
 
 verus! {
+
+/// Charging a footer once as permanent metadata gives exactly the initial decoder reservation.
+fn footer_is_paid_once(length: usize, base: usize)
+{
+    let reserved = copy_metadata(length, base);
+    let initial = CopyCost::of(base);
+    match copy_metadata(length, 0) {
+        None => assert(reserved is None),
+        Some(bytes) => {
+            let charged = initial.with(bytes, false);
+            proof {
+                let empty = Seq::<(int, bool)>::empty();
+                assert(initial.sums() == copy_summed(base as int, empty));
+                let footer = empty.push((bytes as int, false));
+                assert(footer.drop_last() =~= empty);
+                reveal_with_fuel(copy_summed, 2);
+                assert(copy_summed(base as int, footer) == (base + bytes, 0int));
+            }
+            match charged {
+                None => assert(reserved is None),
+                Some(cost) => {
+                    let total = cost.total();
+                    assert(total == reserved);
+                },
+            }
+        },
+    }
+}
 
 proof fn a_copy_is_no_shorter(length: int)
     requires 0 <= length,

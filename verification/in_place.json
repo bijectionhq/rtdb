@@ -32303,6 +32303,8 @@
         "rtdb_format::ipc::allocation::addressed": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::arrow_descriptors": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::buffer_allocation": "rust/crates/format/src/ipc/allocation.rs",
+        "rtdb_format::ipc::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
+        "rtdb_format::ipc::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::decoded_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::full_bound": "rust/crates/format/src/ipc/allocation.rs",
         "rtdb_format::ipc::allocation::kept_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
@@ -33830,6 +33832,20 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "ordered || outer.is_none()",
           "replace": "ordered || outer.is_some()"
+        },
+        "copy_loses_decoder_base": {
+          "function": "rtdb_format::ipc::allocation::copy_metadata",
+          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "find": "addressed(64 * length as u128 + base as u128)",
+          "replace": "addressed(64 * length as u128)",
+          "defect": "The metadata charge loses the temporary decoder base."
+        },
+        "copy_refuses_exact_end": {
+          "function": "rtdb_format::ipc::allocation::copy_body_end",
+          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "find": "if next <= end { Some(next) }",
+          "replace": "if next < end { Some(next) }",
+          "defect": "A message body ending at the last byte is refused."
         },
         "w10_adm_alloc_add_sub": {
           "function": "rtdb_format::ipc::admission_step::checked_allocation_add",

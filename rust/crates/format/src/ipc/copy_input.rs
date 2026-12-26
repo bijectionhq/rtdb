@@ -10,7 +10,8 @@ use rtdb_value::error::Anomaly;
 
 use super::{
     admission::{BufferLayoutError, FileLayout, NOT_A_COUNT, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
-    allocation::{CopyCost, row_descriptors},
+    admission_step::{checked_allocation_add, checked_allocation_mul},
+    allocation::{CopyCost, copy_body_end, copy_metadata, decoded_buffer_bound, row_descriptors},
     buffer_layout::LayoutFault,
     funded::sole_grant,
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
@@ -59,12 +60,13 @@ where
     file.read_exact(&mut tail).map_err(read_error)?;
     let Range { start, end } = footer_place(length, tail).map_err(read_error)?;
     let size = usize::try_from(end - start).map_err(read_error)?;
-    let mut decoder = memory.reserve(scaled(size, 64, BASE, "Arrow footer allocation overflow")?)?;
+    let mut decoder = memory.reserve(copy_metadata(size, BASE).ok_or(CopyInputError::Framing("Arrow footer allocation overflow"))?)?;
     let mut bytes = vec![0; size];
     file.seek(SeekFrom::Start(start)).map_err(read_error)?;
     file.read_exact(&mut bytes).map_err(read_error)?;
     let footer = arrow_ipc::root_as_footer(&bytes).map_err(read_error)?;
-    bound = summed(bound.with(scaled(size, 64, 0, "Arrow footer overflow")?, false))?;
+    let footer_bytes = copy_metadata(size, 0).ok_or(CopyInputError::Framing("Arrow footer overflow"))?;
+    bound = summed(bound.with(footer_bytes, false))?;
     validate_decimal_metadata(footer.schema().ok_or(CopyInputError::Framing("Arrow footer has no schema"))?)?;
     let mut layout = Ok(FileLayout::empty(size));
     for (block, dictionary) in footer_blocks(&footer) {
@@ -125,20 +127,20 @@ fn message_allocation<R: Read + Seek>(
         return Ok(None);
     }
     let length = usize::try_from(prefix.metadata_length).map_err(read_error)?;
-    let _metadata = memory.reserve(scaled(length, 64, 8192, "IPC metadata allocation overflow")?)?;
+    let _metadata = memory.reserve(copy_metadata(length, 8192).ok_or(CopyInputError::Framing("IPC metadata allocation overflow"))?)?;
     let mut metadata = vec![0; length];
     reader.read_exact(&mut metadata).map_err(read_error)?;
     let message = arrow_ipc::root_as_message(&metadata).map_err(read_error)?;
     if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema)?; }
     let body = reader.stream_position().map_err(read_error)?;
     let body_length = u64::try_from(message.bodyLength()).map_err(read_error)?;
-    let next = body.checked_add(body_length).filter(|next| *next <= end)
+    let next = copy_body_end(body, body_length, end)
         .ok_or(CopyInputError::Framing("IPC body exceeds file"))?;
     let record = message.header_as_record_batch().is_some();
     let body_bytes = usize::try_from(body_length).map_err(read_error)?;
     let mut bound = add(
-        scaled(length, 64, 0, "IPC metadata allocation overflow")?,
-        scaled(body_bytes, 4, 0, "IPC body allocation overflow")?,
+        copy_metadata(length, 0).ok_or(CopyInputError::Framing("IPC metadata allocation overflow"))?,
+        checked_allocation_mul(body_bytes, 4).ok_or(CopyInputError::Framing("IPC body allocation overflow"))?,
     )?;
     if let Some(batch) = stream_batch_header(&message) {
         let compressed = batch.compression().is_some();
@@ -165,7 +167,8 @@ fn message_allocation<R: Read + Seek>(
                 BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => CopyInputError::Framing("Compressed Arrow buffer has no length"),
                 BufferLayoutError::Read(error) => read_error(error),
             })?;
-            bound = add(bound, scaled(decoded, 4, 512, "Arrow decompression allocation overflow")?)?;
+            let bytes = decoded_buffer_bound(decoded).ok_or(CopyInputError::Framing("Arrow decompression allocation overflow"))?;
+            bound = add(bound, bytes)?;
         }
     }
     reader.seek(SeekFrom::Start(next)).map_err(read_error)?;
@@ -173,12 +176,7 @@ fn message_allocation<R: Read + Seek>(
     Ok(Some((record, bound)))
 }
 
-fn add(left: usize, right: usize) -> Result<usize> { summed(left.checked_add(right)) }
-
-fn scaled(bytes: usize, factor: usize, base: usize, message: &'static str) -> Result<usize> {
-    bytes.checked_mul(factor).and_then(|bytes| bytes.checked_add(base))
-        .ok_or(CopyInputError::Framing(message))
-}
+fn add(left: usize, right: usize) -> Result<usize> { summed(checked_allocation_add(left, right)) }
 
 fn read_error(error: impl std::fmt::Display) -> CopyInputError {
     CopyInputError::Read(error.to_string())

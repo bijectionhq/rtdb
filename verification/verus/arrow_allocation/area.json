@@ -14,6 +14,9 @@
   "required_functions": {
     "proof::allocation::addressed": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::buffer_allocation": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::laws::footer_is_paid_once": "verification/verus/arrow_allocation/laws.rs",
     "proof::allocation::decoded_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::kept_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::arrow_descriptors": "rust/crates/format/src/ipc/allocation.rs",
@@ -46,6 +49,16 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "copy_loses_decoder_base": {
+      "defect": "The metadata charge loses the temporary decoder base.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/allocation.rs", "find": "addressed(64 * length as u128 + base as u128)", "replace": "addressed(64 * length as u128)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/allocation.rs", "function": "copy_metadata", "category": "postcondition not satisfied"}]
+    },
+    "copy_refuses_exact_end": {
+      "defect": "A message body ending at the last byte is refused.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/allocation.rs", "find": "if next <= end { Some(next) }", "replace": "if next < end { Some(next) }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/allocation.rs", "function": "copy_body_end", "category": "postcondition not satisfied"}]
+    },
     "a_sum_past_the_address_space_is_refused_late": {
       "defect": "The largest bound that an address can hold is refused.",
       "mutate": [

@@ -13410,6 +13410,9 @@ rust/crates/format/src/ipc/canonical.rs	write_prepared	shell	thin canonical Arro
 rust/crates/format/src/ipc/canonical.rs	write_record_batch	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/format/src/ipc/canonical.rs	write_stream	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/format/src/ipc/canonical.rs	write_with_last_byte	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
+rust/crates/format/src/ipc/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
+rust/crates/format/src/ipc/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
+rust/crates/format/src/ipc/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
 rust/crates/format/src/ipc/decoded_schema.rs	adapt	shell	enters schema adaptation with zones retained
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_batch	shell	rebuilds the batch only when schema adaptation returned a new schema
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_container	shell	rebuilds list, map and run containers with adapted children

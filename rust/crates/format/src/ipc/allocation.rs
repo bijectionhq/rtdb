@@ -165,6 +165,25 @@ impl StreamCost {
 ))]
 fn addressed(bytes: u128) -> Option<usize> { if bytes <= usize::MAX as u128 { Some(bytes as usize) } else { None } }
 
+/// COPY charges metadata at sixty-four bytes per input byte, plus the base of this reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (64 * length + base <= usize::MAX),
+    out matches Some(bytes) ==> bytes == 64 * length + base,
+))]
+pub(super) fn copy_metadata(length: usize, base: usize) -> Option<usize> {
+    addressed(64 * length as u128 + base as u128)
+}
+
+/// The next message starts immediately after this body, at most at the input boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (body + length <= end),
+    out matches Some(next) ==> next == body + length && body <= next <= end,
+))]
+pub(super) fn copy_body_end(body: u64, length: u64, end: u64) -> Option<u64> {
+    let next = body.checked_add(length)?;
+    if next <= end { Some(next) } else { None }
+}
+
 /// What an Arrow buffer of `length` bytes allocates.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Some(bytes) => bytes == rounded(length as int),
@@ -503,6 +522,18 @@ mod tests {
         let shared = (0..6).try_fold(BlockCopies::of(100).unwrap(), |sums, _| sums.with(0, 64)).unwrap();
         assert_eq!(shared.total(0, false), Some(6 * 64));
         assert!(BlockCopies::of(usize::MAX - 127).is_none());
+    }
+
+    #[test]
+    fn copy_admits_the_last_byte_but_no_wrapped_extent_or_charge() {
+        assert_eq!(copy_body_end(10, 0, 9), None);
+        assert_eq!(copy_body_end(10, 0, 10), Some(10));
+        assert_eq!(copy_body_end(u64::MAX - 1, 1, u64::MAX), Some(u64::MAX));
+        assert_eq!(copy_body_end(u64::MAX, 1, u64::MAX), None);
+        let last = usize::MAX / 64;
+        assert_eq!(copy_metadata(last, 63), Some(usize::MAX));
+        assert_eq!(copy_metadata(last, 64), None);
+        assert_eq!(copy_metadata(last + 1, 0), None);
     }
 
     #[test]
