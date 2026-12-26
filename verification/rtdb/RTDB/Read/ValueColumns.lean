@@ -29,6 +29,27 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- The field agrees with the backing and the prefix through this cell lies inside it. -/
+def cellInLayout (sameType : Bool) (row rows : Nat) : Prop :=
+  sameType = true ∧ row + 1 ≤ rows
+
+/-- Reading a payload requires both a data-bearing type and a present slot. -/
+def absentCell (nullType nullSlot : Bool) : Prop :=
+  ¬ (nullType = false ∧ nullSlot = false)
+
+/-- A binary field with an extension has its own decoder. -/
+def ordinaryBinary (binary extended : Bool) : Prop :=
+  binary = true ∧ extended = false
+
+theorem binary_payload {rows : List V} {row : Nat} {same nullType nullSlot binary extended : Bool}
+    (layout : cellInLayout same row rows.length) (present : ¬ absentCell nullType nullSlot)
+    (plain : ordinaryBinary binary extended) :
+    (∃ v, rows[row]? = some v) ∧ nullSlot = false ∧ extended = false := by
+  have inside : row < rows.length := layout.2
+  have data : nullType = false ∧ nullSlot = false := by
+    cases nullType <;> cases nullSlot <;> simp [absentCell] at present ⊢
+  exact ⟨⟨rows[row], List.getElem?_eq_getElem inside⟩, data.2, plain.2⟩
+
 /-- How a column is built from the values of its rows, and what a row of it reads as. -/
 structure Column (V W C : Type) where
   build : List V → C

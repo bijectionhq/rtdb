@@ -15454,6 +15454,7 @@
         "rtdb_columnar::cell_step::cell_is_unannotated_present": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::cell_is_undefined": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::cell_layout_valid": "rust/crates/columnar/src/cell_step.rs",
+        "rtdb_columnar::cell_step::ordinary_binary": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::cell_type_overhead_bytes": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::leaf_leg_matches": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::leaf_leg_type_bytes": "rust/crates/columnar/src/cell_step.rs",
@@ -16408,6 +16409,12 @@
           "find": "    structs_seen == 1\n}",
           "replace": "    structs_seen >= 1\n}",
           "defect": "Admits multiple struct legs in join-normal union."
+        },
+        "binary_extension_loses_its_meaning": {
+          "function": "rtdb_columnar::cell_step::ordinary_binary",
+          "file": "rust/crates/columnar/src/cell_step.rs",
+          "find": "    binary && !extended\n}",
+          "replace": "    binary\n}"
         },
         "w12_cell_layout_le": {
           "function": "rtdb_columnar::cell_step::cell_layout_valid",

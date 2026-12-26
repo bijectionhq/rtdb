@@ -1322,6 +1322,7 @@ rust/crates/columnar/src/selection_step.rs	picked_rows	verus	keep	r-w4-query	Row
 rust/crates/columnar/src/spans.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/text.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/text.rs	w12_fcfvi_steps	verus	keep	r-w1-core	Arrow row admission, null visibility and extension exclusion for ordinary binary reads	inferred	active
 rust/crates/columnar/src/under_null.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
 rust/crates/columnar/src/union_legs.rs	union_legs	verus	keep	r-w4-query	A union that is built from the cells of others reads each of them back (union_legs)	design	active
 rust/crates/columnar/src/union_places.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	design	active

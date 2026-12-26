@@ -115,8 +115,9 @@ pub fn cell_is_plain_integer_readable(is_null: bool, metadata_empty: bool) -> bo
 
 /// Whether a cell's field and array types match and `row` lies in bounds of `array_len`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (types_eq && row < array_len),
+    ensures out == (types_eq && row < array_len),
 ))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.cellInLayout
 pub fn cell_layout_valid(types_eq: bool, row: usize, array_len: usize) -> bool {
     types_eq && row < array_len
 }
@@ -129,12 +130,20 @@ pub fn cell_is_undefined(is_null_type: bool, is_nullable: bool) -> bool {
     is_null_type && !is_nullable
 }
 
-/// Whether a physical cell is null (`DataType::Null` or null slot in its Arrow array).
+/// A null type or an absent physical slot hides the cell payload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_null_type || array_is_null),
+    ensures out == (is_null_type || array_is_null),
 ))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.absentCell
 pub fn cell_is_null_value(is_null_type: bool, array_is_null: bool) -> bool {
     is_null_type || array_is_null
+}
+
+/// Extension metadata assigns a different meaning to the same binary storage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (binary && !extended)))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.ordinaryBinary
+pub fn ordinary_binary(binary: bool, extended: bool) -> bool {
+    binary && !extended
 }
 
 /// Computes the checked child-array slice `(abs_start, abs_end)` for selecting `sel_start..sel_end`

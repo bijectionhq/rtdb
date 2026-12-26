@@ -9,6 +9,7 @@
     "rust/crates/index/src/router.rs",
     "rust/crates/value/src/numeric_list.rs",
     "rust/crates/columnar/src/cell.rs",
+    "rust/crates/columnar/src/text.rs",
     "rust/crates/format/src/parquet/read.rs"
   ],
   "flags": [
@@ -20,6 +21,7 @@
     "proof::cell_step::cell_is_unannotated_present": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::cell_is_undefined": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::cell_layout_valid": "rust/crates/columnar/src/cell_step.rs",
+    "proof::cell_step::ordinary_binary": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::cell_type_overhead_bytes": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::leaf_leg_matches": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::leaf_leg_type_bytes": "rust/crates/columnar/src/cell_step.rs",
@@ -125,6 +127,23 @@
     "proof::transaction_step::table_visible_in_buffer": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs"
   },
   "controls": {
+    "binary_extension_loses_its_meaning": {
+      "defect": "Returns an extension payload through the ordinary binary reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_step.rs",
+          "find": "    binary && !extended\n}",
+          "replace": "    binary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_step.rs",
+          "function": "ordinary_binary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w12_cell_layout_le": {
       "defect": "Admits out-of-bounds row equal to array length.",
       "mutate": [

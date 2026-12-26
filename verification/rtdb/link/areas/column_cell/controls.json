@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_mismatched_field_can_name_a_row",
+    "file": "rust/crates/columnar/src/cell_step.rs",
+    "find": "out == (types_eq && row < array_len)",
+    "replace": "out == (row < array_len)",
+    "theorem": "link_cell_layout_valid"
+  },
+  {
+    "name": "a_null_type_exposes_a_valid_slot",
+    "file": "rust/crates/columnar/src/cell_step.rs",
+    "find": "out == (is_null_type || array_is_null)",
+    "replace": "out == array_is_null",
+    "theorem": "link_cell_is_null_value"
+  },
+  {
+    "name": "an_extension_counts_as_binary",
+    "file": "rust/crates/columnar/src/cell_step.rs",
+    "find": "out == (binary && !extended)",
+    "replace": "out == binary",
+    "theorem": "link_ordinary_binary"
+  }
+]

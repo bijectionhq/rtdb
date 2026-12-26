@@ -7032,6 +7032,10 @@ rust/crates/columnar/src/selection.rs	contiguous_span	shell	projects the first A
 rust/crates/columnar/src/selection.rs	from_bits	shell	reserves bitmap_bound bytes and settles the collected Arrow mask
 rust/crates/columnar/src/selection.rs	validate_len	shell	maps mask_fits to the fixed column filter error
 rust/crates/columnar/src/spans.rs	lend_column_span	shell	reserves single_span_charge and retains the source owner for the resolved contiguous span
+rust/crates/columnar/src/text.rs	binary_cell	shell	borrows the selected Arrow bytes after ordinary_binary checks the field and extension
+rust/crates/columnar/src/text.rs	invalid	shell	constructs the typed text cell anomaly
+rust/crates/columnar/src/text.rs	selected_cell	shell	checks cell_layout_valid at each indirection and follows parts::held to the non-null Arrow slot
+rust/crates/columnar/src/text.rs	text_cell	shell	follows the admitted union leg or run and borrows UTF-8 after cell_is_null_value excludes missing rows
 rust/crates/columnar/src/values.rs	accepts	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	borrow_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	build_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
