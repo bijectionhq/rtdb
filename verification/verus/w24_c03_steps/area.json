@@ -43,10 +43,9 @@
     "proof::leaving_step::standing": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
     "proof::leaving_step::exit_is_won": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
     "proof::leaving_step::tries_again": "rust/crates/host/src/logkeeper_logs/leaving_step.rs",
-    "proof::rewrite_step::changed_input": "rust/crates/plan/src/rewrite_step.rs",
-    "proof::rewrite_step::is_rebuilt": "rust/crates/plan/src/rewrite_step.rs",
-    "proof::rewrite_step::input_after": "rust/crates/plan/src/rewrite_step.rs",
-    "proof::rewrite_step::highest_id": "rust/crates/plan/src/rewrite_step.rs",
+    "proof::rules_step::changed_child": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::changed_pair": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::highest_column": "rust/crates/plan/src/rules_step.rs",
     "proof::control_step::is_live": "rust/crates/cell-membership/src/membership/control_step.rs",
     "proof::control_step::is_same_seat": "rust/crates/cell-membership/src/membership/control_step.rs",
     "proof::control_step::is_same_registration": "rust/crates/cell-membership/src/membership/control_step.rs",
@@ -70,6 +69,16 @@
     "proof::laws::room_for_a_retired_incarnation_always_leaves_a_live_slot": "verification/verus/w24_c03_steps/laws.rs"
   },
   "controls": {
+    "rebuild_drops_a_changed_sibling": {
+      "defect": "A parent is reused when only one child is unchanged.",
+      "mutate": [{"file":"rust/crates/plan/src/rules_step.rs","find":"if left.reused && right.reused { return None; }","replace":"if left.reused || right.reused { return None; }"}],
+      "expect": [{"file":"rust/crates/plan/src/rules_step.rs","function":"changed_pair","category":"postcondition not satisfied"}]
+    },
+    "fresh_id_forgets_an_earlier_name": {
+      "defect": "A later smaller reference lowers the bound on fresh identifiers.",
+      "mutate": [{"file":"rust/crates/plan/src/rules_step.rs","find":"if seen > prior { seen } else { prior }","replace":"if seen > prior { prior } else { seen }"}],
+      "expect": [{"file":"rust/crates/plan/src/rules_step.rs","function":"highest_column","category":"postcondition not satisfied"}]
+    },
     "w24_c03_pending_may_fire": {
       "defect": "Fires a slot for a page whose cut was undone.",
       "mutate": [

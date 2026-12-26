@@ -2,6 +2,7 @@
 
 use crate::{control_step, head_access_step as floors, leaving_step, pending_step, read_reservation_step};
 use crate::head_access_step::FloorCut;
+use crate::rules_step::{Mapped, changed_child, changed_pair, highest_column};
 use vstd::prelude::*;
 
 verus! {
@@ -77,7 +78,25 @@ proof fn only_the_same_break_stands(now: u64, asked: u64, lasted: u64)
 {
 }
 
+/// Reusing one input does not suppress a change on the other side or exchange the children.
+fn a_rebuilt_operator_holds_what_the_rewrite_gave<T>(a: &T, b: &T, same_a: bool, same_b: bool) {
+    let left = changed_child(Mapped { child: a, reused: same_a });
+    let right = changed_child(Mapped { child: b, reused: same_b });
+    let both = changed_pair(Mapped { child: a, reused: same_a }, Mapped { child: b, reused: same_b });
+    assert((both is None) <==> (left is None && right is None));
+    assert(!same_a ==> left == Some(a) && both == Some((a, b)));
+    assert(!same_b ==> right == Some(b) && both == Some((a, b)));
+}
 
+fn the_highest_id_ignores_the_order_of_names(prior: u32, field: u32, reference: u32) {
+    let a = highest_column(prior, field);
+    let b = highest_column(prior, reference);
+    let fields_first = highest_column(a, reference);
+    let refs_first = highest_column(b, field);
+    assert(fields_first == refs_first);
+    assert(fields_first >= field && fields_first >= reference && fields_first >= prior);
+    assert(fields_first == u32::MAX <==> prior == u32::MAX || field == u32::MAX || reference == u32::MAX);
+}
 
 /// A member that moved to another address holds another seat.
 proof fn a_moved_member_is_not_on_its_seat(tag: bool, instance: bool)

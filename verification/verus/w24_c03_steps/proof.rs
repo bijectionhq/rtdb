@@ -12,6 +12,9 @@ mod control_step;
 #[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
 mod head_access_step;
 
+#[path = "../../../rust/crates/plan/src/rules_step.rs"]
+mod rules_step;
+
 mod laws;
 
 fn main() {}
