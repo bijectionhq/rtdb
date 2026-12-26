@@ -1,5 +1,8 @@
 {
   "summary": "What a read shows of one row: each valid instant from the newest version that defines it, when a history may stop, and which archived runs may stay closed without moving a row's start. A history gathered from its sources in any order holds the newest version of every instant asked for. A file whose last position is older than the version that settles a row holds nothing newer, and a read since a basis goes on until the versions of the basis settle the row (RTDB.Read.BelievedRead).",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/visible.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -14,6 +17,12 @@
     "proof::timeline::Timeline::take": "rust/crates/index/src/derive/timeline.rs",
     "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
     "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
+    "proof::scan::narrow": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+    "proof::scan::Scan::settled": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+    "proof::scan::Scan::in_closure": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+    "proof::scan::Scan::persisted": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+    "proof::scan::Scan::with_settlement": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+    "proof::laws::persisted_traversal": "verification/verus/visible_slices/laws.rs",
     "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
     "proof::window_step::WindowEdge::reach": "rust/crates/typed/src/changes/window_step.rs",
     "proof::window_step::WindowEdge::may_improve": "rust/crates/typed/src/changes/window_step.rs",
@@ -75,6 +84,36 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "only_two_finite_ends_narrow_a_window": {
+      "defect": "A half-bounded window keeps the entire prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "    from != i64::MIN || to != i64::MAX\n}", "replace": "    from != i64::MIN && to != i64::MAX\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "function": "narrow", "category": "postcondition not satisfied"}]
+    },
+    "closure_settles_before_it_is_read": {
+      "defect": "A closure with unread pages is marked settled.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "Self::SettledPrefix | Self::SettledClosure", "replace": "Self::SettledPrefix | Self::Closure | Self::SettledClosure"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "completed_closure_reopens_recency": {
+      "defect": "A completed closure resumes accepting offers by recency.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "Self::Closure | Self::SettledClosure", "replace": "Self::Closure"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "function": "in_closure", "category": "postcondition not satisfied"}]
+    },
+    "settled_prefix_enters_closure": {
+      "defect": "Persisted reads skip recency even when the live prefix settled the window.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "if self.settled() { Self::SettledPrefix }", "replace": "if self.settled() { Self::Closure }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "function": "persisted", "category": "postcondition not satisfied"}]
+    },
+    "settling_changes_traversal": {
+      "defect": "Finishing a closure switches to the newest-first path.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "find": "(true, true) => Self::SettledClosure", "replace": "(true, true) => Self::SettledPrefix"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs", "function": "with_settlement", "category": "postcondition not satisfied"}]
+    },
+    "settled_prefix_admits_every_older_offer": {
+      "defect": "A history decodes another older version after settling the entire window.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "Some(last) => !settled || newer(offer, last),", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "function": "wanted", "category": "postcondition not satisfied"}]
+    },
     "a_coverage_begins_with_a_run": {
       "defect": "a coverage of nothing defines an instant",
       "mutate": [

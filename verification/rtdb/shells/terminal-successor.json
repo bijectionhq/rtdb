@@ -127,7 +127,7 @@
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
       "require": {
-        "a cut with no batch time returns absence": "async fn recorded_batch\\([\\s\\S]*?if version == Version\\(0\\) \\{ return Ok\\(None\\); \\}\\s*let head = with_batches\\(head\\)\\.await\\?;"
+        "a cut with no batch time returns absence": "async fn recorded_batch\\([\\s\\S]*?if !asked::has_predecessor_range\\(version\\.0\\) \\{ return Ok\\(None\\); \\}\\s*let head = with_batches\\(head\\)\\.await\\?;"
       }
     },
     {

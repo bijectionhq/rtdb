@@ -18,6 +18,8 @@ mod believed;
 mod gather;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
@@ -28,6 +30,7 @@ pub use receipt::ReceiptVersion;
 pub(super) use receipt::selected_receipt;
 pub(super) use believed::{Aside, BelievedHistory, Window, believed, changed_since, is_whole};
 pub(super) use gather::page_may_add;
+use scan::Scan;
 
 /// Whether a page whose newest version has the system time `newest` may hold a version no older than `stop`, the version at
 /// which the read of a row stops.
@@ -72,13 +75,11 @@ impl HistoryEvent for StoredEvent {
 #[derive(Debug)]
 pub(super) struct VisibleHistory<E> {
     events: Vec<E>,
-    settled: bool,
     /// The valid time the read asks for. The stop rule is the one every row read shares
     /// ([`rtdb_typed::changes::HistoryWindow`]).
     window: rtdb_typed::changes::HistoryWindow,
-    /// The key's persisted versions are found by valid time, not by recency ([`Self::enter_closure`]); the older
-    /// versions this history would otherwise want are read by the window's closure instead.
-    closure: bool,
+    /// The traversal and whether the held events settle the read's window.
+    scan: Scan,
 }
 
 impl<E> Default for VisibleHistory<E> {
@@ -88,14 +89,14 @@ impl<E> Default for VisibleHistory<E> {
 impl<E> VisibleHistory<E> {
     /// The history a read over `window` needs.
     pub(super) fn within(window: rtdb_typed::changes::HistoryWindow) -> Self {
-        Self { events: Vec::new(), settled: false, window, closure: false }
+        Self { events: Vec::new(), window, scan: Scan::Prefix }
     }
 }
 
 impl<E: HistoryEvent> VisibleHistory<E> {
     /// Once the history covers every valid instant, only versions at or above this system time can affect it.
     pub(super) fn settled_system_from(&self) -> Option<Timestamp> {
-        self.events.last().filter(|_| self.settled).map(|event| event.header().system_from)
+        self.events.last().filter(|_| self.scan.settled()).map(|event| event.header().system_from)
     }
 
     /// The positions, in `headers` (newest first, every one admitted at the cut), of the versions a read over this
@@ -103,21 +104,20 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// `None` when they do not settle it, or the window is all of valid time: the read then takes the newest-first prefix.
     pub(super) fn live_closure(&self, headers: &[EventHeader]) -> Option<std::collections::BTreeSet<usize>> {
         let (from, to) = self.window.bounds();
-        if from == i64::MIN && to == i64::MAX { return None; }
+        if !scan::narrow(from, to) { return None; }
         let edits = headers.iter().map(|header| (valid_time(header.valid_time), header.op == EventOp::Erase));
         if !rtdb_typed::changes::HistoryWindow::settles(self.window.clone(), edits) { return None; }
         Some(rtdb_typed::changes::window_closure(&by_valid(headers), from, to))
     }
 
     /// After the live segments: a history the live versions leave unsettled over a window narrower than all of valid
-    /// time reads its persisted versions by valid time, through the window's closure. Answers whether it does.
-    pub(super) fn enter_closure(&mut self) -> bool {
+    /// time reads its persisted versions by valid time, through the window's closure.
+    pub(super) fn enter_closure(&mut self) {
         let (from, to) = self.window.bounds();
-        self.closure = !self.settled && !(from == i64::MIN && to == i64::MAX);
-        self.closure
+        self.scan = self.scan.persisted(from, to);
     }
 
-    pub(super) fn in_closure(&self) -> bool { self.closure }
+    pub(super) fn in_closure(&self) -> bool { self.scan.in_closure() }
 
     pub(super) fn window_bounds(&self) -> (i64, i64) { self.window.bounds() }
 
@@ -127,14 +127,14 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// Ends a closure read with the versions it keeps, newest first.
     pub(super) fn finish_closure(&mut self, events: Vec<E>) {
         self.events = events;
-        self.settled = true;
+        self.scan = self.scan.with_settlement(true);
     }
 
     /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
     /// after, only one newer than the version that settled it. A closure read takes no version offered by recency.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
-        if self.closure { return false; }
-        gather::wanted(self.settled, self.events.last().map(offer_of), offered(*header))
+        if self.scan.in_closure() { return false; }
+        gather::wanted(self.scan.settled(), self.events.last().map(offer_of), offered(*header))
     }
 
     /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded: those
@@ -142,7 +142,8 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// newer versions', covers the window.
     pub(super) fn insert(&mut self, event: E) {
         let (from, to) = self.window.bounds();
-        self.settled = gather::gather(&mut self.events, event, from, to, offer_of);
+        let settled = gather::gather(&mut self.events, event, from, to, offer_of);
+        self.scan = self.scan.with_settlement(settled);
     }
 
     pub(super) fn into_events(self) -> Vec<E> {

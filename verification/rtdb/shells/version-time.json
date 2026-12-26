@@ -21,7 +21,7 @@
       "note": "SHARD-v2 §6 V11 looks up time on the version line.",
       "require": {
         "shared time lookup accepts only a logical version": "async fn recorded_batch\\(\\s*head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,\\s*\\) -> Result<Option<\\(Version, Timestamp\\)>>",
-        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*Ok\\(super::first_surviving_version_at_or_after\\(head, storage, time\\)"
+        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*let first = super::first_surviving_version_at_or_after\\(head, storage, time\\)\\.await\\?;\\s*Ok\\(Version\\(asked::written_at\\(first\\.map\\(\\|at\\| at\\.0\\), head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.0\\)\\)\\)"
       }
     },
     {
@@ -256,7 +256,10 @@
     {
       "paths": ["rust/crates/fold-persisted/src/persisted/visible.rs"],
       "require": {
-        "settled histories use full event precedence": "(?s)gather::wanted\\(self\\.settled,\\s+self\\.events\\.last\\(\\)\\.map\\(offer_of\\),\\s+offered\\(\\*header\\)\\).*?self\\.settled\\s+=\\s+gather::gather\\(\\&mut\\s+self\\.events,\\s+event,\\s+from,\\s+to,\\s+offer_of\\);.*?let\\s+\\(system,\\s+order\\)\\s+=\\s+header\\.precedence\\(\\);\\s+gather::Offer\\s+\\{\\s+order:\\s+\\(system\\.0,\\s+order\\),\\s+lo:\\s+header\\.valid_time\\.lower\\(\\)\\.0,\\s+hi:\\s+header\\.valid_time\\.upper\\(\\)\\.0,\\s+erases:\\s+header\\.op\\s+==\\s+EventOp::Erase,"
+        "settled histories use full event precedence": "(?s)if self\\.scan\\.in_closure\\(\\) \\{ return false; \\}\\s*gather::wanted\\(self\\.scan\\.settled\\(\\),\\s+self\\.events\\.last\\(\\)\\.map\\(offer_of\\),\\s+offered\\(\\*header\\)\\).*?let settled\\s+=\\s+gather::gather\\(\\&mut\\s+self\\.events,\\s+event,\\s+from,\\s+to,\\s+offer_of\\);\\s*self\\.scan = self\\.scan\\.with_settlement\\(settled\\);.*?let\\s+\\(system,\\s+order\\)\\s+=\\s+header\\.precedence\\(\\);\\s+gather::Offer\\s+\\{\\s+order:\\s+\\(system\\.0,\\s+order\\),\\s+lo:\\s+header\\.valid_time\\.lower\\(\\)\\.0,\\s+hi:\\s+header\\.valid_time\\.upper\\(\\)\\.0,\\s+erases:\\s+header\\.op\\s+==\\s+EventOp::Erase,",
+        "a history starts with an empty prefix and exposes only a settled stop time": "Self \\{ events: Vec::new\\(\\), window, scan: Scan::Prefix \\}[\\s\\S]*?self\\.events\\.last\\(\\)\\.filter\\(\\|_\\| self\\.scan\\.settled\\(\\)\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.system_from\\)",
+        "persisted traversal consumes both window bounds and keeps closure results settled": "fn enter_closure\\(&mut self\\) \\{\\s*let \\(from, to\\) = self\\.window\\.bounds\\(\\);\\s*self\\.scan = self\\.scan\\.persisted\\(from, to\\);[\\s\\S]*?self\\.events = events;\\s*self\\.scan = self\\.scan\\.with_settlement\\(true\\);",
+        "every accepted event enters the same history": "for event in events \\{\\s*if history\\.wants\\(&event\\.header\\(\\)\\) \\{ history\\.insert\\(event\\); \\}\\s*\\}\\s*history\\.into_events\\(\\)"
       }
     },
     {
@@ -419,7 +422,7 @@
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
       "require": {
-        "a cached batch that a restore took back is looked up again": "if let Some\\(row\\) = head\\.live\\(\\)\\.indexed_batch\\(version\\.0\\)\\s*&& row\\.is_none_or\\(\\|\\(at, _\\)\\| head\\.undone_cap\\(at\\)\\.is_none\\(\\)\\)"
+        "a cached batch that a restore took back is looked up again": "let cached = head\\.live\\(\\)\\.indexed_batch\\(version\\.0\\);\\s*let undone = cached\\.flatten\\(\\)\\.and_then\\(\\|\\(at, _\\)\\| head\\.undone_cap\\(at\\)\\);\\s*if let Some\\(row\\) = asked::cached_answer\\(cached, undone\\) \\{\\s*return Ok\\(row\\.map\\(\\|\\(at, time\\)\\| \\(Version\\(at\\), time\\)\\)\\);\\s*\\}\\s*let row = recorded_batch\\(head, storage, version\\)\\.await\\?;"
       },
       "forbid": {
         "the raw batch lookup stays inside its module": "pub(?:\\(crate\\))? async fn (?:recorded_batch|indexed_batch|recorded_time|batch_time)\\b"

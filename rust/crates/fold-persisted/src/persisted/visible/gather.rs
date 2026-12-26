@@ -108,7 +108,7 @@ fn newer(offer: Offer, other: Offer) -> bool {
 
 /// Whether a history whose last version is `last` still takes `offer`.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures !out ==> settled && last is Some && !offer.newer(last->Some_0),
+    ensures !out <==> settled && last is Some && !offer.newer(last->Some_0),
 ))]
 pub(super) fn wanted(settled: bool, last: Option<Offer>, offer: Offer) -> bool {
     match last {

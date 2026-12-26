@@ -17,6 +17,9 @@ pub mod start;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/visible/gather.rs"]
 pub mod gather;
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/visible/scan.rs"]
+mod scan;
+
 #[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
 pub mod standing;
 

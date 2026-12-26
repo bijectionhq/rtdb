@@ -5,6 +5,7 @@ use super::event_order;
 use super::gather::{covers, defined, descends, gathers, page_may_add, spare, wanted, Offer};
 use super::prior_slices::PriorSlices;
 use super::page_statement::{defined_by, keeps_newest, newest};
+use super::scan::{narrow, Scan};
 use super::standing::{may_stand, recorded, stands, Standing};
 use super::start::undecided;
 use super::timeline::{shown, Edit, Timeline};
@@ -12,6 +13,29 @@ use super::window_step::{self, bounded, closed, crossed, listed};
 use vstd::prelude::*;
 
 verus! {
+
+/// When the live prefix settles the row, looking for persisted versions still admits a newer offer.
+/// Only a narrow window with an unsettled prefix bypasses recency altogether.
+fn persisted_traversal(from: i64, to: i64, settled: bool, last: Option<Offer>, offer: Offer) {
+    let live = Scan::Prefix.with_settlement(settled);
+    let path = live.persisted(from, to);
+    let limited = narrow(from, to);
+    let by_window = path.in_closure();
+    assert(by_window <==> limited && !settled);
+    let covered = path.settled();
+    assert(covered == settled);
+    if by_window {
+        let done = path.with_settlement(true);
+        assert(done == Scan::SettledClosure);
+    } else {
+        let take = wanted(covered, last, offer);
+        assert(!settled ==> take);
+        match last {
+            None => assert(take),
+            Some(held) => assert(take <==> !settled || offer.newer(held)),
+        }
+    }
+}
 
 pub open spec fn taken_by(edits: Seq<Edit>, count: int, at: int) -> bool {
     exists|i: int| 0 <= i < count && (#[trigger] edits[i]).defines(at)

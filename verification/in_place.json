@@ -29195,6 +29195,11 @@
         "rtdb_fold_persisted::persisted::visible::believed::believed_step::newer_put": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::visible::believed::believed_step::oldest_settles": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::visible::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::Scan::in_closure": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::Scan::persisted": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::Scan::settled": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::Scan::with_settlement": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+        "rtdb_fold_persisted::persisted::visible::scan::narrow": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
         "rtdb_fold_persisted::persisted::visible::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
         "rtdb_fold_persisted::persisted::visible::start::defined": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
         "rtdb_fold_persisted::persisted::visible::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
@@ -29597,6 +29602,36 @@
           "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
           "find": "-> bool { through <= held }",
           "replace": "-> bool { through >= held }"
+        },
+        "a_half_open_window_takes_every_version": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::narrow",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "    from != i64::MIN || to != i64::MAX\n}",
+          "replace": "    from != i64::MIN && to != i64::MAX\n}"
+        },
+        "an_unread_window_counts_as_settled": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::Scan::settled",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "Self::SettledPrefix | Self::SettledClosure",
+          "replace": "Self::SettledPrefix | Self::Closure"
+        },
+        "a_settled_closure_reopens_the_prefix": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::Scan::in_closure",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "Self::Closure | Self::SettledClosure",
+          "replace": "Self::Closure"
+        },
+        "narrow_history_skips_the_closure": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::Scan::persisted",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "if narrow(from, to) { Self::Closure }",
+          "replace": "if narrow(from, to) { Self::Prefix }"
+        },
+        "settling_a_prefix_leaves_it_unsettled": {
+          "function": "rtdb_fold_persisted::persisted::visible::scan::Scan::with_settlement",
+          "file": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
+          "find": "(false, true) => Self::SettledPrefix",
+          "replace": "(false, true) => Self::Prefix"
         },
         "a_newer_version_settles_the_basis": {
           "function": "rtdb_fold_persisted::persisted::visible::start::defined",

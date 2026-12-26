@@ -13311,7 +13311,12 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	hides	
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	record_delta	shell	one record of a stamped delta; open callee: record_delta (format/src/timeseries.rs)
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	validate_row_count	shell	one bounds check of the stored masks; open callee: validate_row_count (format/src/timeseries.rs)
 rust/crates/fold-persisted/src/persisted/visible.rs	by_valid	shell	gives the valid time of each version; an erase is valid at every time
+rust/crates/fold-persisted/src/persisted/visible.rs	finish_closure	shell	Installs the collected events and reports completion through Scan::with_settlement.
+rust/crates/fold-persisted/src/persisted/visible.rs	insert	shell	Passes the owned vector and both window bounds to gather and records its settlement result on the current scan.
 rust/crates/fold-persisted/src/persisted/visible.rs	offer_of	shell	gives back what `offered`, `header` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/visible.rs	offered	shell	Projects full EventHeader precedence, both valid-time endpoints and the erase tag into the gather input.
+rust/crates/fold-persisted/src/persisted/visible.rs	seen	shell	Offers each admitted row once to the history and inserts precisely those accepted by wants.
+rust/crates/fold-persisted/src/persisted/visible.rs	settled_system_from	shell	Projects the final event's system time through the Scan settlement predicate.
 rust/crates/fold-persisted/src/persisted/visible.rs	wants	shell	asks `wanted` unless the closure of the window decides
 rust/crates/fold-persisted/src/persisted/visible/believed.rs	asked_of	shell	standing decides how many versions are given
 rust/crates/fold-persisted/src/persisted/visible/believed.rs	believed	shell	asks asked_of with the window of the standing versions
