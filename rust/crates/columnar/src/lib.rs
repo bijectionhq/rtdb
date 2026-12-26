@@ -137,9 +137,14 @@ pub use values_funded::{
 use rtdb_value::error::Anomaly;
 
 pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
-    match error {
-        arrow_schema::ArrowError::OffsetOverflowError(offset) => Anomaly::from_code(crate::errors::OFFSET_OVERFLOW, format!("Offset overflow error: {offset}")),
-        other => Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, other.to_string()),
+    use batch_work_step::ArrowFailure;
+    let offset = match &error {
+        arrow_schema::ArrowError::OffsetOverflowError(offset) => Some(*offset),
+        _ => None,
+    };
+    match batch_work_step::arrow_failure(offset, crate::errors::OFFSET_OVERFLOW, crate::errors::RTDB_INVALID_ARROW) {
+        ArrowFailure::Offset(code, offset) => Anomaly::from_code(code, format!("Offset overflow error: {offset}")),
+        ArrowFailure::Invalid(code) => Anomaly::from_code(code, error.to_string()),
     }
 }
 
@@ -161,6 +166,8 @@ mod selection_step;
 pub mod apply;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch_work_step;
 mod batch;
 mod cells;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -186,7 +193,7 @@ pub trait BatchWork: Sync {
     fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
 
     fn check_cancelled_at(&self, index: usize) -> rtdb_value::error::Result<()> {
-        if batch_step::poll_due(index) { self.check_cancelled() } else { Ok(()) }
+        if batch_work_step::check_due(index) { self.check_cancelled() } else { Ok(()) }
     }
 }
 
@@ -197,7 +204,8 @@ impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
 
 pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_value::error::Result<Option<ColumnBatch>> {
     let mut pull = input.next_batch();
-    std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
+    let (red_zone, growth) = batch_work_step::nested_stack();
+    std::future::poll_fn(|context| stacker::maybe_grow(red_zone, growth, || pull.as_mut().poll(context))).await
 }
 
 #[cfg(test)]

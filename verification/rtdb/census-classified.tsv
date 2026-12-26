@@ -6798,7 +6798,7 @@ rust/crates/columnar/src/batch.rs	resolve_exact_cell_type	shell	batch_step decid
 rust/crates/columnar/src/batch.rs	resolve_scalar_cell	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	resolve_take_cell	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	resolve_union_cell_pick	shell	batch_step decides
-rust/crates/columnar/src/batch.rs	retain_list_spans	shell	Reserves list_span_reservation, splits off the row spans and calls the pause port at poll_due boundaries.
+rust/crates/columnar/src/batch.rs	retain_list_spans	shell	Reserves list_span_reservation, splits off the row spans and calls the pause port at batch_work_step::check_due boundaries.
 rust/crates/columnar/src/batch.rs	retained_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	retype_relayout_source	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	row_error	shell	batch_step decides
@@ -7491,8 +7491,9 @@ rust/crates/columnar/src/layout.rs	primitive_numeric	shell	visits nullable and u
 rust/crates/columnar/src/layout.rs	readable_leg	shell	decodes a leg and supplies its canonical name comparison to the layout step
 rust/crates/columnar/src/layout.rs	readable_numeric_union	shell	checks Arrow support and visits each dense union leg
 rust/crates/columnar/src/layout.rs	scalar_layout	shell	maps the scalar table classification through known_layout
+rust/crates/columnar/src/lib.rs	arrow_error	shell	Projects the Arrow offset, then formats the anomaly with the code and offset selected by batch_work_step::arrow_failure.
 rust/crates/columnar/src/lib.rs	check_cancelled	shell	Forwards the cancellation query through Arc to the underlying BatchWork.
-rust/crates/columnar/src/lib.rs	check_cancelled_at	shell	Invokes the cancellation port only at the block boundaries selected by batch_step::poll_due.
+rust/crates/columnar/src/lib.rs	check_cancelled_at	shell	Invokes the cancellation port only at the block boundaries selected by batch_work_step::check_due.
 rust/crates/columnar/src/lib.rs	invalid	shell	Forwards the supplied typed error code and wording to Anomaly::from_code.
 rust/crates/columnar/src/lib.rs	memory	shell	Borrows the underlying BatchWork budget through Arc.
 rust/crates/columnar/src/lib.rs	size_error	shell	Constructs the fixed COLUMN_SIZE anomaly for an unrepresentable page size.

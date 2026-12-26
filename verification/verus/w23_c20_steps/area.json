@@ -4,6 +4,7 @@
     "rust/crates/resolve/src/resolver/writer_batch.rs",
     "rust/crates/row-deadlines/src/stored.rs",
     "rust/crates/cell/src/lifecycle/desk/refused.rs",
+    "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/lib.rs",
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/maintenance/src/merge/schema.rs"
@@ -485,6 +486,46 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c20_work_arrow_failure": {
+      "defect": "Routes an offset limit to the generic invalid Arrow code.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "Some(offset) => ArrowFailure::Offset(overflow, offset),", "replace": "Some(offset) => ArrowFailure::Offset(invalid, offset),"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "arrow_failure", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_check_stride": {
+      "defect": "Delays each cancellation check by doubling the stride.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    1024\n", "replace": "    2048\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "check_stride", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_row_in_stride": {
+      "defect": "Uses the block number as the position in the block.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    index % check_stride()\n", "replace": "    index / check_stride()\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "row_in_stride", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_check_due": {
+      "defect": "Checks the second row in each block.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    row_in_stride(index) == 0\n", "replace": "    row_in_stride(index) == 1\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "check_due", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_stack_bytes": {
+      "defect": "Counts decimal kilobytes for stack allocations.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    kib as usize * 1024\n", "replace": "    kib as usize * 1000\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "stack_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_red_zone": {
+      "defect": "Leaves only half of the required stack headroom.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    stack_bytes(512)\n", "replace": "    stack_bytes(256)\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "red_zone", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_growth_size": {
+      "defect": "Provisions only one mebibyte for a fresh stack.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    stack_bytes(2048)\n", "replace": "    stack_bytes(1024)\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "growth_size", "category": "postcondition not satisfied"}]
+    },
+    "w23_c20_work_nested_stack": {
+      "defect": "Reverses the red zone and fresh stack arguments.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    (red_zone(), growth_size())\n", "replace": "    (growth_size(), red_zone())\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "nested_stack", "category": "postcondition not satisfied"}]
     },
     "w23_c20_cohort_changed_entity": {
       "defect": "Drops the calculator for a continuing entity.",

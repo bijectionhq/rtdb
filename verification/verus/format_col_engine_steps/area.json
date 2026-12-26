@@ -19,7 +19,7 @@
   ],
   "required_functions": {
     "proof::col_batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
-    "proof::col_batch_step::poll_due": "rust/crates/columnar/src/batch_step.rs",
+    "proof::batch_work_step::check_due": "rust/crates/columnar/src/batch_work_step.rs",
     "proof::col_batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::is_absent_null_source": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::filter_slice_within_budget": "rust/crates/columnar/src/batch_step.rs",
@@ -129,8 +129,8 @@
     },
     "miss_the_initial_poll": {
       "defect": "A cancelled request may consume a whole block before its first poll.",
-      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    index % 1024 == 0\n", "replace": "    index > 0 && index % 1024 == 0\n"}],
-      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "poll_due", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "find": "    row_in_stride(index) == 0\n", "replace": "    index > 0 && row_in_stride(index) == 0\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_work_step.rs", "function": "check_due", "category": "postcondition not satisfied"}]
     },
     "gather_drops_schema_overhead": {
       "defect": "A gathered column reserves no fixed schema overhead.",

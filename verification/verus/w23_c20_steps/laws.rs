@@ -1,5 +1,6 @@
 //! How successive decisions preserve the caller's invariants.
 
+use crate::{batch_work_step as work, cohort_step as cohort, refused_step as refusal,
     schema_step as schema, stored_step as stored, writer_batch_step as writer};
 use vstd::prelude::*;
 

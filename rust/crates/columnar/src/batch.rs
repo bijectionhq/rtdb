@@ -1055,7 +1055,7 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     let mut spans = RowRuns::with_capacity(pages.len());
     let mut sources = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
-        if batch_step::poll_due(index) { pause().await?; }
+        if crate::batch_work_step::check_due(index) { pause().await?; }
         let Some(source) = list_page_matches_layout(page, field, logical) else { return Ok(None); };
         if !spans.push(page.len, ()) { return Err(size_error()); }
         sources.push(source);
@@ -2563,7 +2563,7 @@ mod row_roundtrip_tests {
 
     #[test]
     fn cancellation_and_pauses_start_each_block() {
-        assert_eq!([0, 1, 1023, 1024, 1025, 2048].map(batch_step::poll_due), [true, false, false, true, false, true]);
+        assert_eq!([0, 1, 1023, 1024, 1025, 2048].map(crate::batch_work_step::check_due), [true, false, false, true, false, true]);
     }
 
     #[test]

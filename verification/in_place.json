@@ -17870,7 +17870,6 @@
         "rtdb_columnar::batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::mixed_result_worthwhile": "rust/crates/columnar/src/batch_step.rs",
-        "rtdb_columnar::batch_step::poll_due": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::readable_list_kind_allowed": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_nulls_permitted": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::relayout_should_compact": "rust/crates/columnar/src/batch_step.rs",
@@ -17881,6 +17880,14 @@
         "rtdb_columnar::batch_step::take_row_keeps_selection": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::unnest_next_capacity": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::unnest_ordinal_fits": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_work_step::arrow_failure": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::check_due": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::check_stride": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::growth_size": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::nested_stack": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::red_zone": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::row_in_stride": "rust/crates/columnar/src/batch_work_step.rs",
+        "rtdb_columnar::batch_work_step::stack_bytes": "rust/crates/columnar/src/batch_work_step.rs",
         "rtdb_columnar::builders::bit_run::Filled::after": "rust/crates/columnar/src/builders/bit_run.rs",
         "rtdb_columnar::builders::bit_run::Filled::clear": "rust/crates/columnar/src/builders/bit_run.rs",
         "rtdb_columnar::builders::bit_run::Filled::len": "rust/crates/columnar/src/builders/bit_run.rs",
@@ -18469,10 +18476,58 @@
           "replace": "plus(0, bytes)"
         },
         "batch_poll_skips_every_second_block": {
-          "function": "rtdb_columnar::batch_step::poll_due",
-          "file": "rust/crates/columnar/src/batch_step.rs",
-          "find": "    index % 1024 == 0\n",
+          "function": "rtdb_columnar::batch_work_step::check_due",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    row_in_stride(index) == 0\n",
           "replace": "    index % 2048 == 0\n"
+        },
+        "w23_c20_work_arrow_failure": {
+          "function": "rtdb_columnar::batch_work_step::arrow_failure",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "Some(offset) => ArrowFailure::Offset(overflow, offset),",
+          "replace": "Some(offset) => ArrowFailure::Offset(invalid, offset),"
+        },
+        "w23_c20_work_check_stride": {
+          "function": "rtdb_columnar::batch_work_step::check_stride",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    1024\n",
+          "replace": "    2048\n"
+        },
+        "w23_c20_work_row_in_stride": {
+          "function": "rtdb_columnar::batch_work_step::row_in_stride",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    index % check_stride()\n",
+          "replace": "    index / check_stride()\n"
+        },
+        "w23_c20_work_check_due": {
+          "function": "rtdb_columnar::batch_work_step::check_due",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    row_in_stride(index) == 0\n",
+          "replace": "    row_in_stride(index) == 1\n"
+        },
+        "w23_c20_work_stack_bytes": {
+          "function": "rtdb_columnar::batch_work_step::stack_bytes",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    kib as usize * 1024\n",
+          "replace": "    kib as usize * 1000\n"
+        },
+        "w23_c20_work_red_zone": {
+          "function": "rtdb_columnar::batch_work_step::red_zone",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    stack_bytes(512)\n",
+          "replace": "    stack_bytes(256)\n"
+        },
+        "w23_c20_work_growth_size": {
+          "function": "rtdb_columnar::batch_work_step::growth_size",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    stack_bytes(2048)\n",
+          "replace": "    stack_bytes(1024)\n"
+        },
+        "w23_c20_work_nested_stack": {
+          "function": "rtdb_columnar::batch_work_step::nested_stack",
+          "file": "rust/crates/columnar/src/batch_work_step.rs",
+          "find": "    (red_zone(), growth_size())\n",
+          "replace": "    (growth_size(), red_zone())\n"
         },
         "binary_extension_loses_its_meaning": {
           "function": "rtdb_columnar::cell_step::ordinary_binary",

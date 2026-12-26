@@ -10,6 +10,25 @@ use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use crate::*;
 
 #[test]
+fn arrow_offset_limits_retain_the_number_and_other_errors_retain_their_wording() {
+    use arrow_schema::ArrowError;
+
+    let limit = arrow_error(ArrowError::OffsetOverflowError(0));
+    assert_eq!(limit.code, crate::errors::OFFSET_OVERFLOW);
+    assert_eq!(limit.message.as_deref(), Some("Offset overflow error: 0"));
+    let invalid = ArrowError::InvalidArgumentError("bad offsets".into());
+    let wording = invalid.to_string();
+    let fault = arrow_error(invalid);
+    assert_eq!(fault.code, crate::errors::RTDB_INVALID_ARROW);
+    assert_eq!(fault.message.as_deref(), Some(wording.as_str()));
+}
+
+#[test]
+fn nested_poll_grows_a_two_mebibyte_stack_at_the_half_mebibyte_mark() {
+    assert_eq!(crate::batch_work_step::nested_stack(), (512 * 1024, 2 * 1024 * 1024));
+}
+
+#[test]
 fn window_spans_keep_one_source_lease_without_cell_picks() {
     let memory = MemoryBudget::new(1 << 20);
     let mut batch = ColumnBatch::settled(Vec::new(), 4, memory.reserve(256).unwrap()).unwrap();

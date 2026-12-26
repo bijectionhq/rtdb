@@ -16,12 +16,6 @@ use vstd::prelude::*;
 
 use crate::arguments_step::{all_of, batch_breach, has_first_row, plus, row_breach};
 
-/// Check before processing the first item of each block, including the first block.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (index % 1024 == 0)))]
-pub(crate) fn poll_due(index: usize) -> bool {
-    index % 1024 == 0
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: column_charge = RTDB.Read.ColumnCharge.listSpans
