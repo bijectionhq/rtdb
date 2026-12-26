@@ -3104,6 +3104,9 @@ rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	sett
 rust/crates/cell-membership/src/peer_protocol.rs	write_frame	shell	PreparedFrame::encode decides; then the frame is written
 rust/crates/cell-membership/src/routing.rs	changed_dispatch_address	shell	Membership::reopen_writer_address decides; open callees: reopen_writer_address (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell-membership/src/routing.rs	resolve_dispatch	shell	resolve_dispatch of the membership decides; open callees: resolve_dispatch (cell-membership/src/membership.rs)
+rust/crates/cell-records/src/errors.rs	receipt_expired	shell	constructs RECEIPT_EXPIRED with prior use unknown
+rust/crates/cell-records/src/errors.rs	receipt_skew	shell	constructs RECEIPT_SKEW with the KeyFromFuture remedy
+rust/crates/cell-records/src/extension.rs	unsupported	shell	constructs EXTENSION_UNSUPPORTED with fixed wording
 rust/crates/cell-records/src/fences.rs	after_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 0 <= 8)
 rust/crates/cell-records/src/fences.rs	backfill_disposal_page	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 2 <= 8)
 rust/crates/cell-records/src/fences.rs	before_own_write	shell	thin wrapper delegating pure decisions to verified fences_step and domain helpers (score 1 <= 8)
@@ -3177,6 +3180,7 @@ rust/crates/cell-records/src/fences/rebuild.rs	enroll	shell	passes the enrollmen
 rust/crates/cell-records/src/fences/rebuild.rs	prepare_directory	shell	require_rebuild decides between the read and the clearing of the preceding directory; open callees: preceding_directory_entries (cell-records/src/fences.rs), require_rebuild (this file), clear_preceding_directory (cell-records/src/fences.rs)
 rust/crates/cell-records/src/fences/rebuild.rs	publish	shell	publishes the lineage, settles the installation and completes the rebuild, in that order; open callees: publish_rebuilt (cell-records/src/fences.rs), settle_installation (cell-records/src/fences.rs), complete_rebuild (this file)
 rust/crates/cell-records/src/fences/rebuild.rs	stamp	shell	reads the underlying rebuild stamp
+rust/crates/cell-records/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
 rust/crates/cell-records/src/grant_roots.rs	activate_signer	shell	TrustRootAdmin::activate_signer decides
 rust/crates/cell-records/src/grant_roots.rs	apply	shell	TrustRootAdmin::apply decides
 rust/crates/cell-records/src/grant_roots.rs	current	shell	reads one register and hands its value on; valid_snapshot (open, this file) and roots_step::is_published decide
@@ -3204,7 +3208,6 @@ rust/crates/cell-records/src/records.rs	advance_census_fence	shell	thin control-
 rust/crates/cell-records/src/records.rs	advance_receipt_watermark	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-records/src/fences.rs)
 rust/crates/cell-records/src/records.rs	asked	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	asked_at_micros	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	attaches	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	begin_receipt	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	bind_once	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -3243,7 +3246,6 @@ rust/crates/cell-records/src/records.rs	forget_parked_seal	shell	one delete of t
 rust/crates/cell-records/src/records.rs	hash_opt_i64	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	hash_split_extension	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	held_by_import	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	held_from	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	import_holds	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	is_of_fence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	is_split	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -3349,10 +3351,12 @@ rust/crates/cell-records/src/records/control_members.rs	read_control_roster	shel
 rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)
 rust/crates/cell-records/src/records/domain_media.rs	domain_media	shell	one read of the media of the domain
 rust/crates/cell-records/src/records/domain_media.rs	domain_medias	shell	opens the removable register for MediaNames
+rust/crates/cell-records/src/records/domain_media.rs	refused	shell	wraps the supplied detail in POOL_DOMAIN
 rust/crates/cell-records/src/records/drop.rs	dropped	shell	one read of the drop
 rust/crates/cell-records/src/records/drop.rs	drops	shell	opens the DropEvidence register
 rust/crates/cell-records/src/records/drop.rs	forget_drop	shell	one delete of the drop
 rust/crates/cell-records/src/records/drop.rs	ordered	shell	require_dropped decides; open callees: require_dropped (this file)
+rust/crates/cell-records/src/records/drop.rs	without_writer	shell	constructs DROP_WRITER for a missing writer epoch
 rust/crates/cell-records/src/records/due_reports.rs	due_items	shell	opens the DueItemState register
 rust/crates/cell-records/src/records/due_reports.rs	due_reports	shell	opens the DueReport register
 rust/crates/cell-records/src/records/ended.rs	ended	shell	one read of the ended database
@@ -3515,6 +3519,7 @@ rust/crates/cell-records/src/records/names.rs	succeed_name	shell	thin names wrap
 rust/crates/cell-records/src/records/names.rs	succeed_route	shell	passes the call to bind_route_name with the authority of the succession; open callees: bind_route_name (this file)
 rust/crates/cell-records/src/records/names.rs	under_way	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-records/src/records/names.rs	unserved	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
+rust/crates/cell-records/src/records/pool_kek.rs	contended	shell	constructs CONTENDED for the pool KEK order
 rust/crates/cell-records/src/records/pool_kek.rs	pool_kek_order	shell	one read of the order
 rust/crates/cell-records/src/records/principal_receipt_births.rs	advance_receipt_birth_floor	shell	exchanges the floor row under floor_ruling and names each answer
 rust/crates/cell-records/src/records/principal_receipt_births.rs	after_page	shell	builds the pass after a page; pass_bound, swept_through and births_step::another_pass decide
@@ -3562,6 +3567,7 @@ rust/crates/cell-records/src/records/quarantine.rs	quarantine	shell	takes the va
 rust/crates/cell-records/src/records/quarantine.rs	quarantines	shell	opens the Quarantine register
 rust/crates/cell-records/src/records/reads.rs	binding	shell	forwards the cell and database to the underlying binding read
 rust/crates/cell-records/src/records/reads.rs	loss_record	shell	forwards the cell and loss identifier to the underlying loss_record read
+rust/crates/cell-records/src/records/receipt_clock.rs	busy	shell	constructs CONTENDED for an unsettled receipt clock
 rust/crates/cell-records/src/records/receipt_reclamation.rs	advance_pool_backlog_cursor	shell	one conditional write, left out where `is_stored` says so
 rust/crates/cell-records/src/records/receipt_reclamation.rs	claim_pool_receipt_sweep	shell	tries a claim up to the budget and pauses between two
 rust/crates/cell-records/src/records/receipt_reclamation.rs	claim_sweep_once	shell	sends one claim and settles it
@@ -3669,8 +3675,10 @@ rust/crates/cell-records/src/records/routes.rs	trim_route_journal	shell	thin rou
 rust/crates/cell-records/src/records/routes.rs	unavailable	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	unsettled_attach	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes/appender.rs	submit	shell	the authority's dispatch decides; each answer is carried out
+rust/crates/cell-records/src/records/store_admission.rs	contended	shell	constructs CONTENDED for the admission edit
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_principal_revocations	shell	passes the call to terminal_principal_revocations; open callees: terminal_principal_revocations (this file)
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	unavailable	shell	wraps the supplied wording in STORE
 rust/crates/cell-records/src/registers.rs	in_memory	shell	wraps SharedRegisters::in_memory
 rust/crates/cell-records/src/registers.rs	new	shell	wraps SharedRegisters::new for the supplied space
 rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
@@ -14923,11 +14931,15 @@ rust/crates/keys/src/bucket/memory.rs	decrypt	shell	one require_enabled call, wh
 rust/crates/keys/src/bucket/memory.rs	encrypt	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/bucket/memory.rs	get	shell	one lookup under the lock
 rust/crates/keys/src/bucket/memory.rs	names	shell	copies the names of the map
+rust/crates/keys/src/claims.rs	invalid_claim	shell	constructs INVALID_CLAIM with fixed wording
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in; open callees: destroy_series_in (this file)
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
+rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/database_secret.rs	fixed_subkeys	shell	passes the secret to DatabaseSubkeys::derive
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
+rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
+rust/crates/keys/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
 rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
 rust/crates/keys/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
@@ -15127,6 +15139,7 @@ rust/crates/keys/src/family_head/recovery/replaced.rs	same_losses	shell	compares
 rust/crates/keys/src/family_head/recovery/replaced.rs	sign	shell	checks the statement before it signs it
 rust/crates/keys/src/family_head/recovery/replaced.rs	verify	shell	checks the statement, and then its detached signature
 rust/crates/keys/src/family_head/recovery/replaced.rs	write	shell	decision_fields and decision_tag decide the head of a decision; writes the fields in order
+rust/crates/keys/src/family_head/recovery/verified.rs	uncovered	shell	constructs IncompleteHistory for a missing database image
 rust/crates/keys/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
 rust/crates/keys/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
@@ -15341,6 +15354,7 @@ rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call; open callees: 
 rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey
 rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey; open callees: from_subkey (value/src/id.rs)
 rust/crates/keys/src/lineage.rs	eq	shell	one constant-time comparison
+rust/crates/keys/src/lineage.rs	key_derivation	shell	constructs KEY_DERIVATION with fixed wording
 rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	name	shell	one HMAC call
 rust/crates/keys/src/lineage.rs	tables	shell	iterates keys of the table map
