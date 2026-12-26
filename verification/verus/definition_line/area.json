@@ -1,6 +1,7 @@
 {
-  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A restore and a fork keep the definitions through their cut, so no read at or below it changes. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take. `shown_from` gives the first version whose rows a read at a version shows.",
+  "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A restore and a fork keep the definitions through their cut, so no read at or below it changes. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take. `shown_from` gives the first version whose rows a read at a version shows. A typed read applies both bounds to its definitions. A cached history through the newest relevant change reaches each visible definition. Only added columns can supply a backfill to earlier rows.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/fold-persisted/src/history/definitions.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/fold-persisted/src/snapshot/drops.rs",
@@ -11,6 +12,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::visibility::bounded": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::visibility::column": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::visibility::covers": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::visibility::reached": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+    "proof::laws::a_memo_reaches_every_visible_definition": "verification/verus/definition_line/laws.rs",
     "proof::line::Line::set_by": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::line::Line::over": "rust/crates/fold-persisted/src/history/definitions/line.rs",
     "proof::line::unread": "rust/crates/fold-persisted/src/history/definitions/line.rs",
@@ -29,6 +35,87 @@
     "proof::line::shown_from": "rust/crates/fold-persisted/src/history/definitions/line.rs"
   },
   "controls": {
+    "memo_ignores_the_version_still_needed": {
+      "defect": "Count a short memo as covering the version of every visible definition.",
+      "mutate": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "find": "(visible, visibility::covers(held, needed))",
+        "replace": "(visible, visibility::covers(held, 0))"
+      }],
+      "expect": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "function": "a_memo_reaches_every_visible_definition",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_definition_at_the_version_cap_is_lost": {
+      "defect": "The read excludes a definition set exactly at the version cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "if position > through { return false; }",
+          "replace": "if position >= through { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_memo_stops_before_the_last_change": {
+      "defect": "A history shorter than the requested cut is accepted as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "-> bool { through <= held }",
+          "replace": "-> bool { through >= held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_uses_a_later_revision": {
+      "defect": "A later change can raise the requested version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "Some(at) if at < through => at",
+          "replace": "Some(at) => at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_backfill_is_installed": {
+      "defect": "A null default is installed as a stored value for an older row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "Some((value, is_null))) if !is_null",
+          "replace": "Some((value, _)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rewrite_leaves_out_the_bound": {
       "defect": "A rewrite leaves out the row at the bound itself.",
       "mutate": [

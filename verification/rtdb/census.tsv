@@ -1785,7 +1785,8 @@ rust/crates/fold-persisted/src/snapshot/snapshot_step.rs	rust/crates/fold-persis
 rust/crates/fold-persisted/src/transaction_tests.rs	rust/crates/fold-persisted	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/fold-persisted/src/typed_cell.rs	rust/crates/fold-persisted	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
 rust/crates/fold-persisted/src/typed_cell/layout.rs	rust/crates/fold-persisted	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kernel+test	22	0	0	1	0	13	0	0	8	0	0	0	-
+rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kernel+test	21	0	0	1	0	6	0	6	8	0	0	0	-
+rust/crates/fold-persisted/src/typed_columns/visibility.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	definition_line
 rust/crates/fold-persisted/src/typed_definition.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	5	0	0	1	0	0	0	-
 rust/crates/fold-persisted/src/unread_cell.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
 rust/crates/fold-persisted/tests/deps.rs	rust/crates/fold-persisted	test	1	0	0	0	0	0	0	0	1	0	0	0	-

@@ -12415,6 +12415,12 @@ rust/crates/fold-persisted/src/typed_cell.rs	stored	shell	one stored form for ea
 rust/crates/fold-persisted/src/typed_cell.rs	stored_primitive	shell	one stored cell for each infallible primitive value
 rust/crates/fold-persisted/src/typed_cell.rs	stored_scalar_type	shell	one stored scalar type for each scalar column type
 rust/crates/fold-persisted/src/typed_cell.rs	stored_type	shell	one stored type for each type of a column
+rust/crates/fold-persisted/src/typed_columns.rs	at	shell	clones the definition view with its version lowered by bounded
+rust/crates/fold-persisted/src/typed_columns.rs	columns	shell	installs the schema fields and maps each column decision to its stored type and optional backfill
+rust/crates/fold-persisted/src/typed_columns.rs	keep	shell	under the memo lock installs the supplied history only when covers does not already hold
+rust/crates/fold-persisted/src/typed_columns.rs	reaches_definition	shell	asks reached about the first applied definition for a table whose owner is typed
+rust/crates/fold-persisted/src/typed_columns.rs	reaching	shell	reads the memo under its lock and clones a history accepted by covers
+rust/crates/fold-persisted/src/typed_columns.rs	through_head	shell	opens the history at the supplied head and forwards it to over with that version
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum

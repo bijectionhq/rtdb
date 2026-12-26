@@ -1,6 +1,6 @@
 //! What a rewrite and an eviction may take from a table.
 
-use super::line::*;
+use super::{line::*, visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -8,6 +8,22 @@ verus! {
 /// A row written at `version` is in the answer of a read that resolves to definition `k`.
 pub(crate) open spec fn shows(lines: Seq<Line>, k: int, version: u64) -> bool {
     !lines[k].dropped && lines[k].generation <= version
+}
+
+/// The typed registry intersects both bounds on the definition line.
+/// If the last change bounds this entry, an accepted memo reaches it whenever it is visible.
+fn a_memo_reaches_every_visible_definition(
+    line: Line, through: u64, cap: Option<i64>, newest: Option<u64>, held: u64,
+) -> (out: (bool, bool))
+    requires newest matches Some(at) ==> line.position <= at,
+    ensures
+        out.0 <==> Asked::Position(through).has_reached(line)
+            && (cap matches Some(time) ==> Asked::Time(time).has_reached(line)),
+        out.0 && out.1 ==> line.position <= held,
+{
+    let visible = visibility::reached(line.position, line.set, through, cap);
+    let needed = visibility::bounded(through, newest);
+    (visible, visibility::covers(held, needed))
 }
 
 /// DEFINITION-LINE-1: a row that a rewrite leaves out below the bound is in the answer of no read at or after the horizon,

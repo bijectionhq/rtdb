@@ -23654,9 +23654,31 @@
         "rtdb_fold_persisted::snapshot::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::snapshot::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
         "rtdb_fold_persisted::typed_cell::layout::decimal_shape": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
-        "rtdb_fold_persisted::typed_cell::layout::keep_struct_field": "rust/crates/fold-persisted/src/typed_cell/layout.rs"
+        "rtdb_fold_persisted::typed_cell::layout::keep_struct_field": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "rtdb_fold_persisted::typed_columns::visibility::bounded": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+        "rtdb_fold_persisted::typed_columns::visibility::column": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+        "rtdb_fold_persisted::typed_columns::visibility::covers": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+        "rtdb_fold_persisted::typed_columns::visibility::reached": "rust/crates/fold-persisted/src/typed_columns/visibility.rs"
       },
       "controls": {
+        "a_definition_at_the_version_cap_is_lost": {
+          "function": "rtdb_fold_persisted::typed_columns::visibility::reached",
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "if position > through { return false; }",
+          "replace": "if position >= through { return false; }"
+        },
+        "a_memo_stops_before_the_last_change": {
+          "function": "rtdb_fold_persisted::typed_columns::visibility::covers",
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "-> bool { through <= held }",
+          "replace": "-> bool { through >= held }"
+        },
+        "a_read_uses_a_later_revision": {
+          "function": "rtdb_fold_persisted::typed_columns::visibility::bounded",
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "Some(at) if at < through => at",
+          "replace": "Some(at) => at"
+        },
         "a batch with an unknown label concerns nobody": {
           "function": "rtdb_fold_persisted::persisted::read_set::seek::asked::concerns",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs",
@@ -23974,6 +23996,12 @@
           "file": "rust/crates/fold-persisted/src/history/group_steps.rs",
           "find": "        if held > 0 { return true; }\n",
           "replace": "        if held > 0 && i == 1 { return true; }\n"
+        },
+        "a_required_added_column_forbids_absent_older_cells": {
+          "function": "rtdb_fold_persisted::typed_columns::visibility::column",
+          "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+          "find": "let may_be_absent = nullable || added.is_some();",
+          "replace": "let may_be_absent = nullable;"
         },
         "a_row_that_only_leaves_is_judged": {
           "function": "rtdb_fold_persisted::history::group_steps::raises",

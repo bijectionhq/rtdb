@@ -4,6 +4,9 @@
 //! version of its row at that cut. The decoded history stays with the head's definition lines: each new definition starts
 //! another one, and a commit that defines no table keeps it.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod visibility;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use rtdb_format::{SystemColumn, event::{StoredOperation, written_basis}, relation_types::Backfill};
@@ -62,12 +65,14 @@ pub(crate) struct DefinitionMemo(Arc<parking_lot::Mutex<Option<Arc<DefinitionHis
 
 impl DefinitionMemo {
     fn reaching(&self, version: Version) -> Option<Arc<DefinitionHistory>> {
-        self.0.lock().as_ref().filter(|held| held.through >= version).cloned()
+        self.0.lock().as_ref().filter(|held| visibility::covers(held.through.0, version.0)).cloned()
     }
 
     fn keep(&self, read: &Arc<DefinitionHistory>) {
         let mut held = self.0.lock();
-        if held.as_ref().is_none_or(|held| held.through < read.through) { *held = Some(Arc::clone(read)); }
+        if held.as_ref().is_none_or(|held| !visibility::covers(held.through.0, read.through.0)) {
+            *held = Some(Arc::clone(read));
+        }
     }
 }
 
@@ -91,14 +96,16 @@ impl ReadDefinitions {
     }
 
     /// These definitions as of an earlier version.
-    pub fn at(&self, version: Version) -> Self { Self { through: version.min(self.through), ..self.clone() } }
+    pub fn at(&self, version: Version) -> Self {
+        Self { through: Version(visibility::bounded(self.through.0, Some(version.0))), ..self.clone() }
+    }
 
     /// Whether the typed table `table` has its first definition by the cut that is set by `cap`. No row of it is older than
     /// that definition. `None` for a table without a definition and for one that anybody can write.
     pub fn reaches_definition(&self, table: &TableRef, cap: Option<Timestamp>) -> Option<bool> {
         if owner(&table.schema, &table.table) != Owner::Typed { return None; }
         let first = self.applied.get(table)?.first()?.line();
-        Some(first.reached_by(self.through.0) && cap.is_none_or(|cap| first.set.is_none_or(|set| set <= cap.0)))
+        Some(visibility::reached(first.position, first.set, self.through.0, cap.map(|time| time.0)))
     }
 
     /// The columns of `table` under the newest definition at the cut that is set by `cap`, the time a statement lowers
@@ -107,7 +114,7 @@ impl ReadDefinitions {
     /// refuses every read that would show a row by it, so what is missing here decides no value.
     pub fn of(&self, table: &TableRef, cap: Option<Timestamp>) -> Result<Arc<DefinedColumns>> {
         let mut versions = self.history.tables.get(table).into_iter().flatten()
-            .filter(|defined| defined.version <= self.through && cap.is_none_or(|cap| defined.system_from <= cap))
+            .filter(|defined| visibility::reached(defined.version.0, Some(defined.system_from.0), self.through.0, cap.map(|time| time.0)))
             .filter_map(|defined| Some((defined, defined.definition.as_ref()?)));
         let Some((shown, definition)) = versions.next() else { return Ok(Arc::default()) };
         if let Some(held) = shown.columns.get() { return Ok(Arc::clone(held)); }
@@ -129,12 +136,17 @@ fn columns(defined: &Defined, generation: u64) -> Result<DefinedColumns> {
         (PLACE.to_owned(), stored_type(&ColumnType::Binary)), (UNITS.to_owned(), stored_type(&units)),
     ]);
     if defined.def.expires { types.insert(EXPIRES.to_owned(), stored_type(&ColumnType::Timestamp).maybe()); }
+    let mut backfills = BTreeMap::new();
     for column in &defined.def.columns {
         let ty = stored_type(&column.ty);
-        let absent = column.nullable || defined.added.contains_key(&column.name);
-        types.insert(column.name.clone(), if absent { ty.maybe() } else { ty });
+        let supplied = column.backfill.as_ref().map(|value| (value, value.is_null()));
+        let field = visibility::column(column.nullable, defined.added.get(&column.name).copied(), supplied);
+        types.insert(column.name.clone(), if field.may_be_absent { ty.maybe() } else { ty });
+        if let Some((added, value, required)) = field.backfill {
+            backfills.insert(column.name.clone(), Backfill { value: stored(value)?, added, required });
+        }
     }
-    Ok(DefinedColumns { types, generation, retyped: BTreeMap::new(), backfills: backfills(defined)? })
+    Ok(DefinedColumns { types, generation, retyped: BTreeMap::new(), backfills })
 }
 
 /// The columns of `earlier` whose stored cells have another type than `types` gives.
@@ -144,17 +156,9 @@ fn retyped(types: &StructFields<LogicalType>, earlier: &Defined) -> BTreeSet<Str
         .map(|column| column.name.clone()).collect()
 }
 
-fn backfills(defined: &Defined) -> Result<BTreeMap<String, Backfill>> {
-    defined.def.columns.iter().filter_map(|column| {
-        let added = *defined.added.get(&column.name)?;
-        let value = column.backfill.as_ref().filter(|value| !value.is_null())?;
-        Some(stored(value).map(|value| (column.name.clone(), Backfill { value, added, required: !column.nullable })))
-    }).collect()
-}
-
 async fn definition_history(head: &HeadState, storage: &Arc<BufferPool>, at: TimedCut) -> Result<Arc<DefinitionHistory>> {
     let lines = head.meta.definitions();
-    let newest = lines.newest_change().map_or(at.basis.version(), |newest| newest.min(at.basis.version()));
+    let newest = Version(visibility::bounded(at.basis.version().0, lines.newest_change().map(|change| change.0)));
     if let Some(held) = lines.typed.reaching(newest) { return Ok(held); }
     let registry = definitions();
     let mut tables = BTreeMap::new();
@@ -177,7 +181,7 @@ async fn definition_history(head: &HeadState, storage: &Arc<BufferPool>, at: Tim
             let table = decode_definition(named)?.def.table.table_ref();
             for version in &mut versions {
                 version.generation = drops.get(&table).into_iter().flatten()
-                    .rfind(|line| line.position <= version.version.0).map_or(0, |line| line.generation);
+                    .rfind(|line| line.reached_by(version.version.0)).map_or(0, |line| line.generation);
             }
             tables.insert(table, versions);
         }
