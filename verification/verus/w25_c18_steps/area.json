@@ -70,6 +70,7 @@
     "proof::laws::an_armed_slot_is_seen_no_later_than_a_fired_slot": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::silence_stops_even_a_followed_read": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::suppressing_a_repeat_does_not_hide_silence": "verification/verus/w25_c18_steps/laws.rs",
+    "proof::laws::a_free_handle_survives_the_other_release": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::different_databases_never_share_an_asker": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::both_handle_counters_wrap_without_reusing_the_current_id": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::two_open_roots_contribute_in_either_order": "verification/verus/w25_c18_steps/laws.rs",
@@ -366,6 +367,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_collision_retries_the_same_handle": {
+      "defect": "A live registration can keep the next bind from advancing at wraparound.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "let next = replaced_members_step::next_binding(candidate);", "replace": "let next = candidate;"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_free_handle_survives_the_other_release", "category": "assertion failed"}]
+    },
+    "a_different_guard_releases_the_new_handle": {
+      "defect": "Releasing another guard removes the just-allocated handle.",
+      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "let survives = replaced_members_step::keep_binding(candidate, live);", "replace": "let survives = replaced_members_step::keep_binding(candidate, candidate);"}],
+      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_free_handle_survives_the_other_release", "category": "assertion failed"}]
     },
     "w25_c18_replaced_members_next_binding": {
       "defect": "Skips zero on wraparound.",

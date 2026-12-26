@@ -1,7 +1,7 @@
 //! What the decisions of the six production callers give together.
 
 use crate::{
-    first_expiry_step, operand_step, placement_step, pool_kek_step, refusal_step, root_objects_step,
+    first_expiry_step, operand_step, placement_step, refusal_step, root_objects_step,
 };
 use vstd::prelude::*;
 

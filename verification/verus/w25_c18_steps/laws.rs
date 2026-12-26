@@ -1,11 +1,21 @@
 //! Consequences of combining the decisions used by the six callers.
 
+use crate::{listed_deadlines_step, lost_mark_step, replaced_members_step, root_size_step, root_sizes_step};
 use vstd::prelude::*;
 
 verus! {
 
-
-
+/// The rejection check and both possible drop orders use the same pair of handle identifiers.
+fn a_free_handle_survives_the_other_release(live: u64, candidate: u64) {
+    let free = replaced_members_step::keep_binding(live, candidate);
+    let survives = replaced_members_step::keep_binding(candidate, live);
+    let after_drop = replaced_members_step::keep_binding(candidate, candidate);
+    assert(free == survives && !after_drop);
+    let next = replaced_members_step::next_binding(candidate);
+    let past_collision = replaced_members_step::keep_binding(live, next);
+    assert(!free ==> past_collision);
+    assert(candidate == u64::MAX ==> next == 0);
+}
 
 proof fn an_armed_slot_is_seen_no_later_than_a_fired_slot(time: i64)
     ensures listed_deadlines_step::seen(None) <= listed_deadlines_step::seen(Some(time)),
