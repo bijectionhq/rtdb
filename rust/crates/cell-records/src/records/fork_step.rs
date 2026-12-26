@@ -127,6 +127,7 @@ pub enum AttachHead {
 
 /// What the audience of a fork itself says of a caller.
 #[derive(Clone, Copy)]
+// lean-link: audience_step
 pub enum OwnAudience {
     /// The fork has none. An attach gives a reserved fork its audience, once.
     Closed,
@@ -138,6 +139,7 @@ pub enum OwnAudience {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: audience_step
 pub enum ForkAudience {
     Admits,
     Refuses,
@@ -164,6 +166,20 @@ pub enum AttachTold {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: audience_step = RTDB.Cell.FixedAudience.forkListener
+pub open spec fn fork_audience_spec(own: OwnAudience, reserved: bool) -> ForkAudience {
+    match own {
+        OwnAudience::Closed => if reserved { ForkAudience::AsksParent } else { ForkAudience::Refuses },
+        OwnAudience::Refuses => ForkAudience::Refuses,
+        OwnAudience::Admits => ForkAudience::Admits,
+    }
+}
+
+// lean-link: audience_step = RTDB.Cell.FixedAudience.reservationPool
+pub open spec fn reservation_pool_spec<P>(source: bool, key: bool, pool: Option<P>) -> Option<P> {
+    if source && key { pool } else { None }
+}
 
 pub open spec fn attach(phase: Option<Phase>) -> AttachStep {
     match phase {
@@ -391,10 +407,17 @@ pub const fn attach_told(phase: Option<Phase>, head: AttachHead) -> AttachTold {
     }
 }
 
+/// Return the original pool only for the recorded source and the child's birth key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reservation_pool_spec(source, key, pool)))]
+pub fn reservation_pool<P>(source: bool, key: bool, pool: Option<P>) -> Option<P> {
+    if !source || !key { None } else { pool }
+}
+
 /// Whose audience decides who hears of a fork. That of the parent does only while the fork waits for its attach. A fork that has
 /// an audience never asks another, and one that is closed and waits for nothing admits nobody.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == fork_audience_spec(own, reserved),
         out is Admits <==> own is Admits,
         out is AsksParent <==> own is Closed && reserved,
 ))]

@@ -1,7 +1,9 @@
 //! Whether a reserved fork can still be attached, for a reader of the fork.
 
 use rtdb_cell_records::records::{ControlRecords, NamedRecord, attach_told};
-use rtdb_cell_records::records::fork_step::{AttachHead, AttachTold, ForkAudience, OwnAudience, fork_audience};
+use rtdb_cell_records::records::fork_step::{
+    AttachHead, AttachTold, ForkAudience, OwnAudience, fork_audience, reservation_pool,
+};
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::tenant::TenantMember;
 use rtdb_value::error::Result;
@@ -34,10 +36,12 @@ impl HeadAccess {
         let key = rtdb_log::feed_key::at_birth(&parent.birth.feed_key, source.parent.0);
         if !parent.access.admits(member) || !may_read(parent.birth.name.as_deref(), &key)? { return Ok(None); }
         let Some(record) = records.named(&self.cell, child).await? else { return Ok(None) };
-        if record.value.fork_source != Some(source) || record.value.feed_key != rtdb_log::feed_key::at_birth(feed_key, child.0) {
-            return Ok(None);
-        }
-        Ok(record.value.fork_reservation_pool.map(|pool| (pool, key, parent.birth.name)))
+        let pool = reservation_pool(
+            record.value.fork_source == Some(source),
+            record.value.feed_key == rtdb_log::feed_key::at_birth(feed_key, child.0),
+            record.value.fork_reservation_pool,
+        );
+        Ok(pool.map(|pool| (pool, key, parent.birth.name)))
     }
 
     /// Whether the audience that decides over a fork admits `member` ([`fork_audience`]). `own` is the audience that the fork

@@ -1724,6 +1724,24 @@ class ControlPlaneShellTests(ShellCase):
             ("let (child, key) = node.access.fork_opening_birth_feed_key(db, None)",),
         )
         self.check_rejected_replacements(
+            "fork-filter-opening", "the source reader and its parent birth key are checked before the child lookup",
+            "!parent.access.admits(member) || !may_read(parent.birth.name.as_deref(), &key)?",
+            ("!may_read(parent.birth.name.as_deref(), &key)?", "!parent.access.admits(member)"),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "the reservation matches both child facts and returns the parent identity",
+            "record.value.fork_source == Some(source),", ("true,",),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "the reservation matches both child facts and returns the parent identity",
+            "record.value.feed_key == rtdb_log::feed_key::at_birth(feed_key, child.0),",
+            ("record.value.feed_key == key,", "true,"),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "only a hidden audience has no vote",
+            "let own = if own.is_hidden() {", ("let own = if !own.admits(member) {",),
+        )
+        self.check_rejected_replacements(
             "fork-filter-opening", "one decision says whether the audience of a fork or of its parent admits a caller",
             "(ForkAudience::AsksParent, None) | (ForkAudience::Refuses, _) => Ok(false),", ("_ => Ok(true),",),
         )

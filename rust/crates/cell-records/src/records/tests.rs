@@ -234,6 +234,29 @@ fn a_fork_that_asks_for_no_window_takes_no_default() {
 }
 
 #[test]
+fn only_a_closed_reserved_fork_asks_its_parent() {
+    use super::fork_step::{ForkAudience, OwnAudience, fork_audience};
+
+    for reserved in [false, true] {
+        assert_eq!(fork_audience(OwnAudience::Admits, reserved), ForkAudience::Admits);
+        assert_eq!(fork_audience(OwnAudience::Refuses, reserved), ForkAudience::Refuses);
+    }
+    assert_eq!(fork_audience(OwnAudience::Closed, false), ForkAudience::Refuses);
+    assert_eq!(fork_audience(OwnAudience::Closed, true), ForkAudience::AsksParent);
+}
+
+#[test]
+fn a_reservation_names_its_original_pool_only_for_the_exact_child_binding() {
+    use super::fork_step::reservation_pool;
+
+    let pool = Some(Pool::new("original"));
+    assert_eq!(reservation_pool(false, true, pool.clone()), None);
+    assert_eq!(reservation_pool(true, false, pool.clone()), None);
+    assert_eq!(reservation_pool(true, true, None::<Pool>), None);
+    assert_eq!(reservation_pool(true, true, pool.clone()), pool);
+}
+
+#[test]
 fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
     let mut bytes = [3; 32];
     bytes[..8].copy_from_slice(&123_i64.to_be_bytes());

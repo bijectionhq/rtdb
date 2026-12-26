@@ -14,6 +14,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::reservation_pool": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::an_attach_that_goes_on_is_published_or_ended": "rust/crates/cell-records/src/records/fork_step.rs",
@@ -34,6 +35,57 @@
     "proof::production::another_ones_fork_is_told_as_none": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
+    "fork_pool_wrong_source": {
+      "defect": "Another source discovers the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "if !key { None } else { pool }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "reservation_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_pool_wrong_birth_key": {
+      "defect": "A different child birth key discovers the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "if !source { None } else { pool }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "reservation_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_pool_lost": {
+      "defect": "A matching reservation loses its original pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "reservation_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_attach_goes_on_with_another_binding": {
       "defect": "An attach goes on under a binding other than the one it claimed.",
       "mutate": [

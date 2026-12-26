@@ -5580,6 +5580,8 @@ rust/crates/cell/src/head_access/footprint.rs	retained_footprint	shell	Collects 
 rust/crates/cell/src/head_access/footprint.rs	root_bytes	shell	Searches the candidate root keys for the first exact object
 rust/crates/cell/src/head_access/footprint.rs	visit	shell	Deduplicates keys, reads physical sizes and applies the bounded counting rules
 rust/crates/cell/src/head_access/footprint.rs	walk	shell	Streams the reachable index before its files and stops at the inventory limit or a failed traversal
+rust/crates/cell/src/head_access/fork_attachable.rs	fork_admits	shell	Projects the child vote for fork_audience and reads the parent binding only when asked
+rust/crates/cell/src/head_access/fork_attachable.rs	fork_reservation_route	shell	Reads the authorized parent then the child and passes the exact source, birth key and stored pool to reservation_pool
 rust/crates/cell/src/head_access/logical_census.rs	awake	shell	reads the totals at the durable end on a copy and refuses where masks are pending
 rust/crates/cell/src/head_access/logical_census.rs	awake_census	shell	needs_mark decides whether the writer is asked for the time
 rust/crates/cell/src/head_access/logical_census.rs	census_at	shell	reads an empty birth root from its image and every other cut from its reader

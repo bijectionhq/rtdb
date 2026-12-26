@@ -19453,6 +19453,7 @@
         "rust/crates/cell-records/src/records/control_family.rs"
       ],
       "required": {
+        "rtdb_cell_records::records::fork_step::reservation_pool": "rust/crates/cell-records/src/records/fork_step.rs",
         "rtdb_cell_records::departure::departure_step": "rust/crates/cell-records/src/departure.rs",
         "rtdb_cell_records::ended_name::name_next": "rust/crates/cell-records/src/ended_name.rs",
         "rtdb_cell_records::ended_name::still_names": "rust/crates/cell-records/src/ended_name.rs",
@@ -19884,6 +19885,30 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "fork_parent_without_reservation": {
+          "function": "rtdb_cell_records::records::fork_step::fork_audience",
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
+          "replace": "OwnAudience::Closed if !reserved => ForkAudience::AsksParent,"
+        },
+        "fork_pool_wrong_source": {
+          "function": "rtdb_cell_records::records::fork_step::reservation_pool",
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "if !key { None } else { pool }"
+        },
+        "fork_pool_wrong_birth_key": {
+          "function": "rtdb_cell_records::records::fork_step::reservation_pool",
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "if !source { None } else { pool }"
+        },
+        "fork_pool_lost": {
+          "function": "rtdb_cell_records::records::fork_step::reservation_pool",
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "if !source || !key { None } else { pool }",
+          "replace": "None"
+        },
         "a_birth_under_way_is_gone": {
           "function": "rtdb_cell_records::gone_answer::gone_answer",
           "file": "rust/crates/cell-records/src/gone_answer.rs",

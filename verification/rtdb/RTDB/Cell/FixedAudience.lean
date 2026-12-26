@@ -56,6 +56,40 @@ def Access.admits : Access → Option Member → Bool
   | .restricted audience _, some member => audience.contains member
   | .restricted _ _, none => false
 
+/-- An unpublished fork has no vote of its own.
+A published refusal is a vote and cannot delegate to the parent. -/
+def Access.forkVote (access : Access) (member : Option Member) : Option Bool :=
+  match access with
+  | .hidden => none
+  | _ => some (access.admits member)
+
+inductive Listener where
+  | child
+  | parent
+  | nobody
+  deriving DecidableEq, Repr
+
+def forkListener (vote : Option Bool) (reserved : Bool) : Listener :=
+  match vote with
+  | some true => .child
+  | some false => .nobody
+  | none => if reserved then .parent else .nobody
+
+theorem only_hidden_reservations_ask_parent (access : Access) (member : Option Member) (reserved : Bool) :
+    forkListener (access.forkVote member) reserved = .parent ↔ access = .hidden ∧ reserved = true := by
+  have delegates (vote : Option Bool) :
+      forkListener vote reserved = .parent ↔ vote = none ∧ reserved = true := by
+    rcases vote with _ | (_ | _) <;> cases reserved <;> simp [forkListener]
+  rw [delegates]
+  cases access <;> simp [Access.forkVote]
+
+def reservationPool {P : Type} (source key : Bool) (pool : Option P) : Option P :=
+  if source && key then pool else none
+
+theorem reservation_names_exact_pool {P : Type} (source key : Bool) (pool : Option P) (answer : P) :
+    reservationPool source key pool = some answer ↔ source = true ∧ key = true ∧ pool = some answer := by
+  cases source <;> cases key <;> simp [reservationPool]
+
 /-- What a birth records, and the audience digest it signs. -/
 structure Born where
   access : Access

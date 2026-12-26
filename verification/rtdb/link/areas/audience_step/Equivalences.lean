@@ -23,6 +23,26 @@ theorem link_admitted (access : FixedAudience.Access) (member : Option FixedAudi
   cases access <;> cases member <;>
     simp [admitted, admissionOf, listedIn, FixedAudience.Access.admits]
 
+def ownOf : Option Bool → OwnAudience
+  | none => .Closed
+  | some true => .Admits
+  | some false => .Refuses
+
+def listenerOf : FixedAudience.Listener → ForkAudience
+  | .child => .Admits
+  | .parent => .AsksParent
+  | .nobody => .Refuses
+
+theorem link_fork_audience_spec (vote : Option Bool) (reserved : Bool) :
+    fork_audience_spec (ownOf vote) reserved = listenerOf (FixedAudience.forkListener vote reserved) := by
+  rcases vote with _ | (_ | _) <;> cases reserved <;> rfl
+
+theorem link_reservation_pool_spec {P : Type} [Nonempty P] (source key : Bool) (pool : Option P) :
+    reservation_pool_spec source key pool = FixedAudience.reservationPool source key pool := by
+  cases source <;> cases key <;> rfl
+
+#print axioms link_fork_audience_spec
+#print axioms link_reservation_pool_spec
 #print axioms link_admitted
 
 end RTDB.Link.audience_step
