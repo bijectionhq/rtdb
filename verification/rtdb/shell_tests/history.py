@@ -1979,6 +1979,10 @@ class HistoryShellTests(ShellCase):
 
     def test_a_place_range_boundary_is_always_a_whole_cell(self):
         shell = "cell-aligned"
+        self.check_rejected_replacements(
+            shell, "folded ranges use the canonical record for both endpoints",
+            "Self::from(&PlaceRange::of_cells(start, end))",
+            ("Self::from(&PlaceRange::of_cells(0, end))", "Self::from(&PlaceRange::of_cells(start, end - 1))"))
         read = "a Place range is read whole from its big-endian bytes, a prefix as four and a cell as eight"
         self.check_rejected_replacements(
             shell, read, "start: u64::from_be_bytes(*start),",

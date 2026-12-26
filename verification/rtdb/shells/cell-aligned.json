@@ -5,6 +5,7 @@
         "rust/crates/fold-persisted/src/history/placement_values.rs"
       ],
       "require": {
+        "folded ranges use the canonical record for both endpoints": "pub fn of_cells\\(start: u64, end: u128\\) -> Self \\{\\s*Self::from\\(&PlaceRange::of_cells\\(start, end\\)\\)\\s*\\}",
         "a Place range is read whole from its big-endian bytes, a prefix as four and a cell as eight": "start: u32::from_be_bytes\\(\\*start\\),\\s*end: end\\.map\\(u32::from_be_bytes\\),\\s*\\},\\s*PlaceRange::Cells \\{ start, end \\} => Self::Cells \\{\\s*start: u64::from_be_bytes\\(\\*start\\),\\s*end: end\\.map\\(u64::from_be_bytes\\)"
       }
     }

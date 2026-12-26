@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/domain/src/cell.rs",
     "rust/crates/value/src/cell.rs",
+    "rust/crates/fold-persisted/src/history/placement_values.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
     "rust/crates/format/src/log_record.rs",
     "rust/crates/format/src/log_record/scope.rs",
@@ -33,6 +34,9 @@
     "proof::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::intersect": "rust/crates/domain/src/cell/interval.rs",
     "proof::interval::CellRange::overlaps": "rust/crates/domain/src/cell/interval.rs",
+    "proof::range::PlacedRange::bounds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+    "proof::range::PlacedRange::cells": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
+    "proof::range::PlacedRange::overlaps": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
     "proof::carriers_step::visited_bytes": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::carriers_step::grown": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::carriers_step::shrunk": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
@@ -83,6 +87,16 @@
     "proof::laws::an_extension_keeps_both_coordinates": "verification/verus/w21_c02_steps/laws.rs"
   },
   "controls": {
+    "w21_c02_placement_cells": {
+      "defect": "The folded interval starts at zero regardless of the stored boundary.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/placement_values/intervals.rs","find":"CellRange::wide(u128::from(start), end)","replace":"CellRange::wide(0, end)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/placement_values/intervals.rs","function":"cells","category":"postcondition not satisfied"}]
+    },
+    "w21_c02_placement_overlaps": {
+      "defect": "Every nonempty left range is taken to overlap any nonempty right range.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/placement_values/intervals.rs","find":"left.overlaps(&right)","replace":"left.overlaps(&left)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/placement_values/intervals.rs","function":"overlaps","category":"postcondition not satisfied"}]
+    },
     "w21_c02_anchor_starts_at_one": {
       "defect": "The coordinator misses the first cell of its place.",
       "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Cell::in_place(self, 0)","replace":"Cell::in_place(self, 1)"}],

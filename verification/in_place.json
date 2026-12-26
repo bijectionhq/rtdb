@@ -37683,7 +37683,9 @@
         "rtdb_fold_persisted::history::pins::register_step::receipt": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
         "rtdb_fold_persisted::history::pins::register_step::stays_fenced": "rust/crates/fold-persisted/src/history/pins/register_step.rs",
         "rtdb_fold_persisted::history::placement_values::range::PlacedRange::bounds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+        "rtdb_fold_persisted::history::placement_values::range::PlacedRange::cells": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
         "rtdb_fold_persisted::history::placement_values::range::PlacedRange::holds": "rust/crates/fold-persisted/src/history/placement_values/range.rs",
+        "rtdb_fold_persisted::history::placement_values::range::PlacedRange::overlaps": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::addition": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_principal": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
         "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::is_revocation": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
@@ -42363,6 +42365,18 @@
           "file": "rust/crates/fold-persisted/src/erasure/event_step.rs",
           "find": "    if receipt { Some(recorded) } else { None }",
           "replace": "    None"
+        },
+        "w21_c02_placement_cells": {
+          "function": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::cells",
+          "file": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
+          "find": "CellRange::wide(u128::from(start), end)",
+          "replace": "CellRange::wide(0, end)"
+        },
+        "w21_c02_placement_overlaps": {
+          "function": "rtdb_fold_persisted::history::placement_values::range::PlacedRange::overlaps",
+          "file": "rust/crates/fold-persisted/src/history/placement_values/intervals.rs",
+          "find": "left.overlaps(&right)",
+          "replace": "left.overlaps(&left)"
         },
         "w19_c02_pins_closes_name": {
           "function": "rtdb_fold_persisted::history::pins::register_step::closes_name",

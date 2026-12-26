@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use crate::{
-    CellRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
+    CellRange, PlacedRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
     id::Place, interval::{end_of, top}, record_step,
 };
 use crate::step::{self, Head, Recovery, Stop};
@@ -19,6 +19,15 @@ fn range_readback(start: u64, end: u128) {
     let places = record_step::whole_places(start, stored);
     assert(extent == if end < top() { end as int } else { top() });
     assert(places is Some <==> aligned);
+    let folded = match places {
+        Some((left, right)) => PlacedRange::Prefixes { start: left, end: right },
+        None => PlacedRange::Cells { start, end: stored },
+    };
+    let read = folded.cells();
+    assert(read is Some <==> start < extent);
+    assert(read matches Some(range) ==> range.start == start && end_of(range.end) == extent);
+    let meets_itself = folded.overlaps(&folded);
+    assert(meets_itself <==> start < extent);
     if let Some((left, right)) = places {
         let first = record_step::place_start(left);
         let last = match right {

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 pub mod big_endian;
@@ -11,13 +12,22 @@ mod id { pub use crate::place::Place; }
 mod number;
 #[path = "../../../rust/crates/value/src/cell/routing.rs"]
 mod routing;
-mod cell { pub use crate::routing::Cell; }
+mod cell {
+    pub use crate::routing::Cell;
+    pub use crate::interval::{CellRange, end_of};
+}
 
 #[path = "../../../rust/crates/domain/src/cell/interval.rs"]
 mod interval;
 pub use interval::{CellRange, PLACE_CELLS};
 #[path = "../../../rust/crates/domain/src/cell/ownership.rs"]
 mod ownership;
+
+#[path = "../../../rust/crates/fold-persisted/src/history/placement_values/range.rs"]
+mod range;
+pub use range::PlacedRange;
+#[path = "../../../rust/crates/fold-persisted/src/history/placement_values/intervals.rs"]
+mod intervals;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs"]
 mod carriers_step;
