@@ -278,7 +278,7 @@ fn record_fields<'s>(message: &arrow_ipc::Message<'_>, schema: Option<&'s Schema
 /// The layout and the size of the field whose flat values a whole dictionary holds.
 fn dictionary_value(message: &arrow_ipc::Message<'_>, schema: Option<&Schema>) -> Option<(FlatLayout, usize)> {
     schema.zip(message.header_as_dictionary_batch())
-        .filter(|(_, dictionary)| message.version() == arrow_ipc::MetadataVersion::V5 && !dictionary.isDelta())
+        .filter(|(_, dictionary)| step::whole_dictionary(message.version() == arrow_ipc::MetadataVersion::V5, dictionary.isDelta()))
         .and_then(|(schema, dictionary)| dictionary::field(schema, dictionary.id()))
         .and_then(|field| match field.data_type() {
             DataType::Dictionary(_, values) => flat_layout(values).map(|layout| (layout, field.size())),

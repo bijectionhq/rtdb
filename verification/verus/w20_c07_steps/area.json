@@ -5,6 +5,7 @@
     "rust/crates/fold-persisted/src/history/expiry_carries.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/format/src/ipc/flight.rs",
+    "rust/crates/format/src/ipc/flight/dictionary.rs",
     "rust/crates/query-scan/src/point_settling.rs"
   ],
   "flags": [
@@ -50,6 +51,9 @@
     "proof::flight_step::buffer_charge": "rust/crates/format/src/ipc/flight_step.rs",
     "proof::flight_step::column_charge": "rust/crates/format/src/ipc/flight_step.rs",
     "proof::flight_step::node_charge": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::whole_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::names_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::laws::dictionary_column_count": "verification/verus/w20_c07_steps/laws.rs",
     "proof::flight_step::flat_columns": "rust/crates/format/src/ipc/flight_step.rs",
     "proof::flight_step::bitmap_bytes": "rust/crates/format/src/ipc/flight_step.rs",
     "proof::flight_step::has_validity": "rust/crates/format/src/ipc/flight_step.rs",
@@ -417,6 +421,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c07_flight_delta_as_whole": {
+      "defect": "A delta qualifies for a whole dictionary's one-column bound.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/flight_step.rs","find":"    v5 && !delta\n}","replace":"    v5\n}"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/flight_step.rs","function":"whole_dictionary","category":"postcondition not satisfied"}]
+    },
+    "w20_c07_flight_dictionary_alias": {
+      "defect": "A field without an ID shadows dictionary zero.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/flight_step.rs","find":"Some(id) => id == requested,\n        None => false,","replace":"Some(id) => id == requested,\n        None => requested == 0,"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/flight_step.rs","function":"names_dictionary","category":"postcondition not satisfied"}]
     },
     "w20_c07_flight_header_charge": {
       "defect": "Leaves out the room of the message itself.",

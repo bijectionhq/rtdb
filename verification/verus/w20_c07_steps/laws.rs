@@ -103,6 +103,14 @@ fn a_read_cause_has_its_own_facts<T, O, D, C>(wire: EndFields<T, O, D, C>)
     }
 }
 
+/// A flat candidate needs a complete current message and its own schema entry.
+fn dictionary_column_count(v5: bool, delta: bool, named: Option<i64>, requested: i64, flat: bool) {
+    let whole = flight_step::whole_dictionary(v5, delta);
+    let matched = flight_step::names_dictionary(named, requested);
+    let columns = flight_step::flat_columns(None, whole && matched && flat);
+    assert(columns == if v5 && !delta && named == Some(requested) && flat { Some(1usize) } else { None });
+}
+
 /// A longer body, header or buffer never lowers what a message is charged.
 proof fn a_charge_grows_with_its_bytes(one: int, other: int)
     requires 0 <= one <= other, flight_step::counted(other) is Some,

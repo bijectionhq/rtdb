@@ -84,6 +84,25 @@ pub(crate) fn node_charge(length: usize) -> Option<usize> {
     entries.checked_mul(4096)
 }
 
+/// Only a whole V5 dictionary can use the single-column bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> v5 && !delta,
+))]
+pub(super) fn whole_dictionary(v5: bool, delta: bool) -> bool {
+    v5 && !delta
+}
+
+/// A missing ID cannot stand for dictionary zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> named == Some(requested),
+))]
+pub(super) fn names_dictionary(named: Option<i64>, requested: i64) -> bool {
+    match named {
+        Some(id) => id == requested,
+        None => false,
+    }
+}
+
 /// The columns of a batch whose every column is flat: those of its schema, or the one of a dictionary.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match record { Some(columns) => Some(columns), None => if dictionary { Some(1usize) } else { None } },

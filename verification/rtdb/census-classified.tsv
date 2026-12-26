@@ -14637,6 +14637,10 @@ rust/crates/format/src/ipc/flight.rs	require_offsets	shell	refuses offsets below
 rust/crates/format/src/ipc/flight.rs	sized	shell	refuses a size that was not counted
 rust/crates/format/src/ipc/flight.rs	split_body	shell	splits the grant of a body that is not empty
 rust/crates/format/src/ipc/flight.rs	validate_lz4_lengths	shell	checks each LZ4 frame against its declared length
+rust/crates/format/src/ipc/flight/dictionary.rs	decode	shell	Lends a funded or borrowed Arrow buffer and its owner to decode_funded_dictionary_values and maps admission errors.
+rust/crates/format/src/ipc/flight/dictionary.rs	field	shell	Visits schema fields in order with find_map and returns the first dictionary match.
+rust/crates/format/src/ipc/flight/dictionary.rs	find	shell	Returns the field selected by names_dictionary or visits its Arrow children.
+rust/crates/format/src/ipc/flight/dictionary.rs	find_child	shell	Enumerates Arrow child fields in schema order and descends through the value type of a dictionary.
 rust/crates/format/src/ipc/funded.rs	admit	shell	funded_step::extended and outgrows decide; grows the reservation
 rust/crates/format/src/ipc/funded.rs	after_metadata	shell	funded_step::after_message decides; reads the message and starts the digest with the length of the stream
 rust/crates/format/src/ipc/funded.rs	append_bytes	shell	reserves, then copies the bytes

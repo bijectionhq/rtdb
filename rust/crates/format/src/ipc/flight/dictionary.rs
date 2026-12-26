@@ -12,7 +12,7 @@ use super::FlightDecodeError;
 #[allow(deprecated)]
 pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
     fn find(field: &Field, id: i64) -> Option<&Field> {
-        if field.dict_id() == Some(id) { return Some(field); }
+        if super::step::names_dictionary(field.dict_id(), id) { return Some(field); }
         find_child(field.data_type(), id)
     }
 
@@ -56,4 +56,26 @@ pub(super) fn decode(
         None,
     )
     .map_err(FlightDecodeError::Admission)
+}
+
+#[cfg(test)]
+#[test]
+#[allow(deprecated)]
+fn dictionary_lookup_preserves_signed_ids_and_schema_order_across_lists() {
+    let dictionary = |name, id| Field::new_dict(
+        name, DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)), false, id, false,
+    );
+    let schema = Schema::new(vec![
+        Field::new("plain", DataType::Int64, false),
+        Field::new("items", DataType::List(Arc::new(dictionary("nested", -1))), false),
+        dictionary("later", -1),
+        dictionary("zero", 0),
+    ]);
+    assert_eq!(field(&schema, -1).unwrap().name(), "nested");
+    assert_eq!(field(&schema, 0).unwrap().name(), "zero");
+    assert!(field(&schema, 1).is_none());
+    for (v5, delta) in [(false, false), (false, true), (true, true)] {
+        assert!(!super::step::whole_dictionary(v5, delta));
+    }
+    assert!(super::step::whole_dictionary(true, false));
 }

@@ -37015,7 +37015,9 @@
         "rtdb_format::ipc::flight::flight_step::holds_layout": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::is_uncounted": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::least_offsets": "rust/crates/format/src/ipc/flight_step.rs",
+        "rtdb_format::ipc::flight::flight_step::names_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::node_charge": "rust/crates/format/src/ipc/flight_step.rs",
+        "rtdb_format::ipc::flight::flight_step::whole_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::whole_offsets": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::funded::funded_step::after_message": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::after_prefix": "rust/crates/format/src/ipc/funded/funded_step.rs",
@@ -40293,6 +40295,18 @@
           "file": "rust/crates/format/src/ipc/flight_step.rs",
           "find": "    scaled.checked_add(4096)\n",
           "replace": "    Some(scaled)\n"
+        },
+        "w20_c07_flight_delta_as_whole": {
+          "function": "rtdb_format::ipc::flight::flight_step::whole_dictionary",
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "    v5 && !delta\n}",
+          "replace": "    v5\n}"
+        },
+        "w20_c07_flight_dictionary_alias": {
+          "function": "rtdb_format::ipc::flight::flight_step::names_dictionary",
+          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "find": "Some(id) => id == requested,\n        None => false,",
+          "replace": "Some(id) => id == requested,\n        None => requested == 0,"
         },
         "w20_c07_flight_flat_columns": {
           "function": "rtdb_format::ipc::flight::flight_step::flat_columns",
