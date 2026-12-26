@@ -8,6 +8,8 @@ mod quarantine_step;
 mod local_listener_step;
 #[path = "../../../rust/crates/query/src/index_source/range_scan_step.rs"]
 mod range_scan_step;
+#[path = "../../../rust/crates/adapter-server/src/protocol/renewal_step.rs"]
+mod renewal_step;
 
 mod laws;
 

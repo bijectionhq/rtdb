@@ -56,14 +56,6 @@
     "proof::ordered_hex_step::minimal": "rust/crates/value/src/ordered_hex_step.rs",
     "proof::ordered_hex_step::push_digit": "rust/crates/value/src/ordered_hex_step.rs",
     "proof::ordered_hex_step::advance": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::renewed_step::whole_micros": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::fraction_micros": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::duration_micros": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::cap_micros": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::asking_window": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::unjudged": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::grant": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
-    "proof::renewed_step::verdict": "rust/crates/adapter-server/src/protocol/renewed_step.rs",
     "proof::laws::gauges_forget_the_start_of_a_cumulative_stream": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::summary_ranks_increase_in_wire_order": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::recovery_and_a_continuing_head_certify_the_same_bound": "verification/verus/w25_c11_steps/laws.rs",
@@ -73,7 +65,10 @@
     "proof::laws::shortening_a_contiguous_run_preserves_the_budget": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::only_a_single_digit_can_start_with_zero": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::either_case_names_the_same_digit": "verification/verus/w25_c11_steps/laws.rs",
-    "proof::laws::saturation_never_reopens_a_spent_window": "verification/verus/w25_c11_steps/laws.rs"
+    "proof::laws::saturation_never_reopens_a_spent_window": "verification/verus/w25_c11_steps/laws.rs",
+    "proof::renewal_step::retry_micros": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+    "proof::renewal_step::after_asking": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+    "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
     "w25_c11_publication_pending_tick": {
@@ -616,6 +611,40 @@
         {
           "file": "rust/crates/query/src/index_source/range_scan_step.rs",
           "function": "scan_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_renewal_early_cap": {
+      "defect": "Moves an elapsed wait below the shared saturation horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "find": "if micros > u64::MAX as u128 { u64::MAX }",
+          "replace": "if micros > u64::MAX as u128 { u64::MAX - 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "function": "retry_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_renewal_inclusive": {
+      "defect": "Allows the silent provider another turn at the patience boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "find": "if unjudged && waited_us < patience_us {",
+          "replace": "if unjudged && waited_us <= patience_us {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "function": "after_asking",
           "category": "postcondition not satisfied"
         }
       ]

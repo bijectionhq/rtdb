@@ -4138,6 +4138,18 @@
           "find": "if page.through > end { return false; }",
           "replace": ""
         },
+        "w25_renewal_early_cap": {
+          "function": "rtdb_adapter_server::protocol::renewal_step::retry_micros",
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "find": "if micros > u64::MAX as u128 { u64::MAX }",
+          "replace": "if micros > u64::MAX as u128 { u64::MAX - 1 }"
+        },
+        "w25_renewal_inclusive": {
+          "function": "rtdb_adapter_server::protocol::renewal_step::after_asking",
+          "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
+          "find": "if unjudged && waited_us < patience_us {",
+          "replace": "if unjudged && waited_us <= patience_us {"
+        },
         "elapsed_renewal_time_wraps": {
           "function": "rtdb_adapter_server::protocol::renewal_step::retry_micros",
           "file": "rust/crates/adapter-server/src/protocol/renewal_step.rs",
