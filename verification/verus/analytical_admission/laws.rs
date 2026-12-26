@@ -1,10 +1,25 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
-use crate::refusal_step::{Cause, ReadError, diagnose, PAGE_BYTES, MESSAGE_SIZE};
+use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
+use crate::error::{IncorrectKind, Kind, LimitKind};
 use vstd::prelude::*;
 
 verus! {
+
+/// A storage work refusal and a message ceiling remain distinct even with a matching busy diagnostic.
+fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
+    let work = Kind::Incorrect(IncorrectKind::RowPageUnbounded);
+    let size = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize));
+    let work_status = status(&work, Some(name), name);
+    let size_status = status(&size, Some(name), name);
+    let work_refusal = diagnose(Cause::RowPageUnbounded);
+    let size_refusal = diagnose(Cause::OrdinaryLimit(MESSAGE_SIZE, limit));
+    let retry_work = work_refusal.page_size_exceeded();
+    let retry_size = size_refusal.page_size_exceeded();
+    assert(work_status is RowPageUnbounded && work_refusal is RowPageUnbounded && !retry_work);
+    assert(size_status is MessageSize && retry_size);
+}
 
 /// Joining the descriptor walk of a nested message cannot hide either a count breach or an allocation breach.
 fn admitted_children(

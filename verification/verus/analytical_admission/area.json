@@ -25,6 +25,7 @@
     "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::envelope": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::laws::storage_work_is_not_a_byte_ceiling": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::select_cut": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -50,6 +51,16 @@
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "retry_exhausted_storage_as_a_shorter_page": {
+      "defect": "A Data.Read work refusal is mistaken for a wire byte ceiling.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Cause::RowPageUnbounded => ReadError::RowPageUnbounded,","replace":"Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+    },
+    "proxy_confuses_storage_and_message_size": {
+      "defect": "A proxied storage work refusal invites a smaller page.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,","replace":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+    },
     "identifier_as_cursor_key": {
       "defect": "A binary key can be replaced by an identifier with the same bytes.",
       "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Scalar::Binary(bytes)) => bytes,","replace":"Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"}],

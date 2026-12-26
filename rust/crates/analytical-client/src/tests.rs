@@ -429,6 +429,11 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
     assert_eq!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { message: Some("basis changed".into()) }));
     let ordinary = ReadStatus::encode_busy("rtdb.error/busy", super::ANOMALY_ERASED_SINCE_BASIS);
     assert!(matches!(ReadStatus::decode(&ordinary), Ok(ReadStatus::Other { .. })));
+    let misleading = ReadStatus::encode_busy("rtdb.error/busy", "Row storage work exhausted");
+    assert!(matches!(ReadStatus::decode(&misleading), Ok(ReadStatus::Other { .. })));
+    let forwarded = ReadStatus::encode_row_page_unbounded();
+    let detail = rtdb_wire::error_codec::decode_error_bytes(&forwarded).unwrap();
+    assert!(matches!(detail.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::RowPageUnbounded)));
 }
 
 #[test]

@@ -2579,6 +2579,7 @@ rust/crates/analytical-client/src/lib.rs	eq	shell	delegates equality to same_sca
 rust/crates/analytical-client/src/lib.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
 rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
+rust/crates/analytical-client/src/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
 rust/crates/analytical-client/src/refusal.rs	from	shell	checks the read envelope and owners via refusal_step and projects each recognized protobuf reason and admitted limit into diagnose
 rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
 rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
