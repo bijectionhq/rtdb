@@ -111,6 +111,26 @@ theorem a_renewal_cannot_change_a_historical_decision {Entry : Type} {previous h
 #print axioms a_later_rotation_still_requires_the_successor
 #print axioms a_renewal_cannot_change_a_historical_decision
 
+def sameRaise (prior bound expected requested : Nat) : Prop :=
+  (prior, bound) = (expected, requested)
+
+def liveDecision (issued watermark : Int) : Prop := watermark < issued
+
+theorem a_replay_has_one_request {prior bound expected requested later nextBound : Nat}
+    (first : sameRaise prior bound expected requested)
+    (again : sameRaise prior bound later nextBound) :
+    (expected, requested) = (later, nextBound) := by
+  unfold sameRaise at first again
+  exact first.symm.trans again
+
+theorem an_expired_decision_cannot_return {issued watermark later : Int}
+    (expired : ¬ liveDecision issued watermark) (advanced : watermark ≤ later) : ¬ liveDecision issued later := by
+  unfold liveDecision at *
+  omega
+
+#print axioms a_replay_has_one_request
+#print axioms an_expired_decision_cannot_return
+
 /-- A lineage that stands is never proposed over or created again. -/
 theorem registered_lineage_is_kept (held : Installation) :
     installStep held true = .answer \/ installStep held true = .settle := by

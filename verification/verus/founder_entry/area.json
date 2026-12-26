@@ -12,6 +12,8 @@
   ],
   "required_functions": {
     "proof::founder_step::continues_history": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::raise_action": "rust/crates/cell-records/src/records/founder_step.rs",
+    "proof::founder_step::live_decision": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::renewed_signature": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::successor_to_check": "rust/crates/cell-records/src/records/founder_step.rs",
     "proof::founder_step::rotating": "rust/crates/cell-records/src/records/founder_step.rs",
@@ -23,6 +25,57 @@
     "proof::laws::a_raise_over_another_revision_is_refused": "verification/verus/founder_entry/laws.rs"
   },
   "controls": {
+    "a_founder_raise_ignores_its_bound": {
+      "defect": "The same key replays a raise to a different bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if prior != expected || bound != requested { Err(()) }",
+          "replace": "if prior != expected { Err(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "raise_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_founder_raise_applies_over_a_later_revision": {
+      "defect": "A fresh request edits a revision it did not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "None if current == expected => Ok(RaiseAction::Fresh",
+          "replace": "None if current >= expected => Ok(RaiseAction::Fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "raise_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_founder_decision_survives_its_watermark": {
+      "defect": "A decision issued exactly at the watermark remains in the next entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "    issued > watermark\n",
+          "replace": "    issued >= watermark\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "function": "live_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_founder_retry_bypasses_the_successor": {
       "defect": "A later rotation lets a retry write over a replacement.",
       "mutate": [

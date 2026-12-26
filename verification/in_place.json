@@ -19957,6 +19957,8 @@
         "rtdb_cell_records::records::founder_authority::founder_authority_step::trust_index": "rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs",
         "rtdb_cell_records::records::founder_step::continues_history": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::decided": "rust/crates/cell-records/src/records/founder_step.rs",
+        "rtdb_cell_records::records::founder_step::live_decision": "rust/crates/cell-records/src/records/founder_step.rs",
+        "rtdb_cell_records::records::founder_step::raise_action": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::renewed_signature": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::rotating": "rust/crates/cell-records/src/records/founder_step.rs",
         "rtdb_cell_records::records::founder_step::successor_to_check": "rust/crates/cell-records/src/records/founder_step.rs",
@@ -20321,6 +20323,24 @@
           "file": "rust/crates/cell-records/src/ended_name.rs",
           "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,",
           "replace": "NameHeld::Bound { ours } => ours, NameHeld::Dropped { .. } => false,"
+        },
+        "a_founder_decision_survives_its_watermark": {
+          "function": "rtdb_cell_records::records::founder_step::live_decision",
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "    issued > watermark\n",
+          "replace": "    issued >= watermark\n"
+        },
+        "a_founder_raise_applies_over_a_later_revision": {
+          "function": "rtdb_cell_records::records::founder_step::raise_action",
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "None if current == expected => Ok(RaiseAction::Fresh",
+          "replace": "None if current >= expected => Ok(RaiseAction::Fresh"
+        },
+        "a_founder_raise_ignores_its_bound": {
+          "function": "rtdb_cell_records::records::founder_step::raise_action",
+          "file": "rust/crates/cell-records/src/records/founder_step.rs",
+          "find": "if prior != expected || bound != requested { Err(()) }",
+          "replace": "if prior != expected { Err(()) }"
         },
         "a_founder_retry_bypasses_the_successor": {
           "function": "rtdb_cell_records::records::founder_step::successor_to_check",

@@ -18,7 +18,10 @@ use sha2::{Digest, Sha256};
 
 use crate::{settlement::entry_settles, standing::ReceiptKey};
 use rtdb_history::lineage::AudienceSeed;
-use super::founder_step::{Raise, Rotate, Rotation, continues_history, decided, renewed_signature, rotating, successor_to_check, went_back};
+use super::founder_step::{
+    FreshRaise, Raise, RaiseAction, Rotate, Rotation, continues_history, decided, live_decision, raise_action,
+    renewed_signature, rotating, successor_to_check, went_back,
+};
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Expected, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -187,6 +190,47 @@ enum FounderOutcome {
     Accepted(SignedFounder),
     RevisionConflict,
     BoundLowered,
+}
+
+impl FounderRegister {
+    fn verify_successor(
+        &self, cell: &Cell, db: Db, trust: &FounderTrust, observed: Option<&(FounderAuthority, Pool)>,
+    ) -> Result<FounderAuthority> {
+        let current = self.authority.verify(cell, db, trust)?;
+        if let Some((previous, pool)) = observed
+            && went_back(previous.entry_revision().get(), current.entry_revision().get(), &current == previous, &self.receipt_pool == pool)
+        {
+            return Err(integrity("The founder entry regressed or equivocated during replacement"));
+        }
+        Ok(current)
+    }
+
+    fn action(&self, receipt: &ReceiptKey, request: FounderRaise, current: NonZeroU64) -> Result<RaiseAction<&FounderDecision>> {
+        let held = self.decisions.iter().find(|decision| &decision.key == receipt)
+            .map(|decision| (decision, decision.request.expected_revision.get(), decision.request.bound_micros));
+        raise_action(held, current.get(), request.expected_revision.get(), request.bound_micros)
+            .map_err(|()| Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different founder raise"))
+    }
+
+    fn edit(
+        &mut self, fresh: FreshRaise, current: &FounderAuthority, trust: &TrustRevision, control: &NodeIdentity,
+    ) -> Result<FounderOutcome> {
+        let FreshRaise::Apply(bound) = fresh else { return Ok(FounderOutcome::RevisionConflict) };
+        Ok(match FounderEdit::RaiseStaleWorkBound(bound).apply(current)? {
+            FounderEditOutcome::Raised(raised) => {
+                self.authority = SignedFounder::sign(&raised, trust, control)?;
+                self.settled = false;
+                FounderOutcome::Accepted(self.authority.clone())
+            }
+            FounderEditOutcome::Unchanged => FounderOutcome::Accepted(self.authority.clone()),
+            FounderEditOutcome::Lowered => FounderOutcome::BoundLowered,
+        })
+    }
+
+    fn record(&mut self, watermark: i64, decision: &FounderDecision) {
+        self.decisions.retain(|held| live_decision(held.key.issued_at_millis, watermark));
+        self.decisions.push(decision.clone());
+    }
 }
 
 impl FounderDecision {
@@ -577,39 +621,18 @@ impl ControlRecords {
             }
             let mut next = record.value;
             let trust = self.require_founder_trust(cell).await?;
-            let current = next.authority.verify(cell, db, &trust)?;
-            if let Some((previous, pool)) = &observed
-                && went_back(previous.entry_revision().get(), current.entry_revision().get(), &current == previous, &next.receipt_pool == pool)
-            {
-                return Err(integrity("The founder entry regressed or equivocated during replacement"));
-            }
-
+            let current = next.verify_successor(cell, db, &trust, observed.as_ref())?;
             let watermark = self.founder_receipt_watermark(&next.receipt_pool).await?;
             check_receipt_admission(receipt, now_millis, max_future_skew_millis, watermark)?;
-            if let Some(decision) = next.decisions.iter().find(|decision| &decision.key == receipt) {
-                if decision.request != request {
-                    return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different founder raise"));
-                }
-                return decision.open(cell, db, &trust);
-            }
-
-            trust.current()?.require_signer(cell, control)?;
-            let outcome = if current.entry_revision() == request.expected_revision {
-                match FounderEdit::RaiseStaleWorkBound(request.bound_micros).apply(&current)? {
-                    FounderEditOutcome::Raised(raised) => {
-                        next.authority = SignedFounder::sign(&raised, trust.current()?, control)?;
-                        next.settled = false;
-                        FounderOutcome::Accepted(next.authority.clone())
-                    }
-                    FounderEditOutcome::Unchanged => FounderOutcome::Accepted(next.authority.clone()),
-                    FounderEditOutcome::Lowered => FounderOutcome::BoundLowered,
-                }
-            } else {
-                FounderOutcome::RevisionConflict
+            let fresh = match next.action(receipt, request, current.entry_revision())? {
+                RaiseAction::Replay(decision) => return decision.open(cell, db, &trust),
+                RaiseAction::Fresh(fresh) => fresh,
             };
-            next.decisions.retain(|decision| decision.key.issued_at_millis > watermark);
+            let signer = trust.current()?;
+            signer.require_signer(cell, control)?;
+            let outcome = next.edit(fresh, &current, signer, control)?;
             let installed = FounderDecision { key: receipt.clone(), request, decided_at: current.entry_revision(), outcome };
-            next.decisions.push(installed.clone());
+            next.record(watermark, &installed);
             if let CasOutcome::Applied(_) = register.cas(Expected::held(&record.tag), &next).await? {
                 self.settle_founder(cell, db, control).await?;
                 return installed.open(cell, db, &trust);

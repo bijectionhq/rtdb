@@ -1,5 +1,19 @@
 [
   {
+    "name": "another_revision_replays_the_same_bound",
+    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "find": "    prior == expected && bound == requested\n",
+    "replace": "    bound == requested\n",
+    "theorem": "link_same_raise"
+  },
+  {
+    "name": "the_watermark_is_still_live",
+    "file": "rust/crates/cell-records/src/records/founder_step.rs",
+    "find": "ensures out == (watermark < issued)",
+    "replace": "ensures out == (watermark <= issued)",
+    "theorem": "link_live_decision"
+  },
+  {
     "name": "a_newer_revision_bypasses_the_recorded_successor",
     "file": "rust/crates/cell-records/src/records/founder_step.rs",
     "find": "    expected != current\n",

@@ -596,9 +596,9 @@ rust/crates/cell-records/src/records/exit_limit.rs	rust/crates/cell-records	kern
 rust/crates/cell-records/src/records/fork.rs	rust/crates/cell-records	kernel	25	0	0	0	0	0	0	21	0	4	0	0	-
 rust/crates/cell-records/src/records/fork/attach_end_step.rs	rust/crates/cell-records	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w18_c03_steps
 rust/crates/cell-records/src/records/fork_step.rs	rust/crates/cell-records	kernel	19	6	2	0	0	0	0	0	0	11	8	0	expire_run;fork_step
-rust/crates/cell-records/src/records/founder_authority.rs	rust/crates/cell-records	kernel+test	58	0	0	4	0	1	0	40	12	1	0	0	-
+rust/crates/cell-records/src/records/founder_authority.rs	rust/crates/cell-records	kernel+test	62	0	0	4	0	0	0	45	12	1	0	0	-
 rust/crates/cell-records/src/records/founder_authority/founder_authority_step.rs	rust/crates/cell-records	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w13_c09_steps
-rust/crates/cell-records/src/records/founder_step.rs	rust/crates/cell-records	kernel	9	4	2	0	0	0	0	0	0	3	6	0	founder_entry
+rust/crates/cell-records/src/records/founder_step.rs	rust/crates/cell-records	kernel+test	14	4	4	0	0	0	0	0	1	5	8	0	founder_entry
 rust/crates/cell-records/src/records/history_window.rs	rust/crates/cell-records	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/cell-records/src/records/keeper_release.rs	rust/crates/cell-records	kernel+test	16	0	0	2	0	1	0	9	4	0	0	0	-
 rust/crates/cell-records/src/records/keeper_release/release_step.rs	rust/crates/cell-records	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w21_c08_steps

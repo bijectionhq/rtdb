@@ -90,6 +90,50 @@ pub(super) fn went_back(prior: u64, now: u64, same: bool, same_pool: bool) -> bo
     now < prior || (now == prior && !same) || !same_pool
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RaiseAction<T> {
+    Replay(T),
+    Fresh(FreshRaise),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FreshRaise {
+    Apply(u64),
+    RevisionConflict,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: control_settlement = RTDB.Cell.Settlement.sameRaise
+pub(super) open spec fn same_raise(prior: u64, bound: u64, expected: u64, requested: u64) -> bool {
+    prior == expected && bound == requested
+}
+}
+
+/// A retained decision takes precedence even after another raise changed the current revision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held {
+        Some((decision, prior, bound)) =>
+            if same_raise(prior, bound, expected, requested) { Ok(RaiseAction::Replay(decision)) } else { Err(()) },
+        None => Ok(RaiseAction::Fresh(if current == expected { FreshRaise::Apply(requested) } else { FreshRaise::RevisionConflict })),
+    },
+))]
+pub(super) fn raise_action<T>(held: Option<(T, u64, u64)>, current: u64, expected: u64, requested: u64) -> Result<RaiseAction<T>, ()> {
+    match held {
+        Some((decision, prior, bound)) => {
+            if prior != expected || bound != requested { Err(()) } else { Ok(RaiseAction::Replay(decision)) }
+        }
+        None if current == expected => Ok(RaiseAction::Fresh(FreshRaise::Apply(requested))),
+        None => Ok(RaiseAction::Fresh(FreshRaise::RevisionConflict)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (watermark < issued)))]
+// lean-link: control_settlement = RTDB.Cell.Settlement.liveDecision
+pub(super) fn live_decision(issued: i64, watermark: i64) -> bool {
+    issued > watermark
+}
+
 /// What a decision about a raise says it came to.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -116,4 +160,17 @@ pub(super) fn decided(raise: Raise, expected: u64, decided_at: u64) -> bool {
         Raise::OtherRevision => expected != decided_at,
         Raise::Lowered => expected == decided_at,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_decision_stays_with_its_entire_request_until_the_watermark_reaches_it() {
+    let held = Some((17u8, 3, 42));
+    assert!(matches!(raise_action(held, 9, 3, 42), Ok(RaiseAction::Replay(17))));
+    assert!(matches!(raise_action(held, 9, 3, 43), Err(())));
+    assert!(matches!(raise_action(held, 9, 9, 42), Err(())));
+    assert!(matches!(raise_action::<u8>(None, 9, 3, 42), Ok(RaiseAction::Fresh(FreshRaise::RevisionConflict))));
+    assert!(matches!(raise_action::<u8>(None, 9, 9, 42), Ok(RaiseAction::Fresh(FreshRaise::Apply(42)))));
+    assert!(live_decision(42, 41));
+    assert!(!live_decision(42, 42));
 }

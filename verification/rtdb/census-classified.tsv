@@ -4442,6 +4442,7 @@ rust/crates/cell-records/src/records/fork.rs	record_attach_end	shell	retries the
 rust/crates/cell-records/src/records/fork.rs	require_no_open_attach	shell	refuses a move that attach_end_step::is_open holds back
 rust/crates/cell-records/src/records/fork.rs	standing	shell	names the standing of a disposition for attach_end_step
 rust/crates/cell-records/src/records/fork.rs	withdraw_claim	shell	ends a claim for a reason that attach_end_step::withdraws takes
+rust/crates/cell-records/src/records/founder_authority.rs	action	shell	looks up the exact receipt and hands both request fields to raise_action
 rust/crates/cell-records/src/records/founder_authority.rs	at	shell	looks up the bounded revision index
 rust/crates/cell-records/src/records/founder_authority.rs	birth_seed	shell	reads a retained seed or returns the typed ended refusal
 rust/crates/cell-records/src/records/founder_authority.rs	cell	shell	exposes the checked Cell name
@@ -4452,6 +4453,7 @@ rust/crates/cell-records/src/records/founder_authority.rs	control_key	shell	chec
 rust/crates/cell-records/src/records/founder_authority.rs	create_founder_authority	shell	creates the initial register or reopens the winning birth
 rust/crates/cell-records/src/records/founder_authority.rs	current	shell	reads the revision at the verified current index
 rust/crates/cell-records/src/records/founder_authority.rs	digest	shell	feeds the revision and length delimited roots to the history digest
+rust/crates/cell-records/src/records/founder_authority.rs	edit	shell	applies the selected FreshRaise and signs only a raised authority
 rust/crates/cell-records/src/records/founder_authority.rs	forget_birth_seed	shell	compares the founder tag to remove the selected birth seed
 rust/crates/cell-records/src/records/founder_authority.rs	founder_authority	shell	reads the founder; the authority's verify decides against the required trust; open callees: verify (this file), require_founder_trust (this file)
 rust/crates/cell-records/src/records/founder_authority.rs	founder_receipt_watermark	shell	reads the watermark and applies the absent value rule
@@ -4464,8 +4466,10 @@ rust/crates/cell-records/src/records/founder_authority.rs	member_founder_authori
 rust/crates/cell-records/src/records/founder_authority.rs	open	shell	validates the recorded founder outcome against decided
 rust/crates/cell-records/src/records/founder_authority.rs	open_birth_entry	shell	verifies the authority and commissioning pool for the opened birth
 rust/crates/cell-records/src/records/founder_authority.rs	open_founder_birth	shell	reads the founder and passes its record to open_birth_entry; open callees: open_birth_entry (this file)
+rust/crates/cell-records/src/records/founder_authority.rs	raise_stale_work_bound	shell	orders the authenticated predecessor, receipt admission and raise_action before one tagged replacement and settlement
 rust/crates/cell-records/src/records/founder_authority.rs	read_founder	shell	opens the typed founder register after checking its target
 rust/crates/cell-records/src/records/founder_authority.rs	read_founder_trust	shell	one read; the history's verify decides; open callees: verify (this file)
+rust/crates/cell-records/src/records/founder_authority.rs	record	shell	keeps only live_decision receipts and appends the chosen outcome
 rust/crates/cell-records/src/records/founder_authority.rs	register_error	shell	translates register format failures to integrity errors
 rust/crates/cell-records/src/records/founder_authority.rs	renew	shell	projects the accepted signature for renewed_signature and installs its selection
 rust/crates/cell-records/src/records/founder_authority.rs	require_birth	shell	passes the birth coordinates to the founder and pool checks
@@ -4479,6 +4483,7 @@ rust/crates/cell-records/src/records/founder_authority.rs	sign_destroyed_region	
 rust/crates/cell-records/src/records/founder_authority.rs	trust	shell	decodes the stored trust anchors
 rust/crates/cell-records/src/records/founder_authority.rs	unavailable	shell	formats the founder store refusal
 rust/crates/cell-records/src/records/founder_authority.rs	verify	shell	checks signed statements and trust history through their respective validators
+rust/crates/cell-records/src/records/founder_authority.rs	verify_successor	shell	reopens the signed entry and checks went_back against the preceding read and pool
 rust/crates/cell-records/src/records/founder_authority.rs	write_inherited	shell	signs the raised entry and returns the conditional write outcome
 rust/crates/cell-records/src/records/keeper_release.rs	destroyed_keeper_store	shell	records_step::destroyed_store_matches and release_step::covering_statement decide; one read
 rust/crates/cell-records/src/records/keeper_release.rs	destroyed_keeper_store_key	shell	names the key of one statement

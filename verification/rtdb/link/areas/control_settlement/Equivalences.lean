@@ -43,6 +43,16 @@ theorem link_refreshes_decision {Entry : Type} [DecidableEq Entry] (previous : E
       Cell.Settlement.refreshes previous accepted := by
   cases accepted <;> simp [refreshes_decision, Cell.Settlement.refreshes]
 
+theorem link_same_raise (prior bound expected requested : Nat) :
+    same_raise prior bound expected requested ↔ Cell.Settlement.sameRaise prior bound expected requested := by
+  simp [same_raise, Cell.Settlement.sameRaise]
+
+theorem link_live_decision (issued watermark : Int) :
+    live_decision issued watermark ↔ Cell.Settlement.liveDecision issued watermark := by
+  simp [live_decision, Cell.Settlement.liveDecision]
+
+#print axioms link_same_raise
+#print axioms link_live_decision
 #print axioms link_check_successor
 #print axioms link_refreshes_decision
 #print axioms link_install_step
