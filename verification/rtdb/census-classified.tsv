@@ -9169,22 +9169,18 @@ rust/crates/erasure/src/passes/erasure/images.rs	writer_due	shell	Reads ledgers,
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due_at	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/joins.rs	from	shell	Copies the newest cut and collects the proven roots from joins::collect into the walk set
 rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole object keys with the key projection of every overlay page
-rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	lists the objects of both sets
 rust/crates/erasure/src/passes/erasure/patch.rs	decode	shell	reads the parts of a stored patch, and refuses one without a metadata object
 rust/crates/erasure/src/passes/erasure/patch.rs	derived_objects	shell	gathers the keys and seals of a file, and refuses an unsealed one
 rust/crates/erasure/src/passes/erasure/patch.rs	encode	shell	writes the parts of a patch
 rust/crates/erasure/src/passes/erasure/patch.rs	of	shell	gathers keys, a kind or named rows; patch_step::place_bytes, with_row and named_bytes size the reservation
 rust/crates/erasure/src/passes/erasure/patch.rs	overlay_keys	shell	Projects the patch key from every overlay page
-rust/crates/erasure/src/passes/erasure/patch.rs	overlay_keys	shell	lists the patches of an overlay
 rust/crates/erasure/src/passes/erasure/patch.rs	patch_key	shell	Formats the issuer, erase position, fresh identifier and kind extension and forwards key validation
-rust/crates/erasure/src/passes/erasure/patch.rs	patch_key	shell	formats the key of a patch
 rust/crates/erasure/src/passes/erasure/patch.rs	published_dependencies	shell	reads one patch, refuses other bytes, and gathers its keys
 rust/crates/erasure/src/passes/erasure/patch.rs	published_read	shell	reads a whole object as its descriptor records it, where one does
 rust/crates/erasure/src/passes/erasure/patch.rs	put_metadata_patch	shell	one put of the encoded patch; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/erasure/src/passes/erasure/patch.rs	read_metadata_patch	shell	reads one patch, and refuses another kind
 rust/crates/erasure/src/passes/erasure/patch.rs	removed_by	shell	gives the difference of two key sets
 rust/crates/erasure/src/passes/erasure/patch.rs	slot	shell	Forwards the table and full row coordinates to the subjects slot lookup
-rust/crates/erasure/src/passes/erasure/patch.rs	slot	shell	passes the version to the slots of the erased subjects
 rust/crates/erasure/src/passes/erasure/plan.rs	add_closed_unit_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	add_retired_router_tables	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	again	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
@@ -9432,10 +9428,8 @@ rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the ar
 rust/crates/erasure/src/storage.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/storage.rs	clear_ended_deadlines	shell	Delegate to the copy reader selected by storage_step and raise damage incidents
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
-rust/crates/erasure/src/storage.rs	fork_staging	shell	Construct or lend the supplied storage handles and capabilities
 rust/crates/erasure/src/storage.rs	fork_staging	shell	Passes the object registers, domain and database to ForkStaging::new
 rust/crates/erasure/src/storage.rs	holds_deadline_of	shell	Delegate to the copy reader selected by storage_step and raise damage incidents
-rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
 rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage_keys
@@ -9443,15 +9437,12 @@ rust/crates/erasure/src/storage.rs	open_head	shell	reads the head image with the
 rust/crates/erasure/src/storage.rs	page_cache	shell	Fund and age the bounded cache with the configured clock
 rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	purge_archive	shell	Obtains the archive from the configured masking marks and store
-rust/crates/erasure/src/storage.rs	purge_archive	shell	Read the marked or unmarked source selected by storage_step
 rust/crates/erasure/src/storage.rs	purge_positions	shell	Read the marked or unmarked source selected by storage_step
-rust/crates/erasure/src/storage.rs	raise_ledger_short	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/storage.rs	raise_ledger_short	shell	Forwards the issuer, anomaly code and operator detail to the incident sink
 rust/crates/erasure/src/storage.rs	raise_silent_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	shipping_to	shell	Construct or lend the supplied storage handles and capabilities
 rust/crates/erasure/src/storage.rs	told_of_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
-rust/crates/erasure/src/storage.rs	unshared_buffers	shell	Construct or lend the supplied storage handles and capabilities
 rust/crates/erasure/src/storage.rs	unshared_buffers	shell	Constructs the buffer pool with the supplied byte limit and configured store and clock
 rust/crates/eval/src/parameters.rs	admit_list_field	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
 rust/crates/eval/src/parameters.rs	admit_list_logical	shell	thin parameters wrapper delegating pure bounds, list-cell admission, overlay, and memory-bound decisions to parameters_step
@@ -26580,13 +26571,10 @@ rust/crates/tx/src/transact/adapter_resolve/lowering.rs	check_block	shell	reads 
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	closed_units	shell	collects units from erase operations
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	engine_op	shell	maps each engine step to its corresponding writer operation
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
-rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	translates the erase marks and delegates posting removal to the index
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_row	shell	Digests each supplied unit and passes the unchanged versions, deadlines and permit to erase_posted
-rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_row	shell	passes the unit digests to erase_posted
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	index_schema	shell	assembles the row reference and optional place column
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lower	shell	prepends unit closure and delegates to lower_onto and lowered
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lowered	shell	Maps each ordered batch step to row_op, entry_op or engine_op and propagates the first error
-rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lowered	shell	maps the finished index steps to row, entry and engine operations
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	of	shell	copies the row key when the bound table predicate accepts
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	reclaim_effects	shell	sequences the licensed effects and rejects duplicate keys
 rust/crates/tx/src/transact/adapter_resolve/lowering.rs	refusal_accounts	shell	reads parents and builds the map after parent_key and balanced
@@ -33048,9 +33036,7 @@ rust/crates/writer/src/pipeline/suspension.rs	drop_limit	shell	delegates the dec
 rust/crates/writer/src/pipeline/suspension.rs	is_suspended	shell	asks the suspension projection whether the seat is restricted
 rust/crates/writer/src/pipeline/suspension.rs	leaves_lapses	shell	checks the pool policy and the seat suspension decision
 rust/crates/writer/src/pipeline/suspension.rs	non_erase_through	shell	read_frontier::park decides whether to seal the exact violation or page and refuse; open callees: read_suspended (this file)
-rust/crates/writer/src/pipeline/suspension.rs	non_erase_through	shell	reports the non-erase position or pages the unread tail
 rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the earliest owed deadline, if there is one, to the page; open callees: earliest_owed_deadline (writer/src/pipeline/erasure.rs), keeper_time_source (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/suspension.rs	release_read_segments	shell	dispatches the suspended read to release or page the retained records
 rust/crates/writer/src/pipeline/suspension.rs	release_read_segments	shell	fetches a rolled tail, asks needs_scan and release, then installs the returned frontier or pages; open callees: drop_limit, read_suspended (this file)
 rust/crates/writer/src/pipeline/suspension.rs	report_lapse_left	shell	reports the lapse to incidents and tracing
 rust/crates/writer/src/pipeline/suspension.rs	require_admitted	shell	delegates local and admission checks
