@@ -3110,7 +3110,7 @@ rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	k
 rust/crates/query-operators/src/batch_keys_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_query_plan_steps
 rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	23	14	0	0	0	0	0	0	7	2	14	0	batch_shape
 rust/crates/query-operators/src/batches.rs	rust/crates/query-operators	kernel	20	0	0	3	0	9	0	6	0	2	0	0	-
-rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c15_steps
+rust/crates/query-operators/src/batches_step.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	batch_shape;w19_c15_steps
 rust/crates/query-operators/src/cell_scan.rs	rust/crates/query-operators	kernel+test	10	7	0	0	0	0	0	0	3	0	7	0	cell_scan
 rust/crates/query-operators/src/column_table.rs	rust/crates/query-operators	kernel	7	0	0	0	0	6	0	1	0	0	0	0	-
 rust/crates/query-operators/src/compiled.rs	rust/crates/query-operators	kernel+test	20	0	0	1	0	7	0	6	5	1	0	0	-
@@ -3133,9 +3133,9 @@ rust/crates/query-operators/src/flat_scan.rs	rust/crates/query-operators	kernel+
 rust/crates/query-operators/src/frame_fill.rs	rust/crates/query-operators	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	frame_fill
 rust/crates/query-operators/src/group_admission.rs	rust/crates/query-operators	kernel	6	5	0	0	0	0	0	0	0	1	5	0	group_admission
 rust/crates/query-operators/src/group_order.rs	rust/crates/query-operators	kernel+test	14	9	0	0	0	0	0	0	3	2	9	0	group_order
-rust/crates/query-operators/src/group_table.rs	rust/crates/query-operators	kernel+test	73	0	0	12	0	0	0	52	6	3	0	0	-
+rust/crates/query-operators/src/group_table.rs	rust/crates/query-operators	kernel+test	73	0	0	13	0	0	0	51	6	3	0	0	-
 rust/crates/query-operators/src/group_table_step.rs	rust/crates/query-operators	kernel	15	12	0	0	0	0	0	0	0	3	12	0	w10_qqt_steps
-rust/crates/query-operators/src/grouped.rs	rust/crates/query-operators	kernel	20	0	0	2	0	16	0	0	0	2	0	0	-
+rust/crates/query-operators/src/grouped.rs	rust/crates/query-operators	kernel	35	0	0	2	0	0	0	31	0	2	0	0	-
 rust/crates/query-operators/src/grouped/grouped_step.rs	rust/crates/query-operators	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w19_c08_steps
 rust/crates/query-operators/src/hash_spill.rs	rust/crates/query-operators	kernel+test	28	0	0	4	0	0	0	22	1	1	0	0	-
 rust/crates/query-operators/src/hash_spill/hash_spill_step.rs	rust/crates/query-operators	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w17_c06_steps
@@ -3148,7 +3148,7 @@ rust/crates/query-operators/src/join_sides.rs	rust/crates/query-operators	kernel
 rust/crates/query-operators/src/join_spill.rs	rust/crates/query-operators	kernel	31	0	0	1	0	0	0	30	0	0	0	0	-
 rust/crates/query-operators/src/join_spill/join_spill_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w16_c07_steps
 rust/crates/query-operators/src/join_spill/replay_stats.rs	rust/crates/query-operators	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	work_counts
-rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kernel+test	7	0	0	0	0	3	0	2	2	0	0	0	-
+rust/crates/query-operators/src/join_storage.rs	rust/crates/query-operators	kernel+test	7	0	0	1	0	3	0	1	2	0	0	0	-
 rust/crates/query-operators/src/key_kind.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_kind
 rust/crates/query-operators/src/keys/batch.rs	rust/crates/query-operators	kernel+test	149	0	0	5	0	2	1	92	44	5	0	0	-
 rust/crates/query-operators/src/keys/batch/list_node.rs	rust/crates/query-operators	kernel+test	5	1	0	0	0	2	0	0	1	1	1	0	flat_key
@@ -3160,7 +3160,7 @@ rust/crates/query-operators/src/keys/number_word.rs	rust/crates/query-operators	
 rust/crates/query-operators/src/keys/purpose.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	key_purpose
 rust/crates/query-operators/src/keys/selection.rs	rust/crates/query-operators	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/query-operators/src/lib.rs	rust/crates/query-operators	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
-rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	12	0	0	0	0	6	0	5	0	1	0	0	-
+rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	12	0	0	4	0	6	0	1	0	1	0	0	-
 rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	12	0	0	2	0	10	0	0	0	0	0	0	-
 rust/crates/query-operators/src/literals/tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
@@ -3184,8 +3184,9 @@ rust/crates/query-operators/src/row_chains.rs	rust/crates/query-operators	kernel
 rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	14	6	3	0	0	0	0	0	5	0	9	0	row_slice
 rust/crates/query-operators/src/row_tiles.rs	rust/crates/query-operators	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	row_tiles
 rust/crates/query-operators/src/run_starts.rs	rust/crates/query-operators	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	run_starts
-rust/crates/query-operators/src/runtime_schema.rs	rust/crates/query-operators	kernel+test	35	0	0	9	0	11	0	6	8	1	0	0	-
-rust/crates/query-operators/src/scalar_key.rs	rust/crates/query-operators	kernel+test	20	0	0	1	0	15	0	0	2	2	0	0	-
+rust/crates/query-operators/src/runtime_schema.rs	rust/crates/query-operators	kernel+test	47	0	0	9	0	2	0	27	8	1	0	0	-
+rust/crates/query-operators/src/runtime_schema/schema_step.rs	rust/crates/query-operators	kernel	14	9	0	0	0	0	0	0	0	5	9	0	w19_c06_steps
+rust/crates/query-operators/src/scalar_key.rs	rust/crates/query-operators	kernel+test	29	0	0	1	0	0	0	24	2	2	0	0	-
 rust/crates/query-operators/src/scalar_key/flat_key.rs	rust/crates/query-operators	kernel	3	2	0	0	0	0	0	0	0	1	2	0	flat_key
 rust/crates/query-operators/src/scalar_key_step.rs	rust/crates/query-operators	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c14_steps
 rust/crates/query-operators/src/slot_table.rs	rust/crates/query-operators	kernel+test	21	17	0	0	0	0	0	0	4	0	16	0	slot_table

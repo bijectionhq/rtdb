@@ -20375,7 +20375,6 @@ rust/crates/query-operators/src/join_spill.rs	spilled_array	shell	passes the arr
 rust/crates/query-operators/src/join_spill.rs	write_compacted_records	shell	copies the queued records into one frame
 rust/crates/query-operators/src/join_spill.rs	write_part	shell	writes one part as a record or as columns
 rust/crates/query-operators/src/join_storage.rs	size_error	shell	Constructs JOIN_SIZE for callers that rejected an index or allocation bound
-rust/crates/query-operators/src/join_storage.rs	slot_of	shell	Widens a hash and composes the slot_table word_hash and slot_hash contracts
 rust/crates/query-operators/src/keys/batch.rs	absent_hash	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	absent_page	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
 rust/crates/query-operators/src/keys/batch.rs	admit_current_row	shell	thin batch key index/projection/compaction shell delegating decisions to verified batch_keys_step
@@ -20485,10 +20484,6 @@ rust/crates/query-operators/src/lib.rs	column_at	shell	Maps a missing batch colu
 rust/crates/query-operators/src/lib.rs	field_at	shell	Maps a missing schema field to RUNTIME_COLUMN with the requested position
 rust/crates/query-operators/src/lib.rs	invalid	shell	Forwards the caller’s typed code and wording to Anomaly::from_code
 rust/crates/query-operators/src/lib.rs	sole	shell	Maps a failed Arc::get_mut to SHARED_ALLOCATION_RESERVATION
-rust/crates/query-operators/src/list.rs	from_expressions	shell	Stores the supplied programs and execution context at offset zero with row_slice::page_width.
-rust/crates/query-operators/src/list.rs	from_packed	shell	Keeps the Arrow array with its backing at offset zero with row_slice::page_width.
-rust/crates/query-operators/src/list.rs	from_series	shell	Attaches the series and its reservation at offset zero with row_slice::page_width.
-rust/crates/query-operators/src/list.rs	from_values	shell	Attaches the values and their reservation at offset zero with row_slice::page_width.
 rust/crates/query-operators/src/list.rs	ordinality_overflow	shell	Constructs the typed ORDINALITY_OVERFLOW anomaly for a refused ordinal span.
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
