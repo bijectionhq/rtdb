@@ -152,8 +152,13 @@ class HistoryShellTests(ShellCase):
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("a top page refuses the retired anchor-table reference",
-             "let _: PageRef = read(&mut rest)?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
+             "let _: PageRef = read(&mut rest)?;\n                if codec_step::has_tail(rest.len()) {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
              "let _: PageRef = read(&mut rest)?;"),
+            ("a top page refuses the retired anchor-table reference",
+             "if codec_step::has_tail(rest.len()) {\n                let _: PageRef = read(&mut rest)?;",
+             "if false {\n                let _: PageRef = read(&mut rest)?;"),
+            ("a single trailing byte already counts as a page tail",
+             "    remaining != 0\n}", "    remaining > 1\n}"),
             ("a protobuf field outside its table is refused before decode",
              "Err(Outside::NoField) => return Err(Fault::NoField { message: &schema.name, number: tag }),",
              "Err(Outside::NoField) => return Ok(Walked::default()),"),

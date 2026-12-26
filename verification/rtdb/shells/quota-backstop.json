@@ -5,7 +5,13 @@
         "rust/crates/log/src/limits.rs"
       ],
       "require": {
-        "the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+fn\\s+backstop\\(cell_quota:\\s+u64,\\s+unpublished:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+cell_quota\\s+>=\\s+unpublished\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(crate::errors::QUOTA_BELOW_UNPUBLISHED,"
+        "the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+fn\\s+backstop\\(cell_quota:\\s+u64,\\s+unpublished:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+crate::segment_step::covers_escrow\\(cell_quota, unpublished\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(crate::errors::QUOTA_BELOW_UNPUBLISHED,"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/segment_step.rs"],
+      "require": {
+        "quota coverage includes equality and excludes a shortfall": "fn covers_escrow\\(quota: u64, unpublished: u64\\) -> bool \\{\\s*quota >= unpublished\\s*\\}"
       }
     },
     {

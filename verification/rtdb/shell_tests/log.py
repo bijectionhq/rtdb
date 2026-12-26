@@ -429,7 +429,10 @@ class LogShellTests(ShellCase):
         code = "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)"
         open_check = "rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;"
         for law, original, mutants in (
-            (pure, "if cell_quota >= unpublished {", ("if cell_quota > unpublished {", "if true {", "if unpublished >= cell_quota {")),
+            (pure, "if crate::segment_step::covers_escrow(cell_quota, unpublished) {",
+             ("if true {", "if crate::segment_step::covers_escrow(unpublished, cell_quota) {")),
+            ("quota coverage includes equality and excludes a shortfall", "    quota >= unpublished\n}",
+             ("    quota > unpublished\n}", "    true\n}", "    unpublished >= quota\n}")),
             (writer, open_check, ("", "let _ = rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes);",
                                   "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;")),
             (node, "rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
