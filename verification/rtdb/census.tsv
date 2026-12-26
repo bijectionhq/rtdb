@@ -235,7 +235,7 @@ rust/crates/adapter-server/src/data/service/publication.rs	rust/crates/adapter-s
 rust/crates/adapter-server/src/data/service/reaction_lanes.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
 rust/crates/adapter-server/src/data/service/recovery.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/service_step.rs	rust/crates/adapter-server	kernel	22	19	0	0	0	0	0	0	0	3	19	0	cell_idx_engine_steps
-rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	kernel	10	0	0	0	0	3	0	6	0	1	0	0	-
+rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	kernel	10	0	0	0	0	2	0	7	0	1	0	0	-
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	13	6	0	0	0	0	0	0	3	4	6	0	writer_access
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
 rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	26	0	0	0	0	0	1	18	7	0	0	0	-

@@ -118,13 +118,7 @@ impl DataService {
                     request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                     peer(client, request)
                 }).await?;
-                let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
-                let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
-                    .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
-                reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
-                if admitted.routed_delivery() {
-                    set_relay_witness(reply.metadata_mut(), &witness)?;
-                }
+                self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;
                 Ok(reply)
             }
         }

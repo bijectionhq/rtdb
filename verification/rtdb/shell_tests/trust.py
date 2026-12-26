@@ -1385,7 +1385,13 @@ class TrustShellTests(ShellCase):
     def test_relayed_writer_read_mutants(self):
         for law, original, mutant in (
             ("a relayed writer read leaves only under its origin's witness",
-             '.and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;', '.map(|answer| answer.witness).ok_or_else(relay_read_deadline)?;'),
+             "self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;", ""),
+            ("each peer unary answer must spend the original connection witness before forwarding",
+             ".and_then(|answer| answer.admit(egress)).ok_or_else(relay_read_deadline)?;", ".map(|answer| answer.witness).ok_or_else(relay_read_deadline)?;"),
+            ("the plan relay spends its own session and sampled anchor",
+             "self.admit_unary_relay_witness(&admitted, &session, egress, &anchor, reply.metadata_mut())?;", ""),
+            ("each peer unary answer must spend the original connection witness before forwarding",
+             "metadata.remove(GATEWAY_RELAY_WITNESS_HEADER);", ""),
             ("a relayed writer read leaves only under its origin's witness",
              'let egress = egress.ok_or_else(relay_read_deadline)?;', 'let egress = egress.unwrap_or_default();'),
             ('a routed writer read carries a witness no later than its release',
@@ -1660,7 +1666,7 @@ class TrustShellTests(ShellCase):
             ("only a single carried witness can be spent and forwarded unchanged under its peer release",
              "peer.answer(), &witness, anchor, monotonic", "peer.answer(), &witness, &RelayAnchor::sample(monotonic), monotonic"),
             ("the place census and placed read use their own authenticated connection",
-             "answer.admit(&egress)", "Some(witness)"),
+             "self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;", ""),
             ("the place census and placed read use their own authenticated connection",
              "peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool())", "peer.read_relay(other_pool)"),
             ("the place census and placed read use their own authenticated connection",

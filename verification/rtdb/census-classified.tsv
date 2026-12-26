@@ -1842,6 +1842,7 @@ rust/crates/adapter-server/src/data/service/unary.rs	relay_unary	shell	forwards 
 rust/crates/adapter-server/src/data/service/unary.rs	released_directory	shell	passes the directory answer through released_reply
 rust/crates/adapter-server/src/data/service/unary.rs	unary_directory	shell	binds heads and runs the supplied handler under run_until
 rust/crates/adapter-server/src/data/service/unary.rs	unary_write	shell	delegates to unary_writer_write and maps errors through WriteStatus::of_handler
+rust/crates/adapter-server/src/data/service/unary.rs	unary_writer_read	shell	Opens the selected writer, checks the local database and release, and admits peer answers through admit_unary_relay_witness with the original session, egress and anchor
 rust/crates/adapter-server/src/dispatch.rs	call	shell	invokes the one-shot tonic handler with the request for all three service shapes
 rust/crates/adapter-server/src/dispatch.rs	grpc	shell	passes the supplied encoding and decoding limits to tonic
 rust/crates/adapter-server/src/dispatch.rs	server_streaming	shell	forwards the call extensions to DecodeMemory::of
