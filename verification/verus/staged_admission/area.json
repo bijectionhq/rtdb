@@ -7,11 +7,23 @@
     "proof::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::edit_issue": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::replacement_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
     "proof::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs"
   },
   "controls": {
+    "bad_edit_loses_priority": {
+      "defect": "An invalid address can return the payload refusal.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !selected"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
+    },
+    "replacement_at_another_id": {
+      "defect": "A replacement under the right place takes another row's id.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "valid_span && same_id && same_place", "replace": "valid_span && same_place"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "replacement_fits", "category": "postcondition not satisfied"}]
+    },
     "lost_byte_refusal": {
       "defect": "A later field starts a fresh budget after an earlier field exhausted it.",
       "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "let Some(used) = prior else { return None }", "replace": "let Some(used) = prior else { return Some(0) }"}],

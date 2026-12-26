@@ -7,6 +7,7 @@ use crate::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
+use admission::EditIssue;
 
 pub const MAX_STAGED_EDITS: usize = 1024;
 pub const MAX_STAGED_BYTES: usize = 1 << 20;
@@ -26,8 +27,55 @@ fn split_rows<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Vec<u8>, Op
     Ok(rows)
 }
 
+fn checked_row_key(place: &[u8], id: &[u8]) -> Option<Vec<u8>> {
+    admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES).then(|| row_key(place, id))
+}
+
+fn check_row(key: &[u8], replacement: Option<&Row>, predicate: &Predicate, def: &TableDef) -> Result<(), String> {
+    let (place, id) = split_key(key).ok_or("Malformed staged key")?;
+    let address = admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES);
+    let payload = replacement.map(|row| admission::replacement_fits(
+        row.place.as_slice() == place, row.id.as_slice() == id, ValidTime::new(row.valid.from, row.valid.to).is_some(),
+    ));
+    match admission::edit_issue(address, predicate.admits_place(place), payload) {
+        Some(EditIssue::Address) => Err("A staged key must belong to a selected place of the query's table".into()),
+        Some(EditIssue::Payload) => Err("A staged row must have a valid key and valid-time range".into()),
+        None => match replacement { Some(row) => row.conforms(def), None => Ok(()) },
+    }
+}
+
+fn check_series_edit(
+    edit: &crate::instant::Edit, predicate: &Predicate, def: &TableDef, prior: usize,
+) -> Result<usize, String> {
+    let sample = match &edit.op {
+        crate::instant::Op::Put(sample) => Some(sample),
+        crate::instant::Op::Point(_) | crate::instant::Op::Span { .. } => None,
+    };
+    let payload = sample.map(|row| admission::sample_fits(
+        def.expires, row.accepted_micros.is_some(), row.expires_micros.is_some(), row.expires_after_micros.is_some(),
+    ));
+    let address = edit.valid() && edit.table == predicate.table;
+    match admission::edit_issue(address, predicate.admits_place(&edit.place), payload) {
+        Some(EditIssue::Address) => return Err("Invalid staged series address or operation".into()),
+        Some(EditIssue::Payload) => return Err("Staged expiry requires a lifetime".into()),
+        None => {}
+    }
+    let charge = |prior, more| admission::charge_bytes(prior, more, MAX_STAGED_BYTES);
+    let mut bytes = [
+        edit.place.len(), edit.series_id.len(), edit.label.len(), edit.key_payload.len(),
+        edit.table.schema.len(), edit.table.name.len(), 16,
+    ].into_iter().fold(Some(prior), charge);
+    if let Some(sample) = sample {
+        bytes = [sample.label.len(), sample.value.len()].into_iter()
+            .chain(sample.units.iter().map(Vec::len)).fold(bytes, charge);
+    }
+    bytes.ok_or_else(|| "A staged overlay exceeds 1 MiB".to_owned())
+}
+
 impl Staged {
     pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
+        const BAD_RETRACTION: &str = "A staged retraction must name a distinct, valid row key";
+        const BAD_ADDITION: &str = "A staged addition must name a distinct, valid row key";
         if !admission::edits_fit(additions.len(), retractions.len(), MAX_STAGED_EDITS) {
             return Err("A staged overlay has at most 1024 edits".into());
         }
@@ -36,19 +84,15 @@ impl Staged {
         for (place, id) in retractions {
             bytes = admission::charge_bytes(bytes, place.len(), MAX_STAGED_BYTES);
             bytes = admission::charge_bytes(bytes, id.len(), MAX_STAGED_BYTES);
-            if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES)
-                || !admission::accepts_edit(edits.insert(row_key(&place, &id), None).map(|prior| prior.is_some()), false)
-            {
-                return Err("A staged retraction must name a distinct, valid row key".into());
-            }
+            let key = checked_row_key(&place, &id).ok_or(BAD_RETRACTION)?;
+            let prior = edits.insert(key, None).map(|prior| prior.is_some());
+            if !admission::accepts_edit(prior, false) { return Err(BAD_RETRACTION.into()); }
         }
         for row in additions {
             bytes = admission::charge_bytes(bytes, row.charged_bytes(), MAX_STAGED_BYTES);
-            if !admission::valid_address(row.place.len(), row.id.len(), MAX_KEY_BYTES)
-                || !admission::accepts_edit(edits.insert(row.key(), Some(Arc::new(row))).map(|prior| prior.is_some()), true)
-            {
-                return Err("A staged addition must name a distinct, valid row key".into());
-            }
+            let key = checked_row_key(&row.place, &row.id).ok_or(BAD_ADDITION)?;
+            let prior = edits.insert(key, Some(Arc::new(row))).map(|prior| prior.is_some());
+            if !admission::accepts_edit(prior, true) { return Err(BAD_ADDITION.into()); }
         }
         if bytes.is_none() {
             return Err("A staged overlay exceeds 1 MiB".into());
@@ -60,39 +104,9 @@ impl Staged {
         if !admission::storage_fits(def.instant_series(), self.rows.len(), self.instant_series.len(), MAX_STAGED_EDITS) {
             return Err("Staged edits must match the table storage and edit limit".into());
         }
-        let charge = |prior, more| admission::charge_bytes(prior, more, MAX_STAGED_BYTES);
-        let mut bytes = Some(0);
-        for edit in &self.instant_series {
-            if !edit.valid() || edit.table != predicate.table || !predicate.admits_place(&edit.place) {
-                return Err("Invalid staged series address or operation".into());
-            }
-            bytes = [
-                edit.place.len(), edit.series_id.len(), edit.label.len(), edit.key_payload.len(),
-                edit.table.schema.len(), edit.table.name.len(), 16,
-            ].into_iter().fold(bytes, charge);
-            if let crate::instant::Op::Put(sample) = &edit.op {
-                if !admission::sample_fits(
-                    def.expires, sample.accepted_micros.is_some(),
-                    sample.expires_micros.is_some(), sample.expires_after_micros.is_some(),
-                ) {
-                    return Err("Staged expiry requires a lifetime".into());
-                }
-                bytes = [sample.label.len(), sample.value.len()].into_iter()
-                    .chain(sample.units.iter().map(Vec::len)).fold(bytes, charge);
-            }
-            if bytes.is_none() { return Err("A staged overlay exceeds 1 MiB".into()); }
-        }
+        self.instant_series.iter().try_fold(0, |bytes, edit| check_series_edit(edit, predicate, def, bytes))?;
         for (key, replacement) in &self.rows {
-            let (place, id) = split_key(key).ok_or("Malformed staged key")?;
-            if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES) || !predicate.admits_place(place) {
-                return Err("A staged key must belong to a selected place of the query's table".into());
-            }
-            if let Some(row) = replacement {
-                if row.place.as_slice() != place || row.id.as_slice() != id || ValidTime::new(row.valid.from, row.valid.to).is_none() {
-                    return Err("A staged row must have a valid key and valid-time range".into());
-                }
-                row.conforms(def)?;
-            }
+            check_row(key, replacement.as_deref(), predicate, def)?;
         }
         Ok(())
     }
@@ -114,6 +128,20 @@ impl Staged {
     }
 
     pub fn is_empty(&self) -> bool { admission::empty(self.rows.len(), self.instant_series.len()) }
+}
+
+#[test]
+fn a_replacement_keeps_its_own_key_and_a_second_addition_refuses() {
+    let row = Row {
+        id: b"id".to_vec(), place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        units: Default::default(), columns: Default::default(),
+    };
+    let key = (row.place.clone(), row.id.clone());
+    let staged = Staged::new(vec![row.clone()], vec![key.clone()]).unwrap();
+    assert!(staged.edits(&row.key()));
+    assert_eq!(staged.changes().next(), Some(((row.place.as_slice(), row.id.as_slice()), Some(&row))));
+    assert!(Staged::new(vec![row.clone(), row], vec![key.clone()]).is_err());
+    assert!(Staged::new(vec![], vec![key.clone(), key]).is_err());
 }
 
 #[test]

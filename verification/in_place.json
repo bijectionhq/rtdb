@@ -92956,8 +92956,10 @@
         "rtdb_typed::query::spatial_join::spatial_join_step::rows_skipped": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::staged::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
+        "rtdb_typed::query::staged::admission::edit_issue": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
+        "rtdb_typed::query::staged::admission::replacement_fits": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
@@ -94596,6 +94598,18 @@
           "file": "rust/crates/typed/src/series_axis.rs",
           "find": "    every > 0 && from < to\n}",
           "replace": "    every > 0 && from <= to\n}"
+        },
+        "staged_bad_payload_admitted": {
+          "function": "rtdb_typed::query::staged::admission::edit_issue",
+          "file": "rust/crates/typed/src/query/staged/admission.rs",
+          "find": "Some(false) => Some(EditIssue::Payload),",
+          "replace": "Some(false) => None,"
+        },
+        "staged_replacement_changes_place": {
+          "function": "rtdb_typed::query::staged::admission::replacement_fits",
+          "file": "rust/crates/typed/src/query/staged/admission.rs",
+          "find": "valid_span && same_id && same_place",
+          "replace": "valid_span && same_id"
         },
         "exact_staged_byte_limit_refused": {
           "function": "rtdb_typed::query::staged::admission::charge_bytes",

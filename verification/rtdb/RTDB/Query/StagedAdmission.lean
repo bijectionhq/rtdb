@@ -40,6 +40,28 @@ def storage (instant : Bool) (rows series limit : Nat) : Prop :=
 def lifetime (expires accepted absolute relative : Bool) : Prop :=
   accepted = false ∧ (expires = false → absolute = false ∧ relative = false)
 
+inductive EditIssue where
+  | address
+  | payload
+
+def editIssue (address selected : Bool) (payload : Option Bool) : Option EditIssue :=
+  if address && selected then
+    match payload with
+    | some false => some .payload
+    | _ => none
+  else some .address
+
+theorem edit_admitted (address selected : Bool) (payload : Option Bool) :
+    editIssue address selected payload = none ↔
+      address = true ∧ selected = true ∧ payload ≠ some false := by
+  cases payload with
+  | none => cases address <;> cases selected <;> simp [editIssue]
+  | some ok => cases address <;> cases selected <;> cases ok <;> simp [editIssue]
+
+theorem unselected_refused_first (address : Bool) (payload : Option Bool) :
+    editIssue address false payload = some .address := by
+  simp [editIssue]
+
 theorem every_input_edit_counts {α : Type} (added removed : List α) (limit : Nat) :
     editBudget added.length removed.length limit ↔ (removed ++ added).length ≤ limit := by
   simp [editBudget, Nat.add_comm]

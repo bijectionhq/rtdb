@@ -33525,8 +33525,13 @@ rust/crates/typed/src/query/spatial_join.rs	join_scope	shell	Projects section cu
 rust/crates/typed/src/query/spatial_join.rs	nearest_right	shell	Projects the column value into origin_point, maps its refusal and wraps returned coordinates in the requested right read.
 rust/crates/typed/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
+rust/crates/typed/src/query/staged.rs	check	shell	Applies storage_fits before folding check_series_edit and visiting check_row, forwarding the first error.
+rust/crates/typed/src/query/staged.rs	check_row	shell	Splits the key, supplies address and replacement_fits evidence to edit_issue, then forwards Row::conforms for admitted replacements.
+rust/crates/typed/src/query/staged.rs	check_series_edit	shell	Projects Edit::valid, table equality, place membership and sample_fits into edit_issue and folds charge_bytes over the fields.
+rust/crates/typed/src/query/staged.rs	checked_row_key	shell	Constructs the storage key with row_key only when valid_address accepts both lengths.
 rust/crates/typed/src/query/staged.rs	edits	shell	Looks up the supplied row key in the overlay map.
 rust/crates/typed/src/query/staged.rs	keys	shell	Projects split_key over map keys validated by construction or split_rows.
+rust/crates/typed/src/query/staged.rs	new	shell	Checks edits_fit, folds charge_bytes over both lists and passes each prior map entry to accepts_edit after checked_row_key.
 rust/crates/typed/src/query/staged.rs	split_rows	shell	Deserializes the map and returns a serde error on the first key refused by place::split_key.
 rust/crates/typed/src/query/tuple_expr.rs	add_micros	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	apply_outcome	shell	expression traversal and domain checks over tuple_step and Kind

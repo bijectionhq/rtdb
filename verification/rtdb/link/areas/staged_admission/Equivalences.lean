@@ -33,6 +33,18 @@ theorem link_sample_fits_spec (expires accepted absolute relative : Bool) :
   cases expires <;> cases accepted <;> cases absolute <;> cases relative <;>
     simp [sample_fits_spec, StagedAdmission.lifetime]
 
+def issueOf : EditIssue → StagedAdmission.EditIssue
+  | .Address => .address
+  | .Payload => .payload
+
+theorem link_edit_issue_spec (address selected : Bool) (payload : Option Bool) :
+    (edit_issue_spec address selected payload).map issueOf = StagedAdmission.editIssue address selected payload := by
+  cases payload with
+  | none => cases address <;> cases selected <;> simp [edit_issue_spec, issueOf, StagedAdmission.editIssue]
+  | some ok => cases address <;> cases selected <;> cases ok <;>
+      simp [edit_issue_spec, issueOf, StagedAdmission.editIssue]
+
+#print axioms link_edit_issue_spec
 #print axioms link_accepts_edit_spec
 #print axioms link_edits_fit_spec
 #print axioms link_charge_bytes_spec

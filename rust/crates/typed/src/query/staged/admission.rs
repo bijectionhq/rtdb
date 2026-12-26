@@ -5,6 +5,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: staged_admission
+pub(super) enum EditIssue {
+    Address,
+    Payload,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -40,6 +49,33 @@ pub open spec fn sample_fits_spec(expires: bool, accepted: bool, absolute: bool,
     !accepted && (expires || (!absolute && !relative))
 }
 
+// lean-link: staged_admission = RTDB.Query.StagedAdmission.editIssue
+pub(super) open spec fn edit_issue_spec(address: bool, selected: bool, payload: Option<bool>) -> Option<EditIssue> {
+    if !address || !selected { Some(EditIssue::Address) }
+    else if payload == Some(false) { Some(EditIssue::Payload) }
+    else { None }
+}
+
+}
+
+/// Retractions have no payload. An invalid or foreign address takes
+/// precedence over a malformed replacement or an invalid sample lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == edit_issue_spec(address, selected, payload),
+))]
+pub(super) fn edit_issue(address: bool, selected: bool, payload: Option<bool>) -> Option<EditIssue> {
+    if !(address && selected) { return Some(EditIssue::Address); }
+    match payload {
+        Some(false) => Some(EditIssue::Payload),
+        None | Some(true) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_place && same_id && valid_span),
+))]
+pub(super) fn replacement_fits(same_place: bool, same_id: bool, valid_span: bool) -> bool {
+    valid_span && same_id && same_place
 }
 
 /// A key may occur twice only as a retraction followed by its replacement.
@@ -103,6 +139,21 @@ pub(super) fn sample_fits(expires: bool, accepted: bool, absolute: bool, relativ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bad_address_precedes_a_bad_payload_and_retractions_have_none() {
+        for payload in [None, Some(false), Some(true)] {
+            assert_eq!(edit_issue(false, true, payload), Some(EditIssue::Address));
+            assert_eq!(edit_issue(true, false, payload), Some(EditIssue::Address));
+        }
+        assert_eq!(edit_issue(true, true, None), None);
+        assert_eq!(edit_issue(true, true, Some(false)), Some(EditIssue::Payload));
+        assert_eq!(edit_issue(true, true, Some(true)), None);
+        assert!(replacement_fits(true, true, true));
+        assert!(!replacement_fits(false, true, true));
+        assert!(!replacement_fits(true, false, true));
+        assert!(!replacement_fits(true, true, false));
+    }
 
     #[test]
     fn a_retracted_key_admits_one_replacement_and_no_second_retraction() {
