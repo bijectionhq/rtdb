@@ -1,7 +1,13 @@
 use std::sync::Arc;
 use arrow_schema::{Schema, SchemaRef};
-use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, rtdb_value::decimal_arrow::decimal_field_parameters, rtdb_value::decimal_arrow::decimal_parameters, rtdb_value::decimal_arrow::decimal_storage_precision, rtdb_value::decimal_arrow::decimal_storage_scale, rtdb_columnar::map_schema_fields, rtdb_value::decimal_arrow::with_decimal_parameters};
+use rtdb_columnar::map_schema_fields;
+use rtdb_value::decimal_arrow::{
+    DecimalParameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
+    decimal_parameters, with_decimal_parameters,
+};
 use rtdb_value::error::{Anomaly, Result};
+
+mod patch;
 
 pub(crate) struct DecimalSchema { native: SchemaRef, pub wire: SchemaRef, decimals: Vec<DecimalParameters> }
 impl DecimalSchema {
@@ -67,12 +73,7 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
     visit(schema, |field| {
         if let Some(decimal) = field.type_as_decimal() {
             decimals.push(DecimalParameters { precision: decimal.precision(), scale: decimal.scale(), bit_width: decimal.bitWidth() as u16 });
-            if u8::try_from(decimal.precision()).is_err() {
-                replacements.push((parameter_position(decimal, arrow_ipc::Decimal::VT_PRECISION)?, i32::from(decimal_storage_precision(decimal.precision()))));
-            }
-            if i8::try_from(decimal.scale()).is_err() {
-                replacements.push((parameter_position(decimal, arrow_ipc::Decimal::VT_SCALE)?, i32::from(decimal_storage_scale(decimal.scale()))));
-            }
+            append(&mut replacements, decimal, patch::native(decimal.precision(), decimal.scale()))?;
         }
         Ok(())
     })?;
@@ -98,32 +99,39 @@ fn patches(schema: arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -> Res
     visit(schema, |field| {
         if let Some(decimal) = field.type_as_decimal() {
             let parameters = decimals.next().ok_or_else(|| invalid("Decimal wire field count differs"))?;
-            if decimal.precision() != i32::from(decimal_storage_precision(parameters.precision)) || decimal.scale() != i32::from(decimal_storage_scale(parameters.scale)) || decimal.bitWidth() != i32::from(parameters.bit_width) {
-                return Err(invalid("Decimal wire carrier differs"));
-            }
-            if u8::try_from(parameters.precision).is_err() {
-                patches.push((parameter_position(decimal, arrow_ipc::Decimal::VT_PRECISION)?, parameters.precision));
-            }
-            if i8::try_from(parameters.scale).is_err() {
-                patches.push((parameter_position(decimal, arrow_ipc::Decimal::VT_SCALE)?, parameters.scale));
-            }
+            let stored = (decimal.precision(), decimal.scale(), decimal.bitWidth());
+            let replacements = patch::wire(parameters.precision, parameters.scale, parameters.bit_width, stored)
+                .ok_or_else(|| invalid("Decimal wire carrier differs"))?;
+            append(&mut patches, decimal, replacements)?;
         }
         Ok(())
     })?;
     if decimals.next().is_some() { return Err(invalid("Decimal wire field count differs")); }
     Ok(patches)
 }
-fn parameter_position(decimal: arrow_ipc::Decimal<'_>, parameter: u16) -> Result<usize> {
-    let offset = decimal._tab.vtable().get(parameter);
-    if offset == 0 { return Err(invalid("Decimal carrier omitted its parameter slot")); }
-    decimal._tab.loc().checked_add(usize::from(offset)).ok_or_else(|| invalid("Decimal parameter offset overflow"))
+fn append(patches: &mut Vec<(usize, i32)>, decimal: arrow_ipc::Decimal<'_>, replacements: patch::Replacements) -> Result<()> {
+    for (parameter, replacement) in [(arrow_ipc::Decimal::VT_PRECISION, replacements.0), (arrow_ipc::Decimal::VT_SCALE, replacements.1)] {
+        if let Some(value) = replacement {
+            let offset = decimal._tab.vtable().get(parameter);
+            let position = patch::position(decimal._tab.loc(), offset).map_err(patch_error)?;
+            patches.push((position, value));
+        }
+    }
+    Ok(())
 }
 fn apply(bytes: &mut [u8], patches: &[(usize, i32)]) -> Result<()> {
     for (offset, value) in patches {
-        let end = offset.checked_add(4).ok_or_else(|| invalid("Decimal parameter offset overflow"))?;
-        bytes.get_mut(*offset..end).ok_or_else(|| invalid("Decimal parameter exceeds metadata"))?.copy_from_slice(&value.to_le_bytes());
+        let end = patch::end(*offset, bytes.len()).map_err(patch_error)?;
+        bytes[*offset..end].copy_from_slice(&value.to_le_bytes());
     }
     Ok(())
+}
+fn patch_error(error: patch::Fault) -> Anomaly {
+    invalid(match error {
+        patch::Fault::Missing => "Decimal carrier omitted its parameter slot",
+        patch::Fault::Overflow => "Decimal parameter offset overflow",
+        patch::Fault::Outside => "Decimal parameter exceeds metadata",
+    })
 }
 fn reserved(key: &str) -> bool { matches!(key, INTERNAL_DECIMAL_PRECISION_KEY | INTERNAL_DECIMAL_SCALE_KEY) }
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message.to_string()) }

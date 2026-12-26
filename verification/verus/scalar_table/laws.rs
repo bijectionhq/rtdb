@@ -1,9 +1,27 @@
 // What a writer and a reader of a column rely on.
 
 use crate::{logical::ScalarType, scalar_table::*};
+use crate::decimal_patch::{native, wire};
 use vstd::prelude::*;
 
 verus! {
+
+/// Converting the wire parameters to native storage and patching them back loses no signed value.
+fn decimal_parameters_round_trip(p: i32, s: i32, width: u16) {
+    let (precision, scale) = native(p, s);
+    let a = match precision { Some(value) => value, None => p };
+    let b = match scale { Some(value) => value, None => s };
+    match wire(p, s, width, (a, b, width as i32)) {
+        Some((restore_p, restore_s)) => {
+            let full_p = match restore_p { Some(value) => value, None => a };
+            let full_s = match restore_s { Some(value) => value, None => b };
+            assert(full_p == p && full_s == s);
+            assert((precision is Some) == (restore_p is Some));
+            assert((scale is Some) == (restore_s is Some));
+        },
+        None => { assert(false); },
+    }
+}
 
 /// SCALAR-TABLE-1. A column has one type: two types that the same column denotes, with the same zone, precision and scale
 /// beside it, are one.

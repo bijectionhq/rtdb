@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 pub mod time_unit;
 
@@ -17,6 +19,9 @@ pub mod extension { pub use crate::extension_type::ExtensionType; }
 
 #[path = "../../../rust/crates/value/src/decimal_storage.rs"]
 pub mod decimal_storage;
+
+#[path = "../../../rust/crates/format/src/ipc_decimal/patch.rs"]
+mod decimal_patch;
 
 #[path = "../../../rust/crates/value/src/column_type.rs"]
 pub mod column_type;

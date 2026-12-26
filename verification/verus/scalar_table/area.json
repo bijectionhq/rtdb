@@ -10,12 +10,18 @@
     "rust/crates/columnar/src/hash.rs",
     "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/read_allocation.rs",
-    "rust/crates/columnar/src/schema.rs"
+    "rust/crates/columnar/src/schema.rs",
+    "rust/crates/format/src/ipc_decimal.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::decimal_patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::end": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::laws::decimal_parameters_round_trip": "verification/verus/scalar_table/laws.rs",
     "proof::scalar_table::column_unit": "rust/crates/value/src/scalar_table.rs",
     "proof::scalar_table::scalar_unit": "rust/crates/value/src/scalar_table.rs",
     "proof::scalar_table::carrier": "rust/crates/value/src/scalar_table.rs",
@@ -37,6 +43,31 @@
     "proof::scalar_table::is_number": "rust/crates/value/src/scalar_table.rs"
   },
   "controls": {
+    "discard_wide_scale": {
+      "defect": "A full-width scale never receives a native carrier.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+    },
+    "accept_wrong_width": {
+      "defect": "The writer patches a carrier for another physical width.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
+    },
+    "overwrite_table_header": {
+      "defect": "An absent FlatBuffer slot points at the table header.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "truncate_parameter": {
+      "defect": "The span reserves three bytes for an i32 parameter.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "swap_restored_parameters": {
+      "defect": "The writer puts scale in the precision field.",
+      "mutate": [{"file": "verification/verus/scalar_table/laws.rs", "find": "let full_p = match restore_p", "replace": "let full_p = match restore_s"}],
+      "expect": [{"file": "verification/verus/scalar_table/laws.rs", "function": "decimal_parameters_round_trip", "category": "assertion failed"}]
+    },
     "an_unsigned_number_is_stored_as_signed": {
       "defect": "A column of small unsigned numbers is written as one of signed ones.",
       "mutate": [
