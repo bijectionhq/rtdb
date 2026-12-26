@@ -1,5 +1,19 @@
 [
   {
+    "name": "unfinished_walk_clears_every_finding",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "find": "&& records == 0 && unnamed == 0 && !unfinished",
+    "replace": "&& records == 0 && unnamed == 0",
+    "theorem": "link_passed_spec"
+  },
+  {
+    "name": "an_unnamed_file_does_not_count",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "find": "&& sections == 0 && records == 0 && unnamed == 0",
+    "replace": "&& sections == 0 && records == 0",
+    "theorem": "link_passed_spec"
+  },
+  {
     "name": "whole_search_ignores_later_rows",
     "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "find": "    !named && (whole || before)",

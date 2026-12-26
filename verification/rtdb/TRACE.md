@@ -857,7 +857,7 @@ The table says what is registered. A run record says what passed.
 | [`audience_renaming`](../verus/audience_renaming/area.json) | 2 | 3 | `rust/crates/domain/src/tenant/renaming.rs` |
 | [`audience_step`](../verus/audience_step/area.json) | 1 | 4 | `rust/crates/domain/src/audience_step.rs` |
 | [`audit_bound`](../verus/audit_bound/area.json) | 7 | 3 | `rust/crates/history/src/audit/bound_step.rs` |
-| [`audit_verdict`](../verus/audit_verdict/area.json) | 7 | 5 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
+| [`audit_verdict`](../verus/audit_verdict/area.json) | 9 | 7 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
 | [`authority_cut`](../verus/authority_cut/area.json) | 5 | 4 | `rust/crates/cell-records/src/records/cut_step.rs` |
 | [`backfill_span`](../verus/backfill_span/area.json) | 4 | 3 | `rust/crates/plan/src/backfill_span.rs` |
 | [`balance_rest`](../verus/balance_rest/area.json) | 6 | 6 | `rust/crates/cell/src/control/balancer/balance_rest.rs` |

@@ -63,6 +63,11 @@ theorem link_owes_reading_spec (whole before named : Bool) :
     owes_reading_spec whole before named ↔ Review.NeedsReading whole before named := by
   cases whole <;> cases before <;> cases named <;> simp [owes_reading_spec, Review.NeedsReading]
 
+theorem link_passed_spec (files held replaced sketches sections records unnamed : Nat) (unfinished : Bool) :
+    passed_spec files held replaced sketches sections records unnamed unfinished ↔
+      Review.AuditPassed files held replaced sketches sections records unnamed unfinished := by
+  cases unfinished <;> simp [passed_spec, Review.AuditPassed, and_assoc]
+
 theorem link_claim_ready_spec (loss : Option Bool) (staged : Bool) :
     claim_ready_spec loss staged ↔ Review.ClaimReady loss staged := by
   cases loss with
@@ -100,6 +105,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_next_stop
 #print axioms link_leave_open_spec
 #print axioms link_owes_reading_spec
+#print axioms link_passed_spec
 #print axioms link_claim_ready_spec
 #print axioms link_dischargeable
 

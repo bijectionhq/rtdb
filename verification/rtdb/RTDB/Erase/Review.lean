@@ -79,6 +79,30 @@ theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged :
   | false => rfl
   | true => exact False.elim (complete h candidate)
 
+/-- Each finding is counted separately. A pass with no findings still needs a complete reading. -/
+def AuditPassed (files held replaced sketches sections records unnamed : Nat) (unfinished : Bool) : Prop :=
+  files = 0 ∧ held = 0 ∧ replaced = 0 ∧ sketches = 0 ∧ sections = 0 ∧ records = 0 ∧ unnamed = 0 ∧ unfinished = false
+
+/-- Every object the audit was required to read has been judged, provided the walk reports every
+omitted read and counts every positive finding in one of the seven categories. -/
+theorem passed_audit_clears_every_obligation {Object : Type} (required : Object → Prop)
+    (judged holds : Object → Bool) {files held replaced sketches sections records unnamed : Nat} {unfinished : Bool}
+    (passed : AuditPassed files held replaced sketches sections records unnamed unfinished)
+    (unread : ∀ o, required o → LeftOpen (holds o) (judged o) → unfinished = true)
+    (counted : ∀ o, required o → holds o = true →
+      0 < files + held + replaced + sketches + sections + records + unnamed) :
+    ∀ o, required o → judged o = true ∧ holds o = false := by
+  intro o needed
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, finished⟩ := passed
+  have clean : holds o = false := by
+    cases h : holds o with
+    | false => rfl
+    | true => exact False.elim (by simpa using counted o needed h)
+  refine ⟨?_, clean⟩
+  cases h : judged o with
+  | true => rfl
+  | false => exact Bool.noConfusion (finished.symm.trans (unread o needed ⟨clean, h⟩))
+
 /-- The pass named by a claim finished without loss and held no staging for this database. -/
 def ClaimReady (loss : Option Bool) (staged : Bool) : Prop :=
   loss = some false ∧ staged = false

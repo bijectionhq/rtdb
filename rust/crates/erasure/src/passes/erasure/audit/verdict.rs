@@ -49,6 +49,14 @@ pub struct EraseAudit {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: erase_review = RTDB.Erase.Review.AuditPassed
+pub open spec fn passed_spec(
+    files: usize, held: usize, replaced: usize, sketches: usize, sections: usize, records: usize, unnamed: usize, unfinished: bool,
+) -> bool {
+    files == 0 && held == 0 && replaced == 0 && sketches == 0
+        && sections == 0 && records == 0 && unnamed == 0 && !unfinished
+}
+
 impl EraseAudit {
     /// Some object that a reader still reaches holds what the erase removed.
     pub open spec fn found_something(self) -> bool {
@@ -62,7 +70,12 @@ impl EraseAudit {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl EraseAudit {
     /// Whether the audit read every object it had to and found nothing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.found_something() && !self.unfinished)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (!self.found_something() && !self.unfinished),
+            out == passed_spec(self.data_files, self.held_artefacts, self.replaced_objects, self.sketch_pages,
+                self.index_sections, self.value_bearing_records, self.unnamed_files, self.unfinished),
+    ))]
     pub fn passed(&self) -> bool { !self.failed() && !self.unfinished }
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
