@@ -12,10 +12,12 @@ pub open spec fn counted(previous: u32) -> int {
     if previous < u32::MAX { previous + 1 } else { previous as int }
 }
 
+// lean-link: text_scoring = RTDB.Query.TextScoring.initial
 pub open spec fn weighted(scores: bool, bits: u64) -> u64 {
     if scores { bits } else { 0 }
 }
 
+// lean-link: text_scoring = RTDB.Query.TextScoring.expanded
 pub open spec fn known_or(found: Option<u64>, absent: u64) -> u64 {
     match found { None => absent, Some(bits) => bits }
 }
@@ -65,6 +67,7 @@ pub(crate) fn increment(previous: u32) -> u32 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if scores { Some(1u32) } else { None },
 ))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.firstMatch
 pub(crate) fn first_match(scores: bool) -> Option<u32> {
     if scores { Some(1) } else { None }
 }

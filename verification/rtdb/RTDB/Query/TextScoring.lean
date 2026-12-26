@@ -1,0 +1,36 @@
+import RTDB.Query.Binary64
+
+namespace RTDB.Query.TextScoring
+
+/-- Weight words are carried unchanged until the first floating point operation. -/
+def initial (scores : Bool) (absent : Nat) : Nat := if scores then absent else 0
+
+def expanded (found : Option Nat) (absent : Nat) : Nat := found.getD absent
+
+def firstMatch (scores : Bool) : Option Nat := if scores then some 1 else none
+
+def slot (term frequency : Nat) : Option Nat := if frequency = 0 then none else some term
+
+def contributing (bits : Nat) : Option Nat :=
+  if Binary64.magnitude bits = 0 then none else some bits
+
+/-- An unseen expansion has the exact operand's initial weight when it starts a count.
+An excluded token starts no count and its exact operand contributes nothing. -/
+theorem first_occurrence (scores : Bool) (absent : Nat) :
+    (firstMatch scores).bind (fun _ => contributing (expanded none absent)) =
+      contributing (initial scores absent) := by
+  cases scores <;> simp [firstMatch, initial, expanded, contributing, Binary64.magnitude]
+
+/-- A published zero suppresses even a nonzero fallback. -/
+theorem published_weight (bits absent : Nat) :
+    contributing (expanded (some bits) absent) = some bits ↔ Binary64.magnitude bits ≠ 0 := by
+  by_cases zero : Binary64.magnitude bits = 0 <;> simp [expanded, contributing, zero]
+
+/-- An absent term never selects an index, even when a weight is available. -/
+theorem selected_term (term frequency bits : Nat) :
+    (slot term frequency).bind (fun _ => contributing bits) = some bits ↔
+      frequency ≠ 0 ∧ Binary64.magnitude bits ≠ 0 := by
+  by_cases zero : frequency = 0 <;> by_cases weight : Binary64.magnitude bits = 0 <;>
+    simp [slot, contributing, zero, weight]
+
+end RTDB.Query.TextScoring

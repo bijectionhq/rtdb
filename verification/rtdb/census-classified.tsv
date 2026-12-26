@@ -28159,6 +28159,11 @@ rust/crates/text/src/query/syntax.rs	term	shell	certified: within decides the co
 rust/crates/text/src/query/syntax.rs	wildcard_term	shell	certified: wildcard_fits decides
 rust/crates/text/src/query/syntax.rs	word_lexeme	shell	certified: ends_word decides; maps the three operators
 rust/crates/text/src/query/syntax.rs	words	shell	joins the terms of a word
+rust/crates/text/src/score/mod.rs	bm25_text	shell	text-scoring checks that the bound analyzer supplies the counted token stream and length
+rust/crates/text/src/score/mod.rs	for_postings	shell	text-scoring checks that posting_frequency receives paired flags and counts and the weights use the same corpus
+rust/crates/text/src/score/mod.rs	score	shell	text-scoring checks forwarding of all frequencies and the stored length to the bound weights
+rust/crates/text/src/score/mod.rs	term_score	shell	text-scoring checks forwarding of slot, frequency and length to the bound weights
+rust/crates/text/src/score/weights.rs	score_with_idf	shell	text-scoring checks direct application of the supplied weight and stored average to the given frequency and length
 rust/crates/text/src/score/weights.rs	stored_length	shell	passes the whole pinned length grid and original token count to floor_length
 rust/crates/text/src/spec.rs	decode	shell	search-declaration checks UTF-8 conversion and error propagation from declaration and named
 rust/crates/text/src/spec.rs	encode	shell	search-declaration checks that write_header receives the history flag and exact analyzer name
@@ -37697,14 +37702,6 @@ rust/crates/session/src/node_runtime/database.rs	open	shell	binds attachment res
 rust/crates/session/src/node_runtime/database.rs	query_cpu_tracker	shell	passes the observation bit and shared counter to tracker
 rust/crates/session/src/node_runtime/database.rs	require_writable	shell	samples cancellation before consulting placement and translates write_access refusals
 rust/crates/session/src/node_runtime/database.rs	validate_index_spec	shell	passes the registered codec to codec and delegates validation to the plugin
-rust/crates/text/src/score/mod.rs	bm25_text	shell	feeds counted analyzer tokens to document scoring
-rust/crates/text/src/score/mod.rs	for_postings	shell	pairs posting frequencies with scoring flags and looks up admitted weights
-rust/crates/text/src/score/mod.rs	new	shell	binds exact and expanded query weights to corpus statistics
-rust/crates/text/src/score/mod.rs	score	shell	forwards stored frequencies and length to the bound weights
-rust/crates/text/src/score/mod.rs	score_document	shell	dispatches on the presence of the expansion map built for this query
-rust/crates/text/src/score/mod.rs	score_exact	shell	visits exact operands and updates their proven frequency slots
-rust/crates/text/src/score/mod.rs	score_patterns	shell	accumulates matched frequencies and sums contributions in token order
-rust/crates/text/src/score/mod.rs	term_score	shell	forwards the indexed occurrence to the bound weights
 rust/crates/tx/src/founder_authority.rs	apply	shell	translates the four outcomes of raise and preserves the signed identity
 rust/crates/tx/src/founder_authority.rs	birth	shell	checks the reserved database ID and assembles the initial revision under the founder authority rule
 rust/crates/tx/src/founder_authority.rs	canonical_body	shell	serializes the founder identity and entry fields with prost

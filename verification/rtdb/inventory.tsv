@@ -6207,8 +6207,8 @@ rust/crates/text/src/score/counts.rs	w23_c06_steps	verus	keep	r-w1-core	Rank wit
 rust/crates/text/src/score/counts.rs	w24_c06_steps	verus	keep	r-w1-core	BM25 mean and IDF inputs, valid rank centers and opposite score bounds [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w24_c15_steps	verus	keep	r-w1-core	BM25 length rounding, term position and signed zero weight exclusion [spec/search.allium]	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
-rust/crates/text/src/score/mod.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	inferred	active
-rust/crates/text/src/score/score_step.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	design	active
+rust/crates/text/src/score/mod.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	inferred	active
+rust/crates/text/src/score/score_step.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	design	active
 rust/crates/text/src/score/stability.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
 rust/crates/text/src/score/stability.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/stability.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active

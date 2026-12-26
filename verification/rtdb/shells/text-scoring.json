@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/text/src/score/mod.rs"],
+      "require": {
+        "posting weights use the paired scoring flags and the same corpus average": "pub fn for_postings\\(statistics: &TextStatistics, scoring: impl IntoIterator<Item = bool>\\) -> Self \\{\\s*let idfs = statistics\\.frequencies\\.iter\\(\\)\\.zip\\(scoring\\)\\.map\\(\\|\\(&frequency, scores\\)\\| \\{\\s*match score_step::posting_frequency\\(scores, frequency\\) \\{\\s*Some\\(df\\) => statistics\\.term_idf\\(df\\),\\s*None => 0\\.0,\\s*\\}\\s*\\}\\)\\.collect\\(\\);\\s*Self \\{ query: \\(\\), weights: Weights::new\\(Some\\(statistics\\.average\\(\\)\\), idfs\\) \\}\\s*\\}",
+        "the scorer forwards the full frequencies and stored length": "pub fn score\\(&self, frequencies: &\\[u32\\], length: u32\\) -> f64 \\{\\s*self\\.weights\\.score\\(frequencies, length\\)\\s*\\}",
+        "the scorer forwards the query slot and the posting of that slot": "pub fn term_score\\(&self, term: usize, frequency: u32, length: u32\\) -> f64 \\{\\s*self\\.weights\\.term_score\\(term, frequency, length\\)\\s*\\}",
+        "raw text uses the bound analyzer and the counted token length": "pub fn bm25_text\\(&self, text: &str\\) -> f64 \\{\\s*self\\.score_document\\(\\|visit\\| self\\.query\\(\\)\\.analyzer\\(\\)\\.visit_counted_tokens\\(text, visit\\)\\.len\\(\\)\\)\\s*\\}",
+        "the initial exact slots use the absent weight and their own scoring flags": "let absent = statistics\\.term_idf\\(0\\);\\s*let mut idfs: Vec<_> = \\(0\\.\\.query\\.terms\\(\\)\\.len\\(\\)\\)\\.map\\(\\|term\\| \\{\\s*f64::from_bits\\(score_step::initial_weight\\(query\\.scores_term\\(term\\), absent\\.to_bits\\(\\)\\)\\)\\s*\\}\\)\\.collect\\(\\);",
+        "patterns count each matching token then use its published weight or the absent fallback": "let mut matched = BTreeMap::<String, u32>::new\\(\\);\\s*let length = stored_length\\(visit\\(&mut \\|token\\| \\{\\s*if let Some\\(tf\\) = matched\\.get_mut\\(token\\) \\{\\s*\\*tf = score_step::increment\\(\\*tf\\);\\s*\\} else if let Some\\(first\\) = score_step::first_match\\(self\\.query\\(\\)\\.scores_token\\(token\\)\\) \\{\\s*matched\\.insert\\(token\\.to_owned\\(\\), first\\);\\s*\\}\\s*\\}\\)\\);\\s*matched\\.into_iter\\(\\)\\.map\\(\\|\\(token, tf\\)\\| \\{\\s*let found = terms\\.get\\(&token\\)\\.copied\\(\\)\\.map\\(f64::to_bits\\);\\s*let bits = score_step::expanded_weight\\(found, self\\.query\\.absent_idf\\.to_bits\\(\\)\\);\\s*self\\.weights\\.score_with_idf\\(f64::from_bits\\(bits\\), tf, length\\)\\s*\\}\\)\\.sum\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/text/src/score/weights.rs"],
+      "require": {
+        "expanded terms keep their weight and bound average": "pub fn score_with_idf\\(&self, idf: f64, frequency: u32, length: u32\\) -> f64 \\{\\s*contribution\\(idf, self\\.average, frequency, length\\)\\s*\\}",
+        "absent terms skip lookup and signed zeros skip the contribution": "pub fn term_score\\(&self, term: usize, frequency: u32, length: u32\\) -> f64 \\{\\s*let Some\\(index\\) = super::counts::term_index\\(term, frequency\\) else \\{ return 0\\.0; \\};\\s*match super::counts::nonzero_weight\\(self\\.idfs\\[index\\]\\.to_bits\\(\\)\\) \\{\\s*None => 0\\.0,\\s*Some\\(bits\\) => contribution\\(f64::from_bits\\(bits\\), self\\.average, frequency, length\\),\\s*\\}\\s*\\}"
+      }
+    }
+  ]
+}

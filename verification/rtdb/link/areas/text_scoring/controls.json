@@ -1,0 +1,37 @@
+[
+  {
+    "name": "excluded_terms_receive_the_absent_weight",
+    "file": "rust/crates/text/src/score/score_step.rs",
+    "find": "if scores { bits } else { 0 }",
+    "replace": "if scores { bits } else { bits }",
+    "theorem": "link_weighted"
+  },
+  {
+    "name": "a_known_weight_is_replaced_by_the_fallback",
+    "file": "rust/crates/text/src/score/score_step.rs",
+    "find": "None => absent, Some(bits) => bits",
+    "replace": "None => absent, Some(bits) => absent",
+    "theorem": "link_known_or"
+  },
+  {
+    "name": "a_first_match_starts_at_zero",
+    "file": "rust/crates/text/src/score/score_step.rs",
+    "find": "if scores { Some(1u32) } else { None }",
+    "replace": "if scores { Some(0u32) } else { None }",
+    "theorem": "link_first_match"
+  },
+  {
+    "name": "the_first_occurrence_is_treated_as_missing",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "out == if frequency == 0 { None } else { Some(term) }",
+    "replace": "out == if frequency <= 1 { None } else { Some(term) }",
+    "theorem": "link_term_index"
+  },
+  {
+    "name": "the_sign_bit_alone_contributes",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "bits == 0 || bits == 9223372036854775808u64",
+    "replace": "bits == 0",
+    "theorem": "link_nonzero_weight"
+  }
+]

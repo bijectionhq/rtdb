@@ -236,14 +236,16 @@ pub(super) fn floor_length(grid: &[u32], tokens: usize) -> u32 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if frequency == 0 { None } else { Some(term) },
 ))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.slot
 pub(super) fn term_index(term: usize, frequency: u32) -> Option<usize> {
     if frequency == 0 { None } else { Some(term) }
 }
 
 /// Both signs of zero suppress the contribution. Carry every other weight bit for bit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if bits == 0 || bits == 0x8000_0000_0000_0000u64 { None } else { Some(bits) },
+    out == if bits == 0 || bits == 9223372036854775808u64 { None } else { Some(bits) },
 ))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.contributing
 pub(super) fn nonzero_weight(bits: u64) -> Option<u64> {
     if bits == 0 || bits == 1u64 << 63 { None } else { Some(bits) }
 }

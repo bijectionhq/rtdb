@@ -39,6 +39,7 @@ import RTDB.Query.SharedPlans
 import RTDB.Query.Splits
 import RTDB.Query.StagedAdmission
 import RTDB.Query.TableSlugs
+import RTDB.Query.TextScoring
 import RTDB.Query.TypedRange
 import RTDB.Query.TypeJoin
 import RTDB.Query.Windows
