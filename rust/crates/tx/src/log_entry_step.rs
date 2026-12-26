@@ -18,6 +18,37 @@ pub enum WalCompactRoute {
     UnregisteredStream,
 }
 
+/// Which fences the masks of a transaction can meet.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HoldMask<T> {
+    Clean,
+    Unbound,
+    Removal(T),
+    Family,
+}
+
+/// A family names every masked unit.
+/// Otherwise the first removed preparation narrows an unbound erase to its own unit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Family) <==> (prior is Family || next is Family),
+        (out is Clean) <==> (prior is Clean && next is Clean),
+        (out is Unbound) <==> ((prior is Unbound || next is Unbound)
+            && !(prior is Family || next is Family || prior is Removal || next is Removal)),
+        prior matches HoldMask::Removal(unit) ==> (next is Family || out == HoldMask::Removal(unit)),
+        next matches HoldMask::Removal(unit) ==> (prior is Family || prior is Removal || out == HoldMask::Removal(unit)),
+))]
+pub(crate) fn hold_mask<T>(prior: HoldMask<T>, next: HoldMask<T>) -> HoldMask<T> {
+    match (prior, next) {
+        (HoldMask::Family, _) | (_, HoldMask::Family) => HoldMask::Family,
+        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),
+        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),
+        (HoldMask::Unbound, _) | (_, HoldMask::Unbound) => HoldMask::Unbound,
+        (HoldMask::Clean, HoldMask::Clean) => HoldMask::Clean,
+    }
+}
+
 /// Checks created and empty-loss genesis constraints (database match, LSN 1, non-nil DB, nonzero epoch).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

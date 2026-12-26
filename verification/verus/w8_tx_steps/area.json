@@ -34,6 +34,7 @@
     "proof::family_typed_step::retract_interval_nonempty": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
     "proof::log_entry_step::genesis_birth_fields_valid": "rust/crates/tx/src/log_entry_step.rs",
+    "proof::log_entry_step::hold_mask": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::control_stream_body_admitted": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::can_use_continuing_hints": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::idle_beacon_encode_valid": "rust/crates/tx/src/log_entry_step.rs",
@@ -557,6 +558,40 @@
         {
           "file": "rust/crates/tx/src/log_entry_step.rs",
           "function": "extension_singleton_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_entry_step_ignore_unbound_erase": {
+      "defect": "An unbound erase fails to meet every hold fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "(HoldMask::Unbound, _) | (_, HoldMask::Unbound) => HoldMask::Unbound,",
+          "replace": "(HoldMask::Unbound, _) | (_, HoldMask::Unbound) => HoldMask::Clean,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "hold_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_entry_step_replace_first_removal": {
+      "defect": "A later removal replaces the first preparation named by the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),\n        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),",
+          "replace": "        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),\n        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "function": "hold_mask",
           "category": "postcondition not satisfied"
         }
       ]

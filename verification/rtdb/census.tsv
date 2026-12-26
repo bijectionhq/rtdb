@@ -4193,8 +4193,8 @@ rust/crates/tx/src/ledger.rs	rust/crates/tx	kernel+test	16	0	0	1	0	7	0	1	6	1	0	0
 rust/crates/tx/src/ledger/binding_horizon.rs	rust/crates/tx	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	binding_horizon
 rust/crates/tx/src/ledger/key_admission.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/tx/src/lib.rs	rust/crates/tx	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
-rust/crates/tx/src/log_entry.rs	rust/crates/tx	kernel+test	96	0	0	3	0	6	0	57	27	3	0	0	-
-rust/crates/tx/src/log_entry_step.rs	rust/crates/tx	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w8_tx_steps
+rust/crates/tx/src/log_entry.rs	rust/crates/tx	kernel+test	97	0	0	3	0	5	0	58	28	3	0	0	-
+rust/crates/tx/src/log_entry_step.rs	rust/crates/tx	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w8_tx_steps
 rust/crates/tx/src/model.rs	rust/crates/tx	kernel	74	0	0	18	0	0	0	46	0	10	0	0	-
 rust/crates/tx/src/model/effect_use.rs	rust/crates/tx	kernel	3	0	2	0	0	0	0	0	0	1	2	0	-
 rust/crates/tx/src/model/effects.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	guarded_write

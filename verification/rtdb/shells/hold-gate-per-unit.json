@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "H.9.1 an EraseVersions batch without a bound family erase intersects every fence": "if family_erase \\{[\\s\\S]*?written.masked.extend\\(units\\);[\\s\\S]*?else \\{\\s*written.touches_all = effects.iter\\(\\).any\\(\\|effect\\| matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\} \\| Effect::RowsOwed \\{ \\.\\. \\}\\)\\);"
+        "H.9.1 an EraseVersions batch without a bound family erase intersects every fence": "written\\.units\\.extend\\(written_units\\(effects\\)\\);\\s*let mut mask = HoldMask::Clean;\\s*for effect in effects \\{\\s*let next = match effect \\{\\s*Effect::FamilyErase \\{ units, \\.\\. \\} => \\{\\s*written\\.masked\\.extend\\(units\\);\\s*HoldMask::Family\\s*\\}\\s*Effect::HeldCopies \\{ unit, step: HeldCopiesStep::Removed \\{ \\.\\. \\} \\} => HoldMask::Removal\\(unit\\),\\s*Effect::EraseVersions \\{ \\.\\. \\} \\| Effect::RowsOwed \\{ \\.\\. \\} => HoldMask::Unbound,\\s*[^;]*=> continue,\\s*\\};\\s*mask = log_entry_step::hold_mask\\(mask, next\\);\\s*\\}\\s*match mask \\{\\s*HoldMask::Clean \\| HoldMask::Family => \\{\\}\\s*HoldMask::Removal\\(unit\\) => \\{ written\\.masked\\.insert\\(\\*unit\\); \\}\\s*HoldMask::Unbound => written\\.touches_all = true,\\s*\\}\\s*written\\s*\\}"
       }
     },
     {

@@ -38965,6 +38965,7 @@ rust/crates/tx/src/index_settlement.rs	republish_erased_corpora	shell	Republishe
 rust/crates/tx/src/index_settlement.rs	require_countable	shell	Propagates unrelated read failures and asks record_excess for the first write beside all counts, naming the larger_count projection
 rust/crates/tx/src/index_settlement.rs	require_counts_fit	shell	Encodes updates when rows wait and names the measured index only in the TooLarge case
 rust/crates/tx/src/index_settlement.rs	require_definitions_countable	shell	Gathers each newly begun SQL or typed text index with its own record room and sends its reads to require_countable
+rust/crates/tx/src/log_entry.rs	hold_writes	shell	Projects each mask into hold_mask and gathers family units separately from written units. The hold-gate-per-unit law pins the fold and the unbound fence result.
 rust/crates/tx/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
 rust/crates/tx/src/text_erase.rs	localities	shell	reads the places of a row from its key, its placement or the identity directory

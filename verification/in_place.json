@@ -89304,6 +89304,7 @@
         "rtdb_tx::log_entry_step::erase_versions_nonempty": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::extension_singleton_valid": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::genesis_birth_fields_valid": "rust/crates/tx/src/log_entry_step.rs",
+        "rtdb_tx::log_entry_step::hold_mask": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::idle_beacon_encode_valid": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::idle_witness_valid": "rust/crates/tx/src/log_entry_step.rs",
         "rtdb_tx::log_entry_step::older_server_commits_beyond_erasure": "rust/crates/tx/src/log_entry_step.rs",
@@ -90746,6 +90747,18 @@
           "file": "rust/crates/tx/src/log_entry_step.rs",
           "find": "    is_reservation || has_non_app_staging\n}",
           "replace": "    is_reservation\n}"
+        },
+        "log_entry_step_ignore_unbound_erase": {
+          "function": "rtdb_tx::log_entry_step::hold_mask",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "(HoldMask::Unbound, _) | (_, HoldMask::Unbound) => HoldMask::Unbound,",
+          "replace": "(HoldMask::Unbound, _) | (_, HoldMask::Unbound) => HoldMask::Clean,"
+        },
+        "log_entry_step_replace_first_removal": {
+          "function": "rtdb_tx::log_entry_step::hold_mask",
+          "file": "rust/crates/tx/src/log_entry_step.rs",
+          "find": "        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),\n        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),",
+          "replace": "        (_, HoldMask::Removal(unit)) => HoldMask::Removal(unit),\n        (HoldMask::Removal(unit), _) => HoldMask::Removal(unit),"
         },
         "log_entry_step_tx_effects_need_erasure_check_breaks_postcondition": {
           "function": "rtdb_tx::log_entry_step::tx_effects_need_erasure_check",

@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
-use crate::log_entry_step::{self, WalCompactRoute};
+use crate::log_entry_step::{self, HoldMask, WalCompactRoute};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -54,21 +54,26 @@ fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> HoldWrites {
 pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
     let mut written = HoldWrites::default();
     written.units.extend(written_units(effects));
-    let family_erase = effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }));
-    if family_erase {
-        for effect in effects {
-            if let Effect::FamilyErase { units, .. } = effect {
+    let mut mask = HoldMask::Clean;
+    for effect in effects {
+        let next = match effect {
+            Effect::FamilyErase { units, .. } => {
                 written.masked.extend(units);
+                HoldMask::Family
             }
-        }
-    } else if let Some(unit) = effects.iter().find_map(|effect| match effect {
-        Effect::HeldCopies { unit, step: HeldCopiesStep::Removed { .. } } => Some(unit),
-        _ => None,
-    }) {
-        // It erases copies of one preparation, which no other record holds or names.
-        written.masked.insert(*unit);
-    } else {
-        written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. } | Effect::RowsOwed { .. }));
+            Effect::HeldCopies { unit, step: HeldCopiesStep::Removed { .. } } => HoldMask::Removal(unit),
+            Effect::EraseVersions { .. } | Effect::RowsOwed { .. } => HoldMask::Unbound,
+            Effect::HeldCopies { step: HeldCopiesStep::Written { .. } | HeldCopiesStep::Finished { .. }, .. }
+            | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. }
+            | Effect::EraseIid { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. }
+            | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => continue,
+        };
+        mask = log_entry_step::hold_mask(mask, next);
+    }
+    match mask {
+        HoldMask::Clean | HoldMask::Family => {}
+        HoldMask::Removal(unit) => { written.masked.insert(*unit); }
+        HoldMask::Unbound => written.touches_all = true,
     }
     written
 }
@@ -854,6 +859,24 @@ mod tests {
         assert!(!writes.touches_all);
         assert_eq!(writes.masked, [[5; 32]].into());
         assert!(writes.units.is_empty());
+    }
+
+    #[test]
+    fn a_family_mask_supersedes_a_removed_preparation_in_either_order() {
+        let removal = Effect::HeldCopies { unit: [7; 32], step: HeldCopiesStep::Removed { part: 0, more: false } };
+        let owed = Effect::RowsOwed { subjects: 1 };
+        let family = |unit| Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[unit; 32]], part: 0, more: false };
+        let copies = hold_writes(&[owed.clone(), removal.clone()]);
+        assert_eq!(copies.masked, [[7; 32]].into());
+        assert!(!copies.touches_all);
+        for effects in [
+            [owed.clone(), removal.clone(), family(5), family(6)],
+            [family(6), family(5), removal, owed],
+        ] {
+            let writes = hold_writes(&effects);
+            assert!(!writes.touches_all);
+            assert_eq!(writes.masked, [[5; 32], [6; 32]].into());
+        }
     }
 
     #[test]
