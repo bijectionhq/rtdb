@@ -10,6 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
+use crate::access_step::{self, Coverage};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -62,7 +63,7 @@ impl TableKeys {
                     .collect()
             };
             return Self::bounded(
-                (iids.len() <= SELECTION_LIMIT).then(|| iids.clone()),
+                access_step::selection_fits(0, iids.len()).then(|| iids.clone()),
                 places,
             );
         }
@@ -95,7 +96,7 @@ impl TableKeys {
                     .map(|locality| rows.place(locality))
                     .collect();
                 let iids = ids
-                    .filter(|ids| ids.len().saturating_mul(places.len()) <= SELECTION_LIMIT)
+                    .filter(|ids| access_step::expansion_fits(ids.len(), places.len()))
                     .map(|ids| {
                         ids.iter()
                             .flat_map(|id| {
@@ -111,12 +112,10 @@ impl TableKeys {
     }
 
     fn bounded(iids: Option<BTreeSet<Iid>>, places: BTreeSet<Place>) -> Self {
-        if places.len() > SELECTION_LIMIT {
-            return Self::Unbounded;
-        }
-        match iids {
-            Some(iids) if iids.len() <= SELECTION_LIMIT => Self::Rows { iids, places },
-            _ => Self::Places(places),
+        match access_step::coverage(places.len(), iids.map(|keys| (keys.len(), keys))) {
+            Coverage::Unbounded => Self::Unbounded,
+            Coverage::Rows(iids) => Self::Rows { iids, places },
+            Coverage::Places => Self::Places(places),
         }
     }
 
@@ -168,7 +167,7 @@ impl ScanKeys {
                 let name = &scan.table.name;
                 match scan.table.source() {
                     TableSource::Stored => {
-                        if scan.system_time != TemporalFilter::Default || scan.includes_expired {
+                        if access_step::reads_ended(scan.system_time == TemporalFilter::Default, scan.includes_expired) {
                             keys.ended.insert(name.clone());
                         }
                         let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
@@ -208,7 +207,7 @@ impl ScanKeys {
             }
             match keys {
                 TableKeys::Rows { iids, .. } => {
-                    let standing = at_cut && !self.ended.contains(name);
+                    let standing = access_step::standing_claim(at_cut, self.ended.contains(name));
                     regions.extend(iids.iter().map(|&iid| ClaimRegion::Row {
                         table: name.table.clone(),
                         iid,
@@ -231,9 +230,6 @@ impl ScanKeys {
         Some(places)
     }
 }
-
-/// The maximum number of keys or places materialized by one table selection.
-pub(crate) const SELECTION_LIMIT: usize = 4096;
 
 /// The ids a predicate on the column `name` restricts it to: `name = v`, or an OR of such, with every `v` a literal or
 /// parameter of an ID type.
@@ -304,7 +300,7 @@ fn selected_ids(
                 if let Expr::In { expr, values, negated: false } = clause
                     && matches!(expr.as_ref(), Expr::Column { id: column, .. } if *column == id)
                 {
-                    if values.len().saturating_add(ids.len()) > SELECTION_LIMIT { return None; }
+                    if !access_step::selection_fits(ids.len(), values.len()) { return None; }
                     for value in values {
                         ids.push(eid(value)?);
                     }
@@ -321,7 +317,7 @@ fn selected_ids(
                     collect_array_ids(parameters, *index, &mut ids)?;
                     continue;
                 }
-                if ids.len() == SELECTION_LIMIT {
+                if !access_step::selection_fits(ids.len(), 1) {
                     return None;
                 }
                 ids.push(equality(clause)?);
@@ -367,7 +363,7 @@ fn collect_array_ids(
             return Some(());
         }
         let cells = array.list()?;
-        if cells.len().saturating_add(ids.len()) > SELECTION_LIMIT {
+        if !access_step::selection_fits(ids.len(), cells.len()) {
             return None;
         }
         for cell in cells {
@@ -385,7 +381,7 @@ fn collect_array_ids(
             return None;
         };
         let values = parameter.list_view()?;
-        if values.len().saturating_add(ids.len()) > SELECTION_LIMIT {
+        if !access_step::selection_fits(ids.len(), values.len()) {
             return None;
         }
         for value in values.iter() {
@@ -953,7 +949,7 @@ mod tests {
             rows.place(&EntityId::String("north".into())),
             rows.place(&EntityId::String("south".into())),
         ]);
-        let ids = Value::list((0..=SELECTION_LIMIT as i64 / 2).map(Value::I64).collect());
+        let ids = Value::list((0..=crate::access_step::SELECTION_LIMIT as i64 / 2).map(Value::I64).collect());
         assert_eq!(
             TableKeys::for_scan(&scan, &[ids][..], &rows),
             TableKeys::Places(places)

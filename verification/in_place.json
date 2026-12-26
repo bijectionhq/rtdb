@@ -38576,6 +38576,12 @@
         "rtdb_plan::optimize::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
+        "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::optimize::optimize_step::build_left": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::consume_condition": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::optimize::optimize_step::equality_divisor": "rust/crates/plan/src/optimize_step.rs",
@@ -39258,6 +39264,42 @@
           "file": "rust/crates/plan/src/row_estimate.rs",
           "find": "Some(if a > b { a } else { b })",
           "replace": "Some(if a < b { a } else { b })"
+        },
+        "plan_access_coverage": {
+          "function": "rtdb_plan::access_step::coverage",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "return Coverage::Unbounded;",
+          "replace": "return Coverage::Places;"
+        },
+        "plan_access_expansion_fits": {
+          "function": "rtdb_plan::access_step::expansion_fits",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "ids.saturating_mul(places)",
+          "replace": "ids.saturating_add(places)"
+        },
+        "plan_access_selection_fits": {
+          "function": "rtdb_plan::access_step::selection_fits",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "existing.saturating_add(incoming) <=",
+          "replace": "existing.saturating_add(incoming) <"
+        },
+        "plan_access_disjunction_fits": {
+          "function": "rtdb_plan::access_step::disjunction_fits",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "rows != 0 && selection_fits",
+          "replace": "selection_fits"
+        },
+        "plan_access_reads_ended": {
+          "function": "rtdb_plan::access_step::reads_ended",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    !default_time || includes_expired",
+          "replace": "    !default_time && includes_expired"
+        },
+        "plan_access_standing_claim": {
+          "function": "rtdb_plan::access_step::standing_claim",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    at_cut && !reads_ended_versions",
+          "replace": "    at_cut || !reads_ended_versions"
         },
         "w13_c01_optimize_build_left": {
           "function": "rtdb_plan::optimize::optimize_step::build_left",
@@ -40517,6 +40559,7 @@
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::sort": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::project": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::keys::batch::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
         "rtdb_query_operators::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
@@ -40718,6 +40761,12 @@
           "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
           "find": "else { a_right && b_left }",
           "replace": "else { false }"
+        },
+        "flat_key_list": {
+          "function": "rtdb_query_operators::keys::batch::list_node::list",
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "    ListNode::List(reader, start, end)",
+          "replace": "    ListNode::List(reader, 0, end)"
         },
         "a_full_page_ends_the_offset": {
           "function": "rtdb_query_operators::row_slice::RowSlice::take",

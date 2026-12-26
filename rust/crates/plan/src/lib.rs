@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod access;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod access_step;
 mod allocation;
 mod backfill;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -1,0 +1,122 @@
+{
+  "summary": "A scan can retain its place restriction after its point budget is exhausted. A standing row claim requires the cut and excludes ended versions.",
+  "caller_sources": [
+    "rust/crates/plan/src/access.rs",
+    "rust/crates/plan/src/rules/membership.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::standing_claim": "rust/crates/plan/src/access_step.rs"
+  },
+  "controls": {
+    "plan_access_coverage": {
+      "defect": "An oversized place set still narrows a scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "return Coverage::Unbounded;",
+          "replace": "return Coverage::Places;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_access_expansion_fits": {
+      "defect": "Tests the sum instead of the cross product of places and IDs.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "ids.saturating_mul(places)",
+          "replace": "ids.saturating_add(places)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "expansion_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_access_selection_fits": {
+      "defect": "Rejects the last point within budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "existing.saturating_add(incoming) <=",
+          "replace": "existing.saturating_add(incoming) <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "selection_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_access_disjunction_fits": {
+      "defect": "Allows an empty membership disjunction.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "rows != 0 && selection_fits",
+          "replace": "selection_fits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "disjunction_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_access_reads_ended": {
+      "defect": "An expired row is omitted from temporal coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    !default_time || includes_expired",
+          "replace": "    !default_time && includes_expired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "reads_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_access_standing_claim": {
+      "defect": "A historical scan takes a standing row claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "    at_cut && !reads_ended_versions",
+          "replace": "    at_cut || !reads_ended_versions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "standing_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

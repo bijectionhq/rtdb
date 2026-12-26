@@ -1,22 +1,77 @@
 {
   "summary": "Two keys of one kind that a short comparison settles: integers, booleans, texts and binary values. It gives the answer of the order over all values, whose equality of two heads this area mounts.",
   "caller_sources": [
-    "rust/crates/query-operators/src/scalar_key.rs"
+    "rust/crates/query-operators/src/scalar_key.rs",
+    "rust/crates/query-operators/src/keys/batch.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "flat_key",
     "--verify-module",
+    "list_node",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
     "proof::laws::the_short_way_is_the_long_way": "verification/verus/flat_key/laws.rs"
   },
   "controls": {
+    "list_defect": {
+      "defect": "Start every slice at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "    ListNode::List(reader, start, end)",
+          "replace": "    ListNode::List(reader, 0, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "function": "list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_defect": {
+      "defect": "Every list reports no children.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "{ *end - *start }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_defect": {
+      "defect": "Read the first cell for every member.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "Self::Cell(*reader, *start + at)",
+          "replace": "Self::Cell(*reader, *start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "function": "member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lesser_key_is_equal": {
       "defect": "A key that comes before the other is told equal to it.",
       "mutate": [

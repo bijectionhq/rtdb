@@ -95,6 +95,9 @@ pub mod order { pub use crate::key::OrderKey; }
 #[path = "../../../rust/crates/query-operators/src/scalar_key/flat_key.rs"]
 mod flat_key;
 
+#[path = "../../../rust/crates/query-operators/src/keys/batch/list_node.rs"]
+mod list_node;
+
 mod laws;
 
 fn main() {}

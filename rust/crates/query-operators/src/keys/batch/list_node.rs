@@ -1,0 +1,86 @@
+//! Both direct list readers expose a flat tree of cells.
+//! Each leaf identifies the reader and the absolute row to decode.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::tree::Node;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::tree::{Shape, Tree};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub enum ListNode<'a, T> {
+    List(&'a T, usize, usize),
+    Cell(&'a T, usize),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl<'a, T> Shape for ListNode<'a, T> {
+    type Head = Option<(&'a T, usize)>;
+
+    open spec fn tree(&self) -> Tree<Option<(&'a T, usize)>> {
+        match *self {
+            Self::List(reader, start, end) => Tree {
+                head: None,
+                members: Seq::new((if start < end { (end - start) as nat } else { 0nat }), |i: int| Tree {
+                    head: Some((reader, (start + i) as usize)),
+                    members: Seq::empty(),
+                }),
+            },
+            Self::Cell(reader, row) => Tree { head: Some((reader, row)), members: Seq::empty() },
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.tree().head is None,
+        out.tree().members.len() == (if start < end { (end - start) as nat } else { 0nat }),
+        forall|i: int| 0 <= i < end - start ==>
+            #[trigger] out.tree().members[i].head == Some((reader, (start + i) as usize)),
+))]
+pub fn list<'a, T>(reader: &'a T, start: usize, end: usize) -> ListNode<'a, T> {
+    ListNode::List(reader, start, end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Node for ListNode<'_, T> {
+    fn count(&self) -> usize {
+        match self {
+            Self::List(_, start, end) => if *start < *end { *end - *start } else { 0 },
+            Self::Cell(..) => 0,
+        }
+    }
+
+    #[allow(clippy::unreachable, reason = "The Node contract excludes a child of a leaf.")]
+    fn member(&self, at: usize) -> Self {
+        match self {
+            Self::List(reader, start, _) => Self::Cell(*reader, *start + at),
+            Self::Cell(..) => unreachable!(),
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_members_keep_the_reader_and_the_slice_offset() {
+        let reader = String::from("column");
+        let node = list(&reader, 7, 10);
+        assert_eq!(node.count(), 3);
+        for at in 0..node.count() {
+            let child = node.member(at);
+            assert_eq!(child.count(), 0);
+            assert!(matches!(child, ListNode::Cell(source, row)
+                if std::ptr::eq(source, &reader) && row == 7 + at));
+        }
+        assert_eq!(list(&reader, usize::MAX, usize::MAX).count(), 0);
+    }
+}

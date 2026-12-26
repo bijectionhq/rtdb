@@ -4120,6 +4120,8 @@ rust/crates/pgwire/src/copy.rs	session_access	verus	keep	r-w4-query	Which access
 rust/crates/pgwire/src/protocol.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 rust/crates/pgwire/src/protocol.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	inferred	active
 rust/crates/pgwire/src/wire.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/plan/src/access.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+rust/crates/plan/src/access_step.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 rust/crates/plan/src/allocation.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active
 rust/crates/plan/src/apply_push.rs	apply_push	verus	keep	r-w4-query	RTDB.Query.Semantics ApplyKind, applyAnswer (selection_on_apply_input, selection_on_apply_dependent): which selections move beneath an apply (apply_push).	design	active
 rust/crates/plan/src/apply_push.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
@@ -4209,6 +4211,7 @@ rust/crates/plan/src/rules/decorrelate.rs	rule_shapes	verus	keep	r-w4-query	A ru
 rust/crates/plan/src/rules/decorrelate.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	inferred	active
 rust/crates/plan/src/rules/equalities.rs	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
 rust/crates/plan/src/rules/equalities.rs	implied_constants	verus	keep	r-w4-query	IMPLIED-CONSTANT-1: a filter by a constant that a column of the class has leaves out no row (implied_constants)	design	active
+rust/crates/plan/src/rules/membership.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 rust/crates/plan/src/rules/membership.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEATH-1, TESTS-BENEATH-2: a list is the OR of its equalities, and a test of the stored cell leaves out no row whose shown cell passes (tests_beneath)	design	active
 rust/crates/plan/src/rules/presence.rs	row_need	verus	keep	r-w4-query	RTDB.Query.Semantics Needed, Enough, slice (a_dropped_limit_is_enough, distinct_is_dropped, a_sort_is_dropped, fused_bounds): which bounds, orders and duplicate checks of a subplan go (row_need).	design	active
 rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
@@ -4290,12 +4293,14 @@ rust/crates/query-operators/src/join_storage.rs	row_chains	verus	keep	r-w4-query
 rust/crates/query-operators/src/join_storage.rs	slot_table	verus	keep	r-w4-query	RTDB.Query.Relational grouping: a key is one group, found by hash and equality (spec sql.allium, Equality and order)	inferred	active
 rust/crates/query-operators/src/key_kind.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/query-operators/src/keys/batch.rs	aggregate_rules	verus	keep	r-w4-query	A DISTINCT aggregate counts a value once for each group, and too few values give NULL (aggregate_rules).	design	active
+rust/crates/query-operators/src/keys/batch.rs	flat_key	verus	keep	r-w4-query	A list member retains its source reader and absolute row (flat_key)	design	active
 rust/crates/query-operators/src/keys/batch.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 rust/crates/query-operators/src/keys/batch.rs	member_hash	verus	keep	r-w4-query	RTDB.Query.KeyHash (hashAll, total, total_perm, unordered_of_tied, summed_of_tied)	design	active
 rust/crates/query-operators/src/keys/batch.rs	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	inferred	active
 rust/crates/query-operators/src/keys/batch.rs	take_once	verus	keep	r-w4-query	RTDB.Query.Semantics the_index_answers_intersectAll/the_index_answers_exceptAll over OuterJoin standsFor, takenAfter (link take_once)	design	active
 rust/crates/query-operators/src/keys/batch.rs	three_valued	verus	keep	r-w4-query	RTDB.Query.Relational conj/disj/neg (link three_valued)	design	active
 rust/crates/query-operators/src/keys/batch.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	inferred	active
+rust/crates/query-operators/src/keys/batch/list_node.rs	flat_key	verus	keep	r-w4-query	A list member retains its source reader and absolute row (flat_key)	design	active
 rust/crates/query-operators/src/keys/equality.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	inferred	active
 rust/crates/query-operators/src/keys/equality.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 rust/crates/query-operators/src/keys/equality.rs	member_hash	verus	keep	r-w4-query	RTDB.Query.KeyHash (hashAll, total, total_perm, unordered_of_tied, summed_of_tied)	design	active
@@ -14356,6 +14361,10 @@ verification/verus/plaintext_hold/laws.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Pla
 verification/verus/plaintext_hold/laws.rs	plaintext_hold	verus	keep	r-w7-erase	RTDB.Erase.PlaintextPlaces seconds/only_freed_memory_remains: the longest hold of each place in a running process that keeps a copy of an erased value, none above 900 seconds	design	active
 verification/verus/plaintext_hold/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.PlaintextPlaces seconds/only_freed_memory_remains: the longest hold of each place in a running process that keeps a copy of an erased value, none above 900 seconds	design	active
 verification/verus/plaintext_hold/proof.rs	plaintext_hold	verus	keep	r-w7-erase	RTDB.Erase.PlaintextPlaces seconds/only_freed_memory_remains: the longest hold of each place in a running process that keeps a copy of an erased value, none above 900 seconds	design	active
+verification/verus/plan_access/area.json	-	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+verification/verus/plan_access/area.json	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+verification/verus/plan_access/proof.rs	-	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
+verification/verus/plan_access/proof.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 verification/verus/plan_driver/area.json	-	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/area.json	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/dropped.rs	-	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active

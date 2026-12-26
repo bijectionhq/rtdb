@@ -84,7 +84,7 @@ fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
 /// that pushes directly into `Scan` and `ScanKeys`.
 pub(super) fn id_in_mark_disjunction(child: &Relation, dependent: &Relation, comparison: &Expr) -> Option<Expr> {
     let RelationNode::Values { rows } = dependent.node() else { return None };
-    if rows.is_empty() || rows.len() > crate::access::SELECTION_LIMIT {
+    if !crate::access_step::disjunction_fits(rows.len()) {
         return None;
     }
     let [candidate_field] = dependent.schema().fields() else { return None };

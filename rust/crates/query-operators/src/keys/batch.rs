@@ -11,7 +11,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, gather::{Gather, gather}, tree::{Node, agree}, value::Value, zone::ZoneId},
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
@@ -203,53 +203,54 @@ impl<'a> PlainListKey<'a> {
     }
 }
 
-/// A node of a list as its equality and its hash read it: the list, or one of its elements.
-enum ListNode<'a> {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod list_node;
+use list_node::ListNode;
+
+enum ListReader<'a> {
     Keys(PlainListKey<'a>),
     Floats(FloatVector<'a>),
-    Element(ScalarKey<'a>),
 }
 
-impl Node for ListNode<'_> {
-    fn count(&self) -> usize {
+impl<'a> ListReader<'a> {
+    fn root(&self) -> ListNode<'_, Self> {
+        let rows = match self {
+            Self::Keys(list) => &list.rows,
+            Self::Floats(vector) => &vector.range,
+        };
+        list_node::list(self, rows.start, rows.end)
+    }
+
+    fn read_cell(&self, row: usize) -> ScalarKey<'a> {
         match self {
-            Self::Keys(list) => list.rows.len(),
-            Self::Floats(vector) => vector.range.len(),
-            Self::Element(_) => 0,
+            Self::Keys(list) => list.children.read(row),
+            Self::Floats(vector) => vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float),
         }
     }
-
-    #[allow(clippy::unreachable, reason = "The walk asks only for a member that the node counts.")]
-    fn member(&self, at: usize) -> Self {
-        Self::Element(match self {
-            Self::Keys(list) => list.children.read(list.rows.start + at),
-            Self::Floats(vector) => vector.float_component(vector.range.start + at).map_or(ScalarKey::Null, ScalarKey::Float),
-            Self::Element(_) => unreachable!("an element has no member"),
-        })
-    }
 }
 
-/// Equality of two lists by the walk that compares every other value ([`agree`]): the conjunction of the equalities of their
-/// elements under `nulls`. The two list types hold the same values, so the type a list has separates nothing.
-fn lists_equal(left: &ListNode<'_>, right: &ListNode<'_>, nulls: NullEquality) -> Option<bool> {
-    agree(left, right, |left, right| match (left, right) {
-        (ListNode::Element(left), ListNode::Element(right)) => {
+/// Equality of two lists by the walk that compares every other value ([`agree`]).
+/// The two list layouts can hold the same values.
+fn lists_equal(left: &ListReader<'_>, right: &ListReader<'_>, nulls: NullEquality) -> Option<bool> {
+    agree(&left.root(), &right.root(), |left, right| match (left, right) {
+        (ListNode::Cell(a, i), ListNode::Cell(b, j)) => {
+            let (left, right) = (a.read_cell(*i), b.read_cell(*j));
             let absent = |key: &ScalarKey<'_>| matches!(key, ScalarKey::Null);
-            Some(match rtdb_value::truth::absent_equality(nulls, absent(left), absent(right)) {
+            Some(match rtdb_value::truth::absent_equality(nulls, absent(&left), absent(&right)) {
                 Some(decided) => decided,
-                None => left.equal(*right),
+                None => left.equal(right),
             })
         }
-        (ListNode::Element(_), _) | (_, ListNode::Element(_)) => Some(Some(false)),
-        _ => None,
+        (ListNode::Cell(..), _) | (_, ListNode::Cell(..)) => Some(Some(false)),
+        (ListNode::List(..), ListNode::List(..)) => None,
     })
 }
 
-/// The hash of a list by the walk that hashes every other value ([`gather`]), with `element` for the hash of one element.
-fn list_hash(list: &ListNode<'_>, element: impl Fn(ScalarKey<'_>) -> u32 + Copy) -> u32 {
-    let Ok(hash) = gather(list, |node| Ok::<_, Infallible>(match node {
-        ListNode::Element(key) => Gather::Leaf(element(*key)),
-        ListNode::Keys(_) | ListNode::Floats(_) => Gather::Fold,
+/// The hash of a list by the walk that hashes every other value ([`gather`]), with `element` for one cell.
+fn list_hash(list: &ListReader<'_>, element: impl Fn(ScalarKey<'_>) -> u32 + Copy) -> u32 {
+    let Ok(hash) = gather(&list.root(), |node| Ok::<_, Infallible>(match node {
+        ListNode::Cell(reader, row) => Gather::Leaf(element(reader.read_cell(*row))),
+        ListNode::List(..) => Gather::Fold,
     }), fold_member, add_member);
     hash
 }
@@ -346,9 +347,9 @@ impl<'a> DirectKey<'a> {
     fn equal_non_temporal(left: Self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
         match (left, right) {
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
-            (Self::ScalarList(left), Self::ScalarList(right)) => Some(lists_equal(&ListNode::Keys(left), &ListNode::Keys(right), nulls)),
+            (Self::ScalarList(left), Self::ScalarList(right)) => Some(lists_equal(&ListReader::Keys(left), &ListReader::Keys(right), nulls)),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
-                Some(lists_equal(&ListNode::Keys(list), &ListNode::Floats(vector), nulls)),
+                Some(lists_equal(&ListReader::Keys(list), &ListReader::Floats(vector), nulls)),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Date(_), _) | (_, Self::Date(_)) | (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
@@ -361,7 +362,7 @@ impl<'a> DirectKey<'a> {
             return Some(equal);
         }
         match (self, right) {
-            (Self::FloatList(left), Self::FloatList(right)) => Some(lists_equal(&ListNode::Floats(left), &ListNode::Floats(right), nulls)),
+            (Self::FloatList(left), Self::FloatList(right)) => Some(lists_equal(&ListReader::Floats(left), &ListReader::Floats(right), nulls)),
             (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
             (Self::Timestamp(left), Self::Timestamp(right)) => Self::equal_timestamps(left, right, nulls),
             (left, right) => Self::equal_non_temporal(left, right, nulls),
@@ -383,8 +384,8 @@ impl<'a> DirectKey<'a> {
             Self::Scalar(key) => hashing.scalar(key),
             Self::Timestamp(key) => hashing.placed(|zone| key.placed(zone)),
             Self::Date(days) => hashing.placed(|zone| OrderKey::from_day(days, zone)),
-            Self::ScalarList(list) => list_hash(&ListNode::Keys(list), |key| hashing.scalar(key)),
-            Self::FloatList(vector) => list_hash(&ListNode::Floats(vector), |key| hashing.scalar(key)),
+            Self::ScalarList(list) => list_hash(&ListReader::Keys(list), |key| hashing.scalar(key)),
+            Self::FloatList(vector) => list_hash(&ListReader::Floats(vector), |key| hashing.scalar(key)),
         }
     }
 
@@ -393,8 +394,8 @@ impl<'a> DirectKey<'a> {
             Self::Scalar(key) => key.stored_hash(hash_bytes, seed) as i32,
             Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).stored_hash(hash_bytes, seed) as i32,
             Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).stored_hash(hash_bytes, seed) as i32,
-            Self::ScalarList(list) => list_hash(&ListNode::Keys(list), |key| key.stored_hash(hash_bytes, seed)) as i32,
-            Self::FloatList(vector) => list_hash(&ListNode::Floats(vector), |key| key.stored_hash(hash_bytes, seed)) as i32,
+            Self::ScalarList(list) => list_hash(&ListReader::Keys(list), |key| key.stored_hash(hash_bytes, seed)) as i32,
+            Self::FloatList(vector) => list_hash(&ListReader::Floats(vector), |key| key.stored_hash(hash_bytes, seed)) as i32,
         }
     }
 }
