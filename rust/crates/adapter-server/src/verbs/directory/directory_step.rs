@@ -116,6 +116,34 @@ pub(super) fn within_window(position: u64, after: u64, window: u64) -> bool {
     position <= after || position - after <= window
 }
 
+/// After place_fits has ruled out regression, an owner must also rule out a repeated end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (proved && through != after),
+))]
+pub(super) fn owner_advances(proved: bool, after: u64, through: u64) -> bool {
+    proved && through != after
+}
+
+/// The page and the frontier end at one cut inside the indexed scan window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (indexed && digest == 32 && same_cut && at <= after + window),
+))]
+pub(super) fn frontier_fits(indexed: bool, digest: usize, same_cut: bool, at: u64, after: u64, window: u64) -> bool {
+    indexed && digest == 32 && same_cut && within_window(at, after, window)
+}
+
+/// A changed registry must immediately follow the prefix in its database and respect both upper bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && next && fresh && at <= after + window
+        && (target is Some ==> at <= target->0)),
+))]
+pub(super) fn replacement_fits(
+    same_database: bool, next: bool, fresh: bool, at: u64, after: u64, window: u64, target: Option<u64>,
+) -> bool {
+    let in_range = match target { Some(end) => at <= end, None => true };
+    same_database && next && fresh && in_range && within_window(at, after, window)
+}
+
 /// Whether a registry pin states its time and another whole digest than the pin before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (timed && digest == 32 && !same),
@@ -307,6 +335,21 @@ pub(super) fn counter_fits(name: usize, present: bool, moment: usize, also_group
 #[cfg(test)]
 mod tests {
     use super::{bound_fits, footprint_fits};
+
+    #[test]
+    fn registry_changes_must_stay_inside_the_scan_and_the_requested_cut() {
+        use super::{frontier_fits, owner_advances, replacement_fits};
+        assert!(!owner_advances(true, 8, 8));
+        assert!(owner_advances(true, 8, 9));
+        assert!(frontier_fits(true, 32, true, u64::MAX, u64::MAX - 1, 2));
+        assert!(!frontier_fits(true, 32, false, 9, 8, 2));
+        assert!(!frontier_fits(true, 31, true, 9, 8, 2));
+        assert!(replacement_fits(true, true, true, 10, 8, 2, Some(10)));
+        assert!(!replacement_fits(true, true, true, 10, 8, 2, Some(9)));
+        assert!(!replacement_fits(true, true, true, 11, 8, 2, None));
+        assert!(!replacement_fits(true, false, true, 10, 8, 2, None));
+        assert!(!replacement_fits(false, true, true, 10, 8, 2, None));
+    }
 
     #[test]
     fn census_counters_need_distinct_names_and_complete_measurements() {

@@ -2276,6 +2276,9 @@
         "rtdb_adapter_server::verbs::directory::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::restore_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -2628,6 +2631,30 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "name != 0 && !also_group && measurement(present, moment)",
           "replace": "name != 0 && measurement(present, moment)"
+        },
+        "owner_repeats_end": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::owner_advances",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    proved && through != after",
+          "replace": "    proved"
+        },
+        "detached_frontier": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::frontier_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "digest == 32 && same_cut && within_window",
+          "replace": "digest == 32 && within_window"
+        },
+        "change_past_target": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::replacement_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "next && fresh && in_range && within_window",
+          "replace": "next && fresh && within_window"
+        },
+        "skipped_registry_position": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::replacement_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "same_database && next && fresh && in_range",
+          "replace": "same_database && fresh && in_range"
         },
         "refusal_states_head": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits",

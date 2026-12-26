@@ -127,7 +127,8 @@ fn change_page_stands(page: &proto::RowChangePage, request: crate::protocol::dec
 
 /// An owner's page proves its end, and that end is a new one.
 fn owner_page(page: &proto::RowChangePage, request: crate::protocol::decode::data::SealedChangeRange, through: u64) -> Result<(), Status> {
-    if owner_change_evidence(page, through, request.through) && through != page.after { Ok(()) } else { Err(invalid_changes_page()) }
+    let proved = owner_change_evidence(page, through, request.through);
+    if directory_step::owner_advances(proved, page.after, through) { Ok(()) } else { Err(invalid_changes_page()) }
 }
 
 fn change_page_proof(
@@ -186,9 +187,10 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     let pin = indexed.registry_frontier.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
     let at = cut.told().map_err(|_| invalid())?.position;
-    if !request.indexed || pin.digest.len() != 32 || page.through.as_ref() != Some(cut)
-        || !directory_step::within_window(at, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
-    {
+    if !directory_step::frontier_fits(
+        request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
+        at, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW,
+    ) {
         return Err(invalid());
     }
     sealed_change_page(page, request, interests)?;
@@ -214,11 +216,11 @@ pub(crate) fn sealed_registry_changed(
     let pin = terminal.registry_pin.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
     let at = cut.told().map_err(|_| invalid())?;
-    if at.database != before.database || !follows(at.position, before.position)
-        || !directory_step::is_new_pin(cut.time_micros.is_some(), pin.digest.len(), pin.digest == previous.digest)
-        || !directory_step::within_window(at.position, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
-        || request.through.is_some_and(|target| at.position > target)
-    {
+    if !directory_step::replacement_fits(
+        at.database == before.database, follows(at.position, before.position),
+        directory_step::is_new_pin(cut.time_micros.is_some(), pin.digest.len(), pin.digest == previous.digest),
+        at.position, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW, request.through,
+    ) {
         return Err(invalid());
     }
     if let Some(birth) = &terminal.inherited { return inherited_registry(terminal, birth, cut, request.database); }

@@ -24,6 +24,13 @@ proof fn an_id_of_zeros_names_no_database(id: Seq<u8>)
 {
 }
 
+/// Combining the two production checks rules out both regression and stalling.
+fn accepted_owner_pages_advance(place: directory_step::PagePlace, proved: bool) {
+    let fits = directory_step::place_fits(place);
+    let advances = directory_step::owner_advances(proved, place.after, place.through);
+    assert(fits && advances ==> place.asked < place.through && proved);
+}
+
 /// One head is never told both as moved and as the expected one.
 proof fn a_head_never_moves_and_stands(expected: Option<u64>, head: u64)
     ensures !(directory_step::moved(expected, head) && directory_step::stands(expected, head)),

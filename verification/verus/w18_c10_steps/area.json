@@ -37,6 +37,9 @@
     "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -95,6 +98,7 @@
     "proof::allocation_step::runs_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::laws::ordinals_come_back_as_they_went": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::an_id_of_zeros_names_no_database": "verification/verus/w18_c10_steps/laws.rs",
+    "proof::laws::accepted_owner_pages_advance": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_head_never_moves_and_stands": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::incarnations_open_in_order": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::words_of_one_length_end_a_window_once": "verification/verus/w18_c10_steps/laws.rs",
@@ -152,6 +156,74 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "counter_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_repeats_end": {
+      "defect": "An owner returns a page ending at its exclusive start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    proved && through != after",
+          "replace": "    proved"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "owner_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "detached_frontier": {
+      "defect": "The registry pin names a cut other than the page end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "digest == 32 && same_cut && within_window",
+          "replace": "digest == 32 && within_window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "frontier_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_past_target": {
+      "defect": "The new pin is later than the requested end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "next && fresh && in_range && within_window",
+          "replace": "next && fresh && within_window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "replacement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skipped_registry_position": {
+      "defect": "The new pin skips a position after the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "same_database && next && fresh && in_range",
+          "replace": "same_database && fresh && in_range"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "replacement_fits",
           "category": "postcondition not satisfied"
         }
       ]
