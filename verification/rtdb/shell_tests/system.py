@@ -303,6 +303,16 @@ class SystemShellTests(ShellCase):
 
     def test_value_field_adapters(self):
         for law, original, mutant in (
+            ("physical date admission preserves the day and the unit of both representations",
+             "physical::encode(date.date().epoch_day(), date.unit())", "physical::encode(0, date.unit())"),
+            ("physical date admission preserves the day and the unit of both representations",
+             "Some(Value::DateMilli(millis))", "Some(Value::DateMilli(0))"),
+            ("physical date admission preserves the day and the unit of both representations",
+             "Some(Value::DateDay(days))", "Some(Value::DateDay(0))"),
+            ("object admission reports the original date on range failure",
+             "Anomaly::from_code(crate::errors::DATE_OUT_OF_RANGE,", "Anomaly::from_code(crate::errors::OVERFLOW_ERROR,"),
+            ("expression admission maps range failure to overflow",
+             "Anomaly::from_code(crate::errors::OVERFLOW_ERROR,", "Anomaly::from_code(crate::errors::DATE_OUT_OF_RANGE,"),
             ("require the original field under the record diagnostic", "step::required(field)", "step::required(None)"),
             ("the width check consumes exactly the supplied bytes", "fixed::<N>(bytes.as_ref())", "fixed::<N>(&[])"),
             ("uniqueness uses the original insertion verdict", "step::once(new)", "step::once(!new)"),

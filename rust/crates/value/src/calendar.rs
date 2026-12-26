@@ -10,12 +10,14 @@ pub mod age;
 pub(crate) mod calendar_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod physical;
 use calendar_step::YearForm;
 #[cfg(verus_keep_ghost)]
 pub(crate) use civil_date::{day_in_calendar, day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real, within_its_year, year_starts_rise};
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 
-pub const MILLIS_PER_DAY: i64 = 86_400_000;
+pub use physical::{DateUnit, MILLIS_PER_DAY};
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 
@@ -162,10 +164,6 @@ impl<'de> serde::Deserialize<'de> for CivilDate {
         Self::parse_iso(&text).map_err(serde::de::Error::custom)
     }
 }
-
-/// The Arrow date unit selected for a calendar object's eventual vector admission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum DateUnit { Day, Millisecond }
 
 /// A validated calendar object retaining its requested date unit before physical vector admission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

@@ -35064,6 +35064,9 @@ rust/crates/value/src/calendar.rs	parse_iso_local_time	shell	takes the digits fr
 rust/crates/value/src/calendar.rs	serialize	shell	writes the text form
 rust/crates/value/src/calendar.rs	two_digit_part	shell	two_digits decides
 rust/crates/value/src/calendar.rs	written_year	shell	is_year and all_digits decide; signed_year gives the year
+rust/crates/value/src/calendar_value.rs	expression_value	shell	value-fields checks that only physical admission failure maps to the expression overflow code
+rust/crates/value/src/calendar_value.rs	object_value	shell	value-fields checks that only physical admission failure maps to the object date-range code with the supplied date
+rust/crates/value/src/calendar_value.rs	physical_value	shell	value-fields checks the original epoch day and requested unit reach physical::encode and the chosen value keeps its unit and payload
 rust/crates/value/src/canonical_size.rs	add	shell	size_step::grown decides; no total is the overflow refusal
 rust/crates/value/src/canonical_size.rs	child_depth	shell	size_step::child_depth decides; no depth is the overflow refusal
 rust/crates/value/src/canonical_size.rs	float_json	shell	one number, or the text of no_number_text where JSON has none

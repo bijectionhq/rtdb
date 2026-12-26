@@ -1,6 +1,7 @@
 //! Composition across subscription, value, admission, record message, SQL statement and keyed lane decisions.
 
 use crate::{admission_step, family_step, lanes_step, subscription_step, transaction_sql_step, value_step};
+use crate::physical::{DateUnit, PhysicalDate, encode};
 use vstd::prelude::*;
 
 verus! {
@@ -29,6 +30,20 @@ proof fn one_day_holds_a_time(first: i64, second: i64, millis: i64)
     requires value_step::day_holds(first, millis), value_step::day_holds(second, millis),
     ensures first == second,
 {
+}
+
+/// Date64 covers every Date32 day, and the UTC reader recovers the original day in either epoch.
+fn stored_calendar_day(days: i64) {
+    let narrow = encode(days, DateUnit::Day);
+    let wide = encode(days, DateUnit::Millisecond);
+    assert(narrow is Some ==> wide is Some);
+    if let Some(PhysicalDate::Day(value)) = narrow {
+        assert(value == days);
+    }
+    if let Some(PhysicalDate::Millisecond(value)) = wide {
+        let day = value_step::utc_day(value);
+        assert(day == days);
+    }
 }
 
 proof fn successor_is_another_key(start: Seq<u8>, at: int, end: Seq<u8>)

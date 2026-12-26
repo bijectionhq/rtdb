@@ -8683,6 +8683,8 @@ rust/crates/value/src/calendar/civil_date.rs	integer_result	verus	keep	r-w4-quer
 rust/crates/value/src/calendar/civil_date.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/calendar/civil_date.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/value/src/calendar/civil_date.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+rust/crates/value/src/calendar/physical.rs	w14_c09_steps	verus	keep	r-w1-core	Arrow Date32 and Date64 store only exact days in the requested unit, including dates before the epoch	design	active
+rust/crates/value/src/calendar_value.rs	w14_c09_steps	verus	keep	r-w1-core	Calendar admission maps physical days and midnight milliseconds to distinct value variants and preserves typed refusals	design	active
 rust/crates/value/src/canonical.rs	codec	verus	keep	math-core-rtdb-coverage	A catalog page decoder accepts stored bytes exactly when they equal the encoding of the page they decode to (is_encoding)	design	active
 rust/crates/value/src/canonical.rs	value_identity	verus	keep	r-w1-core	VALUE-IDENTITY: equal trees have equal bytes and different trees have different bytes	design	active
 rust/crates/value/src/canonical_size.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	inferred	active

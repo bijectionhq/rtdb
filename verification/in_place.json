@@ -105856,6 +105856,7 @@
         "rtdb_value::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::calendar::CivilDateTime::new": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::age::age": "rust/crates/value/src/calendar/age.rs",
+        "rtdb_value::calendar::physical::encode": "rust/crates/value/src/calendar/physical.rs",
         "rtdb_value::calendar::calendar_step::all_digits": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::all_zeros": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::clock_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
@@ -109913,6 +109914,12 @@
           "file": "rust/crates/value/src/value/value_step.rs",
           "find": "        Some(scaled) => scaled.checked_add(4096),",
           "replace": "        Some(scaled) => scaled.checked_add(4095),"
+        },
+        "date32_keeps_only_the_low_half": {
+          "function": "rtdb_value::calendar::physical::encode",
+          "file": "rust/crates/value/src/calendar/physical.rs",
+          "find": "Some(PhysicalDate::Day(days as i32))",
+          "replace": "Some(PhysicalDate::Day(days as i16 as i32))"
         },
         "w14_c09_value_step_utc_day": {
           "function": "rtdb_value::value::value_step::utc_day",

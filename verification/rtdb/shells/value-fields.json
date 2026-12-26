@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/value/src/calendar_value.rs"],
+      "require": {
+        "physical date admission preserves the day and the unit of both representations": "pub\\(crate\\) fn physical_value\\(date: CalendarDate\\) -> Option<Value> \\{\\s*match physical::encode\\(date\\.date\\(\\)\\.epoch_day\\(\\), date\\.unit\\(\\)\\)\\? \\{\\s*PhysicalDate::Day\\(days\\) => Some\\(Value::DateDay\\(days\\)\\),\\s*PhysicalDate::Millisecond\\(millis\\) => Some\\(Value::DateMilli\\(millis\\)\\),\\s*\\}\\s*\\}",
+        "object admission reports the original date on range failure": "fn object_value\\(self\\) -> Result<Value> \\{\\s*physical_value\\(self\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::DATE_OUT_OF_RANGE, format!\\(\"Date \\{\\} is outside the range of its Arrow date type\", self\\.date\\(\\)\\)\\)\\)\\s*\\}",
+        "expression admission maps range failure to overflow": "fn expression_value\\(self\\) -> Result<Value> \\{\\s*physical_value\\(self\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::OVERFLOW_ERROR, \"data exception - overflow error\"\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/value/src/record_reader.rs"],
       "require": {
         "require the original field under the record diagnostic": "fn required<T>\\([^{}]+\\{\\s*step::required\\(field\\)\\.map_err\\(\\|failure\\| self\\.refused\\(failure, what\\)\\)\\s*\\}",

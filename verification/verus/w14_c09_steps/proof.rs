@@ -4,6 +4,8 @@
 mod subscription_step;
 #[path = "../../../rust/crates/value/src/value/value_step.rs"]
 mod value_step;
+#[path = "../../../rust/crates/value/src/calendar/physical.rs"]
+mod physical;
 #[path = "../../../rust/crates/session/src/admission/admission_step.rs"]
 mod admission_step;
 #[path = "../../../rust/crates/tx/src/family/family_step.rs"]

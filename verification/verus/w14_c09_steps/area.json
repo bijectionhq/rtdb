@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
     "rust/crates/value/src/value.rs",
+    "rust/crates/value/src/calendar_value.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/tx/src/family.rs",
     "rust/crates/tx/src/family/fences.rs",
@@ -42,6 +43,8 @@
     "proof::value_step::table_bytes": "rust/crates/value/src/value/value_step.rs",
     "proof::value_step::fixed_width": "rust/crates/value/src/value/value_step.rs",
     "proof::value_step::utc_day": "rust/crates/value/src/value/value_step.rs",
+    "proof::physical::encode": "rust/crates/value/src/calendar/physical.rs",
+    "proof::laws::stored_calendar_day": "verification/verus/w14_c09_steps/laws.rs",
     "proof::admission_step::visible_reads": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::lookup_gate": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::request_answer": "rust/crates/session/src/admission/admission_step.rs",
@@ -103,6 +106,21 @@
     "proof::laws::started_lane_of_a_waiting_place": "verification/verus/w14_c09_steps/laws.rs"
   },
   "controls": {
+    "date32_loses_its_first_day": {
+      "defect": "The smallest signed day is unnecessarily kept as a wide calendar object.",
+      "mutate": [{"file":"rust/crates/value/src/calendar/physical.rs","find":"days < i32::MIN as i64","replace":"days <= i32::MIN as i64"}],
+      "expect": [{"file":"rust/crates/value/src/calendar/physical.rs","function":"encode","category":"postcondition not satisfied"}]
+    },
+    "date64_is_measured_in_seconds": {
+      "defect": "Seconds are written to the millisecond cell and dates outside the physical range are admitted.",
+      "mutate": [{"file":"rust/crates/value/src/calendar/physical.rs","find":"days.checked_mul(MILLIS_PER_DAY)?","replace":"days.checked_mul(86_400)?"}],
+      "expect": [{"file":"rust/crates/value/src/calendar/physical.rs","function":"encode","category":"postcondition not satisfied"}]
+    },
+    "midnight_uses_an_unrelated_reading": {
+      "defect": "The UTC day is recovered from the day count as though that count were milliseconds.",
+      "mutate": [{"file":"verification/verus/w14_c09_steps/laws.rs","find":"let day = value_step::utc_day(value);","replace":"let day = value_step::utc_day(days);"}],
+      "expect": [{"file":"verification/verus/w14_c09_steps/laws.rs","function":"stored_calendar_day","category":"assertion failed"}]
+    },
     "w14_c09_subscription_step_copy_prefix": {
       "defect": "Adds a byte after the copied prefix.",
       "mutate": [
