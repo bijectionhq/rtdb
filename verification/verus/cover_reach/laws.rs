@@ -20,6 +20,8 @@ fn apart_matches_scan_the_place(left: (i8, i8), right: (i8, i8), outside: i8, op
     if let Some(predicate) = cover {
         let sought = predicate.seeks_unknown_accuracy();
         assert(sought);
+        let empty = predicate.seeks_empty(true);
+        assert(empty);
     }
 }
 

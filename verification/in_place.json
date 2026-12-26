@@ -47470,6 +47470,7 @@
         "rtdb_geometry::cells::cover::refine": "rust/crates/geometry/src/cells/cover.rs",
         "rtdb_geometry::cells::cover::split": "rust/crates/geometry/src/cells/cover.rs",
         "rtdb_geometry::cells::curve::a_step_is_read_back": "rust/crates/geometry/src/cells/curve.rs",
+        "rtdb_geometry::cells::curve::ancestor_work": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::entry": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::halved": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::in_square": "rust/crates/geometry/src/cells/curve.rs",
@@ -47747,6 +47748,7 @@
         "rtdb_geometry::predicates::prepared::prepared_step::held_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
         "rtdb_geometry::predicates::prepared::prepared_step::within_reach": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
         "rtdb_geometry::predicates::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+        "rtdb_geometry::predicates::reach::CoverPredicate::seeks_empty": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
         "rtdb_geometry::predicates::reach::distance_slack": "rust/crates/geometry/src/predicates/reach.rs",
@@ -47780,6 +47782,7 @@
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::wider_reach": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -48034,6 +48037,24 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "bill_only_the_first_level_of_each_cell": {
+          "function": "rtdb_geometry::cells::curve::ancestor_work",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "total += level as usize;",
+          "replace": "total += 1;"
+        },
+        "nonempty_topology_uses_the_empty_key": {
+          "function": "rtdb_geometry::predicates::reach::CoverPredicate::seeks_empty",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "empty && matches!(self, Self::Touches)",
+          "replace": "!empty && matches!(self, Self::Touches)"
+        },
+        "wider_reach_drops_the_target_class": {
+          "function": "rtdb_geometry::spatial_index::sought::wider_reach",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "if at_most(reach, exact) { None } else { Some(reach) }",
+          "replace": "if at_most(exact, reach) { None } else { Some(reach) }"
+        },
         "the_joined_array_is_unfunded": {
           "function": "rtdb_geometry::spatial_index::sought::query_reservation",
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",

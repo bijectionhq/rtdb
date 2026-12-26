@@ -20,6 +20,7 @@
     "proof::reach::within_slack": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::distance_reach": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::CoverPredicate::reach": "rust/crates/geometry/src/predicates/reach.rs",
+    "proof::reach::CoverPredicate::seeks_empty": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::reach::CoverPredicate::seeks_unknown_accuracy": "rust/crates/geometry/src/predicates/reach.rs",
     "proof::selection::Predicate::cover_predicate": "rust/crates/geometry/src/spatial_read/selection.rs",
     "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
@@ -35,6 +36,16 @@
     "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
   },
   "controls": {
+    "all_empty_queries_seek_the_equality_key": {
+      "defect": "An empty distance or classification query takes the topology singleton.",
+      "mutate": [{"file":"rust/crates/geometry/src/predicates/reach.rs","find":"empty && matches!(self, Self::Touches)","replace":"empty"}],
+      "expect": [{"file":"rust/crates/geometry/src/predicates/reach.rs","function":"seeks_empty","category":"postcondition not satisfied"}]
+    },
+    "the_empty_topology_query_is_grown_like_a_nonempty_shape": {
+      "defect": "The topology query is asked about a nonempty operand instead of the empty one.",
+      "mutate": [{"file":"verification/verus/cover_reach/laws.rs","find":"let empty = predicate.seeks_empty(true);","replace":"let empty = predicate.seeks_empty(false);"}],
+      "expect": [{"file":"verification/verus/cover_reach/laws.rs","function":"apart_matches_scan_the_place","category":"assertion failed"}]
+    },
     "point_origin_for_every_predicate": {
       "defect": "Predicates other than nearest require a point origin too.",
       "mutate": [

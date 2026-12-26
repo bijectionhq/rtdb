@@ -192,12 +192,26 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_cover_refinement_keeps_its_budget_and_all_its_cells(self):
+        law = "cell refinement uses the funded cover limit and only sorts the returned cells"
+        for original, mutant in (
+            ("cover_bytes(max_cells)", "cover_bytes(0)"),
+            ("        max_cells,\n        CoverOps", "        6,\n        CoverOps"),
+            ("target.relate(&cell, work)", "Ok(CellRelation::Misses)"),
+            ("kept.sort_unstable();", "kept.clear();"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_query_accounts_for_the_complete_cover_before_writing_ranges(self):
         law = "the query pays for both range arrays before covering and forwards the reserved room"
         for original, mutant in (
             ("let (max_ranges, bytes) = sought::query_reservation(ACCURACY_BOUNDS.len());",
              "let (max_ranges, bytes) = sought::query_reservation(0);"),
             ("work.allocate(bytes)?;", "work.allocate(0)?;"),
+            ("predicate.seeks_empty(region.is_empty())", "predicate.seeks_empty(false)"),
+            ("sought::wider_reach(reach, exact_reach)", "sought::wider_reach(exact_reach, reach)"),
+            ("cover_for_reach(region, metres, work)", "cover_for_reach(region, exact_reach, work)"),
+            ("work.charge(cells::ancestor_work(&exact))?;", "work.charge(0)?;"),
             ("let unknown = predicate.seeks_unknown_accuracy();", "let unknown = false;"),
             ("            max_ranges,", "            0,"),
         ):

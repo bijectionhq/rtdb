@@ -2315,7 +2315,7 @@ rust/crates/geometry/src/boxes.rs	rust/crates/geometry	kernel	13	13	0	0	0	0	0	0	
 rust/crates/geometry/src/cells.rs	rust/crates/geometry	kernel	23	0	0	3	0	0	0	20	0	0	0	0	-
 rust/crates/geometry/src/cells/cells_step.rs	rust/crates/geometry	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w17_c09_steps
 rust/crates/geometry/src/cells/cover.rs	rust/crates/geometry	kernel	3	2	0	0	0	0	0	0	0	1	2	0	spatial_candidates;spatial_key
-rust/crates/geometry/src/cells/curve.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	cell_curve
+rust/crates/geometry/src/cells/curve.rs	rust/crates/geometry	kernel	9	9	0	0	0	0	0	0	0	0	9	0	cell_curve
 rust/crates/geometry/src/cells/faces.rs	rust/crates/geometry	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	cell_faces
 rust/crates/geometry/src/cells/id.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	cell_curve;cells_reaching;spatial_candidates;spatial_key
 rust/crates/geometry/src/cells_tests.rs	rust/crates/geometry	test	24	0	0	0	0	0	0	0	24	0	0	0	-
@@ -2365,14 +2365,14 @@ rust/crates/geometry/src/predicates/places.rs	rust/crates/geometry	kernel	11	10	
 rust/crates/geometry/src/predicates/predicates_step.rs	rust/crates/geometry	kernel	14	11	1	0	0	0	0	0	0	2	12	0	spatial_candidates;w14_c04_steps;w22_c05_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/prepared.rs	rust/crates/geometry	kernel+test	39	0	0	3	0	2	0	27	7	0	0	0	-
 rust/crates/geometry/src/predicates/prepared/prepared_step.rs	rust/crates/geometry	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w15_c07_steps;w23_c05_steps
-rust/crates/geometry/src/predicates/reach.rs	rust/crates/geometry	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	cover_reach;shape_answers;w22_c05_steps;w23_c05_steps
+rust/crates/geometry/src/predicates/reach.rs	rust/crates/geometry	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	cover_reach;shape_answers;w22_c05_steps;w23_c05_steps
 rust/crates/geometry/src/predicates/segment_distance.rs	rust/crates/geometry	kernel+test	11	0	0	0	0	5	0	4	2	0	0	0	-
 rust/crates/geometry/src/predicates/segment_distance_step.rs	rust/crates/geometry	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w23_c06_steps
 rust/crates/geometry/src/raster.rs	rust/crates/geometry	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/geometry/src/space.rs	rust/crates/geometry	kernel	32	0	0	1	0	0	0	26	0	5	0	0	-
 rust/crates/geometry/src/space/space_step.rs	rust/crates/geometry	kernel	14	9	1	0	0	0	0	0	0	4	10	0	w17_c10_steps
-rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel+test	9	0	0	1	0	1	0	4	3	0	0	0	-
-rust/crates/geometry/src/spatial_index/sought.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	spatial_candidates
+rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel+test	10	0	0	1	0	0	0	5	4	0	0	0	-
+rust/crates/geometry/src/spatial_index/sought.rs	rust/crates/geometry	kernel	9	9	0	0	0	0	0	0	0	0	9	0	spatial_candidates
 rust/crates/geometry/src/spatial_key.rs	rust/crates/geometry	kernel+test	11	9	0	0	0	0	0	0	2	0	9	0	spatial_candidates;spatial_key
 rust/crates/geometry/src/spatial_read.rs	rust/crates/geometry	kernel+test	12	0	0	1	0	5	0	3	3	0	0	0	-
 rust/crates/geometry/src/spatial_read/selection.rs	rust/crates/geometry	kernel	6	5	0	0	0	0	0	0	0	1	5	0	cover_reach;w22_c05_steps;w23_c05_steps

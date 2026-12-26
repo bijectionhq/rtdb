@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::spatial_sought::wider_reach": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::query_reservation": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -27,6 +28,11 @@
     "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
   },
   "controls": {
+    "wider_cover_reuses_the_exact_radius": {
+      "defect": "The cover for a class requesting extra reach is computed at the exact reach.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if at_most(reach, exact) { None } else { Some(reach) }","replace":"if at_most(reach, exact) { None } else { Some(exact) }"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"wider_reach","category":"postcondition not satisfied"}]
+    },
     "query_reservation_drops_unknown_points": {
       "defect": "The reserved ranges omit the class of points with no accuracy.",
       "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"(known + 1 + CELL_LEVELS as usize + 1)","replace":"(known + CELL_LEVELS as usize + 1)"}],

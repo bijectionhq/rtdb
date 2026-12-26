@@ -16802,6 +16802,7 @@ rust/crates/geometry/src/space.rs	wgs84	shell	constructs a space of the given di
 rust/crates/geometry/src/space.rs	wgs84_sphere	shell	constructs a sphere frame or space of an admitted radius
 rust/crates/geometry/src/space.rs	wgs84_xy	shell	constructs a constant
 rust/crates/geometry/src/space.rs	wgs84_xyz	shell	constructs a constant
+rust/crates/geometry/src/spatial_index.rs	candidate_ranges	shell	geometry-spatial checks empty topology routing, charged arrays, every wider cover in class order, exact ancestor charges and the complete inputs to sought_ranges and merge
 rust/crates/geometry/src/spatial_index.rs	cover_for_reach	shell	geometry-spatial checks the cap through float::least and the region, query budget and work passed to cells::cover
 rust/crates/geometry/src/spatial_index.rs	merge	shell	geometry-spatial checks that all ranges sorted by start go to spatial_key::joined
 rust/crates/geometry/src/spatial_index.rs	point_key	shell	geometry-spatial binds the supplied accuracy and its word to point_class, the refusal and the original leaf to spatial_key::key

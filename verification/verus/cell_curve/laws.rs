@@ -1,4 +1,4 @@
-use crate::cell_curve::{a_step_is_read_back, bit_of, in_square, lies_in, position_of, side, square, there_and_back, walked};
+use crate::cell_curve::{a_step_is_read_back, ancestor_prefix, ancestor_work, bit_of, in_square, lies_in, position_of, side, square, there_and_back, walked};
 use crate::cell_id::{CellId, agrees, cell, low};
 use vstd::prelude::*;
 
@@ -24,6 +24,19 @@ fn a_leaf_is_read_back(face: u8, i: u32, j: u32)
                 raw == add(add(mul(wide, 0x0080_0000_0000_0000u64), mul(2, position)), 1);
     }
     assert(back == (face, 27u32, i, j));
+}
+
+/// Two occurrences of the same cell still visit its ancestors twice.
+fn a_repeated_cell_is_charged_twice(id: CellId)
+    requires cell(id.id()),
+{
+    let level = id.level();
+    let pair = [id, id];
+    let charged = ancestor_work(&pair);
+    proof {
+        reveal_with_fuel(ancestor_prefix, 3);
+        assert(charged == 2 * level);
+    }
 }
 
 /// The cell one level up is the square around the cell's own.

@@ -116,6 +116,12 @@ pub fn distance_reach(limit: f64) -> f64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoverPredicate {
+    /// Equality uses the topology cover even when both shapes have no cells.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (empty && self is Touches)))]
+    pub(crate) fn seeks_empty(self, empty: bool) -> bool {
+        empty && matches!(self, Self::Touches)
+    }
+
     /// The unknown-accuracy class contributes to topology and distance, never to positive classifications.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Touches || self is Within)))]
     pub(crate) fn seeks_unknown_accuracy(self) -> bool {

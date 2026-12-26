@@ -107,14 +107,14 @@ fn cover_for_reach(
 /// the cover of the region grown by that class's reach; unknown accuracy
 /// where the predicate admits it; and shapes meeting the region grown by the
 /// reach of an exact position, through their cells' ancestors too.
+/// Equals shares the touches cover, but two empties have no common leaf.
 pub fn candidate_ranges(
     region: &PreparedGeometry,
     predicate: CoverPredicate,
     work: &mut GeometryWork,
 ) -> Result<Vec<KeyRange>, GeometryRefusal> {
     work.scoped(|work| {
-        // Equals shares the touches cover, but two empties have no common leaf.
-        if region.is_empty() && matches!(predicate, CoverPredicate::Touches) {
+        if predicate.seeks_empty(region.is_empty()) {
             work.allocate(std::mem::size_of::<KeyRange>())?;
             return Ok(vec![empty_range()]);
         }
@@ -126,13 +126,10 @@ pub fn candidate_ranges(
         let exact = cover_for_reach(region, exact_reach, work)?;
         let mut wider = Vec::with_capacity(reaches.len());
         for &reach in &reaches {
-            if crate::float::at_most(reach, exact_reach) {
-                wider.push(None);
-            } else {
-                wider.push(Some(cover_for_reach(region, reach, work)?));
-            }
+            let extra = sought::wider_reach(reach, exact_reach);
+            wider.push(extra.map(|metres| cover_for_reach(region, metres, work)).transpose()?);
         }
-        work.charge(exact.iter().map(|cell| cell.level() as usize).sum())?;
+        work.charge(cells::ancestor_work(&exact))?;
         let ranges = sought_ranges(
             &exact,
             &reaches,
@@ -155,6 +152,22 @@ pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_strictly_wider_reach_needs_a_cover_and_only_the_exact_cover_pays_for_ancestors() {
+        let leaf = cells::leaf_of([12.0, 60.0]);
+        assert_eq!(cells::ancestor_work(&[]), 0);
+        assert_eq!(cells::ancestor_work(&[leaf.parent(0), leaf.parent(13), leaf, leaf]), 13 + 27 + 27);
+        assert_eq!(cells::ancestor_work(&[leaf; MAX_QUERY_CELLS]), 27 * MAX_QUERY_CELLS);
+        assert_eq!(sought::wider_reach(1.0, 2.0), None);
+        assert_eq!(sought::wider_reach(2.0, 2.0), None);
+        assert_eq!(sought::wider_reach(3.0, 2.0), Some(3.0));
+        assert!(CoverPredicate::Touches.seeks_empty(true));
+        assert!(!CoverPredicate::Touches.seeks_empty(false));
+        assert!(!CoverPredicate::Classify.seeks_empty(true));
+        assert!(!CoverPredicate::ClassifyInside.seeks_empty(true));
+        assert!(!(CoverPredicate::Within { distance_m: 0.0 }).seeks_empty(true));
+    }
 
     #[test]
     fn full_leaf_covers_fit_the_reservation_before_merging_even_when_every_ancestor_repeats() {

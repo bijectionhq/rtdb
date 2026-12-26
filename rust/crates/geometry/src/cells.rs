@@ -45,6 +45,7 @@ mod cells_step;
 use cells_step::{Part, arcs_meet, corner_sides, cover_bytes, face_axis, face_sides, holds_every_face, next_corner, part_along};
 use cover::{CoverOps, refine};
 pub use cover::CellRelation;
+pub(crate) use curve::ancestor_work;
 use curve::in_square;
 use faces::face_of;
 use id::POS_BITS;

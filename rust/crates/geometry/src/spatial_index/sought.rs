@@ -166,6 +166,15 @@ pub(super) fn point_class(bounds: &[f64], reading: Option<(f64, u64)>) -> Option
     }
 }
 
+/// A class needs its own cover precisely when the exact one cannot supply its reach.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures out == if reach.ieee_le(exact) { None } else { Some(reach) },
+))]
+pub(super) fn wider_reach(reach: f64, exact: f64) -> Option<f64> {
+    if at_most(reach, exact) { None } else { Some(reach) }
+}
+
 /// The keys of a class under each cell of a cover.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires class < 16, all_cells(cover@),
@@ -243,7 +252,7 @@ pub(crate) fn sought_ranges(
         let reach = reaches[class];
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = ranges@; }
-        if at_most(reach, exact_reach) {
+        if wider_reach(reach, exact_reach).is_none() {
             append_below(&mut ranges, class as u8, exact);
             #[cfg(verus_keep_ghost)]
             proof! {

@@ -75,6 +75,20 @@ pub open spec fn side(level: nat) -> nat
 /// The lowest set bit of the cells of a level.
 pub open spec fn bit_of(level: u64) -> u64 { 1u64 << sub(54, mul(2, level)) }
 
+/// The sentinel moves two places per ancestor, from the leaf at bit zero to the face at bit 54.
+pub open spec fn ancestor_count(id: CellId) -> int {
+    27 - (u64_trailing_zeros(low(id.id())) as int) / 2
+}
+
+/// Every position of the cover contributes separately, even when two cells share ancestors.
+pub open spec fn ancestor_prefix(cover: Seq<CellId>, n: nat) -> int
+    recommends n <= cover.len(),
+    decreases n,
+{
+    if n == 0 { 0 }
+    else { ancestor_prefix(cover, (n - 1) as nat) + ancestor_count(cover[n - 1]) }
+}
+
 /// The position that the id of a cell of `level` holds.
 pub open spec fn position_of(raw: u64, level: u64) -> u64 { (raw >> sub(55, mul(2, level))) & sub(1u64 << mul(2, level), 1) }
 
@@ -162,6 +176,34 @@ pub(super) fn in_square(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bo
     around.0 == leaf.0 && around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up
 }
 
+/// Charge the exact cover before emitting its ancestor keys. Wider point covers have no ancestor keys.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the cover index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        cover@.len() <= 128,
+        forall|i: int| 0 <= i < cover@.len() ==> cell((#[trigger] cover@[i]).id()),
+    ensures out == ancestor_prefix(cover@, cover@.len()), out <= 27 * cover@.len(),
+))]
+pub(crate) fn ancestor_work(cover: &[CellId]) -> usize {
+    let mut at = 0usize;
+    let mut total = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= cover@.len() <= 128, total <= 27 * at,
+            total == ancestor_prefix(cover@, at as nat),
+            forall|i: int| 0 <= i < cover@.len() ==> cell((#[trigger] cover@[i]).id()),
+        decreases cover@.len() - at,
+    ))]
+    while at < cover.len() {
+        let level = cover[at].level();
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(ancestor_prefix(cover@, (at + 1) as nat) == total + level); }
+        total += level as usize;
+        at += 1;
+    }
+    total
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CellId {
     /// A cell id read back from storage, or None when it names no cell.
@@ -183,7 +225,7 @@ impl CellId {
         (raw >> POS_BITS) as u8
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires cell(self.id()), ensures out <= 27, low(self.id()) == bit_of(out as u64)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires cell(self.id()), ensures out <= 27, low(self.id()) == bit_of(out as u64), out == ancestor_count(self)))]
     pub fn level(self) -> u32 {
         let bit = self.lsb();
         #[cfg(verus_keep_ghost)]

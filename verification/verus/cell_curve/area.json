@@ -20,6 +20,8 @@
     "proof::cell_id::CellId::from_face_ij": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_id::CellId::face_ij": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_id::CellId::of": "rust/crates/geometry/src/cells/id.rs",
+    "proof::cell_curve::ancestor_work": "rust/crates/geometry/src/cells/curve.rs",
+    "proof::laws::a_repeated_cell_is_charged_twice": "verification/verus/cell_curve/laws.rs",
     "proof::cell_curve::a_step_is_read_back": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_curve::the_order_is_that_of_s2": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_curve::there_and_back": "rust/crates/geometry/src/cells/curve.rs",
@@ -36,6 +38,21 @@
     "proof::laws::an_ancestor_is_the_cell_around": "verification/verus/cell_curve/laws.rs"
   },
   "controls": {
+    "charge_for_only_the_last_cell": {
+      "defect": "The charge for a prefix of the cover disappears at the next cell.",
+      "mutate": [{"file":"rust/crates/geometry/src/cells/curve.rs","find":"total += level as usize;","replace":"total = level as usize;"}],
+      "expect": [{"file":"rust/crates/geometry/src/cells/curve.rs","function":"ancestor_work","category":"invariant not satisfied at end of loop body"}]
+    },
+    "repeat_the_first_cell_level": {
+      "defect": "The depth of the first cell is billed again for every later cell.",
+      "mutate": [{"file":"rust/crates/geometry/src/cells/curve.rs","find":"let level = cover[at].level();","replace":"let level = cover[0].level();"}],
+      "expect": [{"file":"rust/crates/geometry/src/cells/curve.rs","function":"ancestor_work","category":"assertion failed"}]
+    },
+    "one_charge_for_a_repeated_cell": {
+      "defect": "The law considers just one occurrence of the same cell.",
+      "mutate": [{"file":"verification/verus/cell_curve/laws.rs","find":"let pair = [id, id];","replace":"let pair = [id];"}],
+      "expect": [{"file":"verification/verus/cell_curve/laws.rs","function":"a_repeated_cell_is_charged_twice","category":"assertion failed"}]
+    },
     "two_steps_lead_to_one_quadrant": {
       "defect": "One entry of the table of steps is wrong, so two quadrants of a square have one step.",
       "mutate": [
