@@ -15,6 +15,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// One malformed predicate has three distinct disclosure rules.
+fn predicate_disclosure_depends_on_the_operation() {
+    let token = refusal_route::<u8>(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate);
+    let watch = refusal_route::<u8>(RefusalSite::Subscription, RequestFailure::InvalidPredicate);
+    let request = refusal_route::<u8>(RefusalSite::Lifecycle, RequestFailure::InvalidPredicate);
+    assert(token is StaleCursor && watch is InvalidRequestOnly && request is NamedOrInvalid);
+}
+
+/// A later exchange cannot displace an append fact once the refusal is settled or recorded.
+fn exchange_keeps_recorded_facts(prior: bool, first: bool, second: bool, recorded: bool, uncertain: bool) {
+    let changed = exchange_append(recorded, uncertain, prior, first);
+    let retried = exchange_append(recorded, uncertain, changed, second);
+    assert(retried == if !recorded && uncertain { second } else { prior });
+}
+
 /// No handler can turn an untyped write failure into a definite answer.
 fn retained_write_status_has_a_reason(order: bool, empty: bool, reason: bool, unspecified: bool) {
     let valid = decode_refusal_valid(empty, reason, unspecified);

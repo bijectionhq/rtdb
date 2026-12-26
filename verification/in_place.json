@@ -3670,10 +3670,12 @@
         "rtdb_adapter_server::protocol::status::status_step::after_handoff_uses_anomaly": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::decode_refusal_valid": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::ends_submit_missing_reason": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::status::status_step::exchange_append": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::feed_status_rewrites_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::grpc_code_reason_group": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::handler_unsettled": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::observe_page_opening_kind": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::status::status_step::refusal_route": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_cover_max": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_owner_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::relayed_placed_next": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -4218,6 +4220,30 @@
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "find": "    ticket || reserve\n",
           "replace": "    reserve\n"
+        },
+        "stale_section_leaks_predicate": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::refusal_route",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::StaleCursor,",
+          "replace": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::NamedOrInvalid,"
+        },
+        "subscription_leaks_authority": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::refusal_route",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::Subscription, RequestFailure::Forbidden) => RefusalRoute::Forbidden,",
+          "replace": "(RefusalSite::Subscription, RequestFailure::Forbidden) => RefusalRoute::NamedOrForbidden,"
+        },
+        "exchange_overwrites_record": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::exchange_append",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "if !recorded && uncertain { exchange } else { prior }",
+          "replace": "if uncertain { exchange } else { prior }"
+        },
+        "exchange_overwrites_settlement": {
+          "function": "rtdb_adapter_server::protocol::status::status_step::exchange_append",
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "if !recorded && uncertain { exchange } else { prior }",
+          "replace": "if !recorded { exchange } else { prior }"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",

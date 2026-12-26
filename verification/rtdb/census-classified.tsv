@@ -1949,6 +1949,7 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	without_held	shell	thin r
 rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	passes the call on with its own arguments; open callees: observed_epochs_to_wire (adapter-api/src/typed/epochs.rs)
 rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
 rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	Maps a rejected FenceLineageName constructor result to an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	Decodes the operator field through exact_bytes at the actor width and maps absence to an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	operator_namespace	shell	passes the call on with its own arguments; open callees: of_lineage (typed/src/fence.rs), operator_actor (this file), lineage_name (this file)
@@ -2057,6 +2058,8 @@ rust/crates/adapter-server/src/protocol/interests/witnesses.rs	next_wake	shell	C
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	observed	shell	Converts the two clocks to microseconds and hands the observation to judged.
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	recheck	shell	gives back what it holds
 rust/crates/adapter-server/src/protocol/interests/witnesses.rs	remove	shell	Withdraws an existing registration and drops tables with no remaining postings.
+rust/crates/adapter-server/src/protocol/lifecycle.rs	refusal	shell	Passes lifecycle anomalies to routed_refusal at the lifecycle site
+rust/crates/adapter-server/src/protocol/lifecycle.rs	unavailable	shell	Constructs the empty unavailable wire reason
 rust/crates/adapter-server/src/protocol/native.rs	apply_term	shell	applies one commit term to the column selected by commit_target
 rust/crates/adapter-server/src/protocol/native.rs	blinding	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	bounded_rows	shell	converts between native submit fields and the typed transaction representation
@@ -2123,7 +2126,9 @@ rust/crates/adapter-server/src/protocol/pages.rs	timed_cut_to_wire	shell	gathers
 rust/crates/adapter-server/src/protocol/pages.rs	typed_read_page	shell	gathers the inputs and acts on the result; pages_step::whole_read decides
 rust/crates/adapter-server/src/protocol/pages.rs	unanswered	shell	names the memory limit for the refusal that has one
 rust/crates/adapter-server/src/protocol/pages.rs	visit_aligned_page	shell	parses the frame and visits its rows
+rust/crates/adapter-server/src/protocol/ports.rs	of_exchange	shell	Updates only the append field of a refusal with exchange_append over its recorded cut, effect and the exchange fact
 rust/crates/adapter-server/src/protocol/principal.rs	principal_pin_name	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/protocol/read_cursors.rs	open_section_cursors	shell	Opens each present token against its own cut through ReadTokens and delegates failures to routed_refusal at the section cursor site
 rust/crates/adapter-server/src/protocol/release.rs	from_unerasable	shell	passes the call on with its own arguments; open callees: from_read (this file)
 rust/crates/adapter-server/src/protocol/release.rs	map	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/renewed.rs	capability	shell	borrows the admitted capability from the renewed principal
@@ -2202,6 +2207,7 @@ rust/crates/adapter-server/src/protocol/status.rs	read_status	shell	gRPC status 
 rust/crates/adapter-server/src/protocol/status.rs	reason_for_code	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	reason_for_group	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	relayed_read_evidence	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
+rust/crates/adapter-server/src/protocol/status.rs	routed_refusal	shell	Projects typed anomaly kinds into refusal_route and renders its selected diagnostic policy, retaining only an InvalidRequest in the filtered arm
 rust/crates/adapter-server/src/protocol/status.rs	settled_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	status_after_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	status_before_handoff	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
@@ -2241,6 +2247,7 @@ rust/crates/adapter-server/src/protocol/status/write.rs	unappended	shell	decides
 rust/crates/adapter-server/src/protocol/status/write.rs	unsettled	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/watch.rs	watch_bytes_refusal	shell	renders the WatchSessionBytes overload dimension in a wire refusal
 rust/crates/adapter-server/src/protocol/watch.rs	watch_resume_bytes	shell	measures a full Subscribe with prost and passes both field keys, the id and delimiter width to cursor_room
+rust/crates/adapter-server/src/protocol/watch.rs	watch_subscription_refusal	shell	Passes the subscription anomaly to routed_refusal at the subscription site
 rust/crates/adapter-server/src/verbs.rs	acknowledges	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	admit_interest_form	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	advertises_home_unit_prefix	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

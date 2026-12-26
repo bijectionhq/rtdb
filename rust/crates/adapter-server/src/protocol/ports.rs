@@ -76,12 +76,13 @@ pub enum SubmitResult {
 
 impl SubmitResult {
     /// The same result, where a refusal that leaves the key open also tells whether this exchange `appended_nothing`.
-    pub(crate) fn of_exchange(self, appended_nothing: bool) -> Self {
-        match self {
-            Self::Refused { recorded_at: None, reason, site, effect: effect @ super::RefusalEffect::MayHaveApplied, evidence, .. } =>
-                Self::Refused { recorded_at: None, reason, site, effect, evidence, appended_nothing },
-            told => told,
+    pub(crate) fn of_exchange(mut self, exchange: bool) -> Self {
+        if let Self::Refused { recorded_at, effect, appended_nothing, .. } = &mut self {
+            *appended_nothing = super::status::exchange_append(
+                recorded_at.is_some(), *effect == super::RefusalEffect::MayHaveApplied, *appended_nothing, exchange,
+            );
         }
+        self
     }
 }
 

@@ -470,6 +470,14 @@ class ProtocolsShellTests(ShellCase):
             "self.restore_cut_proof(receipt, &cut.proof).await?",
             ("self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?",))
         self.check_rejected_replacements(
+            "adapter-controls", "the subscription filter relays only an invalid request detail",
+            "Some(cured @ Reason::InvalidRequest(_)) => cured,", ("Some(cured) => cured,",))
+        self.check_rejected_replacements(
+            "adapter-controls", "the refusal exchange supplies its actual recording and effect to the append decision",
+            "recorded_at.is_some(), *effect == super::RefusalEffect::MayHaveApplied, *appended_nothing, exchange,",
+            ("false, *effect == super::RefusalEffect::MayHaveApplied, *appended_nothing, exchange,",
+             "recorded_at.is_some(), true, *appended_nothing, exchange,"))
+        self.check_rejected_replacements(
             "adapter-controls", "a submit whose key stays open says so from one constructor",
             "site: None, effect: RefusalEffect::MayHaveApplied", ("site: None, effect: RefusalEffect::NotApplied",))
         self.check_rejected_replacements(

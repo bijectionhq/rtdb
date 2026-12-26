@@ -37,10 +37,17 @@
       }
     },
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/ports.rs"],
+      "require": {
+        "the refusal exchange supplies its actual recording and effect to the append decision": "if let Self::Refused \\{ recorded_at, effect, appended_nothing, \\.\\. \\} = &mut self \\{\\s*\\*appended_nothing = super::status::exchange_append\\(\\s*recorded_at\\.is_some\\(\\), \\*effect == super::RefusalEffect::MayHaveApplied, \\*appended_nothing, exchange,\\s*\\);\\s*\\}\\s*self"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
+        "the subscription filter relays only an invalid request detail": "(?s)let named = \\|\\| super::anomaly_refusal\\(error\\);\\s*match refusal_route\\(site, failure\\) \\{\\s*RefusalRoute::StaleCursor => Reason::RankedContinuationStale\\(Empty \\{\\}\\),\\s*RefusalRoute::Internal => Reason::Internal\\(Empty \\{\\}\\),\\s*RefusalRoute::Forbidden => Reason::Forbidden\\(Empty \\{\\}\\),\\s*RefusalRoute::InvalidRequestOnly => match named\\(\\) \\{\\s*Some\\(cured @ Reason::InvalidRequest\\(_\\)\\) => cured,\\s*_ => Reason::InvalidRequest\\(Default::default\\(\\)\\),\\s*\\}",
         "a submit whose key stays open says so from one constructor": "pub\\(crate\\) fn unsettled_submit\\(reason: Reason, appended_nothing: bool\\) -> super::SubmitResult \\{\\s*super::SubmitResult::Refused \\{\\s*recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,"
       }
     },

@@ -40,6 +40,36 @@ pub(crate) use effect::{FeedPin, has_read_evidence, pin_needs_write, requested_p
 pub use order::Refused;
 pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;
+pub(super) use status_step::{RefusalSite, exchange_append};
+
+pub(super) fn routed_refusal(site: RefusalSite, error: &Anomaly) -> Reason {
+    use rtdb_value::error::{FaultKind, IncorrectKind};
+    use status_step::{RefusalRoute, RequestFailure, refusal_route};
+
+    let failure = match error.kind {
+        Kind::NotFound(missing) => RequestFailure::Missing(missing),
+        Kind::Fault(FaultKind::Internal) => RequestFailure::Internal,
+        Kind::Forbidden(_) => RequestFailure::Forbidden,
+        Kind::Incorrect(IncorrectKind::InvalidPredicate) => RequestFailure::InvalidPredicate,
+        Kind::Incorrect(_) => RequestFailure::Incorrect,
+        Kind::Unsupported(_) | Kind::Conflict(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Interrupted(_)
+        | Kind::Fault(_) | Kind::Route(_) => RequestFailure::Other,
+    };
+    let named = || super::anomaly_refusal(error);
+    match refusal_route(site, failure) {
+        RefusalRoute::StaleCursor => Reason::RankedContinuationStale(Empty {}),
+        RefusalRoute::Internal => Reason::Internal(Empty {}),
+        RefusalRoute::Forbidden => Reason::Forbidden(Empty {}),
+        RefusalRoute::InvalidRequestOnly => match named() {
+            Some(cured @ Reason::InvalidRequest(_)) => cured,
+            _ => Reason::InvalidRequest(Default::default()),
+        },
+        RefusalRoute::NamedOrAbsent(missing) => named().unwrap_or_else(|| rtdb_adapter_api::status::absent_reason(missing)),
+        RefusalRoute::NamedOrForbidden => named().unwrap_or(Reason::Forbidden(Empty {})),
+        RefusalRoute::NamedOrInvalid => named().unwrap_or_else(|| Reason::InvalidRequest(Default::default())),
+        RefusalRoute::NamedOrUnavailable => named().unwrap_or_else(super::lifecycle::unavailable),
+    }
+}
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {

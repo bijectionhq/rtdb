@@ -42,15 +42,5 @@ pub fn watch_bytes_refusal() -> proto::refusal::Reason {
 }
 
 pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
-    use proto::{Empty, refusal::Reason};
-    use rtdb_value::error::{AnomalyCategory, FaultKind, Kind};
-    match error.category() {
-        _ if error.is(&Kind::Fault(FaultKind::Internal)) => Reason::Internal(Empty {}),
-        AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::Incorrect => match super::anomaly_refusal(error) {
-            Some(cured @ Reason::InvalidRequest(_)) => cured,
-            _ => Reason::InvalidRequest(Default::default()),
-        },
-        _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
-    }
+    super::status::routed_refusal(super::status::RefusalSite::Subscription, error)
 }

@@ -9,7 +9,11 @@
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/writer/src/pipeline/writer/publication.rs",
     "rust/crates/writer/src/speculation.rs",
-    "rust/crates/maintenance/src/job.rs"
+    "rust/crates/maintenance/src/job.rs",
+    "rust/crates/adapter-server/src/protocol/ports.rs",
+    "rust/crates/adapter-server/src/protocol/lifecycle.rs",
+    "rust/crates/adapter-server/src/protocol/watch.rs",
+    "rust/crates/adapter-server/src/protocol/read_cursors.rs"
   ],
   "flags": [
     "--edition",
@@ -150,7 +154,11 @@
     "proof::laws::history_pin_eviction_and_window_sound": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::publication_flow_key_and_time_sound": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::speculation_room_and_parallel_sound": "verification/verus/w11_awmhc_steps/laws.rs",
-    "proof::laws::job_plan_split_and_redate_sound": "verification/verus/w11_awmhc_steps/laws.rs"
+    "proof::laws::job_plan_split_and_redate_sound": "verification/verus/w11_awmhc_steps/laws.rs",
+    "proof::status_step::refusal_route": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+    "proof::status_step::exchange_append": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+    "proof::laws::predicate_disclosure_depends_on_the_operation": "verification/verus/w11_awmhc_steps/laws.rs",
+    "proof::laws::exchange_keeps_recorded_facts": "verification/verus/w11_awmhc_steps/laws.rs"
   },
   "controls": {
     "w11_cow_tree_step_load_reserve_bytes_drops_overhead": {
@@ -2257,6 +2265,74 @@
         {
           "file": "rust/crates/maintenance/src/job_plan_step.rs",
           "function": "cold_graduation_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_section_leaks_predicate": {
+      "defect": "Treats the failure to open a cursor as a query error.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::StaleCursor,",
+          "replace": "(RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::NamedOrInvalid,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "refusal_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "subscription_leaks_authority": {
+      "defect": "Relays the grant refusal to a subscription.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "(RefusalSite::Subscription, RequestFailure::Forbidden) => RefusalRoute::Forbidden,",
+          "replace": "(RefusalSite::Subscription, RequestFailure::Forbidden) => RefusalRoute::NamedOrForbidden,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "refusal_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exchange_overwrites_record": {
+      "defect": "A later exchange erases the append fact of a recorded refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "if !recorded && uncertain { exchange } else { prior }",
+          "replace": "if uncertain { exchange } else { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "exchange_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exchange_overwrites_settlement": {
+      "defect": "A settled refusal takes the current append bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "if !recorded && uncertain { exchange } else { prior }",
+          "replace": "if !recorded { exchange } else { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "exchange_append",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8,6 +8,79 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RefusalSite {
+    Lifecycle,
+    SectionCursor,
+    Subscription,
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RequestFailure<M> {
+    Missing(M),
+    Internal,
+    Forbidden,
+    InvalidPredicate,
+    Incorrect,
+    Other,
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RefusalRoute<M> {
+    StaleCursor,
+    Internal,
+    Forbidden,
+    InvalidRequestOnly,
+    NamedOrAbsent(M),
+    NamedOrForbidden,
+    NamedOrInvalid,
+    NamedOrUnavailable,
+}
+
+/// A section token can lose its key.
+/// A subscription discloses no authority detail and only the invalid-request arm of an incorrect request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is StaleCursor <==> site is SectionCursor && failure is InvalidPredicate,
+        out is Internal <==> site is Subscription && failure is Internal,
+        out is Forbidden <==> site is Subscription && failure is Forbidden,
+        out is InvalidRequestOnly <==> site is Subscription && (failure is Incorrect || failure is InvalidPredicate),
+        out is NamedOrForbidden <==> !(site is Subscription) && failure is Forbidden,
+        out is NamedOrInvalid <==> (!(site is Subscription) && failure is Incorrect)
+            || (site is Lifecycle && failure is InvalidPredicate),
+        out is NamedOrAbsent <==> !(site is Subscription) && failure is Missing,
+        out matches RefusalRoute::NamedOrAbsent(missing) ==> failure == RequestFailure::Missing(missing),
+        out is NamedOrUnavailable <==> failure is Other || (site is Subscription && failure is Missing)
+            || (!(site is Subscription) && failure is Internal),
+))]
+pub fn refusal_route<M>(site: RefusalSite, failure: RequestFailure<M>) -> RefusalRoute<M> {
+    match (site, failure) {
+        (RefusalSite::SectionCursor, RequestFailure::InvalidPredicate) => RefusalRoute::StaleCursor,
+        (RefusalSite::Subscription, RequestFailure::Internal) => RefusalRoute::Internal,
+        (RefusalSite::Subscription, RequestFailure::Forbidden) => RefusalRoute::Forbidden,
+        (RefusalSite::Subscription, RequestFailure::Incorrect | RequestFailure::InvalidPredicate) => RefusalRoute::InvalidRequestOnly,
+        (RefusalSite::Subscription, RequestFailure::Missing(_)) => RefusalRoute::NamedOrUnavailable,
+        (_, RequestFailure::Missing(missing)) => RefusalRoute::NamedOrAbsent(missing),
+        (_, RequestFailure::Forbidden) => RefusalRoute::NamedOrForbidden,
+        (_, RequestFailure::Incorrect | RequestFailure::InvalidPredicate) => RefusalRoute::NamedOrInvalid,
+        (_, RequestFailure::Internal | RequestFailure::Other) => RefusalRoute::NamedOrUnavailable,
+    }
+}
+
+/// Only an unrecorded refusal with unknown effect takes its append bit from this exchange.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        recorded || !uncertain ==> out == prior,
+        !recorded && uncertain ==> out == exchange,
+))]
+pub fn exchange_append(recorded: bool, uncertain: bool, prior: bool, exchange: bool) -> bool {
+    if !recorded && uncertain { exchange } else { prior }
+}
+
 /// Source of the refusal reason during `status_after_handoff`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

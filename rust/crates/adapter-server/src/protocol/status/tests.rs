@@ -6,6 +6,37 @@ use crate::protocol::{
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
 #[test]
+fn malformed_predicates_have_distinct_cursor_subscription_and_lifecycle_answers() {
+    use rtdb_value::error::{ForbiddenKind, IncorrectKind};
+
+    let invalid = Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(), "predicate");
+    assert!(matches!(routed_refusal(RefusalSite::SectionCursor, &invalid), Reason::RankedContinuationStale(_)));
+    assert!(matches!(crate::protocol::watch::watch_subscription_refusal(&invalid), Reason::InvalidRequest(_)));
+    assert!(matches!(crate::protocol::lifecycle::refusal(&invalid), Reason::InvalidPredicate(_)));
+    let denied = Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "denied");
+    assert!(matches!(crate::protocol::watch::watch_subscription_refusal(&denied), Reason::Forbidden(_)));
+    assert!(matches!(crate::protocol::lifecycle::refusal(&denied), Reason::Unauthorized(_)));
+}
+
+#[test]
+fn only_an_unrecorded_open_refusal_inherits_the_exchange_append_fact() {
+    use crate::protocol::SubmitResult;
+    for recorded in [true, false] {
+        for effect in [RefusalEffect::MayHaveApplied, RefusalEffect::NotApplied] {
+            for prior in [true, false] {
+                let result = SubmitResult::Refused {
+                    recorded_at: recorded.then(Cut::default), reason: Reason::Unavailable(Empty {}), site: None,
+                    effect, evidence: None, appended_nothing: prior,
+                }.of_exchange(!prior);
+                let SubmitResult::Refused { recorded_at, appended_nothing, .. } = result else { panic!("refusal") };
+                assert_eq!(recorded_at.is_some(), recorded);
+                assert_eq!(appended_nothing != prior, !recorded && effect == RefusalEffect::MayHaveApplied);
+            }
+        }
+    }
+}
+
+#[test]
 fn only_a_feed_that_asked_for_a_pin_ends_unsettled() {
     use refusal::{Effect, Reason};
 
