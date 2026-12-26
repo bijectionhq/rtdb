@@ -13,6 +13,23 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- A nonempty span may borrow only from an array of the declared scalar type. -/
+def lendable (stop length : Nat) (same scalar bottom : Bool) : Prop :=
+  stop ≤ length ∧ same = true ∧ scalar = true ∧ bottom = false
+
+theorem borrowed_row_exists {start row stop length : Nat} {same scalar bottom : Bool}
+    (lend : lendable stop length same scalar bottom) (inside : start ≤ row ∧ row < stop) :
+    row < length ∧ bottom = false :=
+  ⟨Nat.lt_of_lt_of_le inside.2 lend.1, lend.2.2.2⟩
+
+def lentMetadata (held descriptor logical : Nat) : Nat := held + (descriptor + logical)
+
+theorem metadata_covers_both (held descriptor logical : Nat) :
+    within 0 (lentMetadata held descriptor logical) held descriptor ∧
+      within 0 (lentMetadata held descriptor logical) (held + descriptor) logical := by
+  unfold within lentMetadata
+  constructor <;> intro offset bound <;> omega
+
 /-- The first row exists independently of the number of columns. -/
 def firstArgument (rows : Nat) : Prop := 1 ≤ rows
 

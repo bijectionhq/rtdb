@@ -1483,6 +1483,7 @@ rust/crates/columnar/src/arguments.rs	w20_c03_steps	verus	keep	r-w1-core	The fir
 rust/crates/columnar/src/arguments_step.rs	format_col_engine_steps	verus	keep	r-w1-core	Arrow parameter admission checks row limits before column limits	design	active
 rust/crates/columnar/src/arguments_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
 rust/crates/columnar/src/arguments_step.rs	w20_c03_steps	verus	keep	r-w1-core	W20-C03: Pure decisions for backfilled columns, lifecycle receipts, entity ids, dues of one database, query arguments and ranked replays. (w20_c03_steps)	design	active
+rust/crates/columnar/src/arguments_step.rs	w25_c08_steps	verus	keep	r-w1-core	Checked multiplication and addition fund both temporary selection vectors	design	active
 rust/crates/columnar/src/batch.rs	column_charge	verus	keep	r-w1-core	Count the field copies when building union legs and the retained array and field after construction	design	active
 rust/crates/columnar/src/batch.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/batch.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	inferred	active
@@ -1497,6 +1498,7 @@ rust/crates/columnar/src/batch.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.
 rust/crates/columnar/src/batch.rs	w23_c20_steps	verus	keep	r-w1-core	Retained list pages yield on the shared batch cancellation stride	design	active
 rust/crates/columnar/src/batch_step.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	design	active
 rust/crates/columnar/src/batch_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
+rust/crates/columnar/src/batch_step.rs	w25_c08_steps	verus	keep	r-w1-core	Spans are nonempty and in bounds. Selection scratch refuses overflow and only the gather header saturates.	design	active
 rust/crates/columnar/src/batch_work_step.rs	format_col_engine_steps	verus	keep	r-w1-core	The same stride selects the first page of each block for yielding and cancellation	design	active
 rust/crates/columnar/src/batch_work_step.rs	w23_c20_steps	verus	keep	r-w1-core	W23-C20: Writer staging, deadline objects, order refusals, columnar work, compaction cohorts and merge schemas. (w23_c20_steps)	design	active
 rust/crates/columnar/src/builders.rs	bit_run	verus	keep	r-w1-core	the bits, the byte count and the clear count of a bitmap that a column builder appends to; no Lean statement (bit_run)	inferred	active
@@ -1579,9 +1581,9 @@ rust/crates/columnar/src/funded_step.rs	w9_ffcb_steps	verus	keep	r-w1-core	Pure 
 rust/crates/columnar/src/gather.rs	column_charge	verus	keep	r-w1-core	Compact retained views only beyond twice the visible bytes plus one page	design	active
 rust/crates/columnar/src/gather.rs	format_col_engine_steps	verus	keep	r-w1-core	The gather reservation covers both temporary vectors, and an overflowing header saturates	design	active
 rust/crates/columnar/src/gather.rs	picked_rows	verus	keep	r-w4-query	A full single source can pass through, and every projected position must fit every page	design	active
-rust/crates/columnar/src/gather.rs	w25_c08_steps	verus	keep	r-w1-core	W25-C08: Pure steps for column gathers, limits of due acts, placed row writes, overlay patches and geodesic caps. (w25_c08_steps)	inferred	active
+rust/crates/columnar/src/gather.rs	w25_c08_steps	verus	keep	r-w1-core	Borrow scalars only from matching layouts and exclude concealed bytes in variable-width null slots	design	active
 rust/crates/columnar/src/gather.rs	w9_ffcb_steps	verus	keep	r-w1-core	Only the descriptors of the lent array need a separate reservation	inferred	active
-rust/crates/columnar/src/gather_step.rs	w25_c08_steps	verus	keep	r-w1-core	W25-C08: Pure steps for column gathers, limits of due acts, placed row writes, overlay patches and geodesic caps. (w25_c08_steps)	design	active
+rust/crates/columnar/src/gather_step.rs	w25_c08_steps	verus	keep	r-w1-core	Charge view scratch, descriptors and logical types exactly and preserve row counts across adjacent fragments	design	active
 rust/crates/columnar/src/hash.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
 rust/crates/columnar/src/hash.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
 rust/crates/columnar/src/hash.rs	w15_c05_steps	verus	keep	r-w1-core	W15-C05: Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index, replaced regions and the fence census. (w15_c05_steps)	inferred	active
@@ -1639,6 +1641,7 @@ rust/crates/columnar/src/parts.rs	run_slice	verus	keep	r-w1-core	the runs of a s
 rust/crates/columnar/src/parts.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	inferred	active
 rust/crates/columnar/src/parts_step.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	design	active
 rust/crates/columnar/src/picks.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+rust/crates/columnar/src/picks.rs	w25_c08_steps	verus	keep	r-w1-core	Only a whole sole source can pass through. Widening a source preserves every valid projection.	design	active
 rust/crates/columnar/src/probe_rows.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
 rust/crates/columnar/src/raw_cell.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/raw_cell.rs	w21_c10_steps	verus	keep	r-w1-core	W21-C10: Geometry admission, raw cell interpretation, group totals, binding effects, pool writer replies and CPU counters. (w21_c10_steps)	inferred	active

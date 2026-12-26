@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/columnar/src/arguments_step.rs"]
+mod arguments_step;
+#[path = "../../../rust/crates/columnar/src/batch_step.rs"]
+mod batch_step;
+#[path = "../../../rust/crates/columnar/src/picks.rs"]
+mod picks;
+#[path = "../../../rust/crates/columnar/src/gather_step.rs"]
+mod gather_step;
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;
 #[path = "../../../rust/crates/cell-due/src/due_runner/limits_step.rs"]

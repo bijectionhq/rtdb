@@ -135,10 +135,15 @@ pub fn whole_source(pages: usize, first_len: usize, spans: &[Range<usize>]) -> b
     pages == 1 && spans.len() != 0 && spans[0].start == 0 && spans[0].end == first_len
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn within(positions: Seq<usize>, width: int) -> bool {
+    forall|i: int| 0 <= i < positions.len() ==> #[trigger] positions[i] < width
+}
+}
+
 /// Every requested position must exist on each page, even a page that supplies no row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (forall|i: int| 0 <= i < positions@.len() ==> #[trigger] positions@[i] < width),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(positions@, width as int)))]
 pub fn columns_fit(positions: &[usize], width: usize) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

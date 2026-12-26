@@ -16,6 +16,12 @@
     "--verify-module",
     "gather_step",
     "--verify-module",
+    "picks",
+    "--verify-module",
+    "arguments_step",
+    "--verify-module",
+    "batch_step",
+    "--verify-module",
     "limits_step",
     "--verify-module",
     "transaction_writes_step",
@@ -27,7 +33,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::gather_step::is_span_held": "rust/crates/columnar/src/gather_step.rs",
+    "proof::batch_step::selected_rows_contiguous_precheck": "rust/crates/columnar/src/batch_step.rs",
     "proof::gather_step::charge": "rust/crates/columnar/src/gather_step.rs",
     "proof::gather_step::lends_column": "rust/crates/columnar/src/gather_step.rs",
     "proof::gather_step::reads_nulls": "rust/crates/columnar/src/gather_step.rs",
@@ -35,11 +41,15 @@
     "proof::gather_step::metadata_after": "rust/crates/columnar/src/gather_step.rs",
     "proof::gather_step::is_whole_column": "rust/crates/columnar/src/gather_step.rs",
     "proof::gather_step::larger_backing": "rust/crates/columnar/src/gather_step.rs",
-    "proof::gather_step::is_whole_page": "rust/crates/columnar/src/gather_step.rs",
-    "proof::gather_step::selection_bytes": "rust/crates/columnar/src/gather_step.rs",
+    "proof::picks::whole_source": "rust/crates/columnar/src/picks.rs",
+    "proof::batch_step::gather_scratch": "rust/crates/columnar/src/batch_step.rs",
     "proof::gather_step::fragment_rows": "rust/crates/columnar/src/gather_step.rs",
-    "proof::gather_step::has_columns": "rust/crates/columnar/src/gather_step.rs",
-    "proof::gather_step::gather_room": "rust/crates/columnar/src/gather_step.rs",
+    "proof::picks::columns_fit": "rust/crates/columnar/src/picks.rs",
+    "proof::batch_step::gather_header": "rust/crates/columnar/src/batch_step.rs",
+    "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::laws::widening_preserves_the_projection": "verification/verus/w25_c08_steps/laws.rs",
+    "proof::laws::a_detached_fragment_keeps_its_rows": "verification/verus/w25_c08_steps/laws.rs",
     "proof::limits_step::are_ordered": "rust/crates/cell-due/src/due_runner/limits_step.rs",
     "proof::limits_step::whole_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
     "proof::limits_step::step_ms": "rust/crates/cell-due/src/due_runner/limits_step.rs",
@@ -79,6 +89,46 @@
     "proof::laws::a_plain_zero_stays_plain": "verification/verus/w25_c08_steps/laws.rs"
   },
   "controls": {
+    "view_scratch_undercharged": {
+      "defect": "A view is funded with one byte too few.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"width.checked_mul(256)","replace":"width.checked_mul(255)"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"charge","category":"postcondition not satisfied"}]
+    },
+    "lend_bottom_as_scalar": {
+      "defect": "A bottom column can be lent as an inhabited scalar.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"same && scalar && !bottom && end <= length","replace":"same && scalar && end <= length"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"lends_column","category":"postcondition not satisfied"}]
+    },
+    "ignore_a_single_null": {
+      "defect": "One variable-width null is never inspected.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"variable && nulls != 0","replace":"variable && nulls > 1"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"reads_nulls","category":"postcondition not satisfied"}]
+    },
+    "hide_one_byte": {
+      "defect": "A null slot may retain one byte.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"Some(bytes) => bytes != 0","replace":"Some(bytes) => bytes > 1"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"hides_bytes","category":"postcondition not satisfied"}]
+    },
+    "drop_logical_type_charge": {
+      "defect": "Only descriptors are charged.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"subtotal.checked_add(logical)","replace":"Some(subtotal)"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"metadata_after","category":"postcondition not satisfied"}]
+    },
+    "clone_a_partial_view": {
+      "defect": "A short slice is returned as its full source.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"-> bool { rows == length }","replace":"-> bool { rows <= length }"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"is_whole_column","category":"postcondition not satisfied"}]
+    },
+    "understate_backing": {
+      "defect": "The smaller charge hides an oversized backing allocation.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"if reserved < buffer","replace":"if reserved > buffer"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"larger_backing","category":"postcondition not satisfied"}]
+    },
+    "fragment_keeps_prior_rows": {
+      "defect": "The second fragment includes all rows before its start.",
+      "mutate": [{"file":"rust/crates/columnar/src/gather_step.rs","find":"-> usize { end - start }","replace":"-> usize { end }"}],
+      "expect": [{"file":"rust/crates/columnar/src/gather_step.rs","function":"fragment_rows","category":"postcondition not satisfied"}]
+    },
     "w25_c08_limits_are_ordered": {
       "defect": "Lets an act be dropped before it is asked to stop.",
       "mutate": [

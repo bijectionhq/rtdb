@@ -3,7 +3,7 @@ use std::{borrow::Borrow, mem::size_of, ops::Range, sync::Arc};
 use arrow_schema::DataType;
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-use crate::{batch_step, memory::sole_charge};
+use crate::{batch_step, gather_step, memory::sole_charge};
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};
 
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
@@ -13,29 +13,30 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     ).ok_or_else(size_error)?;
     for &position in positions {
         let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
-        if rows.end > array.len() || array.data_type() != field.data_type()
-            || !scalar_layout(array.data_type()) || array.data_type() == &DataType::Null
-        {
+        let storage = array.data_type();
+        if !gather_step::lends_column(rows.end, array.len(), storage == field.data_type(), scalar_layout(storage), storage == &DataType::Null) {
             return Ok(None);
         }
-        if array.null_count() != 0 && matches!(array.data_type(), DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary) {
+        let variable = matches!(storage, DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary);
+        if gather_step::reads_nulls(array.null_count(), variable) {
             for row in rows.clone() {
-                if array.is_null(row) && flat_copy_bytes(field, array.as_ref(), row)? != 0 { return Ok(None); }
+                let payload = if array.is_null(row) { Some(flat_copy_bytes(field, array.as_ref(), row)?) } else { None };
+                if gather_step::hides_bytes(payload) { return Ok(None); }
             }
         }
         let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
         let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-        metadata = metadata.checked_add(descriptor).and_then(|bytes| bytes.checked_add(logical)).ok_or_else(size_error)?;
+        metadata = gather_step::metadata_after(metadata, descriptor, logical).ok_or_else(size_error)?;
     }
     let reservation = memory.reserve(metadata)?;
-    let scratch = positions.len().checked_mul(256).ok_or_else(size_error)?;
+    let scratch = gather_step::charge(positions.len()).ok_or_else(size_error)?;
     let _scratch = memory.reserve(scratch)?;
     let mut columns = Vec::with_capacity(positions.len());
     let mut appended = Vec::with_capacity(positions.len());
     let mut views = Vec::with_capacity(positions.len());
     for &position in positions {
         let Some(Column::Arrow { array, .. }) = batch.columns.get(position) else { return Ok(None); };
-        let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
+        let view = if gather_step::is_whole_column(rows.len(), array.len()) { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
         views.push(view);
         appended.push(Arc::clone(batch.column_reservation(position)));
     }
@@ -44,8 +45,9 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
         .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
         .unwrap_or(0);
     // A row can be small even when its view pins a large variable-width or shared page allocation.
-    let backing = distinct_charges(&appended, memory)?
-        .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
+    let backing = gather_step::larger_backing(
+        distinct_charges(&appended, memory)?, views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0),
+    );
     let compact = crate::charge_step::compact_backing(visible, backing);
     for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
         let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
@@ -107,7 +109,7 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
             let mut start = 0;
             for end in ends {
                 let ((array, field, logical), charge) = selection.fragment_vector(start..end, memory)?;
-                cells.extend((0..end - start).map(|row| (sources.len(), row)));
+                cells.extend((0..gather_step::fragment_rows(start, end)).map(|row| (sources.len(), row)));
                 sources.push(Some((array, field, logical, Some(charge))));
                 start = end;
             }

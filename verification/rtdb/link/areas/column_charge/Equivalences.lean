@@ -5,6 +5,24 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_lends_column (stop length : Nat) (same scalar bottom : Bool) :
+    lends_column stop length same scalar bottom ↔ lendable stop length same scalar bottom := by
+  cases bottom <;> simp [lends_column, lendable, and_assoc]
+
+theorem link_lent_metadata (held descriptor logical : Nat) :
+    lent_metadata held descriptor logical = lentMetadata held descriptor logical := by
+  simp [lent_metadata, lentMetadata, Nat.add_assoc]
+
+theorem logical_type_is_funded (held descriptor logical : Nat) :
+    within 0 (lent_metadata held descriptor logical) (held + descriptor) logical := by
+  rw [link_lent_metadata]
+  exact (metadata_covers_both held descriptor logical).2
+
+#print axioms link_lends_column
+#print axioms link_lent_metadata
+#print axioms logical_type_is_funded
+#print axioms borrowed_row_exists
+
 theorem link_has_first_row (rows : Nat) :
     has_first_row rows ↔ firstArgument rows := by
   unfold has_first_row firstArgument

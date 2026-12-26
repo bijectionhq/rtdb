@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_mismatched_array_can_lend",
+    "file": "rust/crates/columnar/src/gather_step.rs",
+    "find": "end <= length && same && scalar && !bottom",
+    "replace": "end <= length && scalar && !bottom",
+    "theorem": "link_lends_column"
+  },
+  {
+    "name": "the_logical_type_is_free",
+    "file": "rust/crates/columnar/src/gather_step.rs",
+    "find": "held + descriptor + logical",
+    "replace": "held + descriptor",
+    "theorem": "link_lent_metadata"
+  },
+  {
     "name": "a_singleton_has_no_first_row",
     "file": "rust/crates/columnar/src/arguments_step.rs",
     "find": "out == (rows > 0)",

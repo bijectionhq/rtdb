@@ -20824,6 +20824,14 @@
         "rtdb_columnar::funded_step::run_array_is_empty": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::schema_width_matches": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::sole_owner_kind": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::gather_step::charge": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::fragment_rows": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::hides_bytes": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::is_whole_column": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::larger_backing": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::lends_column": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::metadata_after": "rust/crates/columnar/src/gather_step.rs",
+        "rtdb_columnar::gather_step::reads_nulls": "rust/crates/columnar/src/gather_step.rs",
         "rtdb_columnar::hash::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::child_count": "rust/crates/columnar/src/hash/family.rs",
@@ -22926,6 +22934,54 @@
           "file": "rust/crates/columnar/src/apply/apply_step.rs",
           "find": "    logical.checked_add(sources)\n",
           "replace": "    Some(sources)\n"
+        },
+        "gather_view_scratch_undercharged": {
+          "function": "rtdb_columnar::gather_step::charge",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "width.checked_mul(256)",
+          "replace": "width.checked_mul(255)"
+        },
+        "gather_lends_bottom": {
+          "function": "rtdb_columnar::gather_step::lends_column",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "same && scalar && !bottom && end <= length",
+          "replace": "same && scalar && end <= length"
+        },
+        "gather_ignores_single_null": {
+          "function": "rtdb_columnar::gather_step::reads_nulls",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "variable && nulls != 0",
+          "replace": "variable && nulls > 1"
+        },
+        "gather_hides_one_byte": {
+          "function": "rtdb_columnar::gather_step::hides_bytes",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "Some(bytes) => bytes != 0",
+          "replace": "Some(bytes) => bytes > 1"
+        },
+        "gather_drops_logical_charge": {
+          "function": "rtdb_columnar::gather_step::metadata_after",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "subtotal.checked_add(logical)",
+          "replace": "Some(subtotal)"
+        },
+        "gather_clones_partial_view": {
+          "function": "rtdb_columnar::gather_step::is_whole_column",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "-> bool { rows == length }",
+          "replace": "-> bool { rows <= length }"
+        },
+        "gather_understates_backing": {
+          "function": "rtdb_columnar::gather_step::larger_backing",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "if reserved < buffer",
+          "replace": "if reserved > buffer"
+        },
+        "gather_fragment_keeps_prior_rows": {
+          "function": "rtdb_columnar::gather_step::fragment_rows",
+          "file": "rust/crates/columnar/src/gather_step.rs",
+          "find": "-> usize { end - start }",
+          "replace": "-> usize { end }"
         },
         "allocation_after_last_row": {
           "function": "rtdb_columnar::read_allocation::allocation_step::admit_cell",

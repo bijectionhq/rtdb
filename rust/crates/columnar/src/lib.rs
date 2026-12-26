@@ -175,6 +175,8 @@ mod join_growth;
 mod join_positions;
 pub mod spans;
 pub mod gather;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod gather_step;
 
 pub use apply::ApplyPages;
 pub use batch::*;

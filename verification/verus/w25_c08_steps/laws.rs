@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{construction_step as construction, gather_step as gather, limits_step as limits, page_view_step as view, picks};
 use vstd::prelude::*;
 
 verus! {
@@ -13,9 +14,30 @@ proof fn fragments_add_up(start: int, middle: int, end: int)
 
 /// A source with more columns has every column that a narrower one has.
 proof fn a_wider_source_has_every_position(positions: Seq<usize>, width: int, wider: int)
-    requires width <= wider, gather::within(positions, width),
-    ensures gather::within(positions, wider),
+    requires width <= wider, picks::within(positions, width),
+    ensures picks::within(positions, wider),
 {
+}
+
+fn widening_preserves_the_projection(positions: &[usize], width: usize, wider: usize)
+    requires width <= wider,
+{
+    let before = picks::columns_fit(positions, width);
+    let after = picks::columns_fit(positions, wider);
+    if before {
+        proof { a_wider_source_has_every_position(positions@, width as int, wider as int); }
+        assert(after);
+    }
+}
+
+fn a_detached_fragment_keeps_its_rows(start: usize, middle: usize, end: usize)
+    requires start <= middle <= end,
+{
+    let left = gather::fragment_rows(start, middle);
+    let right = gather::fragment_rows(middle, end);
+    let whole = gather::fragment_rows(start, end);
+    proof { fragments_add_up(start as int, middle as int, end as int); }
+    assert(left + right == whole);
 }
 
 /// A charge that is addressable is not less than any part of it.
