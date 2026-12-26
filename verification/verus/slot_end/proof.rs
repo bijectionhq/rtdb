@@ -9,6 +9,11 @@ pub mod coord;
 mod slot_end;
 use slot_end::SlotEnd;
 
+#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+pub mod cut_selection;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs"]
+mod admitted_cut;
+
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"]
 mod displaced;
 

@@ -32,6 +32,20 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("derived-read-footprint", law, original, (mutant,))
 
+    def test_series_compaction_and_mask_queries_share_the_admitted_cut(self):
+        admission = "series admission passes the exact requested version and the manifest floor"
+        compaction = "every series merge succeeds before its retained floor changes"
+        mask = "the single slot and full mask queries read the same admitted version"
+        for law, original, mutant in (
+            (admission, "admitted_cut::admit(floor, cut)", "admitted_cut::admit(0, cut)"),
+            (compaction, "admit_cut(self.retained_floor, floor)?;", ""),
+            (compaction, "store.merge_settled(floor)?", "store.clone()"),
+            (mask, "cut: cut.version()", "cut: Version(0)"),
+            (mask, "self.masks.is_retracted_at(slot, self.cut)", "self.masks.is_retracted_at(slot, Version(0))"),
+            (mask, "self.masks.effective_at(self.cut)", "self.masks.effective_at(Version(u64::MAX))"),
+        ):
+            self.check_rejected_replacements("floor-reads", law, original, (mutant,))
+
     def test_counted_sources_and_cell_damage_follow_the_exact_row(self):
         counted = "a counted row contributes its identity and every unit together"
         source = "only a binary group key or the bound parent can name a fold source"

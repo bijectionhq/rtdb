@@ -75,8 +75,13 @@ mod tests {
 
     #[test]
     fn a_cut_is_admitted_from_the_floor_on() {
-        for (cut, admitted) in [(2, false), (3, true), (4, true)] {
-            assert_eq!(admit(3, Version(cut)).map(AdmittedCut::version), admitted.then_some(Version(cut)));
+        for (floor, cut) in [(0, 0), (3, 2), (3, 3), (3, 4), (0, u64::MAX), (u64::MAX, u64::MAX - 1), (u64::MAX, u64::MAX)] {
+            let at = Version(cut);
+            let admitted = admit(floor, at);
+            assert_eq!(admitted.map(AdmittedCut::version), (floor <= cut).then_some(at));
+            assert_eq!(admitted.map(|held| held.floor), (floor <= cut).then_some(Version(floor)));
+            let shared = rtdb_value::cut_selection::select_cut(floor, u64::MAX, cut);
+            assert_eq!(admitted.is_some(), matches!(shared, rtdb_value::cut_selection::CutSelection::Admitted));
         }
     }
 }

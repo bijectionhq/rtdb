@@ -8,6 +8,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::admitted_cut::admit": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::an_admitted_cut_misses_no_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::a_retired_cut_can_miss_a_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+    "proof::cut_selection::cut_retired": "rust/crates/value/src/cut_selection.rs",
+    "proof::cut_selection::select_cut": "rust/crates/value/src/cut_selection.rs",
+    "proof::laws::admission_preserves_the_requested_cut": "verification/verus/slot_end/laws.rs",
     "proof::slot_end::SlotEnd::displaced": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::above": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::slot_end::SlotEnd::told": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
@@ -32,6 +39,21 @@
     "proof::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
+    "a_series_refuses_its_floor": {
+      "defect": "The floor itself becomes retired even though all samples remain answerable there.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "find": "if cut_retired(floor, cut.0)", "replace": "if cut_retired(floor, cut.0) || cut.0 == floor"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "function": "admit", "category": "postcondition not satisfied"}]
+    },
+    "a_series_mask_reads_the_floor": {
+      "defect": "An admitted read uses the retained floor even when a later cut was requested.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "find": "{ self.at }", "replace": "{ self.floor }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "compaction_absorbs_a_future_retraction": {
+      "defect": "A retraction above the requested cut vanishes into the base mask by compacting to the head.",
+      "mutate": [{"file": "verification/verus/slot_end/laws.rs", "find": "let compacted = end.above(floor);", "replace": "let compacted = end.above(head);"}],
+      "expect": [{"file": "verification/verus/slot_end/laws.rs", "function": "admission_preserves_the_requested_cut", "category": "assertion failed"}]
+    },
     "a_later_mask_moves_the_end": {
       "defect": "A mask that repeats a slot moves its end to the later edit.",
       "mutate": [

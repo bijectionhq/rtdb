@@ -1947,7 +1947,7 @@ rust/crates/fold-persisted/src/persisted/read_set/waiting.rs	rust/crates/fold-pe
 rust/crates/fold-persisted/src/persisted/read_set/walk.rs	rust/crates/fold-persisted	kernel+test	30	12	11	0	0	0	0	0	6	1	23	0	primary_walk
 rust/crates/fold-persisted/src/persisted/row_at_cut.rs	rust/crates/fold-persisted	kernel+test	7	3	0	0	0	0	0	0	2	2	3	0	row_at_cut
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	rust/crates/fold-persisted	kernel+test	105	0	0	8	0	0	1	91	5	0	0	0	-
-rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs	rust/crates/fold-persisted	kernel+test	3	0	0	1	0	1	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	rust/crates/fold-persisted	kernel+test	8	4	0	0	0	0	0	0	3	1	4	0	block_dates
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	rust/crates/fold-persisted	kernel+test	7	3	0	0	0	0	0	0	3	1	3	0	block_entry
 rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs	rust/crates/fold-persisted	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	owed_end

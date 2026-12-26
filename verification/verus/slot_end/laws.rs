@@ -1,7 +1,36 @@
-use crate::slot_end::{SlotEnd, masked};
+use crate::{admitted_cut, coord::Version, cut_selection, slot_end::{SlotEnd, masked}};
 use vstd::prelude::*;
 
 verus! {
+
+/// At a cut bounded by the replayed head, series admission agrees with RTDB.Read.CutView.select.
+/// Folding the base mask preserves visibility at the requested cut, including the floor itself.
+fn admission_preserves_the_requested_cut(end: SlotEnd, floor: Version, head: Version, requested: Version)
+    requires requested.0 <= head.0,
+{
+    let selection = cut_selection::select_cut(floor.0, head.0, requested.0);
+    match admitted_cut::admit(floor.0, requested) {
+        Some(held) => {
+            let at = held.version();
+            let compacted = end.above(floor);
+            proof {
+                admitted_cut::an_admitted_cut_misses_no_sample(end, held);
+                assert(selection is Admitted);
+                assert(at == requested);
+                assert(held.floor() == floor.0);
+                assert(compacted.visible(at.0) == end.visible(requested.0));
+            }
+        }
+        None => {
+            proof {
+                assert(selection is Retired);
+                admitted_cut::a_retired_cut_can_miss_a_sample(floor, requested.0);
+                assert(SlotEnd::At(floor).visible(requested.0));
+                assert(!SlotEnd::At(floor).absorbed(floor.0).visible(requested.0));
+            }
+        }
+    }
+}
 
 pub open spec fn folded(end: SlotEnd, masks: Seq<crate::coord::Version>) -> SlotEnd
     decreases masks.len(),

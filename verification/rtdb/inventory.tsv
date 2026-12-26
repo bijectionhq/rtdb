@@ -3229,6 +3229,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	owed_end	verus	keep
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	slot_end	verus	keep	r-w2-fold	The first displacement of each sample of a transaction block (instant series admission, retention and settlement)	inferred	active
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	undone_versions	verus	keep	r-w2-fold	The versions that nested and inherited restores undid: reached, climbing, raised_reaches (checkpoint admission of instant series)	inferred	active
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	inferred	active
+rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs	slot_end	verus	keep	r-w2-fold	A series admits exactly the cuts retained by RTDB.Read.CutView at or below the head and compaction preserves their visibility	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	block_dates	verus	keep	r-w2-fold	which dates the samples and the masks of a block of an instant series may carry	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	block_entry	verus	keep	r-w1-core	What the entry of a series block says of its rows, and when a read passes over the block by it	design	active
 rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs	owed_end	verus	keep	r-w1-core	whether the samples of one start of an instant series are those that its retained edits left	design	active
@@ -8944,6 +8945,7 @@ rust/crates/value/src/cut_selection.rs	position_holder	verus	keep	r-w1-core	Whic
 rust/crates/value/src/cut_selection.rs	receipt_lifetime	verus	keep	r-w1-log-link	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
 rust/crates/value/src/cut_selection.rs	receipt_visibility	verus	keep	r-w1-core	Shared receipt and erase origins on inherited histories [N-T, P7-05]	design	active
 rust/crates/value/src/cut_selection.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome placement of an inherited origin for AcknowledgedEnd::holds	design	active
+rust/crates/value/src/cut_selection.rs	slot_end	verus	keep	r-w2-fold	Shared input of slot_end: the Lean-linked cut selection and retired predicate used for series admission	inferred	active
 rust/crates/value/src/cut_tick.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
 rust/crates/value/src/cut_tick.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/value/src/day_carry.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active

@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/persisted/timeseries_store.rs"],
+      "require": {
+        "series admission passes the exact requested version and the manifest floor": "fn admit_cut\\(floor: u64, cut: Version\\) -> Result<AdmittedCut> \\{\\s*admitted_cut::admit\\(floor, cut\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(crate::errors::CUT_RETIRED, [^\\n]*\\s*\\.with_context\\(\"position\", cut\\.0\\.into\\(\\)\\)\\.with_context\\(\"floor\", floor\\.into\\(\\)\\)[\\s\\S]*?pub fn admit\\(&self, cut: Version\\) -> Result<AdmittedCut> \\{ admit_cut\\(self\\.retained_floor, cut\\) \\}[\\s\\S]*?pub fn check_retained_version\\(&self, cut: Version\\) -> Result<AdmittedCut> \\{\\s*admit_cut\\(self\\.retained_floor, cut\\)\\s*\\}",
+        "every series merge succeeds before its retained floor changes": "pub fn compact_through\\(&mut self, floor: Version\\) -> Result<\\(\\)> \\{\\s*admit_cut\\(self\\.retained_floor, floor\\)\\?;\\s*let series = self\\.series\\.iter\\(\\)\\.map\\(\\|\\(key, store\\)\\| \\{\\s*Ok\\(\\(key\\.clone\\(\\), store\\.merge_settled\\(floor\\)\\?\\)\\)\\s*\\}\\)\\.collect::<Result<BTreeMap<_, _>>>\\(\\)\\?;\\s*self\\.series = series;\\s*self\\.retained_floor = floor\\.0;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs"],
+      "require": {
+        "the single slot and full mask queries read the same admitted version": "pub fn at\\(&self, cut: AdmittedCut\\) -> MasksAt<'_> \\{ MasksAt \\{ masks: &self\\.0, cut: cut\\.version\\(\\) \\} \\}[\\s\\S]*?pub fn hides\\(self, slot: u32\\) -> bool \\{ self\\.masks\\.is_retracted_at\\(slot, self\\.cut\\) \\}[\\s\\S]*?pub\\(super\\) fn all\\(self\\) -> RoaringBitmap \\{ self\\.masks\\.effective_at\\(self\\.cut\\) \\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/history/retention.rs"
       ],
