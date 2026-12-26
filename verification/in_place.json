@@ -38211,7 +38211,9 @@
         "rtdb_lang::wide::raised": "rust/crates/lang/src/wide.rs",
         "rtdb_lang::wide::sum": "rust/crates/lang/src/wide.rs",
         "rtdb_lang::wide::ten_to": "rust/crates/lang/src/wide.rs",
-        "rtdb_lang::wide::times_plus": "rust/crates/lang/src/wide.rs"
+        "rtdb_lang::wide::times_plus": "rust/crates/lang/src/wide.rs",
+        "rtdb_lang::series_members::clock_step": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::like_runs::token": "rust/crates/lang/src/like_runs.rs"
       },
       "controls": {
         "a_bigint_meets_a_real_in_a_real": {
@@ -39485,6 +39487,30 @@
           "file": "rust/crates/lang/src/functions/period/period_step.rs",
           "find": "    arguments == wanted\n",
           "replace": "    arguments >= wanted\n"
+        },
+        "clock_ignores_calendar": {
+          "function": "rtdb_lang::series_members::clock_step",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "calendar.checked_add(whole)",
+          "replace": "at.0.checked_add(whole)"
+        },
+        "clock_rejects_forward": {
+          "function": "rtdb_lang::series_members::clock_step",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if advances(way, at, next) { ClockStep::Move(next) }",
+          "replace": "if !advances(way, at, next) { ClockStep::Move(next) }"
+        },
+        "underscore_escape_ignored": {
+          "function": "rtdb_lang::like_runs::token",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "if marker == ch { return Token::Escape; }",
+          "replace": "if marker == ch && ch != '_' { return Token::Escape; }"
+        },
+        "leading_percent_lost": {
+          "function": "rtdb_lang::like_runs::token",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "if first || !empty { Token::FinishRun }",
+          "replace": "if !empty { Token::FinishRun }"
         }
       }
     },
@@ -52294,7 +52320,11 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::substring": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::trim": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
+        "rtdb_sql::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
         "decimal_defaults_to_whole": {
@@ -52986,6 +53016,60 @@
           "file": "rust/crates/sql/src/syntax_walk_step.rs",
           "find": "    red_zone * 8\n",
           "replace": "    red_zone * 4\n"
+        },
+        "sql_sort_null_override": {
+          "function": "rtdb_sql::sql_step::sort_flags",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(first) => first,",
+          "replace": "Some(first) => descending,"
+        },
+        "sql_sort_null_default": {
+          "function": "rtdb_sql::sql_step::sort_flags",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "None => descending,",
+          "replace": "None => !descending,"
+        },
+        "sql_sort_direction_default": {
+          "function": "rtdb_sql::sql_step::sort_flags",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "let descending = match direction {\n        Some(value) => value,\n        None => false,",
+          "replace": "let descending = match direction {\n        Some(value) => value,\n        None => true,"
+        },
+        "sql_number_marker": {
+          "function": "rtdb_sql::sql_step::numeric_shape",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "} else if has_marker {",
+          "replace": "} else if !has_marker {"
+        },
+        "sql_number_point_before_exp": {
+          "function": "rtdb_sql::sql_step::numeric_shape",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if leading_point || trailing_point || point_before_exponent {",
+          "replace": "if leading_point || trailing_point {"
+        },
+        "sql_window_quoted": {
+          "function": "rtdb_sql::sql_step::window_name_allowed",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "!quoted && (implemented || reference || aggregate)\n}",
+          "replace": "implemented || reference || aggregate\n}"
+        },
+        "sql_window_grammar": {
+          "function": "rtdb_sql::sql_step::window_modifiers",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if aggregate { WindowModifiers::UnsupportedCall }",
+          "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_window_order": {
+          "function": "rtdb_sql::sql_step::window_modifiers",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "else if distinct || units || ordered {",
+          "replace": "else if distinct || units {"
+        },
+        "sql_window_priority": {
+          "function": "rtdb_sql::sql_step::window_modifiers",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if frame {",
+          "replace": "if frame && !filter {"
         }
       }
     },
@@ -53429,7 +53513,10 @@
         "rtdb_sql_syntax::token_reader::TokenReader::peek": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::place": "rust/crates/sql-syntax/src/token_reader.rs",
         "rtdb_sql_syntax::token_reader::TokenReader::previous": "rust/crates/sql-syntax/src/token_reader.rs",
-        "rtdb_sql_syntax::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs"
+        "rtdb_sql_syntax::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs",
+        "rtdb_sql_syntax::parser_step::tied_detail": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::diagnostic": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::expectation_separator": "rust/crates/sql-syntax/src/parser_step.rs"
       },
       "controls": {
         "a_reader_goes_back_to_the_start": {
@@ -53891,6 +53978,24 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "depth.saturating_sub(1)",
           "replace": "depth"
+        },
+        "parser_overwrite_detail": {
+          "function": "rtdb_sql_syntax::parser_step::tied_detail",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "Some(detail) => Some(detail),",
+          "replace": "Some(detail) => incoming,"
+        },
+        "parser_empty_expectations": {
+          "function": "rtdb_sql_syntax::parser_step::diagnostic",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "None if count == 0 => Diagnostic::Unexpected,",
+          "replace": "None if count > 0 => Diagnostic::Unexpected,"
+        },
+        "parser_singleton_separator": {
+          "function": "rtdb_sql_syntax::parser_step::expectation_separator",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if index == 0 {",
+          "replace": "if index == 0 && count != 1 {"
         }
       }
     },
