@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. The proof constructs a joint sheet at every pair of stopping points of two recorded walks. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. A third holder retains its full charge across the entire recorded sequence of two other holders' claims, transfers and returns. Its release restores the original balance in every ordinary and shared ancestor. A prepaid claim and return move the payer and its lease by the same amount, preserving the funding of remaining holders. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -29,6 +29,9 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/budget_level/laws.rs",
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs",
     "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs",
+    "proof::laws::combined_at": "verification/verus/budget_level/laws.rs",
+    "proof::laws::combined_path": "verification/verus/budget_level/laws.rs",
+    "proof::laws::paired_histories": "verification/verus/budget_level/laws.rs",
     "proof::laws::paired_changes": "verification/verus/budget_level/laws.rs",
     "proof::laws::charge_and_return": "verification/verus/budget_level/laws.rs",
     "proof::laws::retained_along_path": "verification/verus/budget_level/laws.rs",
@@ -38,6 +41,21 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_competing_lease_is_lost": {
+      "defect": "The joint account omits the second walk's share, excess or lease while retaining both live charges.",
+      "mutate": [{"file": "verification/verus/budget_level/laws.rs", "find": "up.beside.insert(depth, one.beside[depth] + two.beside[depth])", "replace": "up.beside.insert(depth, one.beside[depth])"}],
+      "expect": [{"file": "verification/verus/budget_level/laws.rs", "function": "combined_at", "category": "postcondition not satisfied"}]
+    },
+    "siblings_are_billed_twice": {
+      "defect": "The joint sheet counts another holder's contribution twice when calculating the child balance.",
+      "mutate": [{"file": "verification/verus/budget_level/laws.rs", "find": "up.others.insert(depth, one.others[depth] + two.others[depth])", "replace": "up.others.insert(depth, one.others[depth] + 2 * two.others[depth])"}],
+      "expect": [{"file": "verification/verus/budget_level/laws.rs", "function": "combined_at", "category": "postcondition not satisfied"}]
+    },
+    "one_walk_is_skipped": {
+      "defect": "A pair of histories leaves the second walk entirely unobserved, including its mandatory final refunds.",
+      "mutate": [{"file": "verification/verus/budget_level/laws.rs", "find": "let right = every_use_keeps_the_chain(level, two, second);", "replace": "let right = two;"}],
+      "expect": [{"file": "verification/verus/budget_level/laws.rs", "function": "paired_histories", "category": "postcondition not satisfied"}]
+    },
     "a_partial_return_reclaims_the_other_holders_funding": {
       "defect": "A settled region returns its entire grant when another reservation is still live.",
       "mutate": [

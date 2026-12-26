@@ -197,6 +197,89 @@ proof fn concurrent_snapshots<C, T, E, L>(
     }
 }
 
+/// Add the two contributions at every depth, including counters that a refusal will unwind.
+spec fn combined(one: Sheet, two: Sheet, depth: int) -> Sheet
+    decreases depth,
+{
+    let up = if depth <= 0 {
+        Sheet { held: Map::empty(), beside: Map::empty(), others: Map::empty() }
+    } else {
+        combined(one, two, depth - 1)
+    };
+    Sheet {
+        held: up.held.insert(depth, one.held[depth] + two.held[depth]),
+        beside: up.beside.insert(depth, one.beside[depth] + two.beside[depth]),
+        others: up.others.insert(depth, one.others[depth] + two.others[depth]),
+    }
+}
+
+proof fn combined_at(one: Sheet, two: Sheet, depth: int, at: int)
+    requires 0 <= at <= depth,
+    ensures
+        combined(one, two, depth).held.dom().contains(at),
+        combined(one, two, depth).beside.dom().contains(at),
+        combined(one, two, depth).others.dom().contains(at),
+        combined(one, two, depth).held[at] == one.held[at] + two.held[at],
+        combined(one, two, depth).beside[at] == one.beside[at] + two.beside[at],
+        combined(one, two, depth).others[at] == one.others[at] + two.others[at],
+    decreases depth,
+{
+    if at < depth { combined_at(one, two, depth - 1, at); }
+}
+
+proof fn combined_path<C, T, E, L>(level: Level<C, T, E, L>, one: Sheet, two: Sheet, depth: int)
+    requires covered(level, one), level.depth <= depth,
+    ensures contributions(level, one, two, combined(one, two, depth)),
+    decreases level.depth,
+{
+    combined_at(one, two, depth, level.depth as int);
+    if let Some(parent) = above(level) { combined_path(parent, one, two, depth); }
+}
+
+/// Choose an independent stopping point in each recorded walk, including the middle of a rollback.
+/// This constructs the joint sheet from the walks, without requiring a proposed total as input.
+fn paired_histories<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, one: B, two: B, first: &[Use], second: &[Use],
+) -> (out: (B, B))
+    requires stands(*level, one.sheet()), stands(*level, two.sheet()),
+    ensures
+        out.0.seen().len() >= one.seen().len(), out.1.seen().len() >= two.seen().len(),
+        counters(*level) > 0 ==> out.0.seen().len() >= one.seen().len() + 2 * counters(*level)
+            && out.1.seen().len() >= two.seen().len() + 2 * counters(*level),
+        forall|i: int, j: int| one.seen().len() <= i < out.0.seen().len()
+            && two.seen().len() <= j < out.1.seen().len() ==> (
+                #[trigger] fit_together(*level, out.0.seen()[i], out.1.seen()[j])
+                <==> covered(*level, combined(out.0.seen()[i], out.1.seen()[j], level.depth as int))),
+        stands(*level, combined(out.0.sheet(), out.1.sheet(), level.depth as int))
+            <==> fit_together(*level, out.0.sheet(), out.1.sheet()),
+        combined(out.0.sheet(), out.1.sheet(), level.depth as int).held[level.depth as int]
+            == one.sheet().held[level.depth as int] + two.sheet().held[level.depth as int],
+{
+    let ghost a = one.seen().len();
+    let ghost b = two.seen().len();
+    let left = every_use_keeps_the_chain(level, one, first);
+    let right = every_use_keeps_the_chain(level, two, second);
+    proof {
+        let depth = level.depth as int;
+        assert forall|i: int, j: int| a <= i < left.seen().len() && b <= j < right.seen().len()
+            implies (#[trigger] fit_together(*level, left.seen()[i], right.seen()[j])
+                <==> covered(*level, combined(left.seen()[i], right.seen()[j], depth))) by {
+            let x = left.seen()[i];
+            let y = right.seen()[j];
+            combined_path(*level, x, y, depth);
+            concurrent_snapshots(*level, x, y, combined(x, y, depth));
+        }
+        let x = left.sheet();
+        let y = right.sheet();
+        at_rest_covers(*level, x);
+        at_rest_covers(*level, y);
+        combined_path(*level, x, y, depth);
+        combined_at(x, y, depth, depth);
+        concurrent_snapshots(*level, x, y, combined(x, y, depth));
+    }
+    (left, right)
+}
+
 /// LEVEL-5: a rival takes bytes between our load and the exchange, then gives them back.
 /// The observation can be arbitrary, including a count from before a release.
 /// Each successful exchange and return contributes exactly one step.
