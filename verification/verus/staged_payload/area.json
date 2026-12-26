@@ -1,5 +1,5 @@
 {
-  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. Retirement gives back each charge once and refuses more than was charged. A slot-indexed replay conserves the total under arbitrary limit changes.",
+  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count. Allocated page references identify the exact database, sequence, digest, length, height and summary by a reversible binary grammar. The same admission law governs replacing one held contribution, growth at installation and release. Retirement gives back each charge once and refuses more than was charged. A slot-indexed replay conserves the total under arbitrary limit changes. A staged fold set requires strictly ascending copies above its database mark and byte-ordered issuer identities. Ledger prefixes preserve the issuer and the optional through mark in both directions.",
   "macros": [
     "codec-derive"
   ],
@@ -20,6 +20,18 @@
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
+    "proof::fold_evidence::separate": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+    "proof::fold_evidence::canonical": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+    "proof::fold_evidence::ordered_issuers": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+    "proof::fold_evidence::write_prefix": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+    "proof::fold_evidence::read_prefix": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+    "proof::prefix_round_trip": "verification/verus/staged_payload/proof.rs",
+    "proof::canonical_prefix": "verification/verus/staged_payload/proof.rs",
+    "proof::issuer_order": "verification/verus/staged_payload/proof.rs",
+    "proof::first_and_next_copy": "verification/verus/staged_payload/proof.rs",
+    "proof::lex::before_is_precedes": "rust/crates/value/src/lex.rs",
+    "proof::lex::compare": "rust/crates/value/src/lex.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::visit": "verification/verus/staged_payload/proof.rs",
     "proof::reference_stock": "verification/verus/staged_payload/proof.rs",
     "proof::capacity": "verification/verus/staged_payload/proof.rs",
@@ -68,6 +80,91 @@
     "proof::balance::prefix_cost": "rust/crates/writer/src/publication/balance.rs"
   },
   "controls": {
+    "copy_at_the_database_mark": {
+      "defect": "A closure covered by the mark requires separate evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "Some(bound) => at > bound",
+          "replace": "Some(bound) => at >= bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "function": "separate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_noncanonical_copy_sequence": {
+      "defect": "The reader accepts a repeated copy or one below the mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "return false;\n        }\n        previous = Some(at);",
+          "replace": "return true;\n        }\n        previous = Some(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "issuer_repeated_in_the_lineage": {
+      "defect": "The reader accepts an issuer that does not follow its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "return false;\n        }\n        i += 1;",
+          "replace": "return true;\n        }\n        i += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "function": "ordered_issuers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_forgets_through": {
+      "defect": "The writer loses the prefix through mark, including an explicit zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "(Some(database.as_slice().to_vec()), through)",
+          "replace": "(Some(database.as_slice().to_vec()), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "function": "write_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_issuer_becomes_database_zero": {
+      "defect": "An absent issuer is mistaken for a present all-zero database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "let Some(bytes) = database else { return None };",
+          "replace": "let Some(bytes) = database else { return Some(([0u8; 16], through)) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "function": "read_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_payload_has_no_length": {
       "defect": "the length of a staged payload is told as zero",
       "mutate": [

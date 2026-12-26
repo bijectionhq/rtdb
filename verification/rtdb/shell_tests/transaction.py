@@ -3550,7 +3550,7 @@ class TransactionShellTests(ShellCase):
             ("the part descriptor authenticates and charges its decision fold set",
              "part.decision_fold_set = decision_fold_set;", ""),
             ("the fold set retains the mark and exact folded copies above it",
-             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();", "let copies = BTreeSet::new();"),
+             "let copies = closures.into_iter().filter(|&at| fold_evidence::separate(database_mark, at)).collect();", "let copies = BTreeSet::new();"),
             ("the fold set retains the mark and exact folded copies above it",
              " || self.copies.contains(&at)", ""),
             ("the staging stock admits growth before writing a part's body",
@@ -3561,8 +3561,20 @@ class TransactionShellTests(ShellCase):
     def test_staged_closure_capture_uses_the_installed_codec_and_exact_copies(self):
         for law, original, mutant in (
             ("the fold set retains the mark and exact folded copies above it",
-             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();",
+             "let copies = closures.into_iter().filter(|&at| fold_evidence::separate(database_mark, at)).collect();",
              "let copies = closures.into_iter().collect();"),
+            ("the fold set retains the mark and exact folded copies above it",
+             "!fold_evidence::ordered_issuers(&lineage.0)", "false"),
+            ("the fold set writes every admitted prefix and copy",
+             "fold_evidence::write_prefix(database, through)", "fold_evidence::write_prefix(database, None)"),
+            ("the fold set writes every admitted prefix and copy",
+             "copies: self.copies.iter().copied().collect()", "copies: Vec::new()"),
+            ("the fold set validates copies and issuers before collection",
+             "fold_evidence::canonical(wire.database_mark, &wire.copies)", "fold_evidence::canonical(None, &wire.copies)"),
+            ("the fold set validates copies and issuers before collection",
+             "fold_evidence::read_prefix(prefix.database, prefix.through)", "fold_evidence::read_prefix(prefix.database, None)"),
+            ("the fold set validates copies and issuers before collection",
+             "!fold_evidence::ordered_issuers(&lineage)", "false"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
         self.check_forbidden_replacements(

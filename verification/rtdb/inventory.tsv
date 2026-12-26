@@ -2935,7 +2935,8 @@ rust/crates/fold-persisted/src/history/staging/body_step.rs	w22_c12_steps	verus	
 rust/crates/fold-persisted/src/history/staging/custody.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/fold-persisted/src/history/staging/extensions.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/fold-persisted/src/history/staging/extensions.rs	varint	verus	keep	r-w2-fold	Count the embedded message length exactly before staging or retiring a publication [P7-05]	design	active
-rust/crates/fold-persisted/src/history/staging/fold_set.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging/fold_evidence.rs	staged_payload	verus	keep	r-w2-fold	R56 K9/K10 strict copy and issuer order and M59 ledger prefix readback	design	active
+rust/crates/fold-persisted/src/history/staging/fold_set.rs	staged_payload	verus	keep	r-w1-core	R56 K9/K10 capture and restore canonical staged copies and ledger prefixes	design	active
 rust/crates/fold-persisted/src/history/staging/objects.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/fold-persisted/src/history/staging/objects.rs	w22_c03_steps	verus	keep	r-w1-core	W22-C03: Pure decisions for publication plans, staged pages, basis tokens, shard procedures, instant texts and parked rewinds. (w22_c03_steps)	inferred	active
 rust/crates/fold-persisted/src/history/staging/objects_step.rs	w22_c03_steps	verus	keep	r-w1-core	W22-C03: Pure decisions for publication plans, staged pages, basis tokens, shard procedures, instant texts and parked rewinds. (w22_c03_steps)	design	active
@@ -9555,6 +9556,7 @@ rust/crates/value/src/lex.rs	settled_keys	verus	keep	r-w1-core	The order of two 
 rust/crates/value/src/lex.rs	shown_rows	verus	keep	r-w1-core	SHOWN-ROWS-1..2: a bag of a live join counts its rows by the bytes that they show, in a lawful order (shown_rows)	design	active
 rust/crates/value/src/lex.rs	signed_envelope	verus	keep	r-w10-system	a signature speaks for one statement of one domain [crypto]	design	active
 rust/crates/value/src/lex.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
+rust/crates/value/src/lex.rs	staged_payload	verus	keep	r-w2-fold	Strict byte order of the issuers in a staged decision fold set	design	active
 rust/crates/value/src/lex.rs	stored_keyring	verus	keep	r-w1-core	Stored form of a keyring (no Lean rule): one object has one name, and two different byte strings are never the same keyring (stored_keyring)	design	active
 rust/crates/value/src/lex.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/value/src/lex.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active

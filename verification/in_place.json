@@ -34785,6 +34785,11 @@
         "rtdb_fold_persisted::history::staging::custody::staging_range": "rust/crates/fold-persisted/src/history/staging/custody.rs",
         "rtdb_fold_persisted::history::staging::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs",
         "rtdb_fold_persisted::history::staging::custody::unit_custody_key": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+        "rtdb_fold_persisted::history::staging::fold_evidence::canonical": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+        "rtdb_fold_persisted::history::staging::fold_evidence::ordered_issuers": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+        "rtdb_fold_persisted::history::staging::fold_evidence::read_prefix": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+        "rtdb_fold_persisted::history::staging::fold_evidence::separate": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+        "rtdb_fold_persisted::history::staging::fold_evidence::write_prefix": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
         "rtdb_fold_persisted::history::staging::extensions::charge": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
         "rtdb_fold_persisted::history::staging::extensions::message_bytes": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
         "rtdb_fold_persisted::history::staging::extensions::renewal_growth": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
@@ -36141,6 +36146,36 @@
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
           "find": "if event.put && event_ended { Returned::Removal }",
           "replace": "if event.put && event_ended { Returned::Out }"
+        },
+        "a_copy_at_the_mark_survives": {
+          "function": "rtdb_fold_persisted::history::staging::fold_evidence::separate",
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "Some(bound) => at > bound",
+          "replace": "Some(bound) => at >= bound"
+        },
+        "a_missing_issuer_is_database_zero": {
+          "function": "rtdb_fold_persisted::history::staging::fold_evidence::read_prefix",
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "let Some(bytes) = database else { return None };",
+          "replace": "let Some(bytes) = database else { return Some(([0u8; 16], through)) };"
+        },
+        "the_writer_drops_a_ledger_prefix": {
+          "function": "rtdb_fold_persisted::history::staging::fold_evidence::write_prefix",
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "(Some(database.as_slice().to_vec()), through)",
+          "replace": "(Some(database.as_slice().to_vec()), None)"
+        },
+        "the_reader_admits_out_of_order_copies": {
+          "function": "rtdb_fold_persisted::history::staging::fold_evidence::canonical",
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "return false;\n        }\n        previous = Some(at);",
+          "replace": "return true;\n        }\n        previous = Some(at);"
+        },
+        "the_reader_admits_repeated_issuers": {
+          "function": "rtdb_fold_persisted::history::staging::fold_evidence::ordered_issuers",
+          "file": "rust/crates/fold-persisted/src/history/staging/fold_evidence.rs",
+          "find": "return false;\n        }\n        i += 1;",
+          "replace": "return true;\n        }\n        i += 1;"
         },
         "counter_without_a_binary_id": {
           "function": "rtdb_fold_persisted::census::counter_slots::amount",

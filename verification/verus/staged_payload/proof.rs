@@ -9,6 +9,8 @@ pub mod big_endian;
 pub mod framing;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
 
@@ -27,6 +29,9 @@ mod pages;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/extensions.rs"]
 mod extensions;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/staging/fold_evidence.rs"]
+mod fold_evidence;
+
 #[path = "../../../rust/crates/writer/src/publication/balance.rs"]
 mod balance;
 
@@ -35,6 +40,55 @@ use codec::{Image, Pair, image, image_spec};
 use vstd::prelude::*;
 
 verus! {
+
+fn prefix_round_trip(database: [u8; 16], through: Option<u64>) {
+    let (bytes, limit) = fold_evidence::write_prefix(database, through);
+    let read = fold_evidence::read_prefix(bytes, limit);
+    assert(read matches Some((id, mark)) && id@ == database@ && mark == through);
+}
+
+fn canonical_prefix(database: Option<Vec<u8>>, through: Option<u64>) {
+    let ghost original = database;
+    let Some((id, mark)) = fold_evidence::read_prefix(database, through) else {
+        assert(original is None || original->0@.len() != 16);
+        return;
+    };
+    let (bytes, limit) = fold_evidence::write_prefix(id, mark);
+    assert(original is Some && bytes is Some && bytes->0@ == original->0@ && limit == through);
+}
+
+fn issuer_order(lineage: &[([u8; 16], Option<u64>)], slot: usize)
+    requires 0 < slot < lineage@.len(),
+{
+    if fold_evidence::ordered_issuers(lineage) {
+        proof {
+            let a = lineage@[slot - 1].0@;
+            let b = lineage@[slot as int].0@;
+            assert(lex::before(a, b));
+            lex::before_is_precedes(a, b);
+            lex::order(a, b);
+            assert(lex::precedes(a, b) && a != b);
+        }
+    }
+}
+
+fn first_and_next_copy(mark: Option<u64>, first: u64, next: u64) {
+    let copies = [first, next];
+    let accepted = fold_evidence::canonical(mark, &copies);
+    let retained = fold_evidence::separate(mark, first);
+    assert(retained == (mark is None || mark->0 < first));
+    assert(accepted == (retained && first < next)) by {
+        if accepted {
+            assert(fold_evidence::above(mark, copies@[0]));
+            assert(fold_evidence::above(Some(first), copies@[1]));
+        } else if retained && first < next {
+            assert forall|i: int| 0 <= i < 2 implies
+                fold_evidence::above(if i == 0 { mark } else { Some(copies@[i - 1]) }, #[trigger] copies@[i]) by {
+                assert(i == 0 || i == 1);
+            }
+        }
+    }
+}
 
 /// A present length occupies exactly the least positive number of
 /// seven-bit groups that can represent it, including length zero.

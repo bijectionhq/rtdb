@@ -12877,7 +12877,9 @@ rust/crates/fold-persisted/src/history/staging/body.rs	open_tree	shell	Visits th
 rust/crates/fold-persisted/src/history/staging/body.rs	store_body	shell	Writes protected payloads with their units or applies the clear tree edits and returns the manifest.
 rust/crates/fold-persisted/src/history/staging/body.rs	tree_edits	shell	Emits the ordinal and payload from tree_fields for each page selected by has_row and take_page.
 rust/crates/fold-persisted/src/history/staging/body.rs	validate_protected_pages	shell	Checks allocation uniqueness while the page sequence validates ordering and completeness.
-rust/crates/fold-persisted/src/history/staging/fold_set.rs	wire	shell	puts each value in the field that names it; every field is written and none has a default
+rust/crates/fold-persisted/src/history/staging/fold_set.rs	capture	shell	sorts the issuer list by database and collects a set through ordered_issuers and separate under staged-publication
+rust/crates/fold-persisted/src/history/staging/fold_set.rs	from_wire	shell	maps canonical, read_prefix and ordered_issuers failures to invalid before collecting the admitted copies under staged-publication
+rust/crates/fold-persisted/src/history/staging/fold_set.rs	wire	shell	projects the mark, sorted set and write_prefix fields into DecisionFoldSet under staged-publication
 rust/crates/fold-persisted/src/history/staging/objects.rs	carries_units	shell	looks up one custody range for each unit and stops at the first row
 rust/crates/fold-persisted/src/history/staging/objects.rs	get_page	shell	reads the bytes that objects_step::page_bytes names
 rust/crates/fold-persisted/src/history/staging/objects.rs	opened	shell	names a page and the digest that its parent records

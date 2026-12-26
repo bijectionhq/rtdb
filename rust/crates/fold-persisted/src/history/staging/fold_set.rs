@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_value::error::Result;
 
-use super::{invalid, part_proto::publication_part_ref::{DecisionFoldSet, LedgerPrefix}};
+use super::{fold_evidence, invalid, part_proto::publication_part_ref::{DecisionFoldSet, LedgerPrefix}};
 
 /// The three closure sources admitted when a staged part is decided (R56 K9 and K10).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,8 +18,8 @@ impl StagedFoldSet {
     /// The database mark already covers earlier closures, so only folded copies above it need separate evidence.
     pub fn capture(closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, mut lineage: LedgerMark) -> Result<Self> {
         lineage.0.sort_unstable_by_key(|(issuer, _)| *issuer);
-        if !lineage.0.is_sorted_by(|left, right| left.0 != right.0) { return Err(invalid()); }
-        let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();
+        if !fold_evidence::ordered_issuers(&lineage.0) { return Err(invalid()); }
+        let copies = closures.into_iter().filter(|&at| fold_evidence::separate(database_mark, at)).collect();
         Ok(Self { database_mark, copies, lineage })
     }
 
@@ -38,23 +38,19 @@ impl StagedFoldSet {
         DecisionFoldSet {
             database_mark: self.database_mark,
             copies: self.copies.iter().copied().collect(),
-            lineage: self.lineage.0.iter().map(|(database, through)| LedgerPrefix {
-                database: Some(database.to_vec()), through: *through,
+            lineage: self.lineage.0.iter().map(|&(database, through)| {
+                let (database, through) = fold_evidence::write_prefix(database, through);
+                LedgerPrefix { database, through }
             }).collect(),
         }
     }
 
     pub(super) fn from_wire(wire: DecisionFoldSet) -> Result<Self> {
-        if !wire.copies.is_sorted_by(|left, right| left < right)
-            || wire.copies.first().is_some_and(|first| wire.database_mark.is_some_and(|mark| *first <= mark))
-        {
-            return Err(invalid());
-        }
-        let lineage: Vec<([u8; 16], Option<u64>)> = wire.lineage.into_iter().map(|prefix| {
-            let database = prefix.database.and_then(|database| database.try_into().ok()).ok_or_else(invalid)?;
-            Ok((database, prefix.through))
+        if !fold_evidence::canonical(wire.database_mark, &wire.copies) { return Err(invalid()); }
+        let lineage: Vec<_> = wire.lineage.into_iter().map(|prefix| {
+            fold_evidence::read_prefix(prefix.database, prefix.through).ok_or_else(invalid)
         }).collect::<Result<_>>()?;
-        if !lineage.is_sorted_by(|left, right| left.0 < right.0) { return Err(invalid()); }
+        if !fold_evidence::ordered_issuers(&lineage) { return Err(invalid()); }
         Ok(Self { database_mark: wire.database_mark, copies: wire.copies.into_iter().collect(), lineage: LedgerMark(lineage) })
     }
 }
@@ -62,6 +58,38 @@ impl StagedFoldSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_copy_needs_evidence_only_without_a_mark() {
+        let held = StagedFoldSet::capture([u64::MAX, 0, 0], None, LedgerMark(vec![])).unwrap();
+        assert_eq!(held.wire().copies, [0, u64::MAX]);
+        assert_eq!(StagedFoldSet::from_wire(held.wire()).unwrap(), held);
+        let mut wire = held.wire();
+        wire.copies.swap(0, 1);
+        assert!(StagedFoldSet::from_wire(wire).is_err());
+        let mut wire = held.wire();
+        wire.database_mark = Some(0);
+        assert!(StagedFoldSet::from_wire(wire).is_err());
+        let full = StagedFoldSet::capture([0, u64::MAX], Some(u64::MAX), LedgerMark(vec![])).unwrap();
+        assert!(full.wire().copies.is_empty());
+        assert_eq!(StagedFoldSet::from_wire(full.wire()).unwrap(), full);
+    }
+
+    #[test]
+    fn issuer_width_and_identity_are_mandatory_even_without_a_prefix_mark() {
+        let lineage = LedgerMark(vec![([1; 16], Some(0)), ([0; 16], None)]);
+        let held = StagedFoldSet::capture([], None, lineage).unwrap();
+        assert_eq!(StagedFoldSet::from_wire(held.wire()).unwrap(), held);
+        assert_eq!(held.wire().lineage[0].through, None);
+        assert_eq!(held.wire().lineage[1].through, Some(0));
+        for database in [None, Some(vec![]), Some(vec![0; 15]), Some(vec![0; 17]), Some(vec![1; 16])] {
+            let mut wire = held.wire();
+            wire.lineage[0].database = database;
+            assert!(StagedFoldSet::from_wire(wire).is_err());
+        }
+        let repeated = LedgerMark(vec![([1; 16], Some(0)), ([1; 16], None)]);
+        assert!(StagedFoldSet::capture([], None, repeated).is_err());
+    }
 
     #[test]
     fn staged_fold_set_keeps_the_mark_and_exact_unmarked_copies() {

@@ -1803,7 +1803,8 @@ rust/crates/fold-persisted/src/history/staging/body.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/history/staging/body_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c12_steps
 rust/crates/fold-persisted/src/history/staging/custody.rs	rust/crates/fold-persisted	kernel	3	3	0	0	0	0	0	0	0	0	3	0	retry_identity
 rust/crates/fold-persisted/src/history/staging/extensions.rs	rust/crates/fold-persisted	kernel	3	1	2	0	0	0	0	0	0	0	3	0	staged_payload
-rust/crates/fold-persisted/src/history/staging/fold_set.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	2	0	1	3	0	0	0	-
+rust/crates/fold-persisted/src/history/staging/fold_evidence.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	staged_payload
+rust/crates/fold-persisted/src/history/staging/fold_set.rs	rust/crates/fold-persisted	kernel+test	9	0	0	1	0	0	0	3	5	0	0	0	-
 rust/crates/fold-persisted/src/history/staging/objects.rs	rust/crates/fold-persisted	kernel+test	14	0	0	1	0	0	0	10	3	0	0	0	-
 rust/crates/fold-persisted/src/history/staging/objects_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c03_steps
 rust/crates/fold-persisted/src/history/staging/pages.rs	rust/crates/fold-persisted	kernel	6	6	0	0	0	0	0	0	0	0	6	0	staged_payload
