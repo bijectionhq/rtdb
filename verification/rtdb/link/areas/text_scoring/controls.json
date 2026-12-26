@@ -49,6 +49,13 @@
     "theorem": "link_first_match"
   },
   {
+    "name": "a_saturated_frequency_starts_over",
+    "file": "rust/crates/text/src/score/score_step.rs",
+    "find": "if previous == u32::MAX { previous } else { previous + 1 }",
+    "replace": "if previous == u32::MAX { 0u32 } else { previous + 1 }",
+    "theorem": "link_increment"
+  },
+  {
     "name": "the_first_occurrence_is_treated_as_missing",
     "file": "rust/crates/text/src/score/counts.rs",
     "find": "out == if frequency == 0 { None } else { Some(term) }",

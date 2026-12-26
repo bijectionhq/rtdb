@@ -107,13 +107,10 @@ impl Scorer {
         }).sum()
     }
 
-    #[allow(clippy::indexing_slicing, reason = "An operand index of a query is below its number of terms.")]
     fn score_exact(&self, visit: impl FnOnce(&mut dyn FnMut(&str)) -> usize) -> f64 {
         let mut frequencies = score_step::empty_counts(self.query().terms().len());
         let length = stored_length(visit(&mut |token| {
-            if let Some(term) = self.query().exact_operand(token) {
-                frequencies[term] = score_step::exact_count(&frequencies, term);
-            }
+            score_step::exact_count(&mut frequencies, self.query().exact_operand(token));
         }));
         self.score(&frequencies, length)
     }
@@ -125,7 +122,13 @@ mod tests {
 
     #[test]
     fn exact_and_pattern_counts_share_the_saturation_boundary() {
-        assert_eq!(score_step::exact_count(&[u32::MAX - 1], 0), u32::MAX);
+        let mut frequencies = vec![3, u32::MAX - 1, 7];
+        score_step::exact_count(&mut frequencies, None);
+        assert_eq!(frequencies, [3, u32::MAX - 1, 7]);
+        for _ in 0..2 {
+            score_step::exact_count(&mut frequencies, Some(1));
+            assert_eq!(frequencies, [3, u32::MAX, 7]);
+        }
         assert_eq!(score_step::increment(u32::MAX), u32::MAX);
         assert_eq!(score_step::first_match(false), None);
     }

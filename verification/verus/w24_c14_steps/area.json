@@ -73,6 +73,7 @@
     "proof::position_step::earlier": "rust/crates/value/src/position_step.rs",
     "proof::position_step::cap": "rust/crates/value/src/position_step.rs",
     "proof::laws::absent_scoring_weight_is_the_fallback": "verification/verus/w24_c14_steps/laws.rs",
+    "proof::laws::interleaved_occurrences": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::counting_reaches_and_stays_at_the_limit": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::absent_fields_keep_the_kind_of_requirement": "verification/verus/w24_c14_steps/laws.rs",
     "proof::laws::a_read_of_no_rows_has_no_effect": "verification/verus/w24_c14_steps/laws.rs",
@@ -222,13 +223,23 @@
         }
       ]
     },
+    "exact_term_overwrites_its_neighbor": {
+      "defect": "A later operand writes into the first slot.",
+      "mutate": [{"file":"rust/crates/text/src/score/score_step.rs","find":"frequencies[index] = increment(previous);","replace":"frequencies[0] = increment(previous);"}],
+      "expect": [{"file":"rust/crates/text/src/score/score_step.rs","function":"exact_count","category":"postcondition not satisfied"}]
+    },
+    "intervening_occurrence_is_lost": {
+      "defect": "A miss is reported in place of the other operand between repeated terms.",
+      "mutate": [{"file":"verification/verus/w24_c14_steps/laws.rs","find":"score_step::exact_count(&mut counts, Some(other));","replace":"score_step::exact_count(&mut counts, None);"}],
+      "expect": [{"file":"verification/verus/w24_c14_steps/laws.rs","function":"interleaved_occurrences","category":"assertion failed"}]
+    },
     "w24_c14_score_exact_count": {
       "defect": "Ignores an exact occurrence.",
       "mutate": [
         {
           "file": "rust/crates/text/src/score/score_step.rs",
-          "find": "    increment(frequencies[index])\n",
-          "replace": "    frequencies[index]\n"
+          "find": "        frequencies[index] = increment(previous);\n",
+          "replace": "        frequencies[index] = previous;\n"
         }
       ],
       "expect": [

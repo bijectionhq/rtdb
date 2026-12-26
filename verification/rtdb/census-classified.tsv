@@ -28885,6 +28885,7 @@ rust/crates/text/src/query/syntax.rs	words	shell	joins the terms of a word
 rust/crates/text/src/score/mod.rs	bm25_text	shell	text-scoring checks that the bound analyzer supplies the counted token stream and length
 rust/crates/text/src/score/mod.rs	for_postings	shell	text-scoring checks that posting_frequency receives paired flags and counts and the weights use the same corpus
 rust/crates/text/src/score/mod.rs	score	shell	text-scoring checks forwarding of all frequencies and the stored length to the bound weights
+rust/crates/text/src/score/mod.rs	score_exact	shell	text-scoring checks that the visit forwards each token lookup to exact_count and uses the same vector and document length for scoring
 rust/crates/text/src/score/mod.rs	term_score	shell	text-scoring checks forwarding of slot, frequency and length to the bound weights
 rust/crates/text/src/score/weights.rs	score_with_idf	shell	text-scoring checks direct application of the supplied weight and stored average to the given frequency and length
 rust/crates/text/src/score/weights.rs	stored_length	shell	passes the whole pinned length grid and original token count to floor_length

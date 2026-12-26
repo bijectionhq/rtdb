@@ -4086,9 +4086,9 @@ rust/crates/text/src/query/syntax.rs	rust/crates/text	kernel+test	46	0	0	0	0	0	0
 rust/crates/text/src/query/syntax/syntax_step.rs	rust/crates/text	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w16_c02_steps
 rust/crates/text/src/score/counts.rs	rust/crates/text	kernel	33	27	5	0	0	0	0	0	0	1	32	0	ranked_answer;text_counts;w21_c03_steps;w22_c14_steps;w23_c06_steps;w24_c06_steps;w24_c15_steps;w25_c02_steps;w25_c14_steps
 rust/crates/text/src/score/epoch.rs	rust/crates/text	kernel	1	0	0	1	0	0	0	0	0	0	0	0	-
-rust/crates/text/src/score/mod.rs	rust/crates/text	kernel+test	15	0	0	1	0	4	0	4	6	0	0	0	-
+rust/crates/text/src/score/mod.rs	rust/crates/text	kernel+test	15	0	0	1	0	3	0	5	6	0	0	0	-
 rust/crates/text/src/score/operand_step.rs	rust/crates/text	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w25_c04_steps
-rust/crates/text/src/score/score_step.rs	rust/crates/text	kernel	8	5	3	0	0	0	0	0	0	0	8	0	w24_c14_steps
+rust/crates/text/src/score/score_step.rs	rust/crates/text	kernel	8	4	4	0	0	0	0	0	0	0	8	0	w24_c14_steps
 rust/crates/text/src/score/stability.rs	rust/crates/text	kernel+test	22	0	0	1	0	6	0	5	10	0	0	0	-
 rust/crates/text/src/score/stability/stability_step.rs	rust/crates/text	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w25_c02_steps
 rust/crates/text/src/score/weights.rs	rust/crates/text	kernel+test	14	0	0	1	0	4	0	2	7	0	0	0	-

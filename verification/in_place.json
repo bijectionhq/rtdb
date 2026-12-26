@@ -86961,8 +86961,8 @@
         "w24_c14_score_exact_count": {
           "function": "rtdb_text::score::score_step::exact_count",
           "file": "rust/crates/text/src/score/score_step.rs",
-          "find": "    increment(frequencies[index])\n",
-          "replace": "    frequencies[index]\n"
+          "find": "        frequencies[index] = increment(previous);\n",
+          "replace": "        frequencies[index] = previous;\n"
         },
         "w24_c14_score_expanded_weight": {
           "function": "rtdb_text::score::score_step::expanded_weight",

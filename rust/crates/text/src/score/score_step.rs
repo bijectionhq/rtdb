@@ -60,6 +60,7 @@ pub(crate) fn expanded_weight(found: Option<u64>, absent: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == counted(previous),
 ))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.occurrences
 pub(crate) fn increment(previous: u32) -> u32 {
     if previous == u32::MAX { previous } else { previous + 1 }
 }
@@ -72,12 +73,19 @@ pub(crate) fn first_match(scores: bool) -> Option<u32> {
     if scores { Some(1) } else { None }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires index < frequencies@.len(),
-    ensures out == counted(frequencies@[index as int]),
+/// One token changes only its own slot. A token outside the query changes none.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires operand matches Some(index) ==> index < old(frequencies)@.len(),
+    ensures final(frequencies)@ =~= match operand {
+        Some(index) => old(frequencies)@.update(index as int, counted(old(frequencies)@[index as int]) as u32),
+        None => old(frequencies)@,
+    },
 ))]
-pub(crate) fn exact_count(frequencies: &[u32], index: usize) -> u32 {
-    increment(frequencies[index])
+pub(crate) fn exact_count(frequencies: &mut Vec<u32>, operand: Option<usize>) {
+    if let Some(index) = operand {
+        let previous = frequencies[index];
+        frequencies[index] = increment(previous);
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -19,6 +19,22 @@ proof fn counting_reaches_and_stays_at_the_limit()
 {
 }
 
+/// Missing operands cannot reset counts, including between repeated occurrences.
+fn interleaved_occurrences(mut counts: Vec<u32>, term: usize, other: usize)
+    requires term < counts@.len(), other < counts@.len(), term != other,
+{
+    let ghost before = counts@;
+    score_step::exact_count(&mut counts, Some(term));
+    score_step::exact_count(&mut counts, None);
+    score_step::exact_count(&mut counts, Some(other));
+    score_step::exact_count(&mut counts, Some(term));
+    let ghost first = score_step::counted(before[term as int]) as u32;
+    assert(counts@[term as int] == score_step::counted(first));
+    assert(counts@[other as int] == score_step::counted(before[other as int]));
+    assert(forall|i: int| 0 <= i < before.len() && i != term && i != other ==>
+        #[trigger] counts@[i] == before[i]);
+}
+
 proof fn absent_fields_keep_the_kind_of_requirement(n: usize)
     ensures
         record_reader_step::checked::<u8>(None, Some(n)) == Err(record_reader_step::Failure::Width(n)),

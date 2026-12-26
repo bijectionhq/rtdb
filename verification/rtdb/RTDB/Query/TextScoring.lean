@@ -32,6 +32,18 @@ def expanded (found : Option Nat) (absent : Nat) : Nat := found.getD absent
 
 def firstMatch (scores : Bool) : Option Nat := if scores then some 1 else none
 
+/-- Count a batch of occurrences in one unsigned 32-bit term slot. -/
+def occurrences (previous more : Nat) : Nat := min (previous + more) 4294967295
+
+theorem split_occurrences (previous left right : Nat) :
+    occurrences (occurrences previous left) right = occurrences previous (left + right) := by
+  unfold occurrences
+  omega
+
+theorem first_count_agrees_with_expansion :
+    some (occurrences 0 1) = firstMatch true := by
+  rfl
+
 def slot (term frequency : Nat) : Option Nat := if frequency = 0 then none else some term
 
 def contributing (bits : Nat) : Option Nat :=

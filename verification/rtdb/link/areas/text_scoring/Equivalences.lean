@@ -32,6 +32,11 @@ theorem link_first_match (scores : Bool) :
     first_match scores = TextScoring.firstMatch scores := by
   cases scores <;> simp [first_match, TextScoring.firstMatch]
 
+theorem link_increment (previous : Nat) (fits : previous ≤ 4294967295) :
+    increment previous = TextScoring.occurrences previous 1 := by
+  unfold increment TextScoring.occurrences
+  split <;> omega
+
 theorem link_term_index (term frequency : Nat) :
     term_index term frequency = TextScoring.slot term frequency := by
   simp [term_index, TextScoring.slot]
@@ -49,6 +54,7 @@ theorem link_nonzero_weight (bits : Nat) :
 #print axioms link_weighted
 #print axioms link_known_or
 #print axioms link_first_match
+#print axioms link_increment
 #print axioms link_term_index
 #print axioms link_nonzero_weight
 

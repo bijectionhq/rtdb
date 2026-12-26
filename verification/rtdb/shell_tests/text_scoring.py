@@ -29,6 +29,15 @@ class TextScoringShellTests(ShellCase):
         ):
             self.check_rejected_replacements("text-scoring", law, original, (mutant,))
 
+    def test_exact_frequencies_are_filled_from_the_same_visit(self):
+        law = "exact scoring counts the operand of each visited token and uses the same document length"
+        for original, mutant in (
+            ("score_step::empty_counts(self.query().terms().len())", "score_step::empty_counts(1)"),
+            ("self.query().exact_operand(token)", "Some(0)"),
+            ("self.score(&frequencies, length)", "self.score(&frequencies, 0)"),
+        ):
+            self.check_rejected_replacements("text-scoring", law, original, (mutant,))
+
     def test_scoring_uses_the_bound_term_and_its_own_weight(self):
         for law, original, mutant in (
             ("the average word selects unit normalization or divides the stored length",
