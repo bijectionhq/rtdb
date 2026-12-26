@@ -190,6 +190,23 @@ pub fn a_restored_arming_reads_back(arming: &RestoredArming) {
     a_written_record_reads_back(arming);
 }
 
+/// The checksum and sequence follow the WAL fields.
+/// A prefix read preserves them, and a whole-record read must reject them.
+pub fn wal_prefix_is_not_a_whole_frame(
+    header: &crate::durable_headers::FrameHeader, stored: &[u8], Ghost(trailer): Ghost<Seq<u8>>,
+)
+    requires header.fits(), trailer.len() == 12, stored@ == header.ahead(trailer),
+{
+    let prefix = crate::durable_headers::FrameHeader::restore(stored);
+    assert(prefix is Ok);
+    if let Ok((fields, suffix)) = prefix {
+        proof { header.exact(&fields, trailer, suffix@); }
+        assert(header.same(&fields));
+        assert(suffix@ == trailer);
+    }
+    a_longer_record_is_refused(header, stored, Ghost(trailer));
+}
+
 /// What follows a header is what was written behind it.
 pub fn a_header_ends_where_it_was_written<T: CanonicalCodec>(header: &T, stored: &[u8], Ghost(rest): Ghost<Seq<u8>>)
     requires header.fits(), stored@ == header.ahead(rest),

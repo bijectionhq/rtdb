@@ -50,11 +50,12 @@ fn crc(seed: u32, bytes: &[u8]) -> u32 {
 fn head(sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) -> Vec<u8> {
     let sequence = sequence.to_le_bytes();
     let size = sequence.len() + body.len();
-    let mut bytes = Vec::with_capacity(HEADER + sequence.len());
-    bytes.extend_from_slice(&(size as u64).to_le_bytes());
-    bytes.extend_from_slice(&position.to_le_bytes());
-    bytes.extend_from_slice(&digest);
-    bytes.extend_from_slice(&crc(crc(0, &sequence), body).to_le_bytes());
+    let mut bytes = image(&stored::FrameHeader {
+        size: (size as u64).to_le_bytes(),
+        position: position.to_le_bytes(),
+        digest,
+        payload_crc: crc(crc(0, &sequence), body).to_le_bytes(),
+    });
     bytes.extend_from_slice(&crc(0, &bytes).to_le_bytes());
     bytes.extend_from_slice(&sequence);
     bytes
@@ -228,6 +229,9 @@ mod tests {
         assert_eq!(u64::from_le_bytes(frame.size), 10);
         assert_eq!(u64::from_le_bytes(frame.position), 9);
         assert_eq!(frame.digest, [8; 32]);
+        let payload = [&7u64.to_le_bytes()[..], &[1, 2]].concat();
+        let fields = [&10u64.to_le_bytes()[..], &9u64.to_le_bytes(), &[8; 32], &crc(0, &payload).to_le_bytes()].concat();
+        assert_eq!(prefix, [fields.as_slice(), &crc(0, &fields).to_le_bytes(), &7u64.to_le_bytes()].concat());
         assert_eq!(image(&frame), prefix[..52]);
         assert!(read_image::<stored::FrameHeader>(&prefix[..53]).is_err());
         Ok(())

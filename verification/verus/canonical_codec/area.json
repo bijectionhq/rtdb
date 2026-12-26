@@ -32,6 +32,8 @@
     "--verify-module",
     "posting_suffix",
     "--verify-module",
+    "durable_headers",
+    "--verify-module",
     "answer_handle",
     "--verify-module",
     "member_cursor",
@@ -73,6 +75,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_prefix_preserves_tail": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_cursor_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::successor_fields_read_back": "verification/verus/canonical_codec/laws.rs",
@@ -95,6 +98,19 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "wal_header_consumes_the_suffix": {
+      "defect": "The reader treats the complete buffer as the header and loses the trailing checksum and sequence.",
+      "mutate": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "find": "assert(suffix@ == trailer);",
+        "replace": "assert(suffix@.len() == 0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "function": "wal_prefix_is_not_a_whole_frame",
+        "category": "assertion failed"
+      }]
+    },
     "cursor_header_in_place_of_coordinate": {
       "defect": "A member coordinate is read from the shorter cursor header.",
       "mutate": [

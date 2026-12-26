@@ -24890,6 +24890,7 @@ rust/crates/tx/src/values.rs	single_arrow_page	shell	reads the only chunk where 
 rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
 rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
+rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	returns the advanced pin on success through LocalDatabase::decide
 rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::decide
