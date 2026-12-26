@@ -62,6 +62,7 @@
     "proof::laws::a_working_key_keeps_the_database": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::no_database_moves_without_a_fresh_proof": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_second_question_waits_a_whole_period": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_due_question_and_fresh_proof_move": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::an_act_runs_here_only_on_its_own_hot_head": "verification/verus/seat_ownership/laws.rs",
@@ -107,6 +108,46 @@
     "proof::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
+    "due_retry_waits_an_extra_tick": {
+      "defect": "The contract and implementation delay a repeated question at the exact wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
+          "replace": "(if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask })"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },",
+          "replace": "=> if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask },"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/seat_ownership/laws.rs",
+        "function": "a_due_question_and_fresh_proof_move",
+        "category": "assertion failed"
+      }]
+    },
+    "a_proof_at_the_deadline_expires": {
+      "defect": "The contract and implementation reject a proof exactly at the budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(if proved && age_us <= good_us {",
+          "replace": "(if proved && age_us < good_us {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if proved && age_us <= good_us {",
+          "replace": "=> if proved && age_us < good_us {"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/seat_ownership/laws.rs",
+        "function": "a_due_question_and_fresh_proof_move",
+        "category": "assertion failed"
+      }]
+    },
     "a_tenure_forgets_its_epoch": {
       "defect": "the epoch of a tenure is zero",
       "mutate": [

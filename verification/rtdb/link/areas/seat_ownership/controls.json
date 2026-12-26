@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_due_retry_is_delayed",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
+    "replace": "(if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask })",
+    "theorem": "link_key_act"
+  },
+  {
+    "name": "a_proof_at_the_deadline_expires",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "(if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm })",
+    "replace": "(if proved && age_us < good_us { KeyAct::Move } else { KeyAct::Alarm })",
+    "theorem": "link_key_act"
+  },
+  {
     "name": "below_the_floor",
     "file": "rust/crates/cell/src/lifecycle/tenure.rs",
     "find": "    ensures out == (floor <= sealed && (!pinned || sealed == floor)),",

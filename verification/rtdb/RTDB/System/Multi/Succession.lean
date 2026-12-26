@@ -290,6 +290,17 @@ theorem a_key_move_has_its_reasons {unread : Option Nat} {question : KeyQuestion
           · exact ⟨failed, age, rfl, by omega, rfl, fresh⟩
           · simp [keyAct, early, fresh] at moves
 
+/-- Once both waits have elapsed, an idle watch asks.
+A fresh proof then moves the seat if the same outage continues through the second local test.
+Both deadlines include equality, including a drain with no initial wait. -/
+theorem a_due_question_and_fresh_proof_move {first second since age wait good : Nat}
+    (due : wait ≤ first) (continued : first ≤ second) (spaced : wait ≤ since) (fresh : age ≤ good) :
+    keyAct (some first) (.idle none) wait good = .ask ∧
+    keyAct (some first) (.idle (some since)) wait good = .ask ∧
+    keyAct (some second) (.answered true age) wait good = .move := by
+  have ready : wait ≤ second := Nat.le_trans due continued
+  simp [keyAct, Nat.not_lt.mpr due, Nat.not_lt.mpr spaced, Nat.not_lt.mpr ready, fresh]
+
 /-- **An outage for every node moves nothing.** No node can prove its keys then, and the writers stay where they are. -/
 theorem no_proof_no_move (unread : Option Nat) (question : KeyQuestion) (wait good : Nat)
     (unproved : ∀ age, question ≠ .answered true age) : keyAct unread question wait good ≠ .move := by

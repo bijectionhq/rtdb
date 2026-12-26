@@ -7534,6 +7534,18 @@
           "find": "observed.saturating_add(incoming)",
           "replace": "incoming"
         },
+        "cell_key_retry_delayed_at_deadline": {
+          "function": "rtdb_cell::lifecycle::succession::key_act",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },",
+          "replace": "=> if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask },"
+        },
+        "cell_key_proof_expires_at_deadline": {
+          "function": "rtdb_cell::lifecycle::succession::key_act",
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if proved && age_us <= good_us {",
+          "replace": "=> if proved && age_us < good_us {"
+        },
         "cell_complete_load_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::complete_load",
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",

@@ -297,6 +297,18 @@ pub fn a_second_question_waits_a_whole_period(unread: Option<u64>, since: u64, w
     assert(act is Keep);
 }
 
+// Initial and repeat questions include their deadlines, as does a proof at the end of its budget.
+pub fn a_due_question_and_fresh_proof_move(first: u64, second: u64, since: u64, age: u64, wait: u64, good: u64)
+    requires wait <= first, first <= second, wait <= since, age <= good,
+{
+    let initial = key_act(Some(first), KeyQuestion::Idle { since_us: None }, wait, good);
+    assert(initial is Ask);
+    let repeat = key_act(Some(first), KeyQuestion::Idle { since_us: Some(since) }, wait, good);
+    assert(repeat is Ask);
+    let answer = key_act(Some(second), KeyQuestion::Answered { proved: true, age_us: age }, wait, good);
+    assert(answer is Move);
+}
+
 // Once a destination's seal is the head's last, the source never finds the move still fenced and takes the database back.
 pub fn an_adopted_move_is_never_fenced_again(destination: bool, version: u64, last_seal: u64, cut: u64)
     requires cut < last_seal, last_seal <= version,
