@@ -5,5 +5,12 @@
     "find": "-> bool { since < at }",
     "replace": "-> bool { since <= at }",
     "theorem": "link_counts"
+  },
+  {
+    "name": "a_definition_rewrites_every_other_table",
+    "file": "rust/crates/value/src/keyed.rs",
+    "find": "if other == table { Some(made) } else { held }",
+    "replace": "if other != table { Some(made) } else { held }",
+    "theorem": "link_defined_entry"
   }
 ]

@@ -99,9 +99,15 @@ verus! {
         exists|given: Option<&V>| owned(given) == held && #[trigger] call_ensures(change, (given,), Ok::<V, E>(made))
     }
 
+    /// What a successful definition leaves at one table, including an absent entry elsewhere.
+    // lean-link: whole_change = RTDB.Transaction.WholeChange.moves
+    pub open spec fn defined_entry<K, V>(table: K, other: K, held: Option<V>, made: V) -> Option<V> {
+        if other == table { Some(made) } else { held }
+    }
+
     /// `after` holds `made` for `key`, and for every other key what `before` held.
     pub open spec fn only<K, V, M: Shown<K, V>>(before: M, after: M, key: K, made: V) -> bool {
-        forall|other: K| #[trigger] after.held(other) == if other == key { Some(made) } else { before.held(other) }
+        forall|other: K| #[trigger] after.held(other) == defined_entry(key, other, before.held(other), made)
     }
 
     /// `key` lies above `after` and at or below `through`. A bound that is None leaves that side open.
