@@ -826,6 +826,20 @@ theorem the_executed_plan_answers_the_query (query : Logical Row) (plan : Physic
     (rewritten : Rewrites plan.logical query) : Allows query plan.run :=
   rewrites_refine rewritten _ (run_is_allowed plan sound)
 
+/-- Every implementation of a total over a fixed bag returns the same singleton, including on empty input. -/
+theorem total_answer (t : Total Row) (rows out : List Row) :
+    Allows (.total t (.rows rows)) out ↔ out = [t.aggregate rows] := by
+  constructor
+  · rintro ⟨input, perm, rfl⟩
+    exact congrArg (fun row => [row]) (t.free input rows perm)
+  · exact fun answer => ⟨rows, List.Perm.refl _, answer⟩
+
+/-- Rewrites, partition boundaries and worker order cannot change a total over a fixed bag. -/
+theorem total_after_rewrites (t : Total Row) (rows : List Row) (plan : Physical Row)
+    (sound : plan.Sound) (rewritten : Rewrites plan.logical (.total t (.rows rows))) :
+    plan.run = [t.aggregate rows] :=
+  (total_answer t rows plan.run).mp (the_executed_plan_answers_the_query _ plan sound rewritten)
+
 /-! ## Predicates that can fail -/
 
 /-- A predicate that can fail for a row, where it has no truth value at all. -/
@@ -854,6 +868,13 @@ theorem a_total_predicate_moves_below (p : Test Row) (total : ∀ r, (p r).isSom
 
 /-! ## Controls -/
 
+/-- Dropping an empty total or deduplicating equal rows before COUNT changes the answer. -/
+theorem count_preserves_multiplicity :
+    let count : Total Nat := ⟨List.length, fun _ _ perm => perm.length_eq⟩
+    ¬ Allows (.total count (.rows [])) [] ∧
+    ¬ Allows (.total count (.rows [7, 7])) [1] := by
+  simp [total_answer]
+
 /-- A predicate that can fail does not move beneath an operator that leaves out its row: the query has an answer, and the
 moved one fails. -/
 theorem a_predicate_that_can_fail_stays_above :
@@ -880,6 +901,9 @@ theorem a_slice_stays_above_a_selection :
 #print axioms unordered_allows
 #print axioms run_is_allowed
 #print axioms the_executed_plan_answers_the_query
+#print axioms total_answer
+#print axioms total_after_rewrites
+#print axioms count_preserves_multiplicity
 #print axioms a_slice_stays_above_a_selection
 #print axioms a_total_predicate_moves_below
 #print axioms a_predicate_that_can_fail_stays_above
