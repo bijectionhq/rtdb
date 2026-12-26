@@ -497,6 +497,7 @@
     "proof::edit::ParkAdmission::names": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::register::RootRegister::admit_park": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::register::RootRegister::edited": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::basis::TrimEvidence::checkpoint": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::lower": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::carried_on": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::stands": "rust/crates/reclaim-ledger/src/collection/basis.rs",
@@ -7996,6 +7997,23 @@
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "function": "staging",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_binds_only_the_position_of_the_opened_image": {
+      "defect": "The checkpoint shown to the opener agrees on the cut but might name another object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "ensures *out == self.named()",
+          "replace": "ensures out.through.0 == self.named().through.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "trim_then_edit",
+          "category": "assertion failed"
         }
       ]
     },

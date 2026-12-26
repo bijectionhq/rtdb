@@ -134,7 +134,9 @@ pub(super) proof fn never_released(edits: Seq<Seq<RegisteredEntry>>, held: int, 
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TrimEvidence {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
     pub fn checkpoint(&self) -> &Checkpoint {
         match self { Self::Published { checkpoint, .. } => checkpoint, Self::Parked(checkpoint) => checkpoint }
     }

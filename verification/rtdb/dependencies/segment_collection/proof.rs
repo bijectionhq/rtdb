@@ -738,7 +738,10 @@ fn trim_then_edit(
             || change.regresses(register, epoch) || change.released(register),
 {
     let ghost before = register.covered@;
+    let inspected = evidence.checkpoint();
+    let ghost requested = *inspected;
     let given = register.select(evidence)?.basis(opened)?;
+    assert(given.named() == requested);
     match register.edited(epoch, change) {
         Ok(edited) => {
             proof {
