@@ -42,6 +42,16 @@ pub(crate) struct Birth {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: certified_cut = RTDB.System.RegionReturn.uniqueOpening
+pub open spec fn one_opening(present: bool, repeated: bool) -> bool {
+    present && !repeated
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.settledAt
+pub open spec fn settled_time(covered: i64, bucket: i64, now: i64) -> bool {
+    covered <= bucket && bucket <= now
+}
+
 pub(crate) open spec fn later(a: i64, b: i64) -> i64 { if a >= b { a } else { b } }
 
 pub(crate) open spec fn admits_place(place: Place) -> bool {
@@ -76,8 +86,31 @@ pub(crate) fn prefix_byte(byte: u8) -> bool {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Opening<T> {
+    Absent,
+    Repeated,
+    Unique(T),
+}
+
+/// A repeated bucket is a witness fault even if its first copy would be expired.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Absent <==> first is None,
+    out is Repeated <==> first is Some && repeated,
+    out is Unique <==> one_opening(first is Some, repeated),
+    out matches Opening::Unique(live) ==> first == Some(live),
+))]
+pub(crate) fn opening<T>(first: Option<T>, repeated: bool) -> Opening<T> {
+    match first {
+        None => Opening::Absent,
+        Some(_) if repeated => Opening::Repeated,
+        Some(live) => Opening::Unique(live),
+    }
+}
+
 /// Whether a cut lies in no future: neither past its bucket nor past `now`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == settled_time(covered, bucket, now),
     out <==> (covered <= bucket && bucket <= now),
     out ==> covered <= now,
 ))]

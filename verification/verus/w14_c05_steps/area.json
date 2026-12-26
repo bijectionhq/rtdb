@@ -99,7 +99,9 @@
     "proof::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::root_agrees": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::peer_lost": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs"
+    "proof::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+    "proof::cell_step::opening": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
   "controls": {
     "recovery_birth_wrong_cut": {
@@ -1543,6 +1545,40 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
           "function": "member_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_bucket_opens_first_copy": {
+      "defect": "An extra opening for the same bucket is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "Some(_) if repeated => Opening::Repeated,",
+          "replace": "Some(_) if false => Opening::Repeated,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_bucket_is_repeated": {
+      "defect": "A missing bucket is reported as a duplicate witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "find": "None => Opening::Absent,",
+          "replace": "None => Opening::Repeated,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+          "function": "opening",
           "category": "postcondition not satisfied"
         }
       ]

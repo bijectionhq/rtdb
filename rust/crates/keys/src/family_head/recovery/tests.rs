@@ -900,6 +900,17 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
     let mut foreign = view(25, 7, digest);
     foreign.cell = "other".into();
     assert!(verify_cell_cut(&certificate, "source", &foreign).is_err());
+    let mut missing = view(25, 45, digest);
+    missing.live_buckets.clear();
+    let error = verify_cell_cut(&certificate, "source", &missing).err().unwrap();
+    assert!(error.is(&Kind::NotFound(NotFoundKind::KeyExpired)));
+    let mut duplicated = view(25, 46, digest);
+    duplicated.live_buckets.extend(view(25, 45, digest).live_buckets);
+    let error = verify_cell_cut(&certificate, "source", &duplicated).err().unwrap();
+    assert_eq!(error.code, KEY_HOME_FAULT);
+    let selected = verify_cell_cut(&certificate, "source", &view(25, 45, digest)).unwrap();
+    assert_eq!(selected.living().map(|(cut, at)| (cut.bucket.database, at)).collect::<Vec<_>>(), [(bucket.database, Timestamp(19))]);
+    assert!(selected.certified(Uuid::nil()).is_err());
     let mut inconsistent = certificate.clone();
     inconsistent.manifest.behind.insert(bucket.database, None);
     assert!(inconsistent.manifest.digest().is_err());

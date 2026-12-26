@@ -2759,7 +2759,7 @@ rust/crates/keys/src/family_head/recovery.rs	rust/crates/keys	kernel	69	0	0	15	0
 rust/crates/keys/src/family_head/recovery/bucket_step.rs	rust/crates/keys	kernel	10	8	0	0	0	0	0	0	0	2	8	0	recovery_bucket
 rust/crates/keys/src/family_head/recovery/buckets.rs	rust/crates/keys	kernel+test	22	0	0	3	0	2	0	7	10	0	0	0	-
 rust/crates/keys/src/family_head/recovery/cell.rs	rust/crates/keys	kernel+test	57	0	0	6	0	0	0	42	8	1	0	0	-
-rust/crates/keys/src/family_head/recovery/cell/cell_step.rs	rust/crates/keys	kernel	23	23	0	0	0	0	0	0	0	0	23	0	w14_c05_steps
+rust/crates/keys/src/family_head/recovery/cell/cell_step.rs	rust/crates/keys	kernel	25	22	2	0	0	0	0	0	0	1	24	0	w14_c05_steps
 rust/crates/keys/src/family_head/recovery/cose.rs	rust/crates/keys	kernel+test	22	0	0	1	0	0	0	20	1	0	0	0	-
 rust/crates/keys/src/family_head/recovery/cose/cose_step.rs	rust/crates/keys	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w18_c02_steps
 rust/crates/keys/src/family_head/recovery/custody.rs	rust/crates/keys	kernel+test	13	0	0	0	0	0	0	8	5	0	0	0	-
@@ -2779,7 +2779,7 @@ rust/crates/keys/src/family_head/recovery/shipped.rs	rust/crates/keys	kernel+tes
 rust/crates/keys/src/family_head/recovery/shipped_step.rs	rust/crates/keys	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps
 rust/crates/keys/src/family_head/recovery/succession_step.rs	rust/crates/keys	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	regional_succession
 rust/crates/keys/src/family_head/recovery/tests.rs	rust/crates/keys	test	71	0	0	0	0	0	0	0	71	0	0	0	-
-rust/crates/keys/src/family_head/recovery/verified.rs	rust/crates/keys	kernel	21	0	0	11	0	4	0	6	0	0	0	0	-
+rust/crates/keys/src/family_head/recovery/verified.rs	rust/crates/keys	kernel	21	0	0	11	0	0	0	10	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/witness.rs	rust/crates/keys	kernel	89	0	0	17	0	3	0	63	0	6	0	0	-
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	rust/crates/keys	kernel	26	0	0	3	0	1	0	22	0	0	0	0	-
 rust/crates/keys/src/family_head/recovery/witness/authority_step.rs	rust/crates/keys	kernel+test	13	11	0	0	0	0	0	0	1	1	11	0	w20_c19_steps;w21_c11_steps

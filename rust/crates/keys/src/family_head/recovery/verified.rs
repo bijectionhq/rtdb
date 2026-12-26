@@ -96,15 +96,14 @@ fn uncovered() -> Anomaly {
 /// The exclusive end of the bucket of `cut`, if its bucket is live among `held` at `now` and the cut is still restorable.
 pub(super) fn live_end(cut: &DatabaseCut, held: &BTreeMap<Uuid, Vec<&LiveBucket>>, now: Timestamp) -> Result<Timestamp> {
     let mut matches = held.get(&cut.bucket.database).into_iter().flatten().filter(|live| live.bucket == cut.bucket);
-    let live = matches.next().ok_or_else(|| {
-        Anomaly::from_code(
+    let live = match cell_step::opening(matches.next(), matches.next().is_some()) {
+        cell_step::Opening::Absent => return Err(Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(),
             "A certified recovery generation is unavailable",
-        )
-    })?;
-    if matches.next().is_some() {
-        return Err(fault("The Cell witness repeats a recovery bucket"));
-    }
+        )),
+        cell_step::Opening::Repeated => return Err(fault("The Cell witness repeats a recovery bucket")),
+        cell_step::Opening::Unique(live) => live,
+    };
     cut.check_live(live, now)?;
     cut.bucket.end(live.window)
 }

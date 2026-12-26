@@ -8,6 +8,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_cut_needs_one_opening_at_or_above_its_floor(first: Option<u64>, repeated: bool, version: u64) {
+    match cell::opening(first, repeated) {
+        cell::Opening::Absent => assert(first is None),
+        cell::Opening::Repeated => assert(repeated && first is Some),
+        cell::Opening::Unique(floor) => {
+            let retained = cell::cut_retained(version, floor);
+            assert(!repeated && first == Some(floor));
+            assert(retained <==> floor <= version);
+        }
+    }
+}
+
 /// What `escape_digits` writes, `escaped_byte` reads back.
 proof fn an_escaped_byte_reads_back(byte: u8, high: u8, low: u8)
     requires

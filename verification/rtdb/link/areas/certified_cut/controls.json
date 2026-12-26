@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_first_of_two_openings_is_enough",
+    "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "find": "present && !repeated",
+    "replace": "present",
+    "theorem": "link_one_opening"
+  },
+  {
+    "name": "a_future_bucket_is_already_settled",
+    "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "find": "    covered <= bucket && bucket <= now\n}",
+    "replace": "    covered <= bucket\n}",
+    "theorem": "link_settled_time"
+  }
+]

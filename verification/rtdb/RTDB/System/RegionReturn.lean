@@ -35,6 +35,21 @@ replacement holds what its image holds, which `RTDB.Recovery` and the tests of t
 
 namespace RTDB.System.RegionReturn
 
+/-- The matching live records of a certified bucket must form a singleton. -/
+def uniqueOpening {α : Type} (matchesForBucket : List α) : Prop :=
+  matchesForBucket.length = 1
+
+def settledAt (covered bucket now : Int) : Prop :=
+  covered ≤ bucket ∧ bucket ≤ now
+
+theorem a_repeated_opening_is_never_unique {α : Type} (first second : α) (rest : List α) :
+    ¬ uniqueOpening (first :: second :: rest) := by
+  simp [uniqueOpening]
+
+theorem settled_cuts_never_come_from_the_future {covered bucket now : Int}
+    (settled : settledAt covered bucket now) : covered ≤ now :=
+  Int.le_trans settled.1 settled.2
+
 /-- The segment named by authenticated keeper evidence, with both endpoints included. -/
 structure KeeperTenure where
   database : Nat

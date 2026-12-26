@@ -4,6 +4,36 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_settled_cut_floor(self):
+        for law, original, mutant in (
+            ("live cut bounds use the certified times and the independent version floor",
+             "step::cut_retained(self.covered_version, live.restorable_floor.0)", "step::cut_retained(self.covered_position, live.restorable_floor.0)"),
+            ("live cut bounds use the certified times and the independent version floor",
+             "self.covered_time.0, self.bucket_time.0, now.0", "self.covered_time.0, self.bucket_time.0, i64::MAX"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
+    def test_exact_cut_openings(self):
+        for law, original, mutant in (
+            ("a database is paired with its own verdict in manifest order",
+             "self.bucket_ends.get(index)", "self.bucket_ends.first()"),
+            ("the certified census is returned only for the corresponding living cut",
+             "end.is_ok()", "end.is_err()"),
+            ("the certified census is returned only for the corresponding living cut",
+             "manifest.census_of(cut.bucket.database)?", "manifest.census"),
+            ("two probes of the exact bucket precede its live check",
+             "live.bucket == cut.bucket", "live.bucket.database == cut.bucket.database"),
+            ("two probes of the exact bucket precede its live check",
+             "matches.next().is_some()", "false"),
+            ("the independent witness anchors both the manifest digest and the contiguous issuer suffix",
+             "view.cell == manifest.cell", "true"),
+            ("the independent witness anchors both the manifest digest and the contiguous issuer suffix",
+             "!follows(link.position, link.before.position)", "false"),
+            ("the independent witness anchors both the manifest digest and the contiguous issuer suffix",
+             "view.head, &certificate.successors", "view.head, &[]"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_first_pool_key_order_and_confirmation(self):
         for law, original, mutant in (
             ("only a new pool key order installs its checked successor",
