@@ -134,6 +134,16 @@ pub(super) fn timer_at(end: i64, bound: i64) -> i64 {
     if end > i64::MAX - bound { i64::MAX } else { end + bound }
 }
 
+/// The recovery node must answer for the requested source, replacement and covered
+/// version under the same database certificate, even on a retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (born == requested && same_certificate),
+))]
+pub(super) fn matches_intent(born: (u128, u128, u64), requested: (u128, u128, u64), same_certificate: bool) -> bool {
+    let (source, replacement, version) = born;
+    source == requested.0 && replacement == requested.1 && version == requested.2 && same_certificate
+}
+
 /// Whether the certificate, the cut and the digest of the birth all name the replacement's own birth.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> source && basis && digest))]
 pub(super) fn is_own_birth(source: bool, basis: bool, digest: bool) -> bool {

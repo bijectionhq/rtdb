@@ -93,7 +93,8 @@
     "proof::laws::a_later_relationship_reads_as_much": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::a_relationship_runs_at_one_place": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::an_empty_mask_holds_nothing": "verification/verus/w18_c07_steps/laws.rs",
-    "proof::laws::only_a_readable_seal_continues": "verification/verus/w18_c07_steps/laws.rs"
+    "proof::laws::only_a_readable_seal_continues": "verification/verus/w18_c07_steps/laws.rs",
+    "proof::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"
   },
   "controls": {
     "w18_c07_stated_has_room": {
@@ -1248,6 +1249,57 @@
         {
           "file": "rust/crates/format/src/batch/selected_step.rs",
           "function": "ranges_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_birth_ignores_certificate": {
+      "defect": "Control records a partner birth under a different certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "find": "version == requested.2 && same_certificate",
+          "replace": "version == requested.2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "function": "matches_intent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_birth_ignores_version": {
+      "defect": "Control accepts a partner birth at another version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "find": "&& version == requested.2 && same_certificate",
+          "replace": "&& same_certificate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "function": "matches_intent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_birth_reverses_databases": {
+      "defect": "Control accepts a partner birth with swapped source and replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "find": "source == requested.0 && replacement == requested.1",
+          "replace": "source == requested.1 && replacement == requested.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+          "function": "matches_intent",
           "category": "postcondition not satisfied"
         }
       ]

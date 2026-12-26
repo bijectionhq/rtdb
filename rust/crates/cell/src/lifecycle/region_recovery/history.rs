@@ -36,7 +36,7 @@ use crate::lifecycle::seats::BIRTH_BOUND;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod born_step;
 
-use born_step::{Look, Looked, ProvedCut, Settled, after_look, bound_micros, first_look, is_own_writer, may_admit, read_back, timer_at};
+use born_step::{Look, Looked, ProvedCut, Settled, after_look, bound_micros, first_look, is_own_writer, matches_intent, may_admit, read_back, timer_at};
 
 use super::{
     ImportIntent,
@@ -242,10 +242,11 @@ impl ReplacementHistory for ImportedHistory {
             .ok_or_else(another_birth)?;
         let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
         let born: PartnerBirth = self.partner.bear(&request).await?;
-        if born.source != intent.source || born.replacement != intent.replacement
-            || born.database_certificate_digest != intent.database_certificate_digest
-            || born.version != intent.covered_version
-        {
+        if !matches_intent(
+            (born.source.as_u128(), born.replacement.as_u128(), born.version),
+            (intent.source.as_u128(), intent.replacement.as_u128(), intent.covered_version),
+            born.database_certificate_digest == intent.database_certificate_digest,
+        ) {
             return Err(fault("The recovery node bore a replacement for another import"));
         }
         let record = BornReplacement {

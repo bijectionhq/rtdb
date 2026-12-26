@@ -514,6 +514,21 @@ async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_st
 }
 
 #[tokio::test]
+async fn control_records_no_birth_for_another_certificate_or_version() {
+    let fixture = fixture().await;
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let key = fixture.history.birth_key(REPLACEMENT).unwrap();
+    let later = ImportIntent { covered_version: 11, ..intent() };
+    for request in [later, intent_for(REPLACEMENT, [8; 32])] {
+        let refused = fixture.bear(birth(&image), &request).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_keys::errors::KEY_HOME_FAULT);
+        assert!(fixture.history.births.read(&key).await.unwrap().is_none());
+    }
+    fixture.bear(birth(&image), &intent()).await.unwrap();
+    assert!(fixture.history.births.read(&key).await.unwrap().is_some());
+}
+
+#[tokio::test]
 async fn a_retry_from_another_base_or_certificate_is_fenced() {
     let fixture = fixture().await;
     let image = image(ImageClass::Data, ImageAccess::Open).await;

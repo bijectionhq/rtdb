@@ -741,8 +741,8 @@ rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	rust/crates/cell	kerne
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	rust/crates/cell	kernel	15	0	0	0	0	10	2	3	0	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/enrollment/tests.rs	rust/crates/cell	test	20	0	0	0	0	0	0	0	20	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/history.rs	rust/crates/cell	kernel	28	0	0	1	0	0	0	27	0	0	0	0	-
-rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs	rust/crates/cell	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w18_c07_steps
-rust/crates/cell/src/lifecycle/region_recovery/history/tests.rs	rust/crates/cell	test	44	0	0	0	0	0	0	0	44	0	0	0	-
+rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs	rust/crates/cell	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w18_c07_steps
+rust/crates/cell/src/lifecycle/region_recovery/history/tests.rs	rust/crates/cell	test	45	0	0	0	0	0	0	0	45	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	import_end
 rust/crates/cell/src/lifecycle/region_recovery/import_run.rs	rust/crates/cell	kernel	11	4	0	0	0	0	0	0	0	7	3	0	id_claim;import_run
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	rust/crates/cell	kernel+test	44	0	0	1	0	2	0	38	1	2	0	0	-
