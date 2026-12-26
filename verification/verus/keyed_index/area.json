@@ -340,6 +340,40 @@
         }
       ]
     },
+    "an_unnamed_group_is_replaced": {
+      "defect": "A batch of edits is claimed to change the stored list of an untouched group.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "!changed@.contains(group) ==> #[trigger] final(map).held(group) == old(map).held(group)",
+          "replace": "!changed@.contains(group) ==> #[trigger] final(map).held(group) != old(map).held(group)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_row_is_found_where_it_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removing_one_row_erases_its_neighbors": {
+      "defect": "A group is claimed to disappear as soon as the edited row leaves, even when another row remains.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "            after(group) || (exists|other: T| other != item && #[trigger] listed(*old(map), group, other)),",
+          "replace": "            after(group),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_row_is_found_where_it_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_is_asked_from_its_last_time": {
       "defect": "The last event of a row decides alone from when on its history is asked.",
       "mutate": [

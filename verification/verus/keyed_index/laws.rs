@@ -1,7 +1,7 @@
 //! Laws of the indexes that stand beside a map.
 
 use crate::{
-    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Stored, set_enter, set_leave, set_probe},
+    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe},
     keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
 };
 use std::collections::BTreeSet;
@@ -169,6 +169,9 @@ fn a_row_is_found_where_it_counts<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stan
         forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == after(*group),
     ensures
         forall|group: G| #[trigger] listed(*final(map), group, item) == after(group),
+        forall|group: G| !changed@.contains(group) ==> #[trigger] final(map).held(group) == old(map).held(group),
+        forall|group: G| (#[trigger] final(map).held(group)) is Some <==>
+            after(group) || (exists|other: T| other != item && #[trigger] listed(*old(map), group, other)),
         forall|group: G, other: T| other != item ==> #[trigger] listed(*final(map), group, other) == listed(*old(map), group, other),
 {
     let ghost named = changed@;
@@ -176,6 +179,20 @@ fn a_row_is_found_where_it_counts<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stan
     proof {
         assert forall|group: G| #[trigger] listed(*map, group, item) == after(group) by {
             if !named.contains(group) { assert(listed(*old(map), group, item) == before(group)); }
+        }
+        assert forall|group: G| (#[trigger] map.held(group)) is Some <==>
+            (after(group) || (exists|other: T| other != item && #[trigger] listed(*old(map), group, other))) by {
+            assert(listed(*map, group, item) == after(group));
+            if let Some(list) = map.held(group) {
+                assert(exists|one: T| list.has(one));
+                let one = choose|one: T| list.has(one);
+                assert(listed(*map, group, one));
+                if one != item { assert(listed(*old(map), group, one)); }
+            } else {
+                assert forall|other: T| other != item implies !#[trigger] listed(*old(map), group, other) by {
+                    assert(!listed(*map, group, other));
+                }
+            }
         }
     }
 }

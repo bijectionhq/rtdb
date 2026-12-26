@@ -76,6 +76,7 @@ pub fn renote<A: Copy, K: Copy, Times: Members<(A, K)>, Marks: Members<K>>(
     requires no_empty_list::<G, T, S, M>(*old(map)),
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
+        forall|other: G| other != group ==> #[trigger] final(map).held(other) == old(map).held(other),
         forall|other: G, one: T| #[trigger] listed(*final(map), other, one)
             == if other == group && one == item { stands } else { listed(*old(map), other, one) },
 ))]
@@ -113,6 +114,7 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
         forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == model(*group),
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
+        forall|group: G| !groups@.contains(group) ==> #[trigger] final(map).held(group) == old(map).held(group),
         forall|group: G, one: T| #[trigger] listed(*final(map), group, one)
             == if groups@.contains(group) && one == item { model(group) } else { listed(*old(map), group, one) },
 ))]
@@ -126,6 +128,7 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
             forall|group: &G| #[trigger] stands.requires((group,)),
             forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == model(*group),
             forall|group: G| #[trigger] groups@.contains(group) <==> done.contains(group) || left@.contains(group),
+            forall|group: G| !done.contains(group) ==> #[trigger] map.held(group) == old(map).held(group),
             forall|group: G, one: T| #[trigger] listed(*map, group, one)
                 == if done.contains(group) && one == item { model(group) } else { listed(*old(map), group, one) },
         ensures left@.len() == 0,
@@ -251,9 +254,14 @@ mod tests {
         let (one, other) = (String::from("one"), String::from("other"));
         relist(&mut map, &one, vec![1, 2, 2], |_| true);
         list_under(&mut map, 2, &other, true);
-        relist(&mut map, &one, vec![2, 3], |_| false);
+        let before = map.clone();
+        relist(&mut map, &one, vec![2, 3, 2], |_| false);
+        assert_eq!(map.get(&1), before.get(&1));
+        assert!(before.get(&2).unwrap().contains(&one));
         assert_eq!(map, [(1, [one.clone()].into_iter().collect()), (2, [other.clone()].into_iter().collect())].into_iter().collect());
-        list_under(&mut map, 1, &one, false);
+        relist(&mut map, &one, vec![1, 1], |_| false);
         assert!(!map.contains_key(&1));
+        list_under(&mut map, 2, &other, false);
+        assert!(map.is_empty());
     }
 }
