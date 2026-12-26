@@ -6,7 +6,7 @@ use serde::{
     Serialize,
 };
 
-use super::{simplify_step as span, trajectory_step::{retained_indices, significant_count}};
+use super::{simplify_step as span, trajectory_step::{retained_runs, significant_count}};
 use crate::{
     admission_step,
     arcs,
@@ -142,16 +142,26 @@ pub fn simplify(
         })?,
         None => tolerance_m,
     };
-    let kept = values
-        .into_iter()
-        .map(|run| retained_indices(&run, tolerance_m))
-        .collect();
+    let kept = retained_runs(&values, tolerance_m);
     Ok(Simplification { tolerance_m, kept })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::trajectory_step::retained_indices;
+
+    #[test]
+    fn selection_uses_local_indices_and_one_cutoff_for_every_run() {
+        let scores = [
+            vec![f64::INFINITY, 2.0, 7.0, f64::INFINITY],
+            vec![],
+            vec![f64::INFINITY],
+            vec![f64::INFINITY, 3.0, 2.0, 2.0, f64::INFINITY],
+        ];
+        assert_eq!(retained_runs(&scores, 2.0), vec![vec![0, 2, 3], vec![], vec![0], vec![0, 1, 4]]);
+        assert_eq!(retained_runs(&scores, 7.0), vec![vec![0, 3], vec![], vec![0], vec![0, 4]]);
+    }
 
     #[test]
     fn a_split_excludes_only_its_winner_and_keeps_source_offsets() {

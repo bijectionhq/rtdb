@@ -22,12 +22,25 @@
     "proof::simplify_step::sort_base": "rust/crates/geometry/src/trajectory/simplify_step.rs",
     "proof::simplify_step::sort_work": "rust/crates/geometry/src/trajectory/simplify_step.rs",
     "proof::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::retained_runs": "rust/crates/geometry/src/trajectory_step.rs",
     "proof::trajectory_step::significant_count": "rust/crates/geometry/src/trajectory_step.rs",
     "proof::laws::split_at_a_candidate": "verification/verus/trajectory_split/laws.rs",
+    "proof::laws::source_slot": "verification/verus/trajectory_split/laws.rs",
+    "proof::laws::each_run_uses_its_own_ranks": "verification/verus/trajectory_split/laws.rs",
     "proof::laws::each_candidate_is_strictly_inside_the_span": "verification/verus/trajectory_split/laws.rs",
     "proof::laws::splitting_removes_exactly_the_winner": "verification/verus/trajectory_split/laws.rs"
   },
   "controls": {
+    "every_run_repeats_the_first": {
+      "defect": "The selector takes every score from the first run.",
+      "mutate": [{"file":"rust/crates/geometry/src/trajectory_step.rs","find":"retained_indices(&runs[at], tolerance)","replace":"retained_indices(&runs[0], tolerance)"}],
+      "expect": [{"file":"rust/crates/geometry/src/trajectory_step.rs","function":"retained_runs","category":"assertion failed"}]
+    },
+    "every_positive_score_survives": {
+      "defect": "The selector resets the chosen global cutoff to zero.",
+      "mutate": [{"file":"verification/verus/trajectory_split/laws.rs","find":"selection::retained_runs(runs, tolerance)","replace":"selection::retained_runs(runs, 0.0)"}],
+      "expect": [{"file":"verification/verus/trajectory_split/laws.rs","function":"each_run_uses_its_own_ranks","category":"assertion failed"}]
+    },
     "a_triple_is_terminal": {
       "defect": "A three-point run loses its only candidate.",
       "mutate": [{"file":"rust/crates/geometry/src/trajectory/simplify_step.rs","find":"if count < 3 { None }","replace":"if count <= 3 { None }"}],

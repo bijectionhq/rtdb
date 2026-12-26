@@ -115,3 +115,39 @@ pub(crate) fn retained_indices(run: &[f64], tolerance: f64) -> Vec<u32> {
     }
     kept
 }
+
+/// Every run keeps its own index space, including an empty run between nonempty ones.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the run index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        ieee(),
+        forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i])@.len() <= u32::MAX,
+    ensures
+        out@.len() == runs@.len(),
+        forall|i: int| 0 <= i < out@.len() ==>
+            (#[trigger] out@[i])@ == kept_prefix(runs@[i]@, tolerance, runs@[i]@.len()),
+))]
+pub(crate) fn retained_runs(runs: &[Vec<f64>], tolerance: f64) -> Vec<Vec<u32>> {
+    let mut kept: Vec<Vec<u32>> = Vec::with_capacity(runs.len());
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ieee(),
+            kept@.len() == at, at <= runs@.len(),
+            forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i])@.len() <= u32::MAX,
+            forall|i: int| 0 <= i < at ==>
+                (#[trigger] kept@[i])@ == kept_prefix(runs@[i]@, tolerance, runs@[i]@.len()),
+        decreases runs@.len() - at,
+    ))]
+    while at < runs.len() {
+        let selected = retained_indices(&runs[at], tolerance);
+        kept.push(selected);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let run = runs@[at as int]@;
+            assert(kept@[at as int]@ == kept_prefix(run, tolerance, run.len()));
+        }
+        at += 1;
+    }
+    kept
+}

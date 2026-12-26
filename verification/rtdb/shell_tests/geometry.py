@@ -4,6 +4,18 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_simplification_keeps_its_span_and_global_cutoff(self):
+        distance = "a split measures the candidate against the two source endpoints under scoped work"
+        cutoff = "the first excess score sets the shared cutoff applied to the original runs"
+        for law, original, mutant in (
+            (distance, "[point, point],", "[point, a],"),
+            (distance, "[a, b],\n            work,", "[a, a],\n            work,"),
+            (cutoff, "interior.sort_by(|a, b| b.total_cmp(a))", "interior.sort_by(|a, b| a.total_cmp(b))"),
+            (cutoff, "interior.get(rank)", "interior.get(0)"),
+            (cutoff, "retained_runs(&values, tolerance_m)", "retained_runs(&values, 0.0)"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_exact_reservations_follow_the_original_operands(self):
         arithmetic = "arithmetic reserves the widest operand before evaluating the calculation"
         convert = "conversion reserves the original coordinate words and rejects any nonfinite rational"

@@ -17405,6 +17405,7 @@ rust/crates/geometry/src/trajectory.rs	longitude_delta	shell	geometry-spatial ch
 rust/crates/geometry/src/trajectory.rs	profile	shell	geometry-spatial checks each interpolation variant against its declared wire profile.
 rust/crates/geometry/src/trajectory.rs	validate_motion	shell	geometry-spatial checks that arc_frame receives the ordered endpoints and any refusal propagates unchanged. The callee remains open in measure.rs.
 rust/crates/geometry/src/trajectory.rs	validate_position	shell	geometry-spatial checks coordinate order and the refusal selected by boxes::on_earth
+rust/crates/geometry/src/trajectory/simplify.rs	distance	shell	geometry-spatial checks the point and both endpoints supplied to the WGS84 distance operation under scoped work.
 rust/crates/geometry/src/utm.rs	false_northing	shell	geometry-spatial checks the hemisphere projection passed to the false northing decision
 rust/crates/geometry/src/utm.rs	is_north	shell	geometry-spatial checks the projection of the north hemisphere tag
 rust/crates/geometry/src/wkb.rs	append_wkb	shell	hands the output and the heights to the writer

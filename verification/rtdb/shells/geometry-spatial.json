@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/trajectory/simplify.rs"],
+      "require": {
+        "a split measures the candidate against the two source endpoints under scoped work": "^fn distance\\(point: Pos, a: Pos, b: Pos, work: &mut GeometryWork\\) -> Result<f64, GeometryRefusal> \\{\\s*work\\.scoped\\(\\|work\\| \\{\\s*crate::predicates::segments_distance\\(\\s*&GeometrySpace::wgs84_xy\\(\\),\\s*\\[point, point\\],\\s*\\[a, b\\],\\s*work,\\s*\\)\\s*\\}\\)\\s*\\}",
+        "the first excess score sets the shared cutoff applied to the original runs": "interior\\.sort_by\\(\\|a, b\\| b\\.total_cmp\\(a\\)\\);\\s*let above = significant_count\\(&interior, tolerance_m\\);\\s*let tolerance_m = match admission_step::tolerance_rank\\(above, slots\\) \\{\\s*Some\\(rank\\) => \\*interior\\.get\\(rank\\)\\.ok_or_else\\(\\|\\| \\{\\s*crate::invalid\\(\"Invalid trajectory simplification allowance or tolerance\"\\)\\s*\\}\\)\\?,\\s*None => tolerance_m,\\s*\\};\\s*let kept = retained_runs\\(&values, tolerance_m\\);\\s*Ok\\(Simplification \\{ tolerance_m, kept \\}\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/exact.rs"],
       "require": {
         "retained rational bytes use both integer bit lengths": "^pub\\(crate\\) fn bytes\\(value: &Rational\\) -> usize \\{\\s*step::retained\\(step::combined_bits\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\) as usize\\)\\s*\\}",
