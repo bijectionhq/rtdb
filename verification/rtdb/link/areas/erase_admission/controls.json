@@ -1,5 +1,33 @@
 [
   {
+    "name": "an_erased_hold_still_gets_a_copy",
+    "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "find": "Ok(erased) => if erased { Ok(false) } else { Ok(true) },",
+    "replace": "Ok(_) => Ok(true),",
+    "theorem": "link_keep_copy_spec"
+  },
+  {
+    "name": "count_a_missing_put",
+    "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "find": "-> bool { put == copies }",
+    "replace": "-> bool { put <= copies }",
+    "theorem": "link_copies_match_spec"
+  },
+  {
+    "name": "a_second_preparation_is_harmless",
+    "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "find": "out == if another { None } else { first }",
+    "replace": "out == first",
+    "theorem": "link_single_step"
+  },
+  {
+    "name": "a_different_held_order_can_replay",
+    "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "find": "out == (canonical && slot && fingerprint)",
+    "replace": "out == (canonical && slot)",
+    "theorem": "link_same_order"
+  },
+  {
     "name": "ignore_an_earlier_issuer_deadline",
     "file": "rust/crates/tx/src/time_window/opening.rs",
     "find": "Some(issued) => if issued < legal { issued } else { legal }",

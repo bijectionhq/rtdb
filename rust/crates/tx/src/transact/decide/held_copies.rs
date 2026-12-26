@@ -85,15 +85,18 @@ fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
     let stored = held_tables();
     let mut put = 0;
     for effect in effects {
-        if let Effect::Put { table, cells, .. } = effect {
-            if *table == held {
+        let input = match effect {
+            Effect::Put { table, cells, .. } if *table == held => {
                 let units = crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                 let marked = units.iter().any(|carried| UnitDigest::of(carried).0 == unit);
-                put = admission::count_copy(put, marked).ok_or_else(invalid_record)?;
-            } else if !stored.contains(table) { return Err(invalid_record()); }
-        } else if !admission::bookkeeping(effect.is_tally(), matches!(effect, Effect::HeldCopies { .. })) {
-            return Err(invalid_record());
-        }
+                admission::CopyEffect::Held { marked }
+            }
+            Effect::Put { table, .. } => admission::CopyEffect::Auxiliary { stored: stored.contains(table) },
+            _ => admission::CopyEffect::Other {
+                tally: effect.is_tally(), preparation: matches!(effect, Effect::HeldCopies { .. }),
+            },
+        };
+        put = admission::count_effect(put, input).ok_or_else(invalid_record)?;
     }
     Ok(put)
 }
@@ -182,7 +185,7 @@ fn kept(candidate: &Candidate<'_>, copies: &[Row]) -> Result<Vec<Write>> {
     let table = legal_hold_definition().table;
     let kept = all_read(copies.iter().map(|copy| {
         for unit in copy.units.iter().filter(|unit| is_held_unit(unit)) {
-            if candidate.is_erased(unit)? { return Ok(None); }
+            if !admission::keep_copy(candidate.is_erased(unit))? { return Ok(None); }
         }
         Ok(Some(Write::Put { table: table.clone(), row: copy.clone() }))
     }))?;

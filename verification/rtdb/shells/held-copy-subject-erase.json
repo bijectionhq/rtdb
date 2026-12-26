@@ -2,6 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/decide/held_copies.rs"
+      ],
+      "require": {
+        "one preparation names the unit, key and canonical order": "let \\(unit, step\\) = admission::single_step\\(steps\\.next\\(\\), steps\\.next\\(\\)\\.is_some\\(\\)\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let member = tx\\.receipt\\.basis\\.database_id\\(\\);\\s*let recorded = request\\.payload\\(\\)\\?\\.strip_prefix\\(ADMISSION_DOMAIN\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let recorded = <crate::family::proto::HeldCopiesAdmission as prost::Message>::decode\\(recorded\\)\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\?;\\s*let part = recorded\\.part\\.ok_or_else\\(invalid_record\\)\\?;\\s*let removes = check_step\\(\\&tx\\.effects, unit, step, part\\)\\?;\\s*let \\(key, fingerprint\\) = retry_held_copies\\(member, unit, part, removes\\);\\s*let canonical = canonical\\(member, unit, part, removes, request\\.custody_edep\\(\\)\\?\\);\\s*let slot = same_slot\\(key\\.key\\.as_bytes\\(\\), key\\.namespace, tx\\.receipt\\.key\\.as_bytes\\(\\), tx\\.receipt_namespace\\);\\s*if !admission::same_order\\(request == \\&canonical, slot, tx\\.fingerprint == fingerprint\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*check_receipt\\(tx\\)",
+        "a missing hold answer reaches the caller and a closed attachment drops the copy": "let kept = all_read\\(copies\\.iter\\(\\)\\.map\\(\\|copy\\| \\{\\s*for unit in copy\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\| is_held_unit\\(unit\\)\\) \\{\\s*if !admission::keep_copy\\(candidate\\.is_erased\\(unit\\)\\)\\? \\{ return Ok\\(None\\); \\}\\s*\\}\\s*Ok\\(Some\\(Write::Put \\{ table: table\\.clone\\(\\), row: copy\\.clone\\(\\) \\}\\)\\)\\s*\\}\\)\\)\\?;\\s*Ok\\(kept\\.into_iter\\(\\)\\.flatten\\(\\)\\.collect\\(\\)\\)",
+        "the copy count is checked both before and after the holds are read": "if !may_write\\(state, is_of_unit, record\\.part, 0\\)\\s*\\|\\| copies\\.iter\\(\\)\\.any\\(\\|copy\\| !copy\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| UnitDigest::of\\(unit\\)\\.0 == record\\.unit\\)\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*let writes = kept\\(candidate, copies\\)\\?;\\s*if !may_write\\(state, is_of_unit, record\\.part, writes\\.len\\(\\) as u64\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*Ok\\(writes\\)",
+        "each held put is counted under the preparation digest and every other effect is checked": "let mut put = 0;\\s*for effect in effects \\{\\s*let input = match effect \\{\\s*Effect::Put \\{ table, cells, \\.\\. \\} if \\*table == held => \\{\\s*let units = crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*let marked = units\\.iter\\(\\)\\.any\\(\\|carried\\| UnitDigest::of\\(carried\\)\\.0 == unit\\);\\s*admission::CopyEffect::Held \\{ marked \\}\\s*\\}\\s*Effect::Put \\{ table, \\.\\. \\} => admission::CopyEffect::Auxiliary \\{ stored: stored\\.contains\\(table\\) \\},\\s*_ => admission::CopyEffect::Other \\{\\s*tally: effect\\.is_tally\\(\\), preparation: matches!\\(effect, Effect::HeldCopies \\{ \\.\\. \\}\\),\\s*\\},\\s*\\};\\s*put = admission::count_effect\\(put, input\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*\\}\\s*Ok\\(put\\)",
+        "a written step is checked against its own copy count": "if !admission::copies_match\\(count_puts\\(effects, unit\\)\\?, copies\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {

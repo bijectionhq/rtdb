@@ -17,6 +17,8 @@
   ],
   "required_functions": {
     "proof::held_copies_step::single_step": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "proof::held_copies_step::count_effect": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+    "proof::held_copies_step::keep_copy": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
     "proof::held_copies_step::count_copy": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
     "proof::held_copies_step::copies_match": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
     "proof::held_copies_step::removal_write": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
@@ -99,6 +101,40 @@
         {
           "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
           "function": "single_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c18_held_copies_count_effect": {
+      "defect": "An unrelated table write is silently treated as preparation bookkeeping.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+          "find": "CopyEffect::Auxiliary { stored } => if stored { Some(put) } else { None },\n        CopyEffect::Other { tally, preparation } => {",
+          "replace": "CopyEffect::Auxiliary { .. } => Some(put),\n        CopyEffect::Other { tally, preparation } => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+          "function": "count_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c18_held_copies_keep_copy": {
+      "defect": "A failed read permits writing a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
+          "function": "keep_copy",
           "category": "postcondition not satisfied"
         }
       ]

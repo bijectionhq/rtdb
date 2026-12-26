@@ -15,8 +15,8 @@ proof fn one_record_has_only_one_count_and_deadline(
     puts: u64, left: u64, right: u64, erases: bool, first: bool, second: bool,
 )
     requires
-        held_copies_step::counted(puts, left),
-        held_copies_step::counted(puts, right),
+        held_copies_step::copies_match_spec(puts, left),
+        held_copies_step::copies_match_spec(puts, right),
         held_copies_step::receipt(true, first, erases, false),
         held_copies_step::receipt(true, second, erases, false),
     ensures left == right, first == second,

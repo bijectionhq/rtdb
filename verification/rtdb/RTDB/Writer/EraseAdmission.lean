@@ -46,4 +46,48 @@ theorem resolution_cannot_restart_the_clock {decision ceiling assigned witness d
   have same := (cutoff_exact valid duration).2
   cases family <;> cases first <;> simp [resolutionDeadline, Int.min_def, Int.max_def] <;> grind
 
+def retainCopy {E : Type} : Except E Bool → Except E Bool
+  | .error reason => .error reason
+  | .ok erased => .ok (!erased)
+
+/-- Reads stop at the first erased attachment or the first missing answer. -/
+def checkHolds {E : Type} : List (Except E Bool) → Except E Bool
+  | [] => .ok true
+  | answer :: rest =>
+    match retainCopy answer with
+    | .error reason => .error reason
+    | .ok false => .ok false
+    | .ok true => checkHolds rest
+
+theorem a_kept_copy_has_all_its_answers {E : Type} (answers : List (Except E Bool)) :
+    checkHolds answers = .ok true ↔ ∀ a ∈ answers, a = .ok false := by
+  induction answers with
+  | nil => simp [checkHolds]
+  | cons answer rest ih =>
+    cases answer with
+    | error => simp [checkHolds, retainCopy]
+    | ok erased => cases erased <;> simp [checkHolds, retainCopy, ih]
+
+def uniqueStep {T : Type} (first : Option T) (another : Bool) : Option T :=
+  if another then none else first
+
+def counted (puts copies : Nat) : Prop := puts = copies
+
+def sameOrder (canonical slot fingerprint : Bool) : Prop :=
+  canonical = true ∧ slot = true ∧ fingerprint = true
+
+/-- A follower accepts the one preparation that the writer named, with its exact number of puts. -/
+theorem one_preparation_for_the_order {T : Type} {first : Option T} {step : T}
+    {another canonical slot fingerprint : Bool} {puts copies : Nat}
+    (selected : uniqueStep first another = some step)
+    (accepted : sameOrder canonical slot fingerprint) (size : counted puts copies) :
+    first = some step ∧ another = false ∧ canonical = true ∧ slot = true ∧
+      fingerprint = true ∧ copies = puts := by
+  cases another with
+  | true => simp [uniqueStep] at selected
+  | false => exact ⟨selected, rfl, accepted.1, accepted.2.1, accepted.2.2, Eq.symm size⟩
+
+#print axioms a_kept_copy_has_all_its_answers
+#print axioms one_preparation_for_the_order
+
 end RTDB.Writer.EraseAdmission

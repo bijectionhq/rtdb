@@ -4814,6 +4814,23 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("generation-floor", law, original, mutants)
 
+    def test_prepared_copies_are_counted_after_checking_every_held_attachment(self):
+        for law, original, mutant in (
+            ("a written step is checked against its own copy count",
+             "count_puts(effects, unit)?, copies", "copies, copies"),
+            ("each held put is counted under the preparation digest and every other effect is checked",
+             "UnitDigest::of(carried).0 == unit", "true"),
+            ("each held put is counted under the preparation digest and every other effect is checked",
+             "stored: stored.contains(table)", "stored: true"),
+            ("the copy count is checked both before and after the holds are read",
+             "record.part, writes.len() as u64", "record.part, 0"),
+            ("a missing hold answer reaches the caller and a closed attachment drops the copy",
+             "admission::keep_copy(candidate.is_erased(unit))?", "true"),
+            ("one preparation names the unit, key and canonical order",
+             "admission::single_step(steps.next(), steps.next().is_some())", "steps.next()"),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, (mutant,))
+
     def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(

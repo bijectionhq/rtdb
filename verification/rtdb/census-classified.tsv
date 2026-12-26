@@ -38446,7 +38446,10 @@ rust/crates/tx/src/transact/decide/held_copies.rs	apply_work	shell	Dispatches th
 rust/crates/tx/src/transact/decide/held_copies.rs	canonical	shell	Frames the canonical admission bytes and custody dependency for the request codec.
 rust/crates/tx/src/transact/decide/held_copies.rs	check_receipt	shell	Supplies receipt, deadline, time and metadata facts to the admission predicates.
 rust/crates/tx/src/transact/decide/held_copies.rs	check_step	shell	Dispatches the persisted step to copy counting or removal validation and refuses a finalizer.
+rust/crates/tx/src/transact/decide/held_copies.rs	checked_writes	shell	Passes the actual surviving count to may_write after checking the preparation digest and reading holds. The held-copy-subject-erase shell pins both order checks.
+rust/crates/tx/src/transact/decide/held_copies.rs	count_puts	shell	Projects the held table, membership and bookkeeping facts into count_effect for each effect and propagates refusal.
 rust/crates/tx/src/transact/decide/held_copies.rs	decide_held_copies	shell	Resolves the retry slot and frame, applies candidate work and assembles the receipt and append decision.
+rust/crates/tx/src/transact/decide/held_copies.rs	kept	shell	Reads each held unit through keep_copy, stops on a closed hold or failed read and emits only surviving puts.
 rust/crates/tx/src/transact/decide/held_copies.rs	only_held	shell	Projects effect targets and kinds into the removal and bookkeeping predicates.
 rust/crates/tx/src/transact/decide/held_copies.rs	validate_admission	shell	Decodes the tagged request and checks the unique preparation, retry slot and receipt through the admission steps.
 rust/crates/tx/src/transact/decide/resolve.rs	canonical_resolution	shell	frames the admission and forwards the custody dependency to RecordedRequest
