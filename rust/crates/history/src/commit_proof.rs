@@ -14,31 +14,13 @@
 use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
-use crate::writer_evidence::{BatchEnd, Continuation, VerifiedSeal, shown};
+use crate::writer_evidence::{BatchEnd, CommitEvidence, Continuation, VerifiedSeal, shown};
 
 /// The most later seals one proof carries. A writer's unacknowledged batches are far fewer.
 pub const MAX_LINKS: usize = 64;
 
 /// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
 pub const MAX_HELD_BYTES: usize = 64 << 10;
-
-/// The strongest evidence verified for this position. A bare signature is
-/// insufficient to acknowledge a new decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommitEvidence {
-    SignedOnly,
-    CertifiedWriter,
-    KeeperQuorum,
-}
-
-impl CommitEvidence {
-    pub fn is_committed(self) -> bool {
-        match self {
-            Self::SignedOnly => false,
-            Self::CertifiedWriter | Self::KeeperQuorum => true,
-        }
-    }
-}
 
 /// The seals past a batch that show its commit. Empty when the batch's own seal does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

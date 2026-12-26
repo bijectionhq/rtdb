@@ -8,7 +8,7 @@
 use rtdb_history::certificate::{EvidenceVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
-pub use rtdb_history::writer_evidence::Standing;
+pub use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
@@ -17,27 +17,32 @@ use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
 
-/// A decision whose frame a certified writer signed, and whether signatures show that frame committed.
-///
-/// A writer signs a batch before a keeper quorum holds it.
-/// This verdict accepts either a certified writer's commit or independently verified keeper votes.
-/// Only [`rtdb_history::commit_proof::CommitEvidence::KeeperQuorum`] proves the latter.
+/// A decision signed by a certified writer and the strongest evidence verified for its commit.
+/// Only a replay may return [`CommitEvidence::SignedOnly`].
 #[derive(Debug)]
 #[must_use]
-pub enum Commitment {
-    /// The decision's frame has a verified commit proof.
-    Committed(AppliedOpening),
-    /// Signed without a commit proof. RTDB vouches for the batch through its receipt and returns
-    /// such a decision only from a receipt in committed state. Only a replay can be this.
-    SignedOnly(AppliedOpening),
+pub struct Commitment {
+    opened: AppliedOpening,
+    evidence: CommitEvidence,
 }
 
 impl Commitment {
-    /// The decision, refused unless signatures show it committed.
+    /// The strongest proof verified for this specific opening.
+    pub fn evidence(&self) -> CommitEvidence { self.evidence }
+
+    /// The signed decision, including for a replay with no proof of commit.
+    pub fn opening(&self) -> &AppliedOpening { &self.opened }
+
+    /// Accept either a certified writer's commit or independently verified keeper votes.
     pub fn committed(self) -> Result<AppliedOpening> {
-        match self {
-            Self::Committed(opened) => Ok(opened),
-            Self::SignedOnly(_) => Err(Invalid::Downgrade.anomaly()),
+        if self.evidence.is_committed() { Ok(self.opened) } else { Err(Invalid::Downgrade.anomaly()) }
+    }
+
+    /// Require independently verified keeper votes even when a certified writer attests to the commit.
+    pub fn keeper_quorum(self) -> Result<AppliedOpening> {
+        match self.evidence {
+            CommitEvidence::KeeperQuorum => Ok(self.opened),
+            CommitEvidence::CertifiedWriter | CommitEvidence::SignedOnly => Err(Invalid::Downgrade.anomaly()),
         }
     }
 }
@@ -60,8 +65,14 @@ pub struct ErasedAnswer {
 #[derive(Debug)]
 #[must_use]
 pub struct SomeDecision {
-    pub at: AppliedOpening,
-    pub standing: Standing,
+    at: AppliedOpening,
+    evidence: CommitEvidence,
+}
+
+impl SomeDecision {
+    pub fn at(&self) -> &AppliedOpening { &self.at }
+
+    pub fn evidence(&self) -> CommitEvidence { self.evidence }
 }
 
 /// An answer to a Submit that RTDB wrote no record for.
@@ -215,9 +226,9 @@ impl<'a> ReplyVerifier<'a> {
                 let (frame, at) = exact_frame_at(sealed, frame, cut, self.database)?;
                 self.admit_writer(&frame)?;
                 let proof = super::commit::from_wire(answer.commit.as_ref()).map_err(Invalid::anomaly)?;
-                let shown = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
-                let standing = attests(at.decision, shown).ok_or_else(|| Invalid::Ack.anomaly())?;
-                Some(SomeDecision { at, standing })
+                let evidence = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
+                attests(at.decision, evidence.is_committed()).ok_or_else(|| Invalid::Ack.anomaly())?;
+                Some(SomeDecision { at, evidence })
             }
             _ => return Err(malformed()),
         };
@@ -270,7 +281,7 @@ impl<'a> ReplyVerifier<'a> {
         principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
     ) -> Result<Commitment> {
         type Opened = (SealedFrame, AppliedOpening);
-        let ((_, opened), standing) = check(
+        let ((_, opened), evidence) = check(
             || {
                 let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
                 let signed = opened.decision;
@@ -288,10 +299,7 @@ impl<'a> ReplyVerifier<'a> {
             },
             replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
         )?;
-        Ok(match standing {
-            Standing::Committed => Commitment::Committed(opened),
-            Standing::SignedOnly => Commitment::SignedOnly(opened),
-        })
+        Ok(Commitment { opened, evidence })
     }
 
     /// Opens the evidence of a read of the cut this database was born at, written by a writer the cell certified.

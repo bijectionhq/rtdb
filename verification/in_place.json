@@ -28888,6 +28888,7 @@
         "rtdb_history::succession::Timers::with": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::inherit": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs",
+        "rtdb_history::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/history/src/writer_evidence/check.rs",
         "rtdb_history::writer_evidence::check::admit_segment": "rust/crates/history/src/writer_evidence/check.rs",
         "rtdb_history::writer_evidence::check::at_cut": "rust/crates/history/src/writer_evidence/check.rs",
         "rtdb_history::writer_evidence::check::certifies": "rust/crates/history/src/writer_evidence/check.rs",

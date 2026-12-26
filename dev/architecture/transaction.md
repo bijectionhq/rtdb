@@ -87,6 +87,12 @@ A retry must repeat every other field, or its replayed reply does not verify.
 The batch digest cannot stand in for it, since it covers the resolved frame and the caller cannot rebuild that from its request.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
 A stated part that differs from the recorded one, an added part and a missing part are all refused.
+Each verified `Commitment` pairs its opening with the strongest checked evidence, including on recorded refusals and late erases.
+`committed()` accepts either a certified writer's commit or votes from a keeper quorum.
+`keeper_quorum()` requires the votes, which take precedence when both sources verify.
+A signed replay without proof of commit returns `SignedOnly` and satisfies neither requirement.
+A malformed proof fails verification regardless of the other evidence.
+An erased answer keeps the same evidence on its optional signed frame, without tying it to a key.
 A recorded refusal carries the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
 It settles only the send with that request digest as not applied.
 The commitment does not cover the details of a recorded refusal beyond its class, so a caller trusts RTDB for those and for the refusal site.

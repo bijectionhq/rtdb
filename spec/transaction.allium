@@ -2516,6 +2516,11 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Replay refuses a record whose recorded outcome does not recompute its header's commitment.
 -- Apart from its seal and frame, the reply of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
 -- Every Submit and Publish reply that states a commit carries its frame, that frame's Exact seal and the salt of its signed decision; no request can ask for less.
+-- The verifier returns the strongest checked commit evidence with every opened decision, including recorded refusals and late erases.
+-- KeeperQuorum requires votes for the batch or a linked later batch and takes precedence over CertifiedWriter.
+-- CertifiedWriter requires a certified commit reaching the frame, directly or through a linked seal or successor.
+-- SignedOnly can open a replay but cannot establish a new decision or satisfy either commit requirement.
+-- Contradictory or invalid evidence refuses the reply even when another commit source would suffice.
 -- A retry opens the same frame in the same batch, and only the seal's commit bound and signature can come from a later signing.
 -- A history floor raised above the receipt's cut ends reads at that cut and not the retry: until the receipt's horizon a retry still opens the same frame.
 -- A Submit or Publish whose answer an erasure or a restore removed is answered AnswerErased at the decision's position: the key was decided there, as applied or as refused.
@@ -2523,6 +2528,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- AnswerErased is final for the key, never says that nothing was applied and never invites the request under a new key.
 -- It carries the frame at that position, its seal and commit when the log or its archive holds them, and the position alone otherwise.
 -- That frame proves that a certified writer recorded some typed decision there.
+-- The same evidence classification accompanies the frame, without attributing that decision to a key.
 -- That it is this key's decision is RTDB's word, because the salt that opened the header's commitment went with the receipt.
 -- A retry past the horizon is refused KeyExpired with an unsettled effect.
 -- Replayed status and request-local reservation guards do not identify the durable decision.

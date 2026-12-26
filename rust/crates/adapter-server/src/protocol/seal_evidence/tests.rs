@@ -10,6 +10,8 @@ use logkeeper_testkit::TestIdentities;
 use rtdb_log::segment_continuity::SegmentContinuation;
 #[cfg(test)]
 use rtdb_history::writer_evidence::{BatchEnd, WriterSegment};
+#[cfg(test)]
+use rtdb_adapter_api::evidence::reply::CommitEvidence;
 
 use super::*;
 
@@ -357,6 +359,20 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     assert!(matches!(verify_created_birth(&edited), Err(SealRefused::BadSignature)));
 }
 
+#[cfg(test)]
+fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain: Digest32) -> proto::CommitEvidence {
+    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use rtdb_history::commit_proof::CommitProof;
+
+    let stamps = segment.members.iter().take(2).map(|member| SignedPosition::sign(
+        &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open, at, chain,
+        0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+    ).unwrap()).collect();
+    let round = Stamps { segment: segment.id(), nonce: None, stamps };
+    let held = HeldVotes::for_end(&round, &[], at, 2).unwrap();
+    rtdb_adapter_api::evidence::commit::to_wire(&CommitProof { held: Some(held), ..Default::default() }).unwrap()
+}
+
 #[test]
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
@@ -398,7 +414,36 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
     let check = |verifier: &ReplyVerifier<'_>, applied: &proto::Applied| verifier.applied(applied, &principal, &binding.request, &retry);
+    let writer = check(&verifier, &honest).unwrap();
+    assert_eq!(writer.evidence(), CommitEvidence::CertifiedWriter);
+    assert!(writer.keeper_quorum().is_err());
     assert_eq!(check(&verifier, &honest).unwrap().committed().unwrap().version, 2);
+
+    let batch = decode(honest.sealed.as_ref().unwrap(), None).unwrap().1.unwrap();
+    let mut held = honest.clone();
+    held.commit = Some(quorum_proof(&trust, &segment, batch.last, batch.chain));
+    let quorum = check(&verifier, &held).unwrap();
+    assert_eq!(quorum.evidence(), CommitEvidence::KeeperQuorum);
+    assert_eq!(quorum.keeper_quorum().unwrap().version, 2);
+    let mut contradictory = honest.clone();
+    contradictory.commit = Some(quorum_proof(&trust, &segment, batch.last, [9; 32]));
+    assert!(check(&verifier, &contradictory).is_err(), "a writer commit cannot hide contradictory keeper votes");
+
+    let early = BatchSeal::sign_batch(
+        &signer, segment.id(), batch.last, batch.previous_last, batch.previous, batch.chain, batch.plain_root, Lsn(0),
+    );
+    let mut replay = honest.clone();
+    replay.sealed = Some(seal_evidence(&segment, Some(&early), proto::SealKind::Exact));
+    assert!(check(&verifier, &replay).is_err(), "a signature alone cannot establish an original");
+    replay.replayed = true;
+    let signed_only = check(&verifier, &replay).unwrap();
+    assert_eq!(signed_only.evidence(), CommitEvidence::SignedOnly);
+    assert_eq!(signed_only.opening().version, 2);
+    assert!(signed_only.committed().is_err());
+    assert!(check(&verifier, &replay).unwrap().keeper_quorum().is_err());
+    replay.commit = held.commit.clone();
+    assert_eq!(check(&verifier, &replay).unwrap().keeper_quorum().unwrap().version, 2);
+
     let mut oversized = honest.clone();
     oversized.sealed.as_mut().unwrap().genesis = vec![0; rtdb_history::certificate::MAX_GENESIS_BYTES + 1].into();
     assert!(check(&verifier, &oversized).is_err(), "a genesis past the bound is not decoded");
@@ -411,6 +456,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         &proto::ErasedLate { applied, acknowledge_by_micros: Some(5) }, &principal, &binding.request, &retry,
     );
     assert_eq!(late(Some(honest.clone())).unwrap().committed().unwrap().version, 2, "a late erase proves the same decision");
+    assert_eq!(late(Some(held)).unwrap().keeper_quorum().unwrap().version, 2);
     assert!(late(None).is_err() && late(Some(proto::Applied { erasures: Vec::new(), ..honest.clone() })).is_err());
     let edits: [(&str, fn(&mut proto::Applied)); 9] = [
         ("arm", |applied| applied.took_alternative = true),
@@ -435,7 +481,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
 
 #[test]
 fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
-    use rtdb_history::{certificate::Invalid, commit_proof::{CommitEvidence, CommitProof}};
+    use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
 
     let (signer, next_signer) = (Signer::generate().unwrap(), Signer::generate().unwrap());
     let segment = genesis(&signer, 1, Predecessor::Empty);
@@ -508,6 +554,10 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
     let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &binding.request, &retry);
     let (class, opened) = check(&honest).unwrap();
+    assert_eq!(opened.evidence(), CommitEvidence::CertifiedWriter);
+    let mut held = honest.clone();
+    held.refusal_evidence.as_mut().unwrap().commit = Some(quorum_proof(&trust, &segment, Lsn(3), chain_base(segment.id())));
+    assert_eq!(check(&held).unwrap().1.keeper_quorum().unwrap().version, 2);
     assert_eq!((class, opened.committed().unwrap().version), (decision::RefusalClass::OutsideLate, 2));
     assert!(verifier.refused(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
     assert!(verifier.refused(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal");
@@ -526,7 +576,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
 
 #[test]
 fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
-    use rtdb_adapter_api::evidence::reply::{ReplyVerifier, Standing};
+    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, Predecessor::Empty);
@@ -541,7 +591,11 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     let proved = proto::AnswerErased { cut: Some(cut(Some(2))), sealed: Some(sealed), frame: Some(frame), commit: None };
     let answer = verifier.erased(&reply(proved.clone())).unwrap();
     let signed = answer.signed.unwrap();
-    assert_eq!((answer.rtdb_says_decided_at, signed.at.version, signed.standing), (2, 2, Standing::Committed));
+    assert_eq!((answer.rtdb_says_decided_at, signed.at().version, signed.evidence()), (2, 2, CommitEvidence::CertifiedWriter));
+    let mut held = proved.clone();
+    held.commit = Some(quorum_proof(&trust, &segment, Lsn(3), chain_base(segment.id())));
+    let signed = verifier.erased(&reply(held)).unwrap().signed.unwrap();
+    assert_eq!((signed.at().version, signed.evidence()), (2, CommitEvidence::KeeperQuorum));
 
     let bare = verifier.erased(&reply(proto::AnswerErased { cut: Some(cut(None)), ..Default::default() })).unwrap();
     assert_eq!(bare.rtdb_says_decided_at, 2);
@@ -1072,7 +1126,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
 #[test]
 fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     use logkeeper_contract::{HeldVotes, PositionState, Stamps};
-    use rtdb_history::{certificate::Invalid, commit_proof::{CommitEvidence, CommitProof}};
+    use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, Predecessor::Empty);

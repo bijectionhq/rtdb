@@ -36,7 +36,7 @@ mod check;
 mod commit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod path;
-pub use check::{TimedVersion, admit_segment, at_cut, check, open_at_cut};
+pub use check::{CommitEvidence, TimedVersion, admit_segment, at_cut, check, open_at_cut};
 pub(crate) use check::{certifies, sealed_at};
 pub use commit::{Continuation, Standing, Unsettled, attests, settle, shown};
 pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};

@@ -515,6 +515,7 @@ An absent, late or evicted set leaves only the evidence the writer can supply.
 `CommitProof::verify` distinguishes `KeeperQuorum`, `CertifiedWriter` and `SignedOnly`.
 Contradictory votes fail verification even alongside a valid signed commit.
 Only the first two results can establish a new decision.
+`ReplyVerifier` preserves the strength in the verified reply so a caller can require `keeper_quorum()`.
 All seals and direct edits advance one version from an open head.
 Exposing a private restore may skip intermediate private versions, but the new head belongs to the same database and pool and its version increases strictly.
 A terminal head cannot be reopened.

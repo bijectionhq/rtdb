@@ -3,18 +3,42 @@
 //! [`check`] is the whole verdict, and `rtdb_adapter_api::evidence::reply::ReplyVerifier` answers with nothing else. Its
 //! arguments are the parts that read bytes and check signatures. Bijection's `ReplyEvidence.check` is the same function in
 //! Lean: `Opened` there is `open`, `certify` and the equality of `signed` with what `state` answers, `ProofOk` is `show`
-//! answering at all, and `Shown` is its answer.
+//! answering at all, and `Shown` is whether its evidence establishes a commit.
 //!
 //! Each argument is one call of a function with a contract: `open` is [`open_at_cut`] over a frame that [`sealed_at`]
 //! accepted, `certify` is [`admit_segment`] over [`certifies`], `state` is `rtdb_typed::submit::decision::commitment` over
-//! the receipt key, and `show` is [`super::shown`].
+//! the receipt key, and `show` classifies the result of [`super::shown`].
 
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::Digest32;
-use super::{Standing, Unsettled, settle};
+use super::{Unsettled, settle};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The strongest evidence verified for a signed frame at its position.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CommitEvidence {
+    /// The frame was signed but no proof reaches its position.
+    SignedOnly,
+    /// A certified writer attested to a commit that reaches this frame.
+    CertifiedWriter,
+    /// A quorum of keepers signed votes holding the batch or a linked later one.
+    KeeperQuorum,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CommitEvidence {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(self is SignedOnly)))]
+    pub fn is_committed(self) -> bool {
+        match self {
+            Self::SignedOnly => false,
+            Self::CertifiedWriter | Self::KeeperQuorum => true,
+        }
+    }
+}
 
 /// A database, a version of its history and the time of that version. `version` 0 is no batch.
 #[derive(Clone, Copy)]
@@ -168,7 +192,7 @@ pub fn admit_segment<E>(
 ///
 /// `open` verifies the frame under its batch seal and gives it with the decision commitment its header signs. `certify`
 /// admits the writer of its segment. `state` computes the commitment of what the caller asked and the reply says. `show`
-/// answers whether signatures show the frame committed, and refuses a proof that does not verify.
+/// classifies the proof or refuses it. An accepted answer preserves exactly that evidence.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
@@ -177,30 +201,29 @@ pub fn admit_segment<E>(
         state.requires(()),
         forall|frame: F| #[trigger] show.requires((&frame,)),
     ensures
-        out matches Ok((frame, standing)) ==> exists|signed: Option<Digest32>, stated: Digest32, shown: bool|
+        out matches Ok((frame, evidence)) ==> exists|signed: Option<Digest32>, stated: Digest32|
             #[trigger] open.ensures((), Ok((frame, signed)))
             && certify.ensures((&frame,), Ok(()))
             && #[trigger] state.ensures((), Ok(stated))
             && signed == Some(stated)
-            && #[trigger] show.ensures((&frame,), Ok(shown))
-            && (shown || replayed)
-            && standing == (if shown { Standing::Committed } else { Standing::SignedOnly }),
+            && show.ensures((&frame,), Ok(evidence))
+            && (!(evidence is SignedOnly) || replayed),
         out matches Err(error) ==> open.ensures((), Err(error))
             || exists|frame: F, signed: Option<Digest32>| #[trigger] open.ensures((), Ok((frame, signed))) && (
                 certify.ensures((&frame,), Err(error))
                 || state.ensures((), Err(error))
                 || show.ensures((&frame,), Err(error))
                 || (exists|stated: Digest32| #[trigger] state.ensures((), Ok(stated)) && signed != Some(stated))
-                || (show.ensures((&frame,), Ok(false)) && !replayed)
+                || (show.ensures((&frame,), Ok(CommitEvidence::SignedOnly)) && !replayed)
             ),
 ))]
 pub fn check<F, E>(
     open: impl FnOnce() -> Result<(F, Option<Digest32>), E>,
     certify: impl FnOnce(&F) -> Result<(), E>,
     state: impl FnOnce() -> Result<Digest32, E>,
-    show: impl FnOnce(&F) -> Result<bool, E>,
+    show: impl FnOnce(&F) -> Result<CommitEvidence, E>,
     replayed: bool, other: E, unshown: E,
-) -> Result<(F, Standing), E> {
+) -> Result<(F, CommitEvidence), E> {
     let (frame, signed) = match open() {
         Ok(opened) => opened,
         Err(error) => return Err(error),
@@ -223,21 +246,22 @@ pub fn check<F, E>(
     };
     #[cfg(verus_keep_ghost)]
     proof! { assert(state.ensures((), Ok(stated))); }
-    let shown = match show(&frame) {
-        Ok(shown) => shown,
+    let evidence = match show(&frame) {
+        Ok(evidence) => evidence,
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(show.ensures((&frame,), Ok(shown))); }
+    proof! { assert(show.ensures((&frame,), Ok(evidence))); }
+    let shown = evidence.is_committed();
     match settle(signed, &stated, shown, replayed) {
-        Ok(standing) => {
-            let out: Result<(F, Standing), E> = Ok((frame, standing));
+        Ok(_) => {
+            let out: Result<(F, CommitEvidence), E> = Ok((frame, evidence));
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(open.ensures((), Ok((out->Ok_0.0, signed))));
                 assert(certify.ensures((&out->Ok_0.0,), Ok(())));
                 assert(state.ensures((), Ok(stated)));
-                assert(show.ensures((&out->Ok_0.0,), Ok(shown)));
+                assert(show.ensures((&out->Ok_0.0,), Ok(evidence)));
             }
             out
         }
