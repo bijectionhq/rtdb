@@ -6075,8 +6075,9 @@ rust/crates/columnar/src/ipc.rs	text_bound	shell	ipc_step::text_bound or the one
 rust/crates/columnar/src/ipc.rs	type_metrics	shell	walks the parts of a type; ipc_step::is_too_deep ends it and ipc_step::together adds them
 rust/crates/columnar/src/ipc.rs	with_part	shell	ipc_step::together or the one error
 rust/crates/columnar/src/ipc.rs	zeroed_blocks	shell	allocates and zeroes the blocks that its caller counted
+rust/crates/columnar/src/join_positions.rs	end_row	shell	delegates run length and insertion to ProbeRows and reservation to grow
 rust/crates/columnar/src/join_positions.rs	grow	shell	Reserves the temporary and retained amounts computed by join_growth and hands the old buffer lease to the caller
-rust/crates/columnar/src/join_positions.rs	new	shell	Constructs empty join storage with no memory lease
+rust/crates/columnar/src/join_positions.rs	next	shell	advances the span cursor by the count and run returned by ProbeRows::span
 rust/crates/columnar/src/join_positions.rs	push_with_limit	shell	Applies join_growth admission to the vector and holds the replacement lease across try_reserve_exact
 rust/crates/columnar/src/join_positions.rs	size_error	shell	Constructs the typed join size diagnostic after allocation refusal
 rust/crates/columnar/src/kernel.rs	add_take_row	shell	Delegates to kernel_step::row_held
@@ -24759,12 +24760,20 @@ rust/crates/tx/src/values.rs	schema_bytes	shell	certified: grown adds what each 
 rust/crates/tx/src/values.rs	single_arrow_page	shell	reads the only chunk where it is an Arrow page
 rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
 rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
+rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
+rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	returns the advanced pin on success through LocalDatabase::decide
 rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	fire_due_deadlines	shell	passes the deadline operation through LocalDatabase::decide
 rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
+rust/crates/typed-memory/src/durable/local.rs	private_file	shell	opens a new private read-write file using platform permissions
+rust/crates/typed-memory/src/durable/local.rs	read	shell	forwards the read with default options
+rust/crates/typed-memory/src/durable/local.rs	ready	shell	maps the WAL stopped verdict to the reopen error
 rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	forwards the requested floor through LocalDatabase::decide
 rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	save	shell	passes a full snapshot and sequence to Directory::install
 rust/crates/typed-memory/src/durable/local.rs	snapshot	shell	forks a snapshot after the writer readiness check
+rust/crates/typed-memory/src/durable/local.rs	stamp	shell	pairs the candidate cut position with the SHA-256 digest of its snapshot
 rust/crates/typed-memory/src/durable/local.rs	submit	shell	forwards the complete request through LocalDatabase::decide
 rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
 rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	forwards the lower bound through LocalDatabase::decide
@@ -27298,6 +27307,12 @@ rust/crates/typed/src/read.rs	vector_routing	shell	thin constructor or default a
 rust/crates/typed/src/read.rs	visibility_column	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	visible_rank_slice	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	windows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed/src/read/answer_charge.rs	check_page_bytes	shell	maps the accumulated AnswerCharge verdict to the page refusal
+rust/crates/typed/src/read/answer_charge.rs	join	shell	walks both cursor parts and delegates their byte counts to checked_ranked_cursor_bytes
+rust/crates/typed/src/read/answer_charge.rs	ordered	shell	forwards the optional keyset charge to AnswerCharge::hold
+rust/crates/typed/src/read/answer_charge.rs	ranked	shell	forwards checked footprint, cursor and metadata charges to the bounded ledger
+rust/crates/typed/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
+rust/crates/typed/src/read/answer_charge.rs	vector_report	shell	charges the size of the served vector report through AnswerCharge::hold
 rust/crates/typed/src/read/primary.rs	admit_history	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed/src/read/primary.rs	admits_slice	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/typed/src/read/primary.rs	after_key	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
