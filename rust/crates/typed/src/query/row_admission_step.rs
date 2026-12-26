@@ -11,6 +11,16 @@ verus! {
 pub open spec fn row_boundary_spec(valid: bool, advanced: Option<bool>, covered: Option<bool>) -> bool {
     valid && advanced != Some(false) && covered != Some(false)
 }
+
+// lean-link: served_page = RTDB.Read.PageLaws.samePrecision
+pub open spec fn same_precision(lower: Option<bool>, upper: Option<bool>) -> bool {
+    lower == None || upper == None || lower == upper
+}
+
+// lean-link: served_page = RTDB.Read.PageLaws.unitEnd
+pub open spec fn unit_end_spec(identities: usize, limit: usize, resume: Option<Option<bool>>) -> bool {
+    identities <= limit && (resume == None || resume == Some(Some(true)))
+}
 }
 
 /// A returned cursor must pass the exclusive lower bound even on an empty
@@ -38,12 +48,37 @@ pub const fn primary_cursor_presence_valid(
     has_after == has_lower && has_resume == has_boundary
 }
 
+/// Each parsed cursor records whether it includes a valid start.
+/// A present but malformed cursor cannot be mistaken for an unbounded page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (after == lower.is_some() && resume == upper.is_some()
+        && (lower is None || selected) && same_precision(lower, upper)),
+))]
+pub(crate) fn primary_bounds(
+    after: bool, lower: Option<bool>, resume: bool, upper: Option<bool>, selected: bool,
+) -> bool {
+    if !primary_cursor_presence_valid(after, lower.is_some(), resume, upper.is_some()) { return false; }
+    if lower.is_some() && !selected { return false; }
+    match (lower, upper) {
+        (Some(start), Some(end)) => start == end,
+        _ => true,
+    }
+}
+
 /// Whether distinct unit-row identities stay within the page limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (identities <= limit),
 ))]
 pub const fn unit_rows_limit_valid(identities: usize, limit: usize) -> bool {
     identities <= limit
+}
+
+/// The outer option denotes the continuation, the inner one a last identity to compare with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == unit_end_spec(identities, limit, resume),
+))]
+pub(crate) fn unit_end(identities: usize, limit: usize, resume: Option<Option<bool>>) -> bool {
+    unit_rows_limit_valid(identities, limit) && matches!(resume, None | Some(Some(true)))
 }
 
 /// Whether an `InstantSeries` query names exactly one of `ids` or `prefix` and fits `limit`.

@@ -9,6 +9,23 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_same_precision (lower upper : Option Bool) :
+    same_precision lower upper ↔ PageLaws.samePrecision lower upper := by
+  simp [same_precision, PageLaws.samePrecision, or_assoc]
+
+theorem link_unit_end_spec (identities limit : Nat) (resume : Option (Option Bool)) :
+    unit_end_spec identities limit resume ↔ PageLaws.unitEnd identities limit resume := by
+  rfl
+
+theorem unit_cursor_cannot_skip {identities limit : Nat} (last : Option Bool)
+    (page : unit_end_spec identities limit (some last)) : last = some true :=
+  (PageLaws.unit_resume_has_last ((link_unit_end_spec _ _ _).mp page)).2
+
+#print axioms link_same_precision
+#print axioms link_unit_end_spec
+#print axioms PageLaws.precision_preserved
+#print axioms unit_cursor_cannot_skip
+
 theorem link_straddles (prior now next : Int) :
     straddles prior now next ↔ PageLaws.straddles prior now next := by
   rfl

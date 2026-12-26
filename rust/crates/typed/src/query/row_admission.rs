@@ -90,10 +90,11 @@ impl<'a> StoragePage<'a> {
     ) -> Option<Self> {
         let lower = after.and_then(primary_position);
         let boundary = resume.and_then(primary_position);
-        if !step::primary_cursor_presence_valid(after.is_some(), lower.is_some(), resume.is_some(), boundary.is_some())
-            || lower.is_some_and(|(key, _)| !selected_key(predicate, key))
-            || lower.zip(boundary).is_some_and(|((_, start), (_, end))| start.is_some() != end.is_some())
-        {
+        if !step::primary_bounds(
+            after.is_some(), lower.map(|(_, start)| start.is_some()),
+            resume.is_some(), boundary.map(|(_, end)| end.is_some()),
+            lower.is_some_and(|(key, _)| selected_key(predicate, key)),
+        ) {
             return None;
         }
         Some(Self { predicate, lower, last: None, mode: Mode::Primary { reverse, boundary } })
@@ -138,10 +139,9 @@ impl<'a> StoragePage<'a> {
                     self.last.map(|(key, from)| primary_cmp(reverse, &key, from, end).is_le()),
                 )
             }),
-            Mode::Unit { limit, identities, boundary } => {
-                step::unit_rows_limit_valid(identities, limit)
-                    && boundary.is_none_or(|end| self.last.is_some_and(|(key, _)| key.as_slice() == end))
-            }
+            Mode::Unit { limit, identities, boundary } => step::unit_end(
+                identities, limit, boundary.map(|end| self.last.map(|(key, _)| key.as_slice() == end)),
+            ),
         }
     }
 }
@@ -163,6 +163,24 @@ mod tests {
         let mut key = Keyset(vec![Value::Binary(rtdb_value::place::row_key(place, id))]);
         if let Some(from) = from { key.0.push(Value::Timestamp(from)); }
         key
+    }
+
+    #[test]
+    fn primary_bounds_preserve_precision_and_unit_resumes_name_the_last_identity() {
+        let p = predicate();
+        let a = key(b"public", b"a", None);
+        let b = key(b"public", b"b", None);
+        let timed = key(b"public", b"b", Some(i64::MIN));
+        let malformed = Keyset(vec![]);
+        assert!(StoragePage::primary(&p, false, Some(&a), Some(&timed)).is_none());
+        assert!(StoragePage::primary(&p, true, Some(&timed), Some(&a)).is_none());
+        assert!(StoragePage::primary(&p, false, None, Some(&timed)).is_some());
+        assert!(StoragePage::primary(&p, false, Some(&malformed), None).is_none());
+        assert!(StoragePage::primary(&p, false, None, Some(&malformed)).is_none());
+        let mut unit = StoragePage::unit(&p, 2, None, Some(&b)).unwrap();
+        assert!(unit.push(b"public", b"a", 1));
+        assert!(!unit.finish());
+        assert!(StoragePage::unit(&p, 1, None, None).unwrap().finish());
     }
 
     #[test]

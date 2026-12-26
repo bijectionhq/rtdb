@@ -20,6 +20,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::row_admission_step::primary_bounds": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::unit_end": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::laws::unit_page_needs_a_last_identity": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::primary_page_cannot_switch_precision": "verification/verus/w14_c01_steps/laws.rs",
     "proof::history_pin_bound_step::bounded_window": "rust/crates/history/src/history_pin_bound_step.rs",
     "proof::history_pin_bound_step::earlier_fence": "rust/crates/history/src/history_pin_bound_step.rs",
     "proof::program_step::add_size": "rust/crates/eval/src/program_step.rs",
@@ -103,6 +107,16 @@
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "primary_loses_start_precision": {
+      "defect": "A timed lower bound continues with an untimed key.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "(Some(start), Some(end)) => start == end,", "replace": "(Some(start), Some(end)) => true,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "primary_bounds", "category": "postcondition not satisfied"}]
+    },
+    "unit_continues_without_a_row": {
+      "defect": "A unit page with no identity accepts a supplied cursor.",
+      "mutate": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "find": "matches!(resume, None | Some(Some(true)))", "replace": "matches!(resume, None | Some(None) | Some(Some(true)))"}],
+      "expect": [{"file": "rust/crates/typed/src/query/row_admission_step.rs", "function": "unit_end", "category": "postcondition not satisfied"}]
+    },
     "the_last_join_slot_is_lost": {
       "defect": "A join cannot use the advertised upper bound.",
       "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "requested != 0 && requested <= cap", "replace": "requested != 0 && requested < cap"}],
@@ -1155,8 +1169,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/row_admission_step.rs",
-          "find": "    identities <= limit",
-          "replace": "    identities <= limit.saturating_add(1)"
+          "find": "    identities <= limit\n}",
+          "replace": "    identities <= limit.saturating_add(1)\n}"
         }
       ],
       "expect": [

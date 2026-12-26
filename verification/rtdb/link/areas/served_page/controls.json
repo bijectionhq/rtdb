@@ -1,5 +1,19 @@
 [
   {
+    "name": "mixed_precision_endpoints",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "lower == None || upper == None || lower == upper",
+    "replace": "lower == None || upper == None || lower != upper",
+    "theorem": "link_same_precision"
+  },
+  {
+    "name": "unit_accepts_missing_last",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "resume == None || resume == Some(Some(true))",
+    "replace": "resume == None || resume == Some(None) || resume == Some(Some(true))",
+    "theorem": "link_unit_end_spec"
+  },
+  {
     "name": "pair_repeats_the_present",
     "file": "rust/crates/typed/src/query/series_admission_step.rs",
     "find": "prior <= now && now < next",

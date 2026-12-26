@@ -2,8 +2,25 @@
 
 use crate::{answer_admission, answer_step, fold_step, history_pin_bound_step, images_step, mover_step, program_step};
 use vstd::prelude::*;
+use crate::row_admission_step as rows;
 
 verus! {
+
+/// A unit page may omit a continuation at any size within budget. A supplied one needs a row.
+fn unit_page_needs_a_last_identity(count: usize, limit: usize) {
+    let absent = rows::unit_end(count, limit, None);
+    let empty = rows::unit_end(count, limit, Some(None));
+    let matched = rows::unit_end(count, limit, Some(Some(true)));
+    let other = rows::unit_end(count, limit, Some(Some(false)));
+    assert(!empty && !other && absent == matched && matched == (count <= limit));
+}
+
+fn primary_page_cannot_switch_precision(timed: bool, selected: bool) {
+    let changed = rows::primary_bounds(true, Some(timed), true, Some(!timed), selected);
+    let missing = rows::primary_bounds(true, Some(timed), true, None, selected);
+    let kept = rows::primary_bounds(true, Some(timed), true, Some(timed), selected);
+    assert(!changed && !missing && kept == selected);
+}
 
 /// Exact nearest answers with one probe per left hit use the same domain as the request.
 fn nearest_request_matches_answer_bounds(limit: u32, rows: u32, per: u32, cap: u32, radius: u64, hits: usize) {

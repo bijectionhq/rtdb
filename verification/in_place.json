@@ -86976,8 +86976,10 @@
         "rtdb_typed::query::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::instant_series_cursors_aligned": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::instant_series_selector_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::primary_bounds": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::total_answer_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::unit_end": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::spatial::spatial_step::area_is_region": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::cell_in_leaf_range": "rust/crates/typed/src/query/spatial/spatial_step.rs",
@@ -89010,6 +89012,18 @@
           "find": "    skip == 0 && !has_right",
           "replace": "    skip == 0"
         },
+        "primary_loses_start_precision": {
+          "function": "rtdb_typed::query::row_admission_step::primary_bounds",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "(Some(start), Some(end)) => start == end,",
+          "replace": "(Some(start), Some(end)) => true,"
+        },
+        "unit_continues_without_a_row": {
+          "function": "rtdb_typed::query::row_admission_step::unit_end",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "matches!(resume, None | Some(Some(true)))",
+          "replace": "matches!(resume, None | Some(None) | Some(Some(true)))"
+        },
         "query_admit_step__primary_cursor_presence_valid_ignores_resume": {
           "function": "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid",
           "file": "rust/crates/typed/src/query/row_admission_step.rs",
@@ -89031,8 +89045,8 @@
         "query_admit_step__unit_rows_limit_valid_allows_one_over": {
           "function": "rtdb_typed::query::row_admission_step::unit_rows_limit_valid",
           "file": "rust/crates/typed/src/query/row_admission_step.rs",
-          "find": "    identities <= limit",
-          "replace": "    identities <= limit.saturating_add(1)"
+          "find": "    identities <= limit\n}",
+          "replace": "    identities <= limit.saturating_add(1)\n}"
         },
         "ranked_admits_seed_page_allows_at_max": {
           "function": "rtdb_typed::maintained::ranked_state::ranked_state_step::admits_seed_page",

@@ -22,6 +22,19 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+def samePrecision (lower upper : Option Bool) : Prop :=
+  lower = none ∨ upper = none ∨ lower = upper
+
+def unitEnd (identities limit : Nat) (resume : Option (Option Bool)) : Prop :=
+  identities ≤ limit ∧ (resume = none ∨ resume = some (some true))
+
+theorem precision_preserved {a b : Bool} (bounds : samePrecision (some a) (some b)) : a = b := by
+  simpa [samePrecision] using bounds
+
+theorem unit_resume_has_last {identities limit : Nat} {last : Option Bool}
+    (page : unitEnd identities limit (some last)) : identities ≤ limit ∧ last = some true := by
+  simpa [unitEnd] using page
+
 def straddles (prior now next : Int) : Prop := prior ≤ now ∧ now < next
 
 def seriesAdvance (ordered sameKey withinKey : Bool) : Prop :=
