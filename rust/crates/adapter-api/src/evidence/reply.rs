@@ -12,7 +12,7 @@ pub use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result};
-use super::reply_step::{self as step, ErasedForm, Refusal};
+use super::reply_step::{self as step, ErasedForm, Refusal, UnsignedHeader};
 use super::request::DecisionRequest;
 
 use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
@@ -203,7 +203,7 @@ impl<'a> ReplyVerifier<'a> {
         &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<(RefusalClass, Commitment)> {
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        if !step::same_database(&reply.database_id, &self.database) { return Err(Invalid::Identity.anomaly()); }
         let class = crate::typed::recorded_refusal_class(required(&refusal.reason)?).ok_or_else(|| Invalid::Malformed.anomaly())?;
         let evidence = required(&reply.refusal_evidence)?;
         let opened = self.decision(
@@ -225,7 +225,7 @@ impl<'a> ReplyVerifier<'a> {
         let Some(proto::submit_reply::Outcome::AnswerErased(answer)) = &reply.outcome else { return Err(malformed()) };
         let cut = required(&answer.cut)?;
         let decided = told_cut(cut)?;
-        if reply.database_id.as_ref() != self.database || decided.database != self.database {
+        if !step::same_database(&reply.database_id, &self.database) || !step::same_database(&decided.database, &self.database) {
             return Err(Invalid::Identity.anomaly());
         }
         let form = step::erased_form(
@@ -253,11 +253,14 @@ impl<'a> ReplyVerifier<'a> {
     pub fn unrecorded(&self, reply: &proto::SubmitReply) -> Result<UnrecordedAnswer> {
         use proto::submit_reply::Outcome as Wire;
         let malformed = || Invalid::Malformed.anomaly();
-        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
-        if reply.refusal_evidence.is_some() { return Err(malformed()); }
+        match step::unsigned_header(&reply.database_id, &self.database, reply.refusal_evidence.is_some()) {
+            UnsignedHeader::Foreign => return Err(Invalid::Identity.anomaly()),
+            UnsignedHeader::RecordedEvidence => return Err(malformed()),
+            UnsignedHeader::Bare => (),
+        }
         let position = |cut: &Option<proto::Cut>| {
             let cut = told_cut(required(cut)?)?;
-            if cut.database != self.database { return Err(Invalid::Identity.anomaly()); }
+            if !step::same_database(&cut.database, &self.database) { return Err(Invalid::Identity.anomaly()); }
             Ok(cut.position)
         };
         match reply.outcome.as_ref().ok_or_else(malformed)? {

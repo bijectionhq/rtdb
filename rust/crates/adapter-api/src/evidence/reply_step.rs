@@ -4,14 +4,42 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named@ == database@)))]
+pub(super) fn same_database(named: &[u8], database: &[u8; 16]) -> bool {
+    let same = named == database.as_slice();
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(named@ =~= database@); } }
+    same
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (named@ == database@ && cell@ == expected@),
 ))]
 pub(super) fn is_in_scope(named: &[u8], database: &[u8; 16], cell: &str, expected: &str) -> bool {
-    let same = named == database.as_slice();
-    #[cfg(verus_keep_ghost)]
-    proof! { if same { assert(named@ =~= database@); } }
+    let same = same_database(named, database);
     same && cell == expected
+}
+
+/// Identity is checked before looking for evidence of a recorded refusal.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum UnsignedHeader {
+    Foreign,
+    RecordedEvidence,
+    Bare,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Foreign <==> named@ != database@,
+    out is RecordedEvidence <==> named@ == database@ && evidence,
+    out is Bare <==> named@ == database@ && !evidence,
+))]
+pub(super) fn unsigned_header(named: &[u8], database: &[u8; 16], evidence: bool) -> UnsignedHeader {
+    if !same_database(named, database) {
+        return UnsignedHeader::Foreign;
+    }
+    if evidence { UnsignedHeader::RecordedEvidence } else { UnsignedHeader::Bare }
 }
 
 /// Neither the signed birth alone nor the unsigned description alone establishes the requested class.
@@ -114,6 +142,20 @@ pub(super) fn is_fence_answer(only_fences: bool, count: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unsigned_answer_checks_the_whole_database_before_its_evidence() {
+        let expected = [7; 16];
+        let mut other = expected;
+        other[15] = 8;
+        for present in [false, true] {
+            for named in [[7; 15].as_slice(), other.as_slice(), [7; 17].as_slice()] {
+                assert_eq!(unsigned_header(named, &expected, present), UnsignedHeader::Foreign);
+            }
+        }
+        assert_eq!(unsigned_header(&expected, &expected, true), UnsignedHeader::RecordedEvidence);
+        assert_eq!(unsigned_header(&expected, &expected, false), UnsignedHeader::Bare);
+    }
 
     #[test]
     fn erased_evidence_requires_a_positive_cut_and_either_both_halves_or_neither() {

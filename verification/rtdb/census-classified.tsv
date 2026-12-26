@@ -242,12 +242,19 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	read_family	sh
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal	shell	signs the statement of one read
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal_projection	shell	seals the bytes of a projection
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	verify	shell	checks the signature against the statement that the read makes
+rust/crates/adapter-api/src/evidence/reply.rs	admit_writer	shell	projects the two cell and database identities and the writer verifier into admit_segment
+rust/crates/adapter-api/src/evidence/reply.rs	applied	shell	decodes the typed outcome and passes the original request, admission bytes and frame fields to decision
 rust/crates/adapter-api/src/evidence/reply.rs	birth	shell	projects the birth arm and seal into seal_is_whole and birth_form_matches around SealedFrame decoding, admit_writer and frame.birth
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	class_of	shell	maps the two named wire classes to their domain variants and the unspecified tag to absence
+rust/crates/adapter-api/src/evidence/reply.rs	committed	shell	maps CommitEvidence::is_committed to the opening or the typed downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	database_class	shell	unwraps the scope and stated class with class_of, opens the birth and translates is_in_scope and class_matches refusals
+rust/crates/adapter-api/src/evidence/reply.rs	erased	shell	checks both names with same_database and opens only the evidence pair selected by erased_form through exact_frame_at, admit_writer and attests
 rust/crates/adapter-api/src/evidence/reply.rs	erased_late	shell	unwraps the Applied and delegates the erasure count to names_any before handing the reply to applied
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
+rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
 rust/crates/adapter-api/src/evidence/request.rs	of	shell	Hashes the encoded request under the label that domain gives its kind.
 rust/crates/adapter-api/src/evidence/request.rs	publish	shell	Takes the key that target_identity finds, the digest and the requirement out of one Publish request.

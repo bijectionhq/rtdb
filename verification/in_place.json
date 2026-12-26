@@ -161,8 +161,10 @@
         "rtdb_adapter_api::evidence::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::domain": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::target_identity": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
@@ -2286,6 +2288,18 @@
           "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
           "find": "    entries != 0",
           "replace": "    entries > 1"
+        },
+        "reply_database_checks_only_width": {
+          "function": "rtdb_adapter_api::evidence::reply_step::same_database",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    same\n}",
+          "replace": "    named.len() == 16\n}"
+        },
+        "reply_unsigned_header_ignores_evidence": {
+          "function": "rtdb_adapter_api::evidence::reply_step::unsigned_header",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "if evidence { UnsignedHeader::RecordedEvidence }",
+          "replace": "if !evidence { UnsignedHeader::RecordedEvidence }"
         },
         "w20_c06_reply_seal_is_whole": {
           "function": "rtdb_adapter_api::evidence::reply_step::seal_is_whole",

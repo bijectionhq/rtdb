@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::submission_time_step::frontier_positions": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::dequeued": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::decided": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",

@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::laws::unsigned_claim_names_the_callers_database": "verification/verus/w21_c08_steps/laws.rs",
     "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::class_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
@@ -77,6 +80,21 @@
     "proof::laws::an_equation_names_both_columns": "verification/verus/w21_c08_steps/laws.rs"
   },
   "controls": {
+    "reply_database_checks_only_width": {
+      "defect": "A different database of the same width passes the identity check.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","find":"    same\n}","replace":"    named.len() == 16\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","function":"same_database","category":"postcondition not satisfied"}]
+    },
+    "reply_unsigned_header_ignores_evidence": {
+      "defect": "An answer with refusal evidence passes for an unsigned claim.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","find":"if evidence { UnsignedHeader::RecordedEvidence }","replace":"if !evidence { UnsignedHeader::RecordedEvidence }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/reply_step.rs","function":"unsigned_header","category":"postcondition not satisfied"}]
+    },
+    "unsigned_cut_trusts_itself": {
+      "defect": "The embedded cut is checked against its own database instead of the original request.",
+      "mutate": [{"file":"verification/verus/w21_c08_steps/laws.rs","find":"reply_step::same_database(cut.as_slice(), expected)","replace":"reply_step::same_database(cut.as_slice(), cut)"}],
+      "expect": [{"file":"verification/verus/w21_c08_steps/laws.rs","function":"unsigned_claim_names_the_callers_database","category":"assertion failed"}]
+    },
     "ordered_range_ends_in_corruption": {
       "defect": "An exhausted range is mistaken for a short index key.",
       "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "None => Ok(None),", "replace": "None => Err(ShortKey),"}],

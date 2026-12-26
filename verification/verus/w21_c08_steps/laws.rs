@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A validated or fence-only answer must name the requested database twice, in the envelope and in the cut.
+fn unsigned_claim_names_the_callers_database(
+    envelope: &[u8], cut: &[u8; 16], expected: &[u8; 16], evidence: bool,
+) {
+    let header = reply_step::unsigned_header(envelope, expected, evidence);
+    let bound = reply_step::same_database(cut.as_slice(), expected);
+    assert(header is Bare && bound <==> envelope@ == expected@ && cut@ == expected@ && !evidence);
+    assert(header is Bare && bound ==> envelope@ == cut@);
+}
+
 /// Equal positions from distinct ranges still advance their own sources.
 fn a_seat_is_read_back<'a>(suffix: &'a [u8], place: &'a [u8], range: usize, other: usize) {
     let first = candidate::head_seat(suffix, place, range);
