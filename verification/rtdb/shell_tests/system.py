@@ -9,6 +9,19 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_standardized_heights_follow_the_sorted_points(self):
+        for law, original, mutant in (
+            ("each incoming point consumes one vertex in traversal order",
+             ".map(|point| vertex(point, heights))", ".rev().map(|point| vertex(point, heights))"),
+            ("each sorted vertex emits its position in that same order",
+             ".map(|point| position(point, heights))", ".rev().map(|point| position(point, heights))"),
+            ("the third ordinate follows its two coordinates into the optional height stream",
+             "heights.push(point[2]);", "heights.push(point[1]);"),
+            ("the third ordinate follows its two coordinates into the optional height stream",
+             "    [point[0], point[1]]\n}", "    [point[1], point[0]]\n}"),
+        ):
+            self.check_rejected_replacements("geometry-heights", law, original, (mutant,))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { other }"),

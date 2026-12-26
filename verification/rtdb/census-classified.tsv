@@ -14585,24 +14585,6 @@ rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
 rust/crates/geometry/src/lib.rs	write_object	shell	writes a JSON object via `write_value`
 rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value` in canonical JS JSON format
-rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	arc_frame	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	arc_length	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	arc_zone	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	boundary_area	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	boundary_measure	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	direct_measure	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	edge_length	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	finite	shell	rejects nonfinite kernel output and normalizes signed zero
-rust/crates/geometry/src/measure.rs	geographic_area	shell	accumulates oriented edge areas with verified closure and polar-neighbour decisions
-rust/crates/geometry/src/measure.rs	integral	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	line_measure	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	measure	shell	dispatches seam and boundary reduction, charges workspace and accumulates geometry kernel results
-rust/crates/geometry/src/measure.rs	ring_area	shell	accumulates oriented edge areas with verified closure and polar-neighbour decisions
-rust/crates/geometry/src/measure.rs	surface_area	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	swept_zone	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	turn	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
-rust/crates/geometry/src/measure.rs	zone_per_radian	shell	charges geometry work where required and evaluates frame-specific arc and zone formulas
 rust/crates/geometry/src/offset.rs	bound_refusal	shell	Constructs the typed geometry refusal
 rust/crates/geometry/src/offset.rs	distance	shell	Dispatches the coordinate frame to its metric primitive
 rust/crates/geometry/src/offset.rs	line	shell	Maps consecutive edges using the sample and depth decisions of offset_step
@@ -14841,22 +14823,9 @@ rust/crates/geometry/src/spatial_tree.rs	search	shell	passes the call to search_
 rust/crates/geometry/src/spatial_tree.rs	search_filtered	shell	passes the walk of a tree with a root to Nodes::searched
 rust/crates/geometry/src/spatial_tree.rs	sort	shell	charges the account what tree_step::sort_steps gives for the level
 rust/crates/geometry/src/spatial_tree.rs	take	shell	passes the item or the pair to the caller's visitor
-rust/crates/geometry/src/standardize.rs	compare	shell	compares the three ordinates in total order
-rust/crates/geometry/src/standardize.rs	line	shell	applies the direction selected by the first distinct endpoint
-rust/crates/geometry/src/standardize.rs	multipoint	shell	sorts optional vertices while carrying their heights
-rust/crates/geometry/src/standardize.rs	normalize	shell	dispatches each coordinate shape and recurses on collections
-rust/crates/geometry/src/standardize.rs	normalize_lines	shell	normalizes polygon rings or sorts oriented lines
-rust/crates/geometry/src/standardize.rs	normalize_polygons	shell	normalizes each polygon before comparing rings
-rust/crates/geometry/src/standardize.rs	polygon	shell	applies planar orientation and rotates closed rings before sorting holes
-rust/crates/geometry/src/standardize.rs	polygon_order	shell	compares corresponding rings before length
 rust/crates/geometry/src/standardize.rs	position	shell	emits the optional height alongside the point
-rust/crates/geometry/src/standardize.rs	reserve	shell	charges comparison work and bounded scratch space to the caller
 rust/crates/geometry/src/standardize.rs	restore	shell	collects positions and their sorted heights
-rust/crates/geometry/src/standardize.rs	sequence	shell	compares corresponding vertices before length
-rust/crates/geometry/src/standardize.rs	slots	shell	counts the coordinate and container slots walked by comparisons
-rust/crates/geometry/src/standardize.rs	standardize	shell	scopes resource charges and replaces the normalized coordinates and heights
-rust/crates/geometry/src/standardize.rs	take	shell	joins positions with the input height stream
-rust/crates/geometry/src/standardize.rs	vertex	shell	consumes the height of one admitted position
+rust/crates/geometry/src/standardize.rs	take	shell	passes each input point to vertex in order with the same height iterator, leaving the choice of missing height to vertex
 rust/crates/geometry/src/topology.rs	add_area	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	add_pole_sides	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	aligned	shell	coordinates exact arc predicates and charges the geometry work account

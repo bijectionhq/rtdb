@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/geometry/src/standardize.rs"],
+      "require": {
+        "each incoming point consumes one vertex in traversal order": "fn take\\(points: Vec<Pos>, heights: &mut Heights\\) -> Vec<Vertex> \\{\\s*points\\s*\\.into_iter\\(\\)\\s*\\.map\\(\\|point\\| vertex\\(point, heights\\)\\)\\s*\\.collect\\(\\)\\s*\\}",
+        "each sorted vertex emits its position in that same order": "fn restore\\(points: Vec<Vertex>, heights: &mut Option<Vec<f64>>\\) -> Vec<Pos> \\{\\s*points\\s*\\.into_iter\\(\\)\\s*\\.map\\(\\|point\\| position\\(point, heights\\)\\)\\s*\\.collect\\(\\)\\s*\\}",
+        "the third ordinate follows its two coordinates into the optional height stream": "fn position\\(point: Vertex, heights: &mut Option<Vec<f64>>\\) -> Pos \\{\\s*if let Some\\(heights\\) = heights \\{\\s*heights\\.push\\(point\\[2\\]\\);\\s*\\}\\s*\\[point\\[0\\], point\\[1\\]\\]\\s*\\}"
+      }
+    }
+  ]
+}
