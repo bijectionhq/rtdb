@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
+    "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs",
+    "proof::timeout_step::wire_timeout": "rust/crates/session/src/settings/timeout_step.rs",
     "proof::settings_step::micros_per_unit": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::timeout_micros": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::enabled_micros": "rust/crates/session/src/settings/settings_step.rs",
@@ -93,6 +96,76 @@
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
   },
   "controls": {
+    "settings_minute_as_second": {
+      "defect": "A minute lasts only one second.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "Unit::Minutes => 60_000_000,", "replace": "Unit::Minutes => 1_000_000,"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "micros_per_unit", "category": "postcondition not satisfied"}]
+    },
+    "settings_ignores_unit": {
+      "defect": "Every timeout is interpreted as milliseconds.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "scaled_micros(number, micros_per_unit(unit))", "replace": "scaled_micros(number, 1_000)"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "timeout_micros", "category": "postcondition not satisfied"}]
+    },
+    "settings_disables_one_microsecond": {
+      "defect": "A positive timeout is silently disabled.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "if micros == 0 { None }", "replace": "if micros <= 1 { None }"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "enabled_micros", "category": "postcondition not satisfied"}]
+    },
+    "settings_discards_remainder": {
+      "defect": "An inexact display unit drops a microsecond.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "if micros % size == 0", "replace": "if micros % size <= 1"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "whole_micros", "category": "postcondition not satisfied"}]
+    },
+    "settings_displays_days_as_hours": {
+      "defect": "An exact number of days is given the hour suffix.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "return (n, Unit::Days);", "replace": "return (n, Unit::Hours);"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "shown_timeout", "category": "postcondition not satisfied"}]
+    },
+    "settings_wire_invalid_disables": {
+      "defect": "Invalid wire input disables the previous deadline.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "None => WireDuration::Invalid,", "replace": "None => WireDuration::Disabled,"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "wire_duration", "category": "postcondition not satisfied"}]
+    },
+    "settings_empty_path_replaces": {
+      "defect": "An omitted path clears the session path.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "if count == 0 { Path::Unchanged }", "replace": "if count == 0 { Path::Replace }"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "path_given", "category": "postcondition not satisfied"}]
+    },
+    "settings_strips_unmatched_quote": {
+      "defect": "An unmatched opening quote strips the last byte of a schema name.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "if len >= 2 && first && last", "replace": "if len >= 2 && first"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "name_span", "category": "postcondition not satisfied"}]
+    },
+    "settings_accepts_role": {
+      "defect": "An identity setting is accepted for an arbitrary principal.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "identity && !(none || default_value)", "replace": "identity && none && default_value"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "asks_other_rights", "category": "postcondition not satisfied"}]
+    },
+    "settings_omits_text_overhead": {
+      "defect": "Each retained string is charged at its capacity alone.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "total.checked_add(64)", "replace": "Some(total)"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "with_text", "category": "postcondition not satisfied"}]
+    },
+    "settings_omits_base": {
+      "defect": "The fixed settings structure is free.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "with_text(512, database)", "replace": "with_text(0, database)"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "fixed_bytes", "category": "postcondition not satisfied"}]
+    },
+    "settings_omits_guc_node": {
+      "defect": "A user setting charges its texts but omits their map entry.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "pair.checked_add(256)", "replace": "Some(pair)"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "with_guc", "category": "postcondition not satisfied"}]
+    },
+    "settings_law_repeats_seconds": {
+      "defect": "The unit ordering law mistakes a minute for a second.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "let minutes = micros_per_unit(Unit::Minutes);", "replace": "let minutes = micros_per_unit(Unit::Seconds);"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "units_grow_in_their_order", "category": "assertion failed"}]
+    },
+    "settings_law_drops_application_name": {
+      "defect": "An application name is omitted from a held copy's total.",
+      "mutate": [{"file": "verification/verus/w19_c07_steps/laws.rs", "find": "fixed_bytes(database, zone, Some(app))", "replace": "fixed_bytes(database, zone, None)"}],
+      "expect": [{"file": "verification/verus/w19_c07_steps/laws.rs", "function": "a_setting_outweighs_its_texts", "category": "assertion failed"}]
+    },
     "sql_window_loses_priority": {
       "defect": "Check aggregate null treatment before recognizing a window.",
       "mutate": [

@@ -5247,8 +5247,9 @@ rust/crates/session/src/settings.rs	session_values	verus	keep	r-w1-core	Whose ke
 rust/crates/session/src/settings.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/session/src/settings/carried_step.rs	carried_settings	verus	keep	r-w4-query	What a session keeps of the settings of a committed transaction (carried_settings)	design	active
 rust/crates/session/src/settings/clock.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
-rust/crates/session/src/settings/settings_step.rs	w19_c07_steps	verus	retire	r-w1-core	Wave 19 did not ship or mount this source. The required functions remain outstanding in w19_c07_steps/area.json.	design	retired
+rust/crates/session/src/settings/settings_step.rs	w19_c07_steps	verus	keep	r-w1-core	Timeout units, displayed precision, wire duration, schema bounds, identity settings and checked retained bytes (w19_c07_steps)	design	active
 rust/crates/session/src/settings/timeout_step.rs	session_values	verus	keep	r-w1-core	Whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of the transaction.	design	active
+rust/crates/session/src/settings/timeout_step.rs	w19_c07_steps	verus	keep	r-w1-core	Checked timeout scaling, nanosecond rounding and protobuf duration validation for settings decisions	inferred	active
 rust/crates/session/src/settings/zone_step.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 rust/crates/session/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/session/src/shared_plans.rs	w17_c03_steps	verus	keep	r-w1-core	W17-C03: Pure decisions for operator properties, read times, reaction enrollments, recovery barriers, folded successor chains and the shared read cache. (w17_c03_steps)	inferred	active

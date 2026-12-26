@@ -57489,6 +57489,18 @@
         "rtdb_session::settings::clock::SessionClock::fixed": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::from_option": "rust/crates/session/src/settings/clock.rs",
         "rtdb_session::settings::clock::SessionClock::is_fixed": "rust/crates/session/src/settings/clock.rs",
+        "rtdb_session::settings::settings_step::asks_other_rights": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::enabled_micros": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::fixed_bytes": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::micros_per_unit": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::name_span": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::path_given": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::shown_timeout": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::timeout_micros": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::whole_micros": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::wire_duration": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::with_guc": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::with_text": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
         "rtdb_session::settings::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs",
         "rtdb_session::settings::timeout_step::wire_timeout": "rust/crates/session/src/settings/timeout_step.rs",
@@ -57593,6 +57605,78 @@
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs"
       },
       "controls": {
+        "settings_minute_as_second": {
+          "function": "rtdb_session::settings::settings_step::micros_per_unit",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "Unit::Minutes => 60_000_000,",
+          "replace": "Unit::Minutes => 1_000_000,"
+        },
+        "settings_ignores_unit": {
+          "function": "rtdb_session::settings::settings_step::timeout_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "scaled_micros(number, micros_per_unit(unit))",
+          "replace": "scaled_micros(number, 1_000)"
+        },
+        "settings_disables_one_microsecond": {
+          "function": "rtdb_session::settings::settings_step::enabled_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "if micros == 0 { None }",
+          "replace": "if micros <= 1 { None }"
+        },
+        "settings_discards_remainder": {
+          "function": "rtdb_session::settings::settings_step::whole_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "if micros % size == 0",
+          "replace": "if micros % size <= 1"
+        },
+        "settings_displays_days_as_hours": {
+          "function": "rtdb_session::settings::settings_step::shown_timeout",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "return (n, Unit::Days);",
+          "replace": "return (n, Unit::Hours);"
+        },
+        "settings_wire_invalid_disables": {
+          "function": "rtdb_session::settings::settings_step::wire_duration",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "None => WireDuration::Invalid,",
+          "replace": "None => WireDuration::Disabled,"
+        },
+        "settings_empty_path_replaces": {
+          "function": "rtdb_session::settings::settings_step::path_given",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "if count == 0 { Path::Unchanged }",
+          "replace": "if count == 0 { Path::Replace }"
+        },
+        "settings_strips_unmatched_quote": {
+          "function": "rtdb_session::settings::settings_step::name_span",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "if len >= 2 && first && last",
+          "replace": "if len >= 2 && first"
+        },
+        "settings_accepts_role": {
+          "function": "rtdb_session::settings::settings_step::asks_other_rights",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "identity && !(none || default_value)",
+          "replace": "identity && none && default_value"
+        },
+        "settings_omits_text_overhead": {
+          "function": "rtdb_session::settings::settings_step::with_text",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "total.checked_add(64)",
+          "replace": "Some(total)"
+        },
+        "settings_omits_base": {
+          "function": "rtdb_session::settings::settings_step::fixed_bytes",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "with_text(512, database)",
+          "replace": "with_text(0, database)"
+        },
+        "settings_omits_guc_node": {
+          "function": "rtdb_session::settings::settings_step::with_guc",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "pair.checked_add(256)",
+          "replace": "Some(pair)"
+        },
         "w19_c09_capture_inherits_stop": {
           "function": "rtdb_session::capture::capture_step::is_stopped",
           "file": "rust/crates/session/src/capture/capture_step.rs",

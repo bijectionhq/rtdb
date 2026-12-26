@@ -2,8 +2,28 @@
 
 use vstd::prelude::*;
 use crate::{access_step, ranges_step};
+use crate::settings_step::{Unit, fixed_bytes, micros_per_unit, with_guc};
 
 verus! {
+
+fn units_grow_in_their_order() {
+    let us = micros_per_unit(Unit::Micros);
+    let ms = micros_per_unit(Unit::Millis);
+    let seconds = micros_per_unit(Unit::Seconds);
+    let minutes = micros_per_unit(Unit::Minutes);
+    let hours = micros_per_unit(Unit::Hours);
+    let days = micros_per_unit(Unit::Days);
+    assert(0 < us < ms < seconds < minutes < hours < days);
+}
+
+fn a_setting_outweighs_its_texts(database: usize, zone: usize, app: usize, name: usize, value: usize) {
+    let charged = match fixed_bytes(database, zone, Some(app)) {
+        Some(base) => with_guc(base, name, value),
+        None => None,
+    };
+    assert(charged is None <==> database + zone + app + name + value + 1088 > usize::MAX);
+    assert(charged matches Some(total) ==> total == database + zone + app + name + value + 1088);
+}
 
 fn home_after_inventory_still_needs_all_places(prior: Option<access_step::PlaceDemand>) {
     let inventory = access_step::system_demand(prior, access_step::PlaceDemand::EveryPlace);

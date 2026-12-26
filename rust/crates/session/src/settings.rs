@@ -15,12 +15,15 @@ use rtdb_plan::AccessMode;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_value::timestamp::Timestamp;
 use carried_step::carried;
+use settings_step::{Path, Unit, WireDuration};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeout_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settings_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod zone_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -200,20 +203,20 @@ impl SessionSettings {
         if let Some(timezone) = wire.timezone {
             next = next.with_timezone(&timezone)?;
         }
-        if !wire.search_path.is_empty() {
-            if wire.search_path.iter().any(String::is_empty) {
-                return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name"));
-            }
-            next.search_path = wire.search_path;
+        match settings_step::path_given(wire.search_path.len(), wire.search_path.iter().any(String::is_empty)) {
+            Path::Unchanged => {}
+            Path::Unnamed => return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name")),
+            Path::Replace => next.search_path = wire.search_path,
         }
         if let Some(read_only) = wire.default_read_only {
             next.default_access = Some(if read_only { AccessMode::ReadOnly } else { AccessMode::ReadWrite });
         }
         if let Some(timeout) = wire.statement_timeout {
-            let Some((seconds, nanos)) = timeout_step::wire_timeout(timeout.seconds, timeout.nanos) else {
-                return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration"));
+            next.statement_timeout = match settings_step::wire_duration(timeout.seconds, timeout.nanos) {
+                WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration")),
+                WireDuration::Disabled => None,
+                WireDuration::Enabled { seconds, nanos } => Some(Duration::new(seconds, nanos)),
             };
-            next = next.with_statement_timeout(Some(Duration::new(seconds, nanos)));
         }
         if let Some(clock) = wire.pinned_clock {
             let at = Timestamp::from_epoch_parts(clock.seconds, clock.nanos)
@@ -242,17 +245,14 @@ impl SessionSettings {
 
     /// The bytes a held copy of these settings retains, charged to the session's memory budget.
     fn retained_bytes(&self) -> Result<usize> {
-        let text = |text: &String| text.capacity().checked_add(64);
-        let mut bytes = text(&self.database)
-            .and_then(|bytes| bytes.checked_add(text(&self.timezone)?))
-            .and_then(|bytes| bytes.checked_add(self.application_name.as_ref().map_or(Some(0), text)?))
-            .and_then(|bytes| bytes.checked_add(512));
+        let mut bytes = settings_step::fixed_bytes(
+            self.database.capacity(), self.timezone.capacity(), self.application_name.as_ref().map(String::capacity),
+        );
         for part in &self.search_path {
-            bytes = bytes.and_then(|bytes| bytes.checked_add(text(part)?));
+            bytes = bytes.and_then(|bytes| settings_step::with_text(bytes, part.capacity()));
         }
         for (name, value) in &self.user_gucs {
-            bytes = bytes.and_then(|bytes| bytes.checked_add(text(name)?)).and_then(|bytes| bytes.checked_add(text(value)?))
-                .and_then(|bytes| bytes.checked_add(256));
+            bytes = bytes.and_then(|bytes| settings_step::with_guc(bytes, name.capacity(), value.capacity()));
         }
         bytes.ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize"))
     }
@@ -293,15 +293,22 @@ pub(crate) fn is_identity(name: &str) -> bool {
 /// Refuses a setting that asks for the rights of someone else. Kept as a user setting it would change nothing, and a client
 /// that gives rights up would go on with all of them.
 fn refuse_identity(name: &str, value: &str) -> Result<()> {
-    if !is_identity(name) || ["none", "default"].iter().any(|own| value.trim().eq_ignore_ascii_case(own)) { return Ok(()); }
+    let value = value.trim();
+    if !settings_step::asks_other_rights(is_identity(name), value.eq_ignore_ascii_case("none"), value.eq_ignore_ascii_case("default")) {
+        return Ok(());
+    }
     Err(Anomaly::from_code(crate::errors::IDENTITY_SETTING, format!(
         "\"{name}\" cannot change the rights of a session: connect as the principal that has the rights you want")))
 }
 
 /// Parses a `search_path` value: comma-separated schema names, each trimmed and unquoted.
+#[allow(clippy::indexing_slicing, reason = "name_span removes only paired one-byte ASCII quotes from the ends of the string.")]
 fn parse_search_path(value: &str) -> Result<Vec<String>> {
     let path: Vec<String> = value.split(',').map(str::trim).filter(|part| !part.is_empty())
-        .map(|part| part.strip_prefix('"').and_then(|part| part.strip_suffix('"')).unwrap_or(part).to_owned())
+        .map(|part| {
+            let (start, end) = settings_step::name_span(part.len(), part.starts_with('"'), part.ends_with('"'));
+            part[start..end].to_owned()
+        })
         .collect();
     if path.is_empty() {
         return Err(Anomaly::from_code(INVALID_SETTING, "search_path requires at least one schema"));
@@ -317,17 +324,17 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
     let (number, unit) = value.split_at(split);
     let invalid = || Anomaly::from_code(INVALID_SETTING, format!("invalid value for parameter \"statement_timeout\": \"{value}\""));
     let number: u64 = number.parse().map_err(|_| invalid())?;
-    let micros_per_unit: u64 = match unit.trim() {
-        "us" => 1,
-        "" | "ms" => 1_000,
-        "s" => 1_000_000,
-        "min" => 60_000_000,
-        "h" => 3_600_000_000,
-        "d" => 86_400_000_000,
+    let unit = match unit.trim() {
+        "us" => Unit::Micros,
+        "" | "ms" => Unit::Millis,
+        "s" => Unit::Seconds,
+        "min" => Unit::Minutes,
+        "h" => Unit::Hours,
+        "d" => Unit::Days,
         _ => return Err(invalid()),
     };
-    let micros = timeout_step::scaled_micros(number, micros_per_unit).ok_or_else(invalid)?;
-    Ok((micros > 0).then(|| Duration::from_micros(micros)))
+    let micros = settings_step::timeout_micros(number, unit).ok_or_else(invalid)?;
+    Ok(settings_step::enabled_micros(micros).map(Duration::from_micros))
 }
 
 /// Renders a statement timeout as PostgreSQL's `SHOW statement_timeout` does: `0` when disabled, else the largest unit
@@ -335,12 +342,16 @@ pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
 fn render_statement_timeout(timeout: Option<Duration>) -> String {
     let Some(timeout) = timeout else { return "0".into() };
     let micros = timeout_step::shown_micros(timeout.as_nanos());
-    for (unit, size) in [("d", 86_400_000_000u128), ("h", 3_600_000_000), ("min", 60_000_000), ("s", 1_000_000), ("ms", 1_000)] {
-        if micros % size == 0 {
-            return format!("{}{unit}", micros / size);
-        }
-    }
-    format!("{micros}us")
+    let (number, unit) = settings_step::shown_timeout(micros);
+    let suffix = match unit {
+        Unit::Days => "d",
+        Unit::Hours => "h",
+        Unit::Minutes => "min",
+        Unit::Seconds => "s",
+        Unit::Millis => "ms",
+        Unit::Micros => "us",
+    };
+    format!("{number}{suffix}")
 }
 
 #[cfg(test)]
@@ -354,11 +365,27 @@ mod tests {
     }
 
     #[test]
+    fn settings_charge_each_text_once_and_refuse_overflow() {
+        assert_eq!(settings_step::fixed_bytes(1, 2, None), Some(643));
+        assert_eq!(settings_step::fixed_bytes(1, 2, Some(0)), Some(707));
+        assert_eq!(settings_step::fixed_bytes(usize::MAX - 640, 0, None), Some(usize::MAX));
+        assert_eq!(settings_step::fixed_bytes(usize::MAX - 640, 0, Some(0)), None);
+        assert_eq!(settings_step::with_guc(usize::MAX - 387, 1, 2), Some(usize::MAX));
+        assert_eq!(settings_step::with_guc(usize::MAX - 386, 1, 2), None);
+    }
+
+    #[test]
+    fn schema_quotes_only_strip_a_pair_on_character_boundaries() {
+        assert_eq!(parse_search_path(r#""été", "λ, ", "" "#).unwrap(), ["été", "\"λ", "\"", ""]);
+    }
+
+    #[test]
     fn a_setting_never_pretends_to_change_the_rights_of_a_session() {
         let initial = SessionSettings::new("rtdb", "UTC", None).unwrap();
         for name in ["role", "ROLE", "session_authorization"] {
             assert_eq!(initial.clone().set(name, Some("reader"), &initial).unwrap_err().code, crate::errors::IDENTITY_SETTING);
             initial.clone().set(name, Some("none"), &initial).unwrap();
+            initial.clone().set(name, Some(" DeFAult "), &initial).unwrap();
             initial.clone().set(name, None, &initial).unwrap();
             let wire = rtdb_wire::session::v1::Settings { user_gucs: [(name.to_owned(), "reader".to_owned())].into(), ..Default::default() };
             assert_eq!(initial.applying_wire(wire, None).unwrap_err().code, crate::errors::IDENTITY_SETTING);
@@ -464,6 +491,8 @@ mod tests {
         }
         assert_eq!(render_statement_timeout(Some(Duration::from_millis(1500))), "1500ms");
         assert_eq!(render_statement_timeout(Some(Duration::from_secs(7200))), "2h");
+        assert_eq!(render_statement_timeout(Some(Duration::from_secs(86_400))), "1d");
+        assert_eq!(render_statement_timeout(Some(Duration::from_secs(60))), "1min");
         assert_eq!(render_statement_timeout(Some(Duration::from_nanos(500))), "1us");
     }
 
