@@ -255,6 +255,9 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
         &request, [4; 32], &visibility, Timestamp(2), &order, Some(survivor), None,
     ) else { panic!("the stamped submission must apply") };
     let committed = db.cut().basis.position();
+    assert_eq!(db.custody_at(before).unwrap(), None);
+    assert_eq!(db.custody_at(committed).unwrap(), Some(survivor));
+    assert!(db.custody_at(committed + 1).is_err());
     assert_eq!(read(&db, before).custody_edep, None);
     assert_eq!(read(&db, committed).custody_edep, Some(survivor));
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(3), &order, Some(survivor), None),
@@ -277,6 +280,8 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     assert!(matches!(db.submit_ordered_with_erasure(&request, [4; 32], &visibility, Timestamp(4), &order, Some(erase), None),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     let masked = read(&db, committed);
+    assert_eq!(db.custody_at(committed).unwrap(), masked.custody_edep);
+    assert_eq!(db.custody_at(before).unwrap(), Some(erase));
     assert_eq!(masked.custody_edep, Some(erase));
     assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
 

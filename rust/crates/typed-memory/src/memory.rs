@@ -1372,6 +1372,16 @@ impl MemoryDatabase {
     /// No later cut takes an earlier time, a restore marker included. `None` where no entry has a time.
     pub fn order_time(&self) -> Option<OrderTime> { self.state.time.map(OrderTime::of_head) }
 
+    /// Dependency for an exact retained cut, including masks admitted on
+    /// its lineage since that cut. A feed or projection that has no row
+    /// report uses this under the same publication as its answer. Normal
+    /// reads carry their own observations, including on partial failures.
+    pub fn custody_at(&self, position: u64) -> Result<Option<u64>> {
+        let state = self.retained(position)?;
+        let family = self.erasures.lock().expect("memory erase ledger");
+        Ok(state.custody_edep.max(family.mask_cover(DatabaseId(self.id))?))
+    }
+
     /// Projects the global register from the same retained state that answers row reads.
     pub fn global_generations_at(
         &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ReaderScope,

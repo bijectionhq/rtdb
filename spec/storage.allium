@@ -105,6 +105,9 @@
 -- A live and a replayed submission expose the same log, pre/post timed cuts, WAL sequence, disposition, fingerprint and custody effect.
 -- A replayed receipt names the answering database and matches the current stamp exactly at the current position.
 -- A recorded submission exposes the custody position its fingerprint binds, distinguishing zero from absence.
+-- A retained cut reports the greatest of its own committed data dependency and every admitted mask on its lineage.
+-- A cut outside retained history refuses instead of returning an empty dependency.
+-- Only an applied decision whose cover does not enter database state exposes a separate receipt-only dependency to its host.
 -- A definite refusal without a recorded position can still settle armed pins and fence their request.
 -- An incremental journal installs that in-place settlement only at the same database, head and predecessor, without the refused request.
 -- Recovery checks every complete frame including the covered prefix, permits only a readable torn tail, and rejects gaps or divergent replay.

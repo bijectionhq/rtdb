@@ -124,6 +124,19 @@ impl DecidedSubmit {
     /// The custody position bound by the submitted fingerprint. An observed zero is distinct from no observation.
     pub fn custody_cover(&self) -> Option<u64> { self.cover }
 
+    /// A metadata-only applied decision may carry a host obligation even
+    /// though it publishes no data dependency. The host need only retain
+    /// this residual alongside its own lifecycle records.
+    pub fn receipt_only_cover(&self) -> Option<u64> {
+        if self.branch().is_some() && !self.stamps_state() { self.cover } else { None }
+    }
+
+    fn stamps_state(&self) -> bool {
+        self.erases() || self.applied_writes().iter().any(|write| {
+            matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
+        })
+    }
+
     fn receipt_key(&self) -> RetryIdentity { rtdb_typed::submit::receipt_key(&self.principal, &self.request.retry_key) }
 
     /// The digests of the units it closed, those no stored row carried included.
@@ -299,10 +312,7 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         let raised = decided.arm.raised();
         state.generation_floors.join(&raised);
-        let raises_cover = decided.erases() || decided.applied_writes().iter().any(|write| {
-            matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
-        });
-        state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, raises_cover);
+        state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
         if decided_step::should_apply_reactions(
             decided.branch().is_some(), decided.arm.reactions.is_empty(), state.reactions.is_empty(),
         ) {
