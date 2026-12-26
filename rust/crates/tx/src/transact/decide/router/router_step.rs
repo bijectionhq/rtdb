@@ -38,10 +38,27 @@ pub open spec fn older_spec(position: u64, commit: u64) -> bool {
     position < commit
 }
 
+// lean-link: router_commit = RTDB.Writer.RouterCommit.stage
+pub open spec fn stage_pair_spec(staged: u64, commit: u64, model: bool, whole: bool, same: bool, binary: bool) -> bool {
+    model && same && binary && whole && staged == commit
+}
+
+// lean-link: router_commit = RTDB.Writer.RouterCommit.ready
+pub open spec fn backfilled_spec(resident: bool, complete: bool) -> bool {
+    complete && resident
+}
+
+// lean-link: router_commit = RTDB.Writer.RouterCommit.current
+pub open spec fn plan_current_spec(taint: bool, same: bool) -> bool {
+    same || taint
+}
+
+// lean-link: router_commit = RTDB.Writer.RouterCommit.measured
 pub open spec fn measured(staged: u64, active: u64, written: u64) -> bool {
     staged < active && active < written
 }
 
+// lean-link: router_commit = RTDB.Writer.RouterCommit.retained
 pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {
     ordered && active <= basis
 }
@@ -67,7 +84,8 @@ pub(crate) fn calibration_order(staged: u64, active: u64, written: u64) -> bool 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (staged == written && model && whole && same && binary),
+    ensures out == stage_pair_spec(staged, written, model, whole, same, binary),
+        out == (staged == written && model && whole && same && binary),
 ))]
 pub(crate) fn stage_pair(staged: u64, written: u64, model: bool, whole: bool, same: bool, binary: bool) -> bool {
     staged == written && model && whole && same && binary
@@ -104,14 +122,14 @@ pub(crate) fn older(version: u64, written: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (taint || same_basis),
+    ensures out == plan_current_spec(taint, same_basis), out == (taint || same_basis),
 ))]
 pub(crate) fn plan_current(taint: bool, same_basis: bool) -> bool {
     taint || same_basis
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (resident && complete),
+    ensures out == backfilled_spec(resident, complete), out == (resident && complete),
 ))]
 pub(crate) fn backfilled(resident: bool, complete: bool) -> bool {
     resident && complete

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "pair_a_different_identity",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "model && same && binary && whole && staged == commit",
+    "replace": "model && binary && whole && staged == commit",
+    "theorem": "link_stage_pair_spec"
+  },
+  {
+    "name": "activate_incomplete_backfill",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "complete && resident",
+    "replace": "resident",
+    "theorem": "link_backfilled_spec"
+  },
+  {
+    "name": "reuse_a_stale_activation_plan",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "same || taint",
+    "replace": "same || !taint",
+    "theorem": "link_plan_current_spec"
+  },
+  {
+    "name": "calibrate_at_activation",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "pub open spec fn measured(staged: u64, active: u64, written: u64) -> bool {\n    staged < active && active < written",
+    "replace": "pub open spec fn measured(staged: u64, active: u64, written: u64) -> bool {\n    staged < active && active <= written",
+    "theorem": "link_measured"
+  },
+  {
+    "name": "measure_an_unrelated_history",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {\n    ordered && active <= basis",
+    "replace": "pub open spec fn retained(ordered: bool, active: u64, basis: u64) -> bool {\n    active <= basis",
+    "theorem": "link_retained"
+  }
+]
