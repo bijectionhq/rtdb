@@ -17,6 +17,22 @@ def sealable (bindings : Nat) (alreadyBound : Bool) : Prop :=
 def complete (queries bindings : Nat) : Prop :=
   0 < queries ∧ bindings = queries
 
+def catalogEntry (oid : Nat) (prior : Option Bool) : Prop :=
+  0 < oid ∧ (prior = none ∨ prior = some true)
+
+def catalogSize (names identifiers : Nat) : Prop :=
+  names = identifiers
+
+def queryShape (tables ordered : Bool) (rowCells : Nat) : Prop :=
+  tables = true ∧ ordered = true ∧ rowCells = 0
+
+theorem repeated_entry {oid names identifiers rowCells : Nat} {same tables ordered : Bool}
+    (entry : catalogEntry oid (some same)) (size : catalogSize names identifiers)
+    (shape : queryShape tables ordered rowCells) :
+    0 < oid ∧ same = true ∧ names = identifiers ∧ tables = true ∧ ordered = true ∧ rowCells = 0 := by
+  have unchanged : same = true := by simpa using entry.2
+  exact ⟨entry.1, unchanged, size, shape⟩
+
 def successor (ordered : Bool) (stop start : Nat) : Prop :=
   ordered = true ∧ stop ≤ start
 

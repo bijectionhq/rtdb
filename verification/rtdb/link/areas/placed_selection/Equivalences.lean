@@ -5,6 +5,32 @@ namespace RTDB.Link.placed_selection
 
 open RTDB.Read.SelectionBinding
 
+theorem link_oid_stands (oid : Nat) (prior : Option Bool) :
+    oid_stands oid prior ↔ catalogEntry oid prior := by
+  cases prior with
+  | none => simp [oid_stands, catalogEntry]
+  | some same => cases same <;> simp [oid_stands, catalogEntry]
+
+theorem link_one_oid_each (names identifiers : Nat) :
+    one_oid_each names identifiers ↔ catalogSize names identifiers := by
+  simp [one_oid_each, catalogSize]
+
+theorem link_binds (tables ordered : Bool) (rowCells : Nat) :
+    binds tables ordered rowCells ↔ queryShape tables ordered rowCells := by
+  simp [binds, queryShape, and_assoc]
+
+theorem repeated_catalog_binding {oid names identifiers rowCells : Nat} {same tables ordered : Bool}
+    (entry : oid_stands oid (some same)) (size : one_oid_each names identifiers)
+    (shape : binds tables ordered rowCells) :
+    0 < oid ∧ same = true ∧ names = identifiers ∧ tables = true ∧ ordered = true ∧ rowCells = 0 :=
+  repeated_entry ((link_oid_stands _ _).mp entry) ((link_one_oid_each _ _).mp size)
+    ((link_binds _ _ _).mp shape)
+
+#print axioms link_oid_stands
+#print axioms link_one_oid_each
+#print axioms link_binds
+#print axioms repeated_catalog_binding
+
 theorem link_generation_cut (asked : Option Nat) (position marker : Nat) :
     generation_cut asked position marker ↔ generationCut asked position marker := by
   cases asked <;> simp [generation_cut, generationCut]

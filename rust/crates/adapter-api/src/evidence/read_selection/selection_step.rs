@@ -15,8 +15,9 @@ pub(super) fn attests(signed: [u8; 32], computed: [u8; 32]) -> bool {
 
 /// Reusing an OID in another query is legal only for the same table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (oid > 0 && prior != Some(false)),
+    ensures out == (oid > 0 && prior != Some(false)),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.catalogEntry
 pub(super) fn oid_stands(oid: u32, prior: Option<bool>) -> bool {
     match prior {
         None | Some(true) => oid != 0,
@@ -25,16 +26,18 @@ pub(super) fn oid_stands(oid: u32, prior: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (tables && ordered && row_cells == 0),
+    ensures out == (tables && ordered && row_cells == 0),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.queryShape
 pub(super) fn binds(tables: bool, ordered: bool, row_cells: usize) -> bool {
     tables && ordered && row_cells == 0
 }
 
 /// Once each OID has one name, equality of the two cardinalities excludes aliases.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> distinct_names == distinct_oids,
+    ensures out == (distinct_names == distinct_oids),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.catalogSize
 pub(super) fn one_oid_each(distinct_names: usize, distinct_oids: usize) -> bool {
     distinct_oids == distinct_names
 }

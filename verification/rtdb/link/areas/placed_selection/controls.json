@@ -1,5 +1,26 @@
 [
   {
+    "name": "rename_existing_catalog_identifier",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "oid > 0 && prior != Some(false)",
+    "replace": "oid > 0",
+    "theorem": "link_oid_stands"
+  },
+  {
+    "name": "two_identifiers_for_one_table",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "ensures out == (distinct_names == distinct_oids),",
+    "replace": "ensures out == (distinct_names <= distinct_oids),",
+    "theorem": "link_one_oid_each"
+  },
+  {
+    "name": "unexpected_row_cells",
+    "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+    "find": "ensures out == (tables && ordered && row_cells == 0),",
+    "replace": "ensures out == (tables && ordered),",
+    "theorem": "link_binds"
+  },
+  {
     "name": "ignore_requested_generation_cut",
     "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "find": "((asked is None || asked == Some(position)) && marker <= position)",
