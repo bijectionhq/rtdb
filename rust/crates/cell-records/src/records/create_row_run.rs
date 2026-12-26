@@ -1,4 +1,5 @@
-//! How a row that nobody replaces is created, without its I/O. A lifecycle receipt and a record that is bound once run it.
+//! How a row that nobody replaces is created, without its I/O.
+//! Lifecycle receipts, drop records and records that are bound once run it.
 //!
 //! The create itself decides between two callers: it stands only where the key was absent. A caller hears that its row stands
 //! only after the create that wrote it, or a reading that shows exactly that write. A create without an answer is never told

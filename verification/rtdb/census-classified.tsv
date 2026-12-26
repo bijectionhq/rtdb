@@ -4123,8 +4123,8 @@ rust/crates/cell-records/src/records.rs	claim_act	shell	thin control-records orc
 rust/crates/cell-records/src/records.rs	class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	create_imported	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	create_named	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	create_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	create_row_act	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	create_row	shell	Drives create_row_run with the supplied register and forwards the exact end of the run.
+rust/crates/cell-records/src/records.rs	create_row_act	shell	Performs the requested create, read or settlement and returns the original prepared write on an unknown send.
 rust/crates/cell-records/src/records.rs	database	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	decode_deltas	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	decode_summary	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -4187,7 +4187,7 @@ rust/crates/cell-records/src/records.rs	put_membership_summary	shell	one compare
 rust/crates/cell-records/src/records.rs	put_name	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	read	shell	passes the call to read_census_fence
 rust/crates/cell-records/src/records.rs	read_census_fence	shell	one read of the census fence
-rust/crates/cell-records/src/records.rs	read_created_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	read_created_row	shell	Maps one successful read to Found or Missing for create_row_run.
 rust/crates/cell-records/src/records.rs	read_member	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	read_member_settled	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	read_membership_delta	shell	one read of the delta
@@ -4210,7 +4210,7 @@ rust/crates/cell-records/src/records.rs	same_birth	shell	thin control-records or
 rust/crates/cell-records/src/records.rs	same_shard_scope	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	seed	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	serving	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
-rust/crates/cell-records/src/records.rs	settle_created_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	settle_created_row	shell	Translates settlement of the original prepared write into the confirmed tag, the competing row or Unsettled.
 rust/crates/cell-records/src/records.rs	settle_row	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	settle_unfinished_delete	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	split_children_distinct	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -4293,6 +4293,7 @@ rust/crates/cell-records/src/records/drop.rs	drops	shell	opens the DropEvidence 
 rust/crates/cell-records/src/records/drop.rs	fence_told	shell	projects the statement of an order
 rust/crates/cell-records/src/records/drop.rs	forget_drop	shell	one delete of the drop
 rust/crates/cell-records/src/records/drop.rs	ordered	shell	require_dropped decides; open callees: require_dropped (this file)
+rust/crates/cell-records/src/records/drop.rs	record_drop	shell	Uses create_row_run for the first drop and maps the winning row or the precise unfinished outcome.
 rust/crates/cell-records/src/records/drop.rs	require_restore	shell	Projects the order's restore and formats the current retry digest or its absence returned by check_restore.
 rust/crates/cell-records/src/records/drop.rs	require_writer	shell	names_its_writer decides; refuses with without_writer
 rust/crates/cell-records/src/records/drop.rs	stamp	shell	legal_erase_by_bound decides the deadline; fills the record

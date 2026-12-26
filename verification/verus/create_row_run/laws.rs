@@ -17,6 +17,21 @@ fn an_unknown_create_stays_unknown<W, T, R, F>(write: W) -> (out: Turn<W, T, R, 
     }
 }
 
+/// A lost acknowledgment followed by a conclusive readback returns the exact winning tag or row.
+fn settlement_returns_the_winner<W, T, R, F>(write: W, winner: Created<T, R>) -> (out: Turn<W, T, R, F>)
+    ensures out == ended::<W, T, R, F>(Ok(winner)),
+{
+    let run = CreateRowRun { stage: Stage::Creating };
+    let asked: Turn<W, T, R, F> = run.on(Told::Unknown(write));
+    match asked {
+        Next::Ask(Act::Settle(_), run) => match winner {
+            Created::Mine(tag) => run.on(Told::Created(tag)),
+            Created::Theirs(existing) => run.on(Told::Found(existing)),
+        },
+        other => other,
+    }
+}
+
 /// **The second of two callers gets the row of the first.**
 fn the_second_caller_gets_the_first_row<W, T, R, F>(row: R) -> (out: Turn<W, T, R, F>)
     ensures out == ended::<W, T, R, F>(Ok(Created::Theirs(row))),

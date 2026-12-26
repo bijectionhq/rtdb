@@ -1,5 +1,5 @@
 {
-  "summary": "How a row that nobody replaces is created: a lifecycle receipt, and a record that is bound once. A caller hears that its row stands only after the create that wrote it or a reading that shows that write. It hears of another caller's row only when its own create can't land any more. A create without an answer that no reading settles stays unknown.",
+  "summary": "A lifecycle receipt, drop record or one-time binding is created only at an absent key. A caller hears that its row stands only after the create that wrote it or a reading that shows that write. It hears of another caller's row only when its own create can't land any more. A create without an answer that no reading settles stays unknown.",
   "flags": [
     "--edition",
     "2024",
@@ -8,17 +8,53 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/cell-records/src/records.rs"
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/drop.rs"
   ],
   "required_functions": {
     "proof::create_row_run::begin": "rust/crates/cell-records/src/records/create_row_run.rs",
     "proof::create_row_run::CreateRowRun::on": "rust/crates/cell-records/src/records/create_row_run.rs",
     "proof::create_row_run::CreateRowRun::step": "rust/crates/cell-records/src/records/create_row_run.rs",
     "proof::laws::an_unknown_create_stays_unknown": "verification/verus/create_row_run/laws.rs",
+    "proof::laws::settlement_returns_the_winner": "verification/verus/create_row_run/laws.rs",
     "proof::laws::the_second_caller_gets_the_first_row": "verification/verus/create_row_run/laws.rs",
     "proof::laws::another_row_means_that_none_was_written": "verification/verus/create_row_run/laws.rs"
   },
   "controls": {
+    "a_lost_ack_forgets_the_winner": {
+      "defect": "A competing create is visible after a lost acknowledgment but its winning row is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "(Stage::Settling, Told::Found(row)) => Next::Done(Ok(Created::Theirs(row)))",
+          "replace": "(Stage::Settling, Told::Found(_)) => Next::Done(Err(Unfinished::Unsettled))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_confirmed_create_loses_its_tag": {
+      "defect": "The caller treats a confirmed create as unsettled after a lost acknowledgment.",
+      "mutate": [
+        {
+          "file": "verification/verus/create_row_run/laws.rs",
+          "find": "Created::Mine(tag) => run.on(Told::Created(tag)),",
+          "replace": "Created::Mine(_) => run.on(Told::Unsettled),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/create_row_run/laws.rs",
+          "function": "settlement_returns_the_winner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_first_row_is_gone": {
       "defect": "The second caller finds no row.",
       "mutate": [

@@ -20110,6 +20110,18 @@
           "replace": "pub fn begin<T, F>() -> Turn<T, F> {\n    Next::Ask(Act::Write, ClaimRun { stage: Stage::Writing })\n}",
           "defect": "begin skips Look and goes directly to Write."
         },
+        "create_readback_loses_the_winner": {
+          "function": "rtdb_cell_records::records::create_row_run::CreateRowRun::on",
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "(Stage::Settling, Told::Found(row)) => Next::Done(Ok(Created::Theirs(row)))",
+          "replace": "(Stage::Settling, Told::Found(_)) => Next::Done(Err(Unfinished::Unsettled))"
+        },
+        "create_unsettled_is_confused_with_absence": {
+          "function": "rtdb_cell_records::records::create_row_run::CreateRowRun::on",
+          "file": "rust/crates/cell-records/src/records/create_row_run.rs",
+          "find": "(Stage::Settling, Told::Unsettled) => Next::Done(Err(Unfinished::Unsettled))",
+          "replace": "(Stage::Settling, Told::Unsettled) => Next::Done(Err(Unfinished::Vanished))"
+        },
         "w12_create_row_run_begin_skips_create": {
           "function": "rtdb_cell_records::records::create_row_run::begin",
           "file": "rust/crates/cell-records/src/records/create_row_run.rs",

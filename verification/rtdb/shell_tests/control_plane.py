@@ -5362,6 +5362,13 @@ class ControlPlaneShellTests(ShellCase):
             ("a hold decision ends a database under a restore only if it names that restore, and none elsewhere",
              "self.judge_drop(db, version, &committed, unparkable, &evidence, None)?;",
              ("self.judge_drop(db, version, &committed, unparkable, &evidence, record_restore)?;",)),
+            ("only a confirmed drop create may answer with the proposed deadline",
+             "Ok(Created::Theirs(existing)) => Ok(existing.value),", ("Ok(Created::Theirs(_)) => Ok(record.clone()),",)),
+            ("only a confirmed drop create may answer with the proposed deadline",
+             'Err(Unfinished::Unsettled) => Err(Anomaly::from_code(\n'
+             '                rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} drop record outcome is unsettled"),\n'
+             '            )),',
+             ("Err(Unfinished::Unsettled) => Ok(record.clone()),",)),
             ("a hold decision over the head alone, or over another restore, is refused",
              "let Err(current) = drop_step::check_restore(named, hidden) else { return Ok(()) };",
              ("let current = hidden; if named.is_none() || named == hidden { return Ok(()); }",

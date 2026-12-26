@@ -1257,6 +1257,10 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         let revoked = records.revoke_principal(&cell, principal).await.unwrap();
         assert_eq!(revoked.principal(), principal);
         assert_eq!(revoked.cell(), cell.as_str());
+
+        let later = DropRecord::stamp(2_000, Duration::from_secs(60), Default::default(), DropHolds::Unbound).unwrap();
+        assert_eq!(records.record_drop(&pool, db, &later).await.unwrap(), drop_record);
+        assert_eq!(records.dropped(&pool, db).await.unwrap(), Some(drop_record));
     });
 }
 
