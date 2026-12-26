@@ -44,6 +44,7 @@
         "rtdb_adapter_api::evidence::cut::ancestry::same": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::feed_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+        "rtdb_adapter_api::evidence::cut::cut_step::held_segment": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::names_missing": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::pin_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::receipt_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -51,6 +52,7 @@
         "rtdb_adapter_api::evidence::cut::cut_step::segment_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::signed_tip": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::judge::answers": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::cut::judge::committed_only": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
@@ -2482,6 +2484,18 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
           "find": "registered && cell && pool",
           "replace": "registered && cell"
+        },
+        "cut_reuses_foreign_segment": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::held_segment",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "if same { Some(held) } else { None }",
+          "replace": "if named.len() == 16 { Some(held) } else { None }"
+        },
+        "cut_promotes_a_genesis": {
+          "function": "rtdb_adapter_api::evidence::cut::judge::committed_only",
+          "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+          "find": "CutStanding::Opened => None,",
+          "replace": "CutStanding::Opened => Some(answer),"
         },
         "w21_c18_cut_names_missing": {
           "function": "rtdb_adapter_api::evidence::cut::cut_step::names_missing",

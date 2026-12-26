@@ -107,13 +107,16 @@ rust/crates/adapter-api/src/evidence/clock_bounds.rs	refused	shell	one typed ref
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	seal	shell	signs the fields that pool_step lays out, of bounds that the proved seals admits
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify	shell	opens the signature and compares each field; pool_step and the proved binds decide
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify_unsealed	shell	decodes the bounds after the proved unsealed admits the empty seal
-rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut, whose held-segment selection remains open
-rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	opens the pending variant and delegates issuer, signature and cut checks. The issuer walk remains open in erase_issuer
+rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
+rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	maps a refusal from committed_only to the downgrade anomaly
+rust/crates/adapter-api/src/evidence/cut.rs	erase_issuer	shell	opens the signed births in order and hands their child, source and position to ancestry::leads_to after same_database and erased_at
+rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	opens the pending variant and delegates issuer, signature and cut checks
 rust/crates/adapter-api/src/evidence/cut.rs	pin_register	shell	Checks the request and reply scope before verifying the register.
 rust/crates/adapter-api/src/evidence/cut.rs	pool_page	shell	Checks the page origin, continuation and signature before returning its position.
 rust/crates/adapter-api/src/evidence/cut.rs	present	shell	Maps absent requested evidence to the downgrade anomaly.
 rust/crates/adapter-api/src/evidence/cut.rs	purged_erase	shell	Opens either receipt variant and checks the sealed origin and erasure.
-rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	passes the requested page evidence and held segment to signed_cut, whose held-segment selection remains open
+rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	passes the requested page evidence and held segment to signed_cut
+rust/crates/adapter-api/src/evidence/cut.rs	signed_cut	shell	held_segment selects reuse or a certified decode, segment_matches checks scope and reaches judges the signed tip
 rust/crates/adapter-api/src/evidence/cut.rs	signed_tip	shell	Dispatches the admitted tip shape to the segment proof or floor check.
 rust/crates/adapter-api/src/evidence/cut.rs	unproven_erase	shell	Requires missing lines before opening the issuer, signature and evidence.
 rust/crates/adapter-api/src/evidence/database_end.rs	birth_key_digest	shell	feeds the domain, UUID and birth key in that order to SHA-256

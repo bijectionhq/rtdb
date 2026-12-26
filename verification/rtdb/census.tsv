@@ -35,10 +35,10 @@ rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs	rust/crates
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	rust/crates/adapter-api	kernel+test	15	0	0	0	0	1	0	10	4	0	0	0	-
 rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c02_steps
 rust/crates/adapter-api/src/evidence/commit.rs	rust/crates/adapter-api	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
-rust/crates/adapter-api/src/evidence/cut.rs	rust/crates/adapter-api	kernel+test	15	0	0	1	0	4	0	9	1	0	0	0	-
+rust/crates/adapter-api/src/evidence/cut.rs	rust/crates/adapter-api	kernel+test	16	0	0	1	0	1	0	12	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/cut/ancestry.rs	rust/crates/adapter-api	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	erase_ancestry
-rust/crates/adapter-api/src/evidence/cut/cut_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c18_steps
-rust/crates/adapter-api/src/evidence/cut/judge.rs	rust/crates/adapter-api	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	answer_evidence
+rust/crates/adapter-api/src/evidence/cut/cut_step.rs	rust/crates/adapter-api	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w21_c18_steps
+rust/crates/adapter-api/src/evidence/cut/judge.rs	rust/crates/adapter-api	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	answer_evidence
 rust/crates/adapter-api/src/evidence/database_end.rs	rust/crates/adapter-api	kernel+test	17	0	0	1	0	0	0	12	4	0	0	0	-
 rust/crates/adapter-api/src/evidence/database_end_step.rs	rust/crates/adapter-api	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w20_c07_steps;w21_c19_steps
 rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test	26	0	0	1	0	0	0	17	8	0	0	0	-

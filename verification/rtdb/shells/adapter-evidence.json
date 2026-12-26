@@ -9,6 +9,14 @@
         "The decoder closes the signed cause and the entire input": "let cause = pool_step::read_end\\(\\(cause, unreadable_by, dropped_at, ordered, successor, shared\\)\\)\\?;\\s+super::seal_step::finish_seal\\(input\\.finished\\(\\), Self",
         "A fresh statement answers this challenge within the reader's clock bounds": "let stated = stated_about\\(signed, cell, pool, slot, about\\)\\?;\\s+asked\\.judge\\(Some\\(&stated\\.challenge\\), Some\\(stated\\.observed_at\\)\\)\\.map_err\\(not_current\\)\\?;\\s+Ok\\(stated\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/cut.rs"],
+      "require": {
+        "A held segment must have the complete signed name or the named genesis is decoded": "let segment = match held\\.and_then\\(\\|held\\| cut_step::held_segment\\(held, held\\.id\\(\\), &signed\\.segment_id\\)\\) \\{\\s+Some\\(held\\) => held\\.clone\\(\\),\\s+None => CertifiedSegment::decode\\(&signed\\.segment_id, &signed\\.genesis, self\\.writers\\)",
+        "The cut standing comes from the signed tip of the scoped segment": "if !cut_step::segment_matches\\(segment\\.cell\\(\\) == self\\.cell, segment\\.database\\(\\) == self\\.database\\) \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}\\s+let tip = signed_tip\\(signed, &segment\\)\\?;\\s+let standing = reaches\\(tip, segment\\.opened_after\\(\\), cut\\.position\\)\\.ok_or_else\\(\\|\\| Invalid::Downgrade\\.anomaly\\(\\)\\)\\?;\\s+Ok\\(SignedThrough \\{ segment, standing, committed: tip\\.map\\(\\|tip\\| tip\\.commit\\) \\}\\)",
+        "An erase follows the entire verified chain from the requested database to the issuer": "for evidence in &reply\\.issuer_lineage \\{\\s+let \\(frame, opened\\) = super::certificate::birth_frame\\(evidence, child\\)\\?;\\s+ReplyVerifier::new\\(self\\.cell, child, self\\.writers\\)\\.admit_writer\\(&frame\\)\\?;\\s+let source = opened\\.birth\\.point\\(\\)\\.ok_or_else\\(malformed\\)\\?\\.cut\\.basis;\\s+births\\.push\\(ancestry::Birth \\{ child, source: source\\.database_id\\(\\), through: source\\.position\\(\\) \\}\\);\\s+child = source\\.database_id\\(\\);\\s+\\}\\s+if !ancestry::leads_to\\(self\\.database, &births, issuer, erased\\.position\\) \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}"
+      }
     }
   ]
 }

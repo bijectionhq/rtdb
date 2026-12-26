@@ -63,6 +63,18 @@ pub fn reaches(tip: Option<SignedTip>, opened_after: u64, cut: u64) -> Option<Cu
     }
 }
 
+/// A segment opening alone never promotes a signed answer to a committed answer.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if standing == CutStanding::Committed { Some(answer) } else { None },
+))]
+pub(super) fn committed_only<T>(standing: CutStanding, answer: T) -> Option<T> {
+    match standing {
+        CutStanding::Committed => Some(answer),
+        CutStanding::Opened => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
 fn same(left: &[u8; 32], right: &[u8; 32]) -> bool {

@@ -24,6 +24,17 @@ pub(crate) fn same_database(claimed: u128, expected: u128) -> bool {
     claimed == expected
 }
 
+/// A held genesis substitutes for the wire genesis only for its entire segment identifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if named@ == id@ { Some(held) } else { None },
+))]
+pub(crate) fn held_segment<T>(held: T, id: [u8; 16], named: &[u8]) -> Option<T> {
+    let same = named == id.as_slice();
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(named@ =~= id@); } }
+    if same { Some(held) } else { None }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (database && cell),
 ))]

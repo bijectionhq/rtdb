@@ -6,12 +6,19 @@
     "silent"
   ],
   "required_functions": {
+    "proof::committed_answer": "verification/verus/answer_evidence/proof.rs",
+    "proof::judge::committed_only": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
     "proof::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
     "proof::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
     "proof::judge::answers": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
     "proof::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs"
   },
   "controls": {
+    "cut_promotes_a_genesis": {
+      "defect": "A genesis alone satisfies a caller that requires a committed cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/judge.rs", "find": "CutStanding::Opened => None,", "replace": "CutStanding::Opened => Some(answer),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/judge.rs", "function": "committed_only", "category": "postcondition not satisfied"}]
+    },
     "signed_batch_is_a_commit": {
       "defect": "A cut inside a signed batch counts as committed before the writer signed its commit.",
       "mutate": [

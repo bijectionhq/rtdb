@@ -47,10 +47,7 @@ pub struct SignedThrough {
 impl SignedThrough {
     /// Refuses an answer whose cut no signature shows committed.
     pub fn committed(self) -> Result<Self> {
-        match self.standing {
-            CutStanding::Committed => Ok(self),
-            CutStanding::Opened => Err(Invalid::Downgrade.anomaly()),
-        }
+        judge::committed_only(self.standing, self).ok_or_else(|| Invalid::Downgrade.anomaly())
     }
 }
 
@@ -60,7 +57,7 @@ impl ReplyVerifier<'_> {
     pub fn signed_cut(&self, signed: &proto::SignedCut, cut: &proto::Cut, held: Option<&CertifiedSegment>) -> Result<SignedThrough> {
         let cut = told_cut(cut)?;
         if !cut_step::same_database(u128::from_be_bytes(cut.database), u128::from_be_bytes(self.database)) { return Err(Invalid::Identity.anomaly()); }
-        let segment = match held.filter(|held| held.id().as_slice() == signed.segment_id.as_ref()) {
+        let segment = match held.and_then(|held| cut_step::held_segment(held, held.id(), &signed.segment_id)) {
             Some(held) => held.clone(),
             None => CertifiedSegment::decode(&signed.segment_id, &signed.genesis, self.writers).map_err(Invalid::anomaly)?,
         };
@@ -121,10 +118,10 @@ impl ReplyVerifier<'_> {
     /// reply lead. A writer that the cell certified for its child signed each birth.
     fn erase_issuer(&self, reply: &proto::EraseStatusReply, erased: &proto::Cut, erasure: &[u8]) -> Result<[u8; 16]> {
         let malformed = || Invalid::Malformed.anomaly();
-        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        if !super::reply_step::same_database(&reply.database_id, &self.database) { return Err(Invalid::Identity.anomaly()); }
         let erased = told_cut(erased)?;
         let issuer = erased.database;
-        let key = erasure.try_into().map_err(|_| malformed())?;
+        let key = rtdb_value::record_field::fixed(erasure).ok_or_else(malformed)?;
         let (position, _) = rtdb_typed::submit::erasure_of(key).ok_or_else(malformed)?;
         if !cut_step::erased_at(erased.position, position.0) { return Err(malformed()); }
         let mut child = self.database;
@@ -256,6 +253,19 @@ mod tests {
     use rtdb_trust::capability::PoolSigner;
 
     use super::*;
+
+    #[test]
+    fn only_a_matching_segment_can_be_reused_and_only_a_signed_commit_counts() {
+        let id = [1; 16];
+        assert_eq!(cut_step::held_segment(7, id, &id), Some(7));
+        assert_eq!(cut_step::held_segment(7, id, &[1; 15]), None);
+        assert_eq!(cut_step::held_segment(7, id, &[2; 16]), None);
+        assert_eq!(cut_step::held_segment(7, id, &[1; 17]), None);
+        let committed = |tip| reaches(tip, 7, 7).and_then(|standing| judge::committed_only(standing, 7));
+        assert_eq!(committed(None), None);
+        assert_eq!(committed(Some(SignedTip { last: 7, commit: 6 })), None);
+        assert_eq!(committed(Some(SignedTip { last: 7, commit: 7 })), Some(7));
+    }
 
     #[test]
     fn a_feed_page_is_accepted_only_where_the_reader_stands_and_for_what_it_registered() {
