@@ -16,8 +16,11 @@ mod cut;
 mod cut_line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal;
 pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version, WriterEpoch};
+pub use terminal::{SuspensionFence, TerminalCut};
 
 impl WriterEpoch {
     /// The epoch of uploads that no seated writer makes, as at the birth of a fork. No head version is zero.
@@ -174,33 +177,19 @@ fn invalid_basis() -> Anomaly {
     Anomaly::from_code(crate::errors::BASIS_ENCODING, "Invalid basis encoding")
 }
 
-/// A position in a database's history and its optional cut time in microseconds.
-/// At a restore marker the time is the restore cap, if present.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TerminalCut {
-    pub position: u64,
-    pub time_micros: Option<i64>,
-}
-
-/// Where a suspension stopped the database. The two numbers differ on a database that was imported from another region.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SuspensionFence {
-    /// The last record of the log under the fence.
-    pub at: Lsn,
-    /// The version of that record. Callers are told this number and no other.
-    pub version: Version,
-    pub time_micros: Option<i64>,
-}
-
-impl SuspensionFence {
-    /// The fence as callers are told it, and as they name it in a later order.
-    pub fn told(self) -> TerminalCut { TerminalCut { position: self.version.0, time_micros: self.time_micros } }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Coord, Cut, DatabaseId, LogId, Lsn, SpaceId, Timestamp, Version};
+
+    #[test]
+    fn an_imported_suspension_reports_its_version_and_optional_time() {
+        for time_micros in [None, Some(-1), Some(0)] {
+            let fence = super::SuspensionFence { at: Lsn(8), version: Version(108), time_micros };
+            let cut = fence.told();
+            assert_eq!(cut, super::TerminalCut { position: 108, time_micros });
+            assert_eq!(serde_json::to_value(cut).unwrap(), serde_json::json!({"position": 108, "time_micros": time_micros}));
+        }
+    }
 
     #[test]
     fn a_step_past_either_end_of_a_line_is_none() {

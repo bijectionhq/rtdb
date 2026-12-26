@@ -7339,6 +7339,7 @@ rust/crates/value/src/coord/line.rs	closed_mark_gate	verus	keep	r-w1-core	A gate
 rust/crates/value/src/coord/line.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
 rust/crates/value/src/coord/line.rs	compaction_step	verus	keep	r-w5-compaction	Shared input of compaction_step: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
+rust/crates/value/src/coord/line.rs	cut_line	verus	keep	r-w1-core	The two coordinates of a suspension fence are a physical log position and a logical version	design	active
 rust/crates/value/src/coord/line.rs	decided_once	verus	keep	r-w1-core	Shared input of decided_once: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	declared_line	verus	keep	r-w2-fold	Shared input of declared_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	erase_mark	verus	keep	r-w10-system	Shared input of erase_mark: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
@@ -7406,6 +7407,7 @@ rust/crates/value/src/coord/line.rs	told	verus	keep	r-w1-core	What was written i
 rust/crates/value/src/coord/line.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	value_line	verus	keep	r-w2-fold	Shared input of value_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
+rust/crates/value/src/coord/terminal.rs	cut_line	verus	keep	r-w1-core	A suspension reports the history version and the same optional time at every physical position (writer.allium)	design	active
 rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 rust/crates/value/src/counter.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
 rust/crates/value/src/counter.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active

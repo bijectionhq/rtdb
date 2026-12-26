@@ -1,10 +1,19 @@
 // What a holder of a basis relies on (`rtdb_value::coord` `Cut`, `LogCut` and `DatabaseId`).
 use crate::big_endian;
 use crate::cut_line::{basis_spec, database, decode, encode, order, order_spec};
+use crate::{Lsn, Version, terminal::SuspensionFence};
 use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
+
+/// Moving the same cut to another log position cannot change what the caller names on resume.
+pub fn a_suspension_survives_relocation(first: Lsn, second: Lsn, version: Version, time_micros: Option<i64>) {
+    let before = SuspensionFence { at: first, version, time_micros }.told();
+    let after = SuspensionFence { at: second, version, time_micros }.told();
+    assert(before == after);
+    assert(after.position == version.0 && after.time_micros == time_micros);
+}
 
 /// A basis reads back as the database and the version that it was written from.
 pub fn a_basis_reads_back(home: [u8; 16], version: u64) {

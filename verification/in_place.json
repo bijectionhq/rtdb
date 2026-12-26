@@ -79750,6 +79750,7 @@
         "rtdb_value::coord::line::Version::previous_or_first": "rust/crates/value/src/coord/line.rs",
         "rtdb_value::coord::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
         "rtdb_value::coord::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
+        "rtdb_value::coord::terminal::SuspensionFence::told": "rust/crates/value/src/coord/terminal.rs",
         "rtdb_value::cosine_range::in_range": "rust/crates/value/src/cosine_range.rs",
         "rtdb_value::counter::count": "rust/crates/value/src/counter.rs",
         "rtdb_value::counter::follows": "rust/crates/value/src/counter.rs",
@@ -81170,6 +81171,12 @@
           "file": "rust/crates/value/src/unit_digest/held_form.rs",
           "find": "digest.len() == 32",
           "replace": "digest.len() <= 32"
+        },
+        "a_suspension_reports_its_log_slot": {
+          "function": "rtdb_value::coord::terminal::SuspensionFence::told",
+          "file": "rust/crates/value/src/coord/terminal.rs",
+          "find": "position: self.version.0",
+          "replace": "position: self.at.0"
         },
         "a_cut_is_made_at_the_first_version": {
           "function": "rtdb_value::coord::cut::Cut::new",

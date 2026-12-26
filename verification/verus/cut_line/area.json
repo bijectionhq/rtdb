@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::terminal::SuspensionFence::told": "rust/crates/value/src/coord/terminal.rs",
+    "proof::laws::a_suspension_survives_relocation": "verification/verus/cut_line/laws.rs",
     "proof::cut_line::same_log": "rust/crates/value/src/coord/cut_line.rs",
     "proof::cut_line::order": "rust/crates/value/src/coord/cut_line.rs",
     "proof::cut_line::database": "rust/crates/value/src/coord/cut_line.rs",
@@ -18,6 +20,40 @@
     "proof::laws::only_sixteen_bytes_name_a_database": "verification/verus/cut_line/laws.rs"
   },
   "controls": {
+    "a_suspension_reports_the_log_slot": {
+      "defect": "A caller resuming an imported database names the local log position in place of its history version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/terminal.rs",
+          "find": "position: self.version.0",
+          "replace": "position: self.at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/terminal.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_drops_the_cut_time": {
+      "defect": "The caller loses the time bound on a parked cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/terminal.rs",
+          "find": "time_micros: self.time_micros",
+          "replace": "time_micros: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/terminal.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_logs_are_compared": {
       "defect": "A version of a replacement database is ordered against one of the source.",
       "mutate": [
