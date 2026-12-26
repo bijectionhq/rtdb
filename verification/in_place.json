@@ -1908,6 +1908,8 @@
         "rtdb_adapter_server::protocol::status::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -1964,6 +1966,24 @@
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
       "controls": {
+        "a_delegation_replaces_the_client": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    !delegated && valid_route",
+          "replace": "    valid_route"
+        },
+        "a_route_from_another_home_passes": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::remote_member",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "matches!(route_authorizes_home, Some(true))",
+          "replace": "route_authorizes_home.is_some()"
+        },
+        "the_home_is_its_own_remote": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::remote_member",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    !same_pool && client_member",
+          "replace": "    client_member"
+        },
         "a_capability_of_another_pool_reads_the_feed": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach",
           "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",

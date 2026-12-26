@@ -23,6 +23,22 @@ pub(crate) enum RouteRefusal {
     NoHome,
 }
 
+/// A client member exchange must carry routing evidence and cannot borrow a pool delegation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (valid_route && !delegated),
+))]
+pub(crate) fn client_member(delegated: bool, valid_route: bool) -> bool {
+    !delegated && valid_route
+}
+
+/// A scan may forward a member only outside its home and under the authority of that home.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!same_pool && !delegated && route_authorizes_home == Some(true)),
+))]
+pub(crate) fn remote_member(same_pool: bool, delegated: bool, route_authorizes_home: Option<bool>) -> bool {
+    !same_pool && client_member(delegated, matches!(route_authorizes_home, Some(true)))
+}
+
 /// The pool whose trust the certificate of the client must carry. `crosses`: pools carry the path for one another.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
@@ -186,6 +202,15 @@ pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_client_route_from_home_can_leave_the_pool() {
+        assert!(remote_member(false, false, Some(true)));
+        assert!(!remote_member(false, false, Some(false)));
+        assert!(!remote_member(false, false, None));
+        assert!(!remote_member(false, true, Some(true)));
+        assert!(!remote_member(true, false, Some(true)));
+    }
 
     #[test]
     fn a_terminal_status_excuses_only_an_absent_witness_and_releases_no_bounded_body() {

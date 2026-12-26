@@ -221,13 +221,8 @@ impl RoutedIngress {
     ) -> Result<proto::FamilyScanResult, Status> {
         let target = PoolName::try_from(member.pool).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let mut body = member.request.ok_or_else(unavailable)?;
-        if &target == home
-            || body.delegation.is_some()
-            || body
-                .routed
-                .as_ref()
-                .is_none_or(|route| route.authorized_pool != home.as_str())
-        {
+        let authorized = body.routed.as_ref().map(|route| route.authorized_pool == home.as_str());
+        if !ingress_step::remote_member(&target == home, body.delegation.is_some(), authorized) {
             return Err(forbidden_status(
                 "Invalid remote family member step",
             ));
@@ -324,7 +319,7 @@ fn require_client_member(
     delegation: Option<&proto::MemberReadDelegation>,
     routed: Option<&proto::RoutedFamilyMember>,
 ) -> Result<(), Status> {
-    if delegation.is_some() || routed.is_none() {
+    if !ingress_step::client_member(delegation.is_some(), routed.is_some()) {
         return Err(forbidden_status(
             "Cell ingress requires a client-authenticated family member request",
         ));

@@ -178,6 +178,7 @@ rust/crates/adapter-server/src/data/writer_step.rs	writer_access	verus	keep	r-w1
 rust/crates/adapter-server/src/ingress.rs	data_call_step	verus	keep	r-w1-core	A certificate comes from a peer alone, and a page leaves under its grant alone [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/ingress.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	inferred	active
 rust/crates/adapter-server/src/ingress.rs	whole_stream	verus	keep	r-w11-adapter	Caller of whole_stream: When the end of a gRPC stream is the end of a whole one [spec/transaction.allium; rtdb-adapter-api]	inferred	active
+rust/crates/adapter-server/src/ingress/family.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	inferred	active
 rust/crates/adapter-server/src/protocol/charge.rs	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	inferred	active
 rust/crates/adapter-server/src/protocol/charge/size_step.rs	request_charge	verus	keep	r-w1-core	How many bytes a call charges for its request [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/continuation.rs	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
@@ -4098,6 +4099,7 @@ rust/crates/net/src/lib.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure deci
 rust/crates/net/src/listen.rs	listen_step	verus	keep	r-w1-core	The one listener: places for the served and the refused are never exceeded, and a peer that sends or takes nothing ends at the limit, counted from the first instant of its wait (listen_step)	inferred	active
 rust/crates/net/src/listen.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated step: the first one, then doubled up to the longest (pause_step)	inferred	active
 rust/crates/net/src/listen/listen_step.rs	listen_step	verus	keep	r-w1-core	The one listener: places for the served and the refused are never exceeded, and a peer that sends or takes nothing ends at the limit, counted from the first instant of its wait (listen_step)	design	active
+rust/crates/net/src/memory.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	inferred	active
 rust/crates/net/src/net_step.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	design	active
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	area owned_change_group deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/observe/src/catalog.rs	infra_small_crates	verus	keep	r-w1-core	INFRA-SMALL-CRATES-1..7: pure verified decision steps for layout, identity-issuer, cli, scratch, identity-aws, observe, and outbound (infra_small_crates)	inferred	active

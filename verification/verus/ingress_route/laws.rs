@@ -5,6 +5,14 @@ use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 verus! {
 
+/// Every remote scan step would also pass the client member check on the receiving exchange.
+pub(crate) fn remote_steps_are_client_exchanges(same_pool: bool, delegated: bool, route: Option<bool>) {
+    let remote = crate::ingress_step::remote_member(same_pool, delegated, route);
+    let client = crate::ingress_step::client_member(delegated, route.is_some());
+    assert(remote ==> client && !same_pool && route == Some(true));
+    assert(delegated ==> !client && !remote);
+}
+
 /// A bounded writer reply can keep its body only after checking a unique witness.
 pub(crate) fn a_writer_body_requires_a_unique_witness(read: WriterRead, first: Option<u64>, extra: bool, terminal: bool) {
     let bounded = needs_witness(writer_read_verb(read));

@@ -2,7 +2,8 @@
   "summary": "What the cell ingress decides about a call before it knows the answer of the pool. A lost call that can change state is never settled, a keyed write stays unsettled, a call is authorized on its target unless it names a home on a path that crosses pools, and every read of a writer port needs a keeper witness. Which paths cross pools or are private is read from the source.",
   "caller_sources": [
     "rust/crates/adapter-server/src/ingress.rs",
-    "rust/crates/adapter-server/src/data/service/unary.rs"
+    "rust/crates/adapter-server/src/data/service/unary.rs",
+    "rust/crates/adapter-server/src/ingress/family.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,7 +25,10 @@
     "proof::laws::only_a_read_needs_a_witness": "verification/verus/ingress_route/laws.rs",
     "proof::laws::a_writer_read_changes_nothing": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::relay_requirement": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-    "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs"
+    "proof::laws::a_crossing_carries_its_feature": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::remote_steps_are_client_exchanges": "verification/verus/ingress_route/laws.rs",
+    "proof::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "proof::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"
   },
   "controls": {
     "a_duplicate_witness_passes": {
@@ -259,6 +263,57 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "function": "relay_requirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delegation_replaces_the_client": {
+      "defect": "A delegated request enters the client path.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    !delegated && valid_route",
+          "replace": "    valid_route"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "client_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_route_from_another_home_passes": {
+      "defect": "A scan forwards under authority of a different home.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "matches!(route_authorizes_home, Some(true))",
+          "replace": "route_authorizes_home.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "remote_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_home_is_its_own_remote": {
+      "defect": "A home pool dispatches a remote scan step to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "    !same_pool && client_member",
+          "replace": "    client_member"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "remote_member",
           "category": "postcondition not satisfied"
         }
       ]
