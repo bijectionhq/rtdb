@@ -85113,8 +85113,14 @@
         "cancelled_rotation_advances_checkpoint": {
           "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "Some(checkpoint_step::covered(publication, previous, captured))",
-          "replace": "Some(captured)"
+          "find": "Some((checkpoint_step::covered(publication, previous, captured), retired))",
+          "replace": "Some((captured, retired))"
+        },
+        "stationary_checkpoint_leaves_erasures_pending": {
+          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "let retired = if matches!(publication, Publication::Settled) { eligible }",
+          "replace": "let retired = if matches!(publication, Publication::Settled) && previous < captured { eligible }"
         },
         "checkpoint_absent_mirror": {
           "function": "rtdb_typed_memory::durable::checkpoint_step::must_stop",

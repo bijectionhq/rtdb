@@ -29132,7 +29132,7 @@ rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
 rust/crates/typed-memory/src/durable/checkpoint.rs	checkpoint	shell	Stops the idle writer before saving and opens the new WAL only after replacement, in the order checked by embedded-wal.
-rust/crates/typed-memory/src/durable/checkpoint.rs	finish_rotation	shell	Installs the checkpoint returned by complete_publication or reports the required reopen.
+rust/crates/typed-memory/src/durable/checkpoint.rs	finish_rotation	shell	Installs the checkpoint and clears exactly the erases returned by complete_publication or reports the required reopen.
 rust/crates/typed-memory/src/durable/checkpoint.rs	initialize	shell	Exports the host image and forwards the initial sequence and host metadata to save.
 rust/crates/typed-memory/src/durable/checkpoint.rs	install	shell	Applies may_install and records uncertainty at the directory switch until publication returns.
 rust/crates/typed-memory/src/durable/checkpoint.rs	read	shell	Restores the derived sequence and dispatches by opening profile, using local_checkpoint and same_database for admission.
@@ -29407,7 +29407,6 @@ rust/crates/typed-memory/src/memory/deadlines.rs	end_shown_erased	shell	thin emb
 rust/crates/typed-memory/src/memory/deadlines.rs	erased_armings	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	event_to_slice	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	fire_due_deadlines	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
-rust/crates/typed-memory/src/memory/deadlines.rs	fired_deadlines	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	fork_one_reaction_row	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	forked_reaction_wakes	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	from_rows	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
@@ -29421,7 +29420,6 @@ rust/crates/typed-memory/src/memory/deadlines.rs	newest_historical_erase_or_loss
 rust/crates/typed-memory/src/memory/deadlines.rs	newest_lane_receipt	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	newest_lane_work	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	newest_posted_lane_receipt	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
-rust/crates/typed-memory/src/memory/deadlines.rs	next_deadline	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	observe_consumed_entry_rows	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	observe_consumed_keyed	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	observe_keyed	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
@@ -29754,7 +29752,6 @@ rust/crates/typed-memory/src/memory/snapshot.rs	decode_body	shell	reads the open
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_book	shell	reads the reservation book turn by turn
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_carries	shell	reads the carry book and asks erases_reflected
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_changes	shell	reads the changes of an entry
-rust/crates/typed-memory/src/memory/snapshot.rs	decode_cuts	shell	reads each part after the family in its order and joins them
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_defined	shell	validates a definition, asks table_unnamed and reads its table
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_entry_with_mode	shell	reads each part of an entry in its order and asks known_at of its globals
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_epochs	shell	reads the structural epochs and refuses a repeat
@@ -29762,7 +29759,6 @@ rust/crates/typed-memory/src/memory/snapshot.rs	decode_full_body	shell	reads the
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_globals	shell	reads the named globals and asks cut_retained of each version
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_history	shell	reads each cut, asks time_regresses and records it
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_instant_series	shell	reads each series and asks sample_stands of its samples
-rust/crates/typed-memory/src/memory/snapshot.rs	decode_opening	shell	reads the opening and asks opening_sound and restores_sound
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_operation	shell	reads the operation that event_form names
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_receipt	shell	reads one receipt and asks position_decided and receipt_rooted
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_receipts	shell	reads each receipt and refuses a repeat
@@ -31369,8 +31365,6 @@ rust/crates/typed/src/query.rs	group_bytes	shell	thin query shell delegating pur
 rust/crates/typed/src/query.rs	held_bytes	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	input_columns	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	inside	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed/src/query.rs	instant_series_filter_valid	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed/src/query.rs	instant_series_window_valid	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	into_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	is_all_place_series	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	is_describe	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step

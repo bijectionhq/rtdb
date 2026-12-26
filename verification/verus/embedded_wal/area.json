@@ -87,7 +87,12 @@
     },
     "cancelled_rotation_advances_checkpoint": {
       "defect": "A failed copy retires decisions that still belong to the primary file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(checkpoint_step::covered(publication, previous, captured))", "replace": "Some(captured)"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some((checkpoint_step::covered(publication, previous, captured), retired))", "replace": "Some((captured, retired))"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
+    },
+    "failed_copy_retires_erases": {
+      "defect": "A cancelled copy clears captured erases while the previous checkpoint is still installed.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let retired = if matches!(publication, Publication::Settled) { eligible } else { Vec::new() };", "replace": "let retired = eligible;"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
     },
     "checkpoint_with_an_unrecorded_clock": {
