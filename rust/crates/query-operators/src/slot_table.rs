@@ -224,12 +224,20 @@ impl Vacancy {
 /// How many slots hold `cells` cells and stay less than six tenths full, or `None` when a hash can not tell that many
 /// homes apart.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out matches Some(size) ==> 0 < size <= most() && cells + 1 < size,
+    ensures
+        out matches Some(size) ==> {
+            &&& 0 < size <= most() && cells + 1 < size
+            &&& FIRST_SIZE <= size && cells * 10 < size * 6
+            &&& size == FIRST_SIZE || size * 3 <= cells * 10
+        },
+        out is None ==> cells * 10 > 0x8000_0000 * 6 || cells * 20 > usize::MAX * 6,
 ))]
 pub fn size_for(cells: u32) -> Option<usize> {
     let mut size = FIRST_SIZE;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant FIRST_SIZE <= size <= most(),
+        invariant
+            FIRST_SIZE <= size <= most(),
+            size == FIRST_SIZE || size * 3 <= cells * 10,
         decreases most() - size,
     ))]
     while size as u64 * 6 <= cells as u64 * 10 {
@@ -244,7 +252,7 @@ pub fn size_for(cells: u32) -> Option<usize> {
 impl<C: Copy> SlotTable<C> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            forall|of: spec_fn(C) -> u32| #[trigger] out.sound(of), out.pairs() == 0,
+            forall|of: spec_fn(C) -> u32| #[trigger] out.sound(of), out.pairs() == 0, out.size() == FIRST_SIZE,
             forall|cell: C| !#[trigger] out.holds(cell),
     ))]
     pub fn new() -> Self { Self::sized(FIRST_SIZE) }
@@ -415,7 +423,9 @@ impl<C: Copy> SlotTable<C> {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires exists|of: spec_fn(C) -> u32| self.sound(of),
-        ensures !out && self.size() >= 10 ==> self.pairs() + 1 < self.size(),
+        ensures
+            out <==> self.pairs() * 10 >= self.size() * 7,
+            !out && self.size() >= 10 ==> self.pairs() + 1 < self.size(),
     ))]
     pub fn crowded(&self) -> bool { self.held as u64 * 10 >= self.cells.len() as u64 * 7 }
 
@@ -592,6 +602,7 @@ mod tests {
     #[test]
     fn a_slot_that_was_taken_since_the_search_is_refused() {
         let mut table = SlotTable::new();
+        assert_eq!((table.slots(), table.held), (64, 0));
         let (Err(first), Err(second)) = (table.find(7, |cell: u32| cell == 1), table.find(7, |cell: u32| cell == 2)) else {
             panic!("A new table has a cell")
         };
@@ -604,6 +615,10 @@ mod tests {
     #[test]
     fn a_sized_table_takes_its_cells_without_growth() {
         assert_eq!([0, 38, 39, 76, 77].map(|cells| size_for(cells).unwrap()), [64, 64, 128, 128, 256]);
+        assert_eq!(size_for(1_288_490_188), Some(1 << 31));
+        assert_eq!(size_for(1_288_490_189), usize::try_from(1u64 << 32).ok());
+        assert_eq!(size_for(2_576_980_377), usize::try_from(1u64 << 32).ok());
+        assert_eq!(size_for(2_576_980_378), None);
         let mut table = SlotTable::sized(size_for(76).unwrap());
         for cell in 0..76u32 {
             let Err(vacancy) = table.find(cell % 9, |other| other == cell) else { panic!("{cell} was not stored") };
@@ -611,5 +626,15 @@ mod tests {
             assert!(!table.crowded());
         }
         for cell in 0..76u32 { assert_eq!(table.find(cell % 9, |other| other == cell).ok(), Some(cell)); }
+    }
+
+    #[test]
+    fn growth_starts_at_seven_tenths() {
+        let mut table = SlotTable::sized(10);
+        for cell in 0..8u32 {
+            assert_eq!(table.crowded(), cell >= 7);
+            let Err(vacancy) = table.find(cell, |other| other == cell) else { panic!("duplicate cell") };
+            assert!(table.store(vacancy, cell));
+        }
     }
 }

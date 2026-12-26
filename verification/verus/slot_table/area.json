@@ -41,6 +41,33 @@
     "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
+    "empty_table_claims_a_cell": {
+      "defect": "The occupancy count includes a cell before the first insertion.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/slot_table.rs",
+        "find": "Self::sized(FIRST_SIZE)",
+        "replace": "let mut table = Self::sized(FIRST_SIZE); table.held = 1; table"
+      }],
+      "expect": [{"file": "rust/crates/query-operators/src/slot_table.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
+    "slot_growth_misses_equality": {
+      "defect": "The owner waits for an eighth cell in ten slots before growing.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/slot_table.rs",
+        "find": "self.held as u64 * 10 >= self.cells.len() as u64 * 7",
+        "replace": "self.held as u64 * 10 > self.cells.len() as u64 * 7"
+      }],
+      "expect": [{"file": "rust/crates/query-operators/src/slot_table.rs", "function": "crowded", "category": "postcondition not satisfied"}]
+    },
+    "slot_sizing_uses_growth_threshold": {
+      "defect": "A table sized for 39 cells starts with 64 slots, already above the admission load.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/slot_table.rs",
+        "find": "while size as u64 * 6 <= cells as u64 * 10 {",
+        "replace": "while size as u64 * 7 <= cells as u64 * 10 {"
+      }],
+      "expect": [{"file": "rust/crates/query-operators/src/slot_table.rs", "function": "size_for", "category": "postcondition not satisfied"}]
+    },
     "flat_null_hashes_as_false": {
       "defect": "Give a missing field the same group hash contribution as a false field.",
       "mutate": [{

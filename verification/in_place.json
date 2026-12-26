@@ -79985,6 +79985,24 @@
           "find": "let out = Self { value: matched, known: there, len };",
           "replace": "let out = Self { value: matched, known: None, len };"
         },
+        "empty_table_claims_a_cell": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::new",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "Self::sized(FIRST_SIZE)",
+          "replace": "let mut table = Self::sized(FIRST_SIZE); table.held = 1; table"
+        },
+        "slot_growth_misses_equality": {
+          "function": "rtdb_query_operators::slot_table::SlotTable::crowded",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "self.held as u64 * 10 >= self.cells.len() as u64 * 7",
+          "replace": "self.held as u64 * 10 > self.cells.len() as u64 * 7"
+        },
+        "slot_sizing_uses_growth_threshold": {
+          "function": "rtdb_query_operators::slot_table::size_for",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "while size as u64 * 6 <= cells as u64 * 10 {",
+          "replace": "while size as u64 * 7 <= cells as u64 * 10 {"
+        },
         "empty_runs_have_a_tail": {
           "function": "rtdb_query_operators::row_chains::Runs::new",
           "file": "rust/crates/query-operators/src/row_chains.rs",
