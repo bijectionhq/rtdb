@@ -182,7 +182,8 @@ mod tests {
     use crate::error::v1::{ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect, OverloadDimension, PublicationMovedCause,
         remedy::Cause, reservation_stock_exhausted::Stock};
     use rtdb_value::error::{
-        BusyKind, Code, ConflictKind, IncorrectKind, InterruptedKind, LimitKind as NativeLimit, NotFoundKind, Overload,
+        BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, LimitKind as NativeLimit,
+        NotFoundKind, OutcomeEffect as NativeEffect, Overload,
         PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
     };
 

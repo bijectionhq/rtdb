@@ -48,7 +48,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use rtdb_value::error::Code as ErrorCode;
+    use rtdb_value::error::{BusyKind, Code as ErrorCode, ConflictKind, InterruptedKind};
     use crate::error::v1::OutcomeEffect as WireEffect;
 
     #[test]
