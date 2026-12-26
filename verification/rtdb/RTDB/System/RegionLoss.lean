@@ -74,6 +74,29 @@ theorem a_fence_covers_the_admitted_interval {now requested recorded : Int} {sam
 
 #print axioms a_fence_covers_the_admitted_interval
 
+def destinationMatches (cell region : Bool) : Bool := cell && region
+
+theorem the_control_and_partner_agree_on_the_destination
+    {namedCell namedRegion controlCell controlRegion partnerCell partnerRegion : Nat}
+    (control : destinationMatches (decide (namedCell = controlCell)) (decide (namedRegion = controlRegion)) = true)
+    (partner : destinationMatches (decide (namedCell = partnerCell)) (decide (namedRegion = partnerRegion)) = true) :
+    controlCell = partnerCell ∧ controlRegion = partnerRegion := by
+  simp [destinationMatches] at control partner
+  exact ⟨control.1.symm.trans partner.1, control.2.symm.trans partner.2⟩
+
+#print axioms the_control_and_partner_agree_on_the_destination
+
+def freshReplacement (database : Nat) (named : Bool) : Bool :=
+  decide (database ≠ 0) && !named
+
+theorem a_named_source_cannot_be_its_own_replacement {source database : Nat} {named : Bool}
+    (listed : source = database → named = true) (fresh : freshReplacement database named = true) :
+    database ≠ source ∧ database ≠ 0 := by
+  simp [freshReplacement] at fresh
+  exact ⟨fun h => Bool.false_ne_true (fresh.2.symm.trans (listed h.symm)), fresh.1⟩
+
+#print axioms a_named_source_cannot_be_its_own_replacement
+
 open RTDB.Read.ReturnedRegion (Observation observed State.answers a_replaced_region_answers_only_within_the_bound)
 open RTDB.Erase.ReplacedRegion (purges outstanding imported every_loss_of_the_chain_is_recorded
   a_purged_erase_has_no_copy_after_any_number_of_losses)

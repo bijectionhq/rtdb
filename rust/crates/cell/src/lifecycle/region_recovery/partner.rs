@@ -13,6 +13,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod partner_step;
 
+pub(super) use partner_step::{destination, fresh_replacement};
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -45,7 +47,8 @@ use uuid::Uuid;
 
 use super::{
     RegionalOpening, RegionalSource, RegionalSourceCut, ScopedReader, SurvivingCertificateRequest,
-    history::ReplacementRoot, installer::{ReleaseOrder, ReplacementBirth}, out_of_scope, recovery_unavailable, require_same_loss_view,
+    history::ReplacementRoot, installer::{ReleaseOrder, ReplacementBirth}, out_of_scope, recovery_unavailable,
+    require_replacement, require_same_loss_view,
 };
 
 /// Control's port to its Cell's designated recovery node.
@@ -500,9 +503,7 @@ impl PartnerRecovery {
         let cut = verify_cell_cut(&certificate, source_cell, &view)?;
         let grant = fence.verify(&cut, &view)?;
         let database = cut.database(*source)?;
-        if replacement.is_nil() || cut.manifest().names(*replacement) {
-            return Err(out_of_scope("Regional import requires a distinct replacement database"));
-        }
+        require_replacement(&cut, *replacement)?;
         let (opening, prefix, expires_at) = self.open_source(&cut, database, grant).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
         let restore = RestoreRequest { verified: &cut, source: *source, grant, member: *replacement };

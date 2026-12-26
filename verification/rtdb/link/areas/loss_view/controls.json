@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_partner_in_the_wrong_cell_is_selected",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+    "find": "    region && cell",
+    "replace": "    region",
+    "theorem": "link_destination_spec"
+  },
+  {
+    "name": "a_nil_database_can_replace_a_lost_source",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+    "find": "    database != 0 && !named",
+    "replace": "    !named",
+    "theorem": "link_replacement_spec"
+  },
+  {
     "name": "a_fence_starts_at_expiry",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
     "find": "    now < requested\n",

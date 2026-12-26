@@ -35,4 +35,15 @@ theorem the_receipt_outlives_the_first_observation {now requested recorded : Int
 #print axioms link_covers_request
 #print axioms the_receipt_outlives_the_first_observation
 
+theorem link_destination_spec (cell region : Bool) :
+    destination_spec cell region ↔ destinationMatches cell region = true := by
+  cases cell <;> cases region <;> simp [destination_spec, destinationMatches]
+
+theorem link_replacement_spec (database : Nat) (named : Bool) :
+    replacement_spec database named ↔ freshReplacement database named = true := by
+  cases named <;> simp [replacement_spec, freshReplacement]
+
+#print axioms link_destination_spec
+#print axioms link_replacement_spec
+
 end RTDB.Link.loss_view

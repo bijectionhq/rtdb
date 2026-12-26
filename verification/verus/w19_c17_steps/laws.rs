@@ -5,6 +5,12 @@ use vstd::prelude::*;
 
 verus! {
 
+proof fn a_named_source_cannot_be_its_own_replacement(source: u128, replacement: u128, named: bool)
+    requires source == replacement ==> named, partner_step::replacement_spec(replacement, named),
+    ensures replacement != source, replacement != 0,
+{
+}
+
 /// Widening a receipt never removes the marker for an erase awaiting resolution.
 fn widened_receipt_keeps_a_marker(left: bool, right: bool, tables: usize, bound: usize) {
     let any = attachment::merge_scope(left, right);

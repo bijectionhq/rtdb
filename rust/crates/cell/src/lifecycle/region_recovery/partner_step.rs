@@ -14,6 +14,16 @@ pub open spec fn initial(database: bool, base: u64, empty: bool) -> bool {
     database && first(base, empty)
 }
 pub open spec fn belongs(founder: u128, actual: u128) -> bool { actual == founder }
+
+// lean-link: loss_view = RTDB.System.RegionLoss.destinationMatches
+pub open spec fn destination_spec(cell: bool, region: bool) -> bool {
+    region && cell
+}
+
+// lean-link: loss_view = RTDB.System.RegionLoss.freshReplacement
+pub open spec fn replacement_spec(database: u128, named: bool) -> bool {
+    database != 0 && !named
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -24,10 +34,18 @@ pub(crate) fn may_act(spent: bool, release: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (cell && region),
+    ensures out <==> destination_spec(cell, region), out <==> (cell && region),
 ))]
 pub(crate) fn destination(cell: bool, region: bool) -> bool {
     cell && region
+}
+
+/// A lost database still occupies its identifier even when its cut was unavailable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> replacement_spec(database, named),
+))]
+pub(crate) fn fresh_replacement(database: u128, named: bool) -> bool {
+    !named && database != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

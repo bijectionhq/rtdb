@@ -296,6 +296,14 @@ class StorageShellTests(ShellCase):
 
     def test_surviving_recovery_holds_after_a_changed_loss_view(self):
         for law, original, mutants in (
+            ("Control judges the loss destination and binds the replacement to the source census before installing",
+             "loss.partner_region == self.region", ("true",)),
+            ("Control judges the loss destination and binds the replacement to the source census before installing",
+             "require_replacement(cut, replacement)?;", ("", "require_replacement(cut, source)?;")),
+            ("the replacement check uses the entire manifest and actual database identifier",
+             "cut.manifest().names(replacement)", ("false",)),
+            ("the recovery node judges the same destination and replacement before opening the source",
+             "require_replacement(&cut, *replacement)?;", ("", "require_replacement(&cut, *source)?;")),
             ("the loss fence needs a live request and a receipt covering that loss before witness confirmation",
              "loss_step::grant_live(view.now.0, admitted.reader_expires_at.0)", ("true",)),
             ("the loss fence needs a live request and a receipt covering that loss before witness confirmation",

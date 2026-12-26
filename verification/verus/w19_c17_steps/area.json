@@ -6,6 +6,7 @@
     "rust/crates/fold-core/src/erasure/dependency.rs",
     "rust/crates/identity/src/renewal.rs",
     "rust/crates/blob/src/io_lane.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/partner.rs"
   ],
   "flags": [
@@ -72,6 +73,8 @@
     "proof::io_lane_step::finish_time": "rust/crates/blob/src/io_lane_step.rs",
     "proof::partner_step::may_act": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::destination": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+    "proof::partner_step::fresh_replacement": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+    "proof::laws::a_named_source_cannot_be_its_own_replacement": "verification/verus/w19_c17_steps/laws.rs",
     "proof::partner_step::lineage_matches": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::has_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::partner_step::parked": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
@@ -846,6 +849,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
           "function": "may_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c17_partner_reuses_a_database": {
+      "defect": "A replacement may reuse an identifier from the source manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "    !named && database != 0",
+          "replace": "    database != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "function": "fresh_replacement",
           "category": "postcondition not satisfied"
         }
       ]

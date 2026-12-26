@@ -246,7 +246,7 @@ impl RecoveryLifecycle {
     }
 
     fn destination(&self, loss: &RegionLoss) -> Result<()> {
-        if loss.replacement_cell != self.cell || loss.partner_region != self.region {
+        if !partner::destination(loss.replacement_cell == self.cell, loss.partner_region == self.region) {
             return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
         }
         Ok(())
@@ -348,9 +348,7 @@ impl RegionalRecovery for RecoveryLifecycle {
         let cut = selected.cell_cut();
         fence.verify(cut, &view)?;
         let database = selected.database();
-        if replacement.is_nil() || cut.manifest().names(replacement) {
-            return Err(out_of_scope("Regional import requires a distinct replacement database"));
-        }
+        require_replacement(cut, replacement)?;
         let intent = ImportIntent {
             fence,
             source,
@@ -384,6 +382,13 @@ impl RegionalRecovery for RecoveryLifecycle {
         };
         admission.await.map_err(Anomaly::with_prior_use_unknown)
     }
+}
+
+fn require_replacement(cut: &VerifiedCellCut<'_>, replacement: Uuid) -> Result<()> {
+    if !partner::fresh_replacement(replacement.as_u128(), cut.manifest().names(replacement)) {
+        return Err(out_of_scope("Regional import requires a distinct replacement database"));
+    }
+    Ok(())
 }
 
 fn require_same_loss_view(first: &CellRecoveryView, current: &CellRecoveryView) -> Result<()> {
@@ -447,6 +452,16 @@ mod tests {
     struct BucketReader<'a> {
         reads: AtomicUsize,
         time: &'a KeeperAt,
+    }
+
+    #[test]
+    fn the_partner_needs_both_coordinates_and_an_unused_identifier() {
+        assert!(partner::destination(true, true));
+        assert!(!partner::destination(false, true));
+        assert!(!partner::destination(true, false));
+        assert!(!partner::fresh_replacement(Uuid::nil().as_u128(), false));
+        assert!(!partner::fresh_replacement(u128::MAX, true));
+        assert!(partner::fresh_replacement(u128::MAX, false));
     }
 
     #[test]

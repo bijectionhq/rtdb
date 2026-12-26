@@ -11489,6 +11489,7 @@
         "rtdb_cell::lifecycle::region_recovery::loss_step::recheck": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::destination": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::first_segment": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::partner::partner_step::fresh_replacement": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::genesis_matches": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::has_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::image_access": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
@@ -14804,6 +14805,12 @@
           "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
           "find": "pub(crate) fn successor(cut: u64) -> Option<u64> {\n    if cut == u64::MAX { None } else { Some(cut + 1) }\n}",
           "replace": "pub(crate) fn successor(cut: u64) -> Option<u64> {\n    if cut == u64::MAX { None } else { Some(cut) }\n}"
+        },
+        "w19_c17_partner_reuses_a_database": {
+          "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::fresh_replacement",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "    !named && database != 0",
+          "replace": "    database != 0"
         },
         "w19_c17_partner_destination": {
           "function": "rtdb_cell::lifecycle::region_recovery::partner::partner_step::destination",
