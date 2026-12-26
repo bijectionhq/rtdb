@@ -1,0 +1,33 @@
+{
+  "summary": "A staged overlay counts edits before key coalescing, bounds both parts of each address, and admits only the table's storage and lifetime.",
+  "caller_sources": ["rust/crates/typed/src/query/staged.rs"],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
+    "proof::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs"
+  },
+  "controls": {
+    "independent_edit_budgets": {
+      "defect": "Retractions can spend the whole budget after additions already spent it.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed <= limit"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_id": {
+      "defect": "A short place admits an arbitrarily long id.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "place <= most && id <= most", "replace": "place <= most"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
+    },
+    "mixed_storage": {
+      "defect": "Row replacements are admitted alongside instant edits.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { series <= limit }"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
+    },
+    "accepted_time_injected": {
+      "defect": "A caller stages a sample with an assigned acceptance time.",
+      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "!(accepted || !expires && (absolute || relative))", "replace": "!(!expires && (absolute || relative))"}],
+      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "sample_fits", "category": "postcondition not satisfied"}]
+    }
+  }
+}

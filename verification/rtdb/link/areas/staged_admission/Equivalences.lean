@@ -1,0 +1,25 @@
+import RTDB.Link.Generated
+import RTDB.Query.StagedAdmission
+
+namespace RTDB.Link.staged_admission
+
+open RTDB.Query
+
+theorem link_edits_fit_spec (added removed limit : Nat) :
+    edits_fit_spec added removed limit ↔ StagedAdmission.editBudget added removed limit := by
+  rfl
+
+theorem link_storage_fits_spec (instant : Bool) (rows series limit : Nat) :
+    storage_fits_spec instant rows series limit ↔ StagedAdmission.storage instant rows series limit := by
+  cases instant <;> simp [storage_fits_spec, StagedAdmission.storage] <;> omega
+
+theorem link_sample_fits_spec (expires accepted absolute relative : Bool) :
+    sample_fits_spec expires accepted absolute relative ↔ StagedAdmission.lifetime expires accepted absolute relative := by
+  cases expires <;> cases accepted <;> cases absolute <;> cases relative <;>
+    simp [sample_fits_spec, StagedAdmission.lifetime]
+
+#print axioms link_edits_fit_spec
+#print axioms link_storage_fits_spec
+#print axioms link_sample_fits_spec
+
+end RTDB.Link.staged_admission

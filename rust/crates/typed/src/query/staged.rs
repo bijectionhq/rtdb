@@ -5,6 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission;
+
 pub const MAX_STAGED_EDITS: usize = 1024;
 pub const MAX_STAGED_BYTES: usize = 1 << 20;
 
@@ -25,20 +28,24 @@ fn split_rows<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Vec<u8>, Op
 
 impl Staged {
     pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
-        if additions.len().saturating_add(retractions.len()) > MAX_STAGED_EDITS {
+        if !admission::edits_fit(additions.len(), retractions.len(), MAX_STAGED_EDITS) {
             return Err("A staged overlay has at most 1024 edits".into());
         }
         let mut edits = BTreeMap::new();
         let mut bytes = 0usize;
         for (place, id) in retractions {
             bytes = bytes.saturating_add(place.len()).saturating_add(id.len());
-            if !keyable(&place) || !keyable(&id) || edits.insert(row_key(&place, &id), None).is_some() {
+            if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES)
+                || edits.insert(row_key(&place, &id), None).is_some()
+            {
                 return Err("A staged retraction must name a distinct, valid row key".into());
             }
         }
         for row in additions {
             bytes = bytes.saturating_add(row.charged_bytes());
-            if !keyable(&row.place) || !keyable(&row.id) || edits.insert(row.key(), Some(Arc::new(row))).flatten().is_some() {
+            if !admission::valid_address(row.place.len(), row.id.len(), MAX_KEY_BYTES)
+                || edits.insert(row.key(), Some(Arc::new(row))).flatten().is_some()
+            {
                 return Err("A staged addition must name a distinct, valid row key".into());
             }
         }
@@ -49,9 +56,7 @@ impl Staged {
     }
 
     pub(super) fn check(&self, predicate: &Predicate, def: &TableDef) -> Result<(), String> {
-        if def.instant_series() && !self.rows.is_empty() || !def.instant_series() && !self.instant_series.is_empty()
-            || self.instant_series.len() > MAX_STAGED_EDITS
-        {
+        if !admission::storage_fits(def.instant_series(), self.rows.len(), self.instant_series.len(), MAX_STAGED_EDITS) {
             return Err("Staged edits must match the table storage and edit limit".into());
         }
         let mut bytes = 0usize;
@@ -62,7 +67,10 @@ impl Staged {
             bytes = bytes.saturating_add(edit.place.len() + edit.series_id.len() + edit.label.len()
                 + edit.key_payload.len() + edit.table.schema.len() + edit.table.name.len() + 16);
             if let crate::instant::Op::Put(sample) = &edit.op {
-                if sample.accepted_micros.is_some() || !def.expires && (sample.expires_micros.is_some() || sample.expires_after_micros.is_some()) {
+                if !admission::sample_fits(
+                    def.expires, sample.accepted_micros.is_some(),
+                    sample.expires_micros.is_some(), sample.expires_after_micros.is_some(),
+                ) {
                     return Err("Staged expiry requires a lifetime".into());
                 }
                 bytes = bytes.saturating_add(sample.label.len() + sample.value.len()
@@ -72,7 +80,7 @@ impl Staged {
         }
         for (key, replacement) in &self.rows {
             let (place, id) = split_key(key).ok_or("Malformed staged key")?;
-            if !keyable(place) || !keyable(id) || !predicate.admits_place(place) {
+            if !admission::valid_address(place.len(), id.len(), MAX_KEY_BYTES) || !predicate.admits_place(place) {
                 return Err("A staged key must belong to a selected place of the query's table".into());
             }
             if let Some(row) = replacement {
@@ -103,8 +111,6 @@ impl Staged {
 
     pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.instant_series.is_empty() }
 }
-
-fn keyable(key: &[u8]) -> bool { !key.is_empty() && key.len() <= MAX_KEY_BYTES }
 
 #[test]
 fn a_decoded_overlay_refuses_a_key_without_a_place_and_an_id() {

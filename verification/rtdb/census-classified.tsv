@@ -28815,6 +28815,10 @@ rust/crates/typed/src/query/spatial.rs	sought_cell	shell	thin spatial query wrap
 rust/crates/typed/src/query/spatial.rs	span	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	widen	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
+rust/crates/typed/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
+rust/crates/typed/src/query/staged.rs	edits	shell	Looks up the supplied row key in the overlay map.
+rust/crates/typed/src/query/staged.rs	keys	shell	Projects split_key over map keys validated by construction or split_rows.
 rust/crates/typed/src/query/tuple_expr.rs	add_micros	shell	scalar operation dispatch over checked arithmetic, truth and tuple_step rules
 rust/crates/typed/src/query/tuple_expr.rs	apply_outcome	shell	expression traversal and domain checks over tuple_step and Kind
 rust/crates/typed/src/query/tuple_expr.rs	can_fail	shell	expression traversal and domain checks over tuple_step and Kind

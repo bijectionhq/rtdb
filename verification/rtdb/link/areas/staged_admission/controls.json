@@ -1,0 +1,23 @@
+[
+  {
+    "name": "retractions_are_free",
+    "file": "rust/crates/typed/src/query/staged/admission.rs",
+    "find": "added + removed <= limit",
+    "replace": "added <= limit",
+    "theorem": "link_edits_fit_spec"
+  },
+  {
+    "name": "instant_table_takes_rows",
+    "file": "rust/crates/typed/src/query/staged/admission.rs",
+    "find": "(!instant || rows == 0) && (instant || series == 0)",
+    "replace": "(instant || series == 0)",
+    "theorem": "link_storage_fits_spec"
+  },
+  {
+    "name": "relative_expiry_without_lifetime",
+    "file": "rust/crates/typed/src/query/staged/admission.rs",
+    "find": "!accepted && (expires || (!absolute && !relative))",
+    "replace": "!accepted && (expires || !absolute)",
+    "theorem": "link_sample_fits_spec"
+  }
+]
