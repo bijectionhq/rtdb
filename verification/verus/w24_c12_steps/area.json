@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::registered_edit_keeps_its_fields": "verification/verus/w24_c12_steps/laws.rs",
+    "proof::laws::rejected_fields_are_distinguishable": "verification/verus/w24_c12_steps/laws.rs",
     "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::media_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::media_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
@@ -78,6 +80,21 @@
     "proof::laws::an_edit_failure_is_never_an_acknowledgement": "verification/verus/w24_c12_steps/laws.rs"
   },
   "controls": {
+    "register_swaps_the_rule_and_scope": {
+      "defect": "Registration treats the rule bytes as the maximum scope.",
+      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::register(version, id, rule, ceiling)","replace":"grants::register(version, id, ceiling, rule)"}],
+      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"registered_edit_keeps_its_fields","category":"assertion failed"}]
+    },
+    "grant_reply_omits_the_version": {
+      "defect": "Applied changes all report version zero.",
+      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::acknowledged(requested, applied)","replace":"grants::acknowledged(0, applied)"}],
+      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"registered_edit_keeps_its_fields","category":"assertion failed"}]
+    },
+    "ceiling_told_as_a_rule": {
+      "defect": "A malformed maximum scope blames the rule.",
+      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::checked_ceiling::<u64, u64>(Err(error))","replace":"grants::checked_rule::<u64, u64>(Err(error))"}],
+      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"rejected_fields_are_distinguishable","category":"assertion failed"}]
+    },
     "w24_c12_pool_domain_media_family": {
       "defect": "Routes the media register into the other namespace.",
       "mutate": [

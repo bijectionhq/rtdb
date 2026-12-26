@@ -76,6 +76,25 @@ proof fn a_point_scan_reports_its_cursor<C, T, E>(claims: Option<C>, cursor: T)
 {
 }
 
+/// Registration carries both payloads in order and acknowledges only the version actually applied.
+fn registered_edit_keeps_its_fields<I, B, E>(version: u64, id: I, rule: B, ceiling: B, applied: Result<(), E>) {
+    let (requested, root, change) = grants::register(version, id, rule, ceiling);
+    assert(root == id);
+    assert(change == (grants::Change::Register { rule, ceiling }));
+    let reply = grants::acknowledged(requested, applied);
+    assert(reply == grants::reply(version, applied));
+}
+
+/// A malformed field identifies itself even when all decoders return the same error.
+fn rejected_fields_are_distinguishable(error: u64) {
+    let id = grants::checked_id::<u64, u64>(Err(error));
+    let rule = grants::checked_rule::<u64, u64>(Err(error));
+    let ceiling = grants::checked_ceiling::<u64, u64>(Err(error));
+    assert(id == Err::<u64, _>(grants::Invalid::Id));
+    assert(rule == Err::<u64, _>(grants::Invalid::Rule));
+    assert(ceiling == Err::<u64, _>(grants::Invalid::Ceiling));
+}
+
 proof fn the_acknowledgement_names_the_requested_version<I, B, E>(version: u64, id: I, change: grants::Change<B>)
     ensures grants::reply::<E>(grants::requested(version, id, change).0, Ok(())) == Ok(version),
 {

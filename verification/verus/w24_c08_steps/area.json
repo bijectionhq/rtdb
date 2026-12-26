@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::transfer_database_round_trip": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::transfer_preserves_its_successor": "verification/verus/w24_c08_steps/laws.rs",
     "proof::wide_step::lowest_half": "rust/crates/value/src/exact_sum/wide_step.rs",
     "proof::wide_step::halves": "rust/crates/value/src/exact_sum/wide_step.rs",
     "proof::wide_step::one_limb": "rust/crates/value/src/exact_sum/wide_step.rs",
@@ -55,6 +57,16 @@
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
   },
   "controls": {
+    "transfer_reads_a_zero_id": {
+      "defect": "A transfer decodes a zero database id regardless of the id on the wire.",
+      "mutate": [{"file":"verification/verus/w24_c08_steps/laws.rs","find":"maintenance::database_bytes(id.as_slice())","replace":"maintenance::database_bytes([0u8; 16].as_slice())"}],
+      "expect": [{"file":"verification/verus/w24_c08_steps/laws.rs","function":"transfer_database_round_trip","category":"assertion failed"}]
+    },
+    "transfer_forgets_the_successor": {
+      "defect": "A requested move parks the database.",
+      "mutate": [{"file":"verification/verus/w24_c08_steps/laws.rs","find":"maintenance::transfer(successor)","replace":"maintenance::transfer(None::<u64>)"}],
+      "expect": [{"file":"verification/verus/w24_c08_steps/laws.rs","function":"transfer_preserves_its_successor","category":"assertion failed"}]
+    },
     "w24_c08_wide_lowest_half": {
       "defect": "Drops the upper half of what is left of a number.",
       "mutate": [

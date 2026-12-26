@@ -87,6 +87,28 @@ proof fn a_claimed_pin_stays_claimed<P>(before: bool, after: bool, held: P, free
 {
 }
 
+/// M59. Serializing the database id as its bytes and reading it keeps every bit, including leading zeroes.
+fn transfer_database_round_trip(id: [u8; 16]) -> (out: Option<[u8; 16]>)
+    ensures out == Some(id),
+{
+    let read = maintenance::database_bytes(id.as_slice());
+    if let Some(decoded) = read {
+        assert(decoded =~= id);
+    }
+    read
+}
+
+/// Neither parking nor moving can report a flush.
+fn transfer_preserves_its_successor(successor: Option<u64>) {
+    let target = maintenance::transfer(successor);
+    let flushed = maintenance::reports_flush(None);
+    assert(!flushed);
+    match target {
+        maintenance::Transfer::To(node) => { assert(successor == Some(node)); },
+        maintenance::Transfer::Parked => { assert(successor is None); },
+    }
+}
+
 /// An order without a flush reports none, whatever the caller compares it with.
 proof fn only_a_flush_reports_one(flushed: bool)
     ensures !maintenance::flushes(None), maintenance::flushes(Some(flushed)) == flushed,
