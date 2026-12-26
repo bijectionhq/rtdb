@@ -48,14 +48,10 @@
     "proof::statement_step::add_size": "rust/crates/plan/src/statement_step.rs",
     "proof::statement_step::retain": "rust/crates/plan/src/statement_step.rs",
     "proof::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
-    "proof::term_weight_step::sign_clear": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::absolute_bits": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::zero_weight": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::scoring_weight": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::positive_average": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::normalizer": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::has_frequency": "rust/crates/text/src/score/term_weight_step.rs",
-    "proof::term_weight_step::weight_index": "rust/crates/text/src/score/term_weight_step.rs",
+    "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::normalizer": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::term_index": "rust/crates/text/src/score/counts.rs",
     "proof::exact_mirror_step::fresh_probe": "rust/crates/writer/src/exact_mirror_step.rs",
     "proof::exact_mirror_step::installed_head": "rust/crates/writer/src/exact_mirror_step.rs",
     "proof::exact_mirror_step::same_database": "rust/crates/writer/src/exact_mirror_step.rs",
@@ -181,6 +177,16 @@
         "function": "outgoing_witness",
         "category": "postcondition not satisfied"
       }]
+    },
+    "a_normalizing_weight_disappears": {
+      "defect": "An admissible average is replaced by a zero weight.",
+      "mutate": [{"file":"verification/verus/w25_c14_steps/laws.rs","find":"let weight = counts::nonzero_weight(bits);","replace":"let weight = counts::nonzero_weight(0);"}],
+      "expect": [{"file":"verification/verus/w25_c14_steps/laws.rs","function":"a_normalizing_value_is_never_a_zero_weight","category":"assertion failed"}]
+    },
+    "a_negative_zero_is_confused_with_a_subnormal": {
+      "defect": "The smallest negative subnormal is suppressed as negative zero.",
+      "mutate": [{"file":"verification/verus/w25_c14_steps/laws.rs","find":"counts::nonzero_weight(0x8000_0000_0000_0000)","replace":"counts::nonzero_weight(0x8000_0000_0000_0001)"}],
+      "expect": [{"file":"verification/verus/w25_c14_steps/laws.rs","function":"neither_signed_zero_contributes","category":"assertion failed"}]
     },
     "w25_c14_accounts_within_limit": {
       "defect": "Rejects a full page.",

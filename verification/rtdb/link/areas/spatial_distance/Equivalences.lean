@@ -65,16 +65,7 @@ theorem link_is_pole_spec (bits : Nat) :
 
 theorem link_is_north_spec (bits : Nat) :
     is_north_spec bits ↔ Binary64.strictlyPositive bits := by
-  unfold is_north_spec Binary64.strictlyPositive
-  by_cases nan : Binary64.isNan bits
-  · simp only [nan, not_true_eq_false, false_and, iff_false]
-    unfold Binary64.isNan Binary64.magnitude at nan
-    split at nan <;> omega
-  · rw [and_iff_right nan]
-    unfold Binary64.numeric
-    rw [ite_eq_right nan]
-    unfold Binary64.isNan Binary64.magnitude at nan
-    split at nan <;> split <;> omega
+  exact (Binary64.strictlyPositive_iff bits).symm
 
 theorem link_is_positive_spec (bits : Nat) :
     is_positive_spec bits ↔ Binary64.finitePositive bits := by

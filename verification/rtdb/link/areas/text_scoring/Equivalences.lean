@@ -5,6 +5,10 @@ namespace RTDB.Link.text_scoring
 
 open RTDB.Query
 
+theorem link_positive_average (bits : Nat) :
+    positive_average bits ↔ Binary64.strictlyPositive bits := by
+  exact (Binary64.strictlyPositive_iff bits).symm
+
 theorem link_retained (requested available : Nat) :
     retained requested available = TextScoring.retainedSize requested available := by
   unfold retained TextScoring.retainedSize
@@ -39,6 +43,7 @@ theorem link_nonzero_weight (bits : Nat) :
     split <;> omega
   simp only [nonzero_weight, TextScoring.contributing, zero]
 
+#print axioms link_positive_average
 #print axioms link_retained
 #print axioms link_keeps_order
 #print axioms link_weighted

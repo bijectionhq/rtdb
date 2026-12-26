@@ -39,7 +39,8 @@ pub fn idf(documents: i128, frequency: i128) -> f64 {
 /// One term's contribution, with unit normalization when no corpus average is supplied.
 pub fn contribution(idf: f64, average: Option<f64>, frequency: u32, length: u32) -> f64 {
     let (frequency, length) = (f64::from(frequency), f64::from(length));
-    let norm = average.filter(|average| *average > 0.0).map_or(1.0, |average| 1.0 - B + B * length / average);
+    let norm = super::counts::normalizer(average.map(f64::to_bits))
+        .map_or(1.0, |bits| 1.0 - B + B * length / f64::from_bits(bits));
     idf * frequency * (K1 + 1.0) / (frequency + K1 * norm)
 }
 
@@ -94,6 +95,19 @@ mod tests {
             (6, 5, 0x3fce_de65_f588_45bc), (73, 7, 0x4002_5034_346a_9c96), (1000, 1, 0x401a_035e_5e18_fee0),
         ] {
             assert_eq!(idf(documents, frequency).to_bits(), bits, "idf({documents}, {frequency})");
+        }
+    }
+
+    #[test]
+    fn normalization_preserves_every_strictly_positive_average() {
+        use super::super::counts::normalizer;
+        assert_eq!(normalizer(None), None);
+        for value in [0.0, -0.0, -1.0, f64::NEG_INFINITY, f64::NAN, -f64::NAN,
+            f64::from_bits(1), 1.0, f64::MAX, f64::INFINITY] {
+            assert_eq!(normalizer(Some(value.to_bits())), (value > 0.0).then_some(value.to_bits()));
+            let expected = if value > 0.0 { 1.0 - B + B * 17.0 / value } else { 1.0 };
+            let weighted = 3.0 * 2.0 * (K1 + 1.0) / (2.0 + K1 * expected);
+            assert_eq!(contribution(3.0, Some(value), 2, 17).to_bits(), weighted.to_bits());
         }
     }
 

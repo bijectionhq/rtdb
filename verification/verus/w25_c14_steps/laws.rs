@@ -1,14 +1,24 @@
 //! Composition of the decisions made at each production boundary.
 
+use crate::{accounts_step, counts, exact_mirror_step};
 use std::cmp::Ordering;
 use crate::unary_step::{UnaryBudget, charges};
 use vstd::prelude::*;
 
 verus! {
 
+fn a_normalizing_value_is_never_a_zero_weight(average: Option<u64>) {
+    if let Some(bits) = counts::normalizer(average) {
+        let weight = counts::nonzero_weight(bits);
+        assert(weight == average && weight == Some(bits));
+    }
+}
 
-
-
+fn neither_signed_zero_contributes() {
+    let positive = counts::nonzero_weight(0);
+    let negative = counts::nonzero_weight(0x8000_0000_0000_0000);
+    assert(positive is None && negative is None);
+}
 
 proof fn every_accepted_page_has_a_positive_bounded_size(limit: u32)
     requires accounts_step::page(limit) is Some,

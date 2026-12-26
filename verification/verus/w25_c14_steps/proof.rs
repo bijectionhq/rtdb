@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
 #[path = "../../../rust/crates/identity/src/issuer_records/accounts_step.rs"]
 mod accounts_step;
 #[path = "../../../rust/crates/writer/src/exact_mirror_step.rs"]

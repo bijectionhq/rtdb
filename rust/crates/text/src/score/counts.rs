@@ -250,6 +250,29 @@ pub(super) fn nonzero_weight(bits: u64) -> Option<u64> {
     if bits == 0 || bits == 1u64 << 63 { None } else { Some(bits) }
 }
 
+/// The scorer compares against zero, so positive infinity passes but neither zero nor any NaN does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (0 < bits && bits <= 0x7ff0_0000_0000_0000u64),
+))]
+// lean-link: text_scoring = RTDB.Query.Binary64.strictlyPositive
+pub(super) fn positive_average(bits: u64) -> bool {
+    0 < bits && bits <= 9218868437227405312
+}
+
+/// Missing and nonpositive averages both select unit normalization.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match average {
+        Some(bits) => if 0 < bits <= 0x7ff0_0000_0000_0000u64 { Some(bits) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn normalizer(average: Option<u64>) -> Option<u64> {
+    match average {
+        Some(bits) => if positive_average(bits) { Some(bits) } else { None },
+        None => None,
+    }
+}
+
 /// Published axes can drift independently. The IDF numerator uses at least the term frequency.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

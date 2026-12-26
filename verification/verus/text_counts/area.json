@@ -17,6 +17,8 @@
     "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
     "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
     "proof::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::positive_average": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::normalizer": "rust/crates/text/src/score/counts.rs",
     "proof::counts::can_center": "rust/crates/text/src/score/counts.rs",
     "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
@@ -28,6 +30,16 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_nan_normalizes_text": {
+      "defect": "A positive-sign NaN becomes a BM25 denominator.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"0 < bits && bits <= 9218868437227405312","replace":"0 < bits && bits < 9223372036854775808"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"positive_average","category":"postcondition not satisfied"}]
+    },
+    "a_rejected_average_becomes_a_divisor": {
+      "defect": "An invalid length average selects division by zero instead of unit normalization.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if positive_average(bits) { Some(bits) } else { None }","replace":"if positive_average(bits) { Some(bits) } else { Some(0) }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"normalizer","category":"postcondition not satisfied"}]
+    },
     "a_grid_discards_the_length_it_found": {
       "defect": "A nonempty document is stored at zero even when its exact length is on the grid.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"    best\n}","replace":"    0\n}"}],
@@ -60,7 +72,7 @@
     },
     "missing_score_beats_the_prefix": {
       "defect": "A different candidate with no score is treated as strictly below the retained prefix.",
-      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"tied || matches!(separated, Some(true))","replace":"tied || !matches!(separated, Some(false))"}],
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"None => tied,","replace":"None => true,"}],
       "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"keeps_order","category":"postcondition not satisfied"}]
     },
     "the_wrong_total_is_validated": {

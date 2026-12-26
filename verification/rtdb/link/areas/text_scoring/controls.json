@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_nan_can_normalize_a_score",
+    "file": "rust/crates/text/src/score/counts.rs",
+    "find": "0 < bits && bits <= 9218868437227405312",
+    "replace": "0 < bits && bits < 9223372036854775808",
+    "theorem": "link_positive_average"
+  },
+  {
     "name": "a_short_prefix_retains_all_candidates",
     "file": "rust/crates/text/src/score/counts.rs",
     "find": "    if prefix < candidates { prefix } else { candidates }",

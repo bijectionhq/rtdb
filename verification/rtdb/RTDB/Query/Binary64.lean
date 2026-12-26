@@ -136,6 +136,20 @@ def numericZero (bits : Nat) : Prop := numeric bits = 0
 def strictlyPositive (bits : Nat) : Prop :=
   ¬ isNan bits ∧ 0 < numeric bits ∧ numeric bits < 9223372036854775808
 
+/-- A strict comparison with zero includes positive infinity and excludes both zeros. -/
+theorem strictlyPositive_iff (bits : Nat) :
+    strictlyPositive bits ↔ 0 < bits ∧ bits ≤ 9218868437227405312 := by
+  unfold strictlyPositive
+  by_cases nan : isNan bits
+  · simp only [nan, not_true_eq_false, false_and, false_iff]
+    unfold isNan magnitude at nan
+    split at nan <;> omega
+  · rw [and_iff_right nan]
+    unfold numeric
+    rw [ite_eq_right nan]
+    unfold isNan magnitude at nan
+    split at nan <;> split <;> omega
+
 /-- Unlike a search radius, a coordinate frame's scale cannot vanish. -/
 def finitePositive (bits : Nat) : Prop :=
   finiteNonnegative bits ∧ ¬ numericZero bits

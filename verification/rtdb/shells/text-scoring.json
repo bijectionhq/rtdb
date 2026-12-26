@@ -27,6 +27,7 @@
     {
       "paths": ["rust/crates/text/src/score/weights.rs"],
       "require": {
+        "the average word selects unit normalization or divides the stored length": "pub fn contribution\\(idf: f64, average: Option<f64>, frequency: u32, length: u32\\) -> f64 \\{\\s*let \\(frequency, length\\) = \\(f64::from\\(frequency\\), f64::from\\(length\\)\\);\\s*let norm = super::counts::normalizer\\(average\\.map\\(f64::to_bits\\)\\)\\s*\\.map_or\\(1\\.0, \\|bits\\| 1\\.0 - B \\+ B \\* length / f64::from_bits\\(bits\\)\\);\\s*idf \\* frequency \\* \\(K1 \\+ 1\\.0\\) / \\(frequency \\+ K1 \\* norm\\)\\s*\\}",
         "expanded terms keep their weight and bound average": "pub fn score_with_idf\\(&self, idf: f64, frequency: u32, length: u32\\) -> f64 \\{\\s*contribution\\(idf, self\\.average, frequency, length\\)\\s*\\}",
         "absent terms skip lookup and signed zeros skip the contribution": "pub fn term_score\\(&self, term: usize, frequency: u32, length: u32\\) -> f64 \\{\\s*let Some\\(index\\) = super::counts::term_index\\(term, frequency\\) else \\{ return 0\\.0; \\};\\s*match super::counts::nonzero_weight\\(self\\.idfs\\[index\\]\\.to_bits\\(\\)\\) \\{\\s*None => 0\\.0,\\s*Some\\(bits\\) => contribution\\(f64::from_bits\\(bits\\), self\\.average, frequency, length\\),\\s*\\}\\s*\\}"
       }

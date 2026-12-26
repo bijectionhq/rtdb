@@ -31,6 +31,10 @@ class TextScoringShellTests(ShellCase):
 
     def test_scoring_uses_the_bound_term_and_its_own_weight(self):
         for law, original, mutant in (
+            ("the average word selects unit normalization or divides the stored length",
+             "super::counts::normalizer(average.map(f64::to_bits))", "super::counts::normalizer(None)"),
+            ("the average word selects unit normalization or divides the stored length",
+             "B * length / f64::from_bits(bits)", "B * frequency / f64::from_bits(bits)"),
             ("posting weights use the paired scoring flags and the same corpus average",
              "score_step::posting_frequency(scores, frequency)", "score_step::posting_frequency(true, frequency)"),
             ("posting weights use the paired scoring flags and the same corpus average",
