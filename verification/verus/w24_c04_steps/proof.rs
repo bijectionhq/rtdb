@@ -26,6 +26,9 @@ mod rollover_step;
 #[path = "../../../rust/crates/host/src/metrics/turn_step.rs"]
 mod turn_step;
 
+#[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
+mod head_access_step;
+
 mod laws;
 
 fn main() {}

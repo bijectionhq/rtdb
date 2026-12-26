@@ -11,6 +11,19 @@ from shell_tests.base import ShellCase
 
 
 class ControlPlaneShellTests(ShellCase):
+    def test_reservation_basis(self):
+        for law, original, mutant in (
+            ("an edit checks the routed database and the dedicated ceiling before its numbered exchange",
+             "admit_edit(routed, asked, charges(ceiling))", "admit_edit(true, asked, charges(ceiling))"),
+            ("an edit checks the routed database and the dedicated ceiling before its numbered exchange",
+             "repeats_edit(record.limits.map(charges), asked)", "repeats_edit(asked, asked)"),
+            ("an override uses the birth provision of the same database and retains a recorded disablement",
+             "match limit_read(ordering)", "match limit_read(Some(None))"),
+            ("an override uses the birth provision of the same database and retains a recorded disablement",
+             "effective_limits(provision, recorded.map(|record| record.value.limits))", "effective_limits(provision, None)"),
+        ):
+            self.check_rejected_replacements("reservation-order", law, original, (mutant,))
+
     def test_family_roster_and_member_scope(self):
         for law, original, mutant in (
             ("a bounded roster consumes all bytes and resumes only at its original root",
@@ -6535,6 +6548,10 @@ class ControlPlaneShellTests(ShellCase):
              "head_access_step::archive_owner(owner, HOME_OWNER).then", "head_access_step::archive_owner(owner, owner).then"),
             ("owner-archive-passive", "only Home discloses the certified database and opens the retained head",
              "if !head_access_step::archive_owner(owner, HOME_OWNER) {", "if false {"),
+            ("owner-archive-passive", "only Home discloses the certified database and opens the retained head",
+             "owner_certificate_required(Version(cut.version))", "owner_certificate_required(Version(0))"),
+            ("owner-archive-passive", "a counter is admitted only for the checked Home database and ordinal",
+             "owner_certificate_required(self.home.cut().basis.version())", "owner_certificate_required(Version(0))"),
             ("owner-archive-passive", "a counter is admitted only for the checked Home database and ordinal",
              "database.as_u128(), self.archive.log().database().as_u128()", "database.as_u128(), database.as_u128()"),
             ("owner-archive-passive", "the live owner names the checked log and the installed revision of that very observation",

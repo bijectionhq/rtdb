@@ -4,6 +4,7 @@ use crate::bound_merge_step as merge;
 use crate::bound_tie::{Head, Turn, covers};
 use crate::carry_step::{held_after, shown_after};
 use crate::counter_step as counter;
+use crate::head_access_step as archive;
 use crate::lru_step as lru;
 use crate::rollover_step::{closed, step_at};
 use vstd::prelude::*;
@@ -40,19 +41,20 @@ proof fn a_kept_count_is_shown_or_goes_on<T>(position: i64, now: i64, closing: b
 }
 
 /// The archive refuses a counter owner wherever it refuses the head of that owner.
-proof fn a_counter_owner_has_the_head(owner: u32, home: u32, database: u128, own: u128, version: u64)
-    ensures
-        archive::refused_at(archive::owns(owner, home, database, own), version) is None
-            ==> archive::refused_at(owner == home, version) is None,
-{
+fn a_counter_owner_has_the_head(owner: u32, home: u32, database: u128, own: u128) {
+    let counter = archive::counter_owner(owner, home, database, own);
+    let head = archive::archive_owner(owner, home);
+    assert(counter <==> head && database == own);
 }
 
 /// The cut that a refusal names is the same whichever of the two questions was asked.
-proof fn both_refusals_name_one_cut(owner: u32, home: u32, database: u128, own: u128, version: u64)
-    requires archive::refused_at(owner == home, version) is Some,
-    ensures
-        archive::refused_at(archive::owns(owner, home, database, own), version) == archive::refused_at(owner == home, version),
+fn both_refusals_name_one_cut(owner: u32, home: u32, database: u128, own: u128, version: u64)
+    requires owner != home,
 {
+    let counter = archive::counter_owner(owner, home, database, own);
+    let head = archive::archive_owner(owner, home);
+    assert(!counter && !head);
+    assert((if counter { None } else { Some(version) }) == (if head { None } else { Some(version) }));
 }
 
 /// The head that leads a merge states the bound of the merge, and a merge with a row without a bound has none.

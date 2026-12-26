@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-records/src/records/reservation_limits.rs"
+      ],
+      "require": {
+        "an edit checks the routed database and the dedicated ceiling before its numbered exchange": "(?s)let ceiling = self\\.named\\(cell, db\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.value\\.ordering\\.dedicated\\(\\)\\).*?let routed = self\\.read_route\\(cell, db\\)\\.await\\?\\.is_some\\(\\);\\s*let asked = limits\\.map\\(charges\\);\\s*match admit_edit\\(routed, asked, charges\\(ceiling\\)\\) \\{\\s*EditAdmission::Unrouted => return Err\\(.*?EditAdmission::ExceedsBirth => return Err\\(.*?EditAdmission::Allowed => \\{\\}\\s*\\}\\s*let key = key\\(cell, db\\)\\?;\\s*let edit = self\\.reservation_limits\\(\\)\\.edit_numbered\\(\\s*&key, expected, \\|record\\| record\\.revision\\.get\\(\\), \\|record\\| repeats_edit\\(record\\.limits\\.map\\(charges\\), asked\\),",
+        "an override uses the birth provision of the same database and retains a recorded disablement": "(?s)let ordering = self\\.named\\(cell, db\\)\\.await\\?\\.map\\(\\|birth\\| birth\\.value\\.ordering\\.dedicated\\(\\)\\);\\s*let provision = match limit_read\\(ordering\\) \\{\\s*LimitRead::MissingBirth => return Err\\(.*?LimitRead::Shared => return Ok\\(None\\),\\s*LimitRead::ReadOverride\\(provision\\) => provision,\\s*\\};\\s*let recorded = self\\.reservation_limits\\(\\)\\.read\\(&key\\(cell, db\\)\\?\\)\\.await\\?;\\s*Ok\\(effective_limits\\(provision, recorded\\.map\\(\\|record\\| record\\.value\\.limits\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {

@@ -48,9 +48,12 @@
     "proof::served_watch_step::gauge_bytes": "rust/crates/host/src/logkeeper_logs/served_watch/served_watch_step.rs",
     "proof::request_codec_step::names_key": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
     "proof::request_codec_step::needs_words": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
-    "proof::reservation_limits_step::provision_of": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
-    "proof::reservation_limits_step::ceiling_of": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
-    "proof::reservation_limits_step::edit_fault": "rust/crates/cell-records/src/records/reservation_limits/reservation_limits_step.rs",
+    "proof::bounds_step::limit_read": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::admit_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::within_birth": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::repeats_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::laws::a_turn_is_always_readable": "verification/verus/w24_c02_steps/laws.rs",
     "proof::laws::no_sequence_is_used_twice": "verification/verus/w24_c02_steps/laws.rs",
     "proof::laws::only_a_known_image_ends_a_doubt": "verification/verus/w24_c02_steps/laws.rs",
@@ -605,6 +608,108 @@
         {
           "file": "rust/crates/native-api/src/grpc/request_codec/request_codec_step.rs",
           "function": "needs_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_reservation_edit_ignores_route": {
+      "defect": "A disablement proceeds without a current route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "if !routed {",
+          "replace": "if !routed && edit.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "admit_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_reservation_replay_ignores_stock_time": {
+      "defect": "A larger stock lease passes as a replay of a smaller one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "&& a.stock_micros == b.stock_micros,",
+          "replace": "&& a.stock_micros <= b.stock_micros,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "repeats_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_reservation_missing_birth_is_shared": {
+      "defect": "A missing ordering provision is answered as shared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => LimitRead::MissingBirth,",
+          "replace": "None => LimitRead::Shared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "limit_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_reservation_edit_skips_birth_ceiling": {
+      "defect": "Enabling issuance can exceed the dedicated birth provision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "Some(asked) => within_birth(asked, born),",
+          "replace": "Some(asked) => within_birth(asked, asked),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "permitted_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_reservation_read_revives_disabled_stock": {
+      "defect": "An explicit disablement is read as though no limit edit had landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "None => Some(born),",
+          "replace": "None | Some(None) => Some(born),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "effective_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c02_more_stock_than_at_birth": {
+      "defect": "A database gets more in stock than it was born with.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": " && asked.stock_count <= born.stock_count && asked.stock_micros <= born.stock_micros\n}",
+          "replace": " && asked.stock_micros <= born.stock_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "within_birth",
           "category": "postcondition not satisfied"
         }
       ]

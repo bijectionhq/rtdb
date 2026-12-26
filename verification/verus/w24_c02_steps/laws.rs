@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{
-    asked_passes_step::{self as asked, Asked}, family_step::{self as family, Moment}, reservation_limits_step as limits,
+    asked_passes_step::{self as asked, Asked}, family_step::{self as family, Moment}, bounds_step as limits,
     served_watch_step as served, taint_step as taint,
 };
 use vstd::prelude::*;
@@ -81,17 +81,23 @@ proof fn a_new_break_is_told_again(before: u64, number: u64, told: bool, lasted:
 }
 
 /// Only a database born with a dedicated ordering has limits to stay within, and they are those of its birth.
-proof fn limits_come_from_the_birth_alone<T>(birth: Option<Option<T>>)
-    ensures
-        limits::ceiling(limits::provision(birth)) is Some <==> birth matches Some(Some(_)),
-        birth matches Some(Some(born)) ==> limits::ceiling(limits::provision(birth)) == Some(born),
-{
+fn limits_come_from_the_birth_alone<T>(birth: Option<Option<T>>) {
+    let source = limits::limit_read(birth);
+    assert(source is ReadOverride <==> (birth matches Some(Some(_))));
+    assert(birth matches Some(Some(born)) ==> source == limits::LimitRead::ReadOverride(born));
+    if let limits::LimitRead::ReadOverride(born) = source {
+        let inherited = limits::effective_limits(born, None);
+        assert(birth == Some(inherited));
+    }
 }
 
 /// An edit goes through only for a routed database and within its birth.
-proof fn an_edit_needs_a_route_and_room(routed: bool, permitted: bool)
-    ensures limits::fault(routed, permitted) is None <==> routed && permitted,
-{
+fn an_edit_needs_a_route_and_room(routed: bool, edit: Option<limits::Charges>, born: limits::Charges) {
+    let permitted = limits::permitted_edit(edit, born);
+    let verdict = limits::admit_edit(routed, edit, born);
+    assert(verdict is Allowed <==> routed && permitted);
+    assert(verdict is ExceedsBirth <==> routed && !permitted);
+    assert(verdict is Unrouted <==> !routed);
 }
 
 }
