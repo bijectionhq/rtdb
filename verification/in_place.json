@@ -325,6 +325,7 @@
         "rtdb_adapter_api::typed::duty::duty_step::wake_key": "rust/crates/adapter-api/src/typed/duty_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
@@ -446,6 +447,8 @@
         "rtdb_adapter_api::typed::submit::submit_step::vector_dims": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+        "rtdb_adapter_api::typed::total_frame::fields": "rust/crates/adapter-api/src/typed/total_frame.rs",
+        "rtdb_adapter_api::typed::total_frame::read": "rust/crates/adapter-api/src/typed/total_frame.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::bounded_product": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::bounded_sum": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::column_form": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
@@ -1171,6 +1174,20 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "        Some(held) => same(&held, &from),\n",
           "replace": "        Some(_) => true,\n"
+        },
+        "total_frame_changed_choice": {
+          "function": "rtdb_adapter_api::typed::total_frame::read",
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "find": "Ok((time, choice))",
+          "replace": "Ok((time, !choice))",
+          "defect": "Invert the supplied valid-time choice."
+        },
+        "total_frame_omitted_moving": {
+          "function": "rtdb_adapter_api::typed::total_frame::fields",
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "find": "    (Some(live_at), Some(moving))",
+          "replace": "    (Some(live_at), None)",
+          "defect": "Leave the valid-time choice unset."
         },
         "trailers_without_a_status_end_an_answer": {
           "function": "rtdb_adapter_api::whole_stream::step::answer_step",
@@ -2730,6 +2747,13 @@
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "    } else if rows {\n        StagedForm::Mixed",
           "replace": "    } else if rows {\n        StagedForm::Rows"
+        },
+        "w19_c09_query_outer": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::outer_predicate",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "    if fused { None } else { Some(predicate) }",
+          "replace": "    if !fused { None } else { Some(predicate) }",
+          "defect": "Send an outer predicate only on fused requests."
         },
         "w19_c12_wire_charge_boundary": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::charge_fits",

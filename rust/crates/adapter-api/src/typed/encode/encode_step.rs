@@ -80,3 +80,11 @@ pub(super) fn staged_form(empty: bool, series: bool, rows: bool) -> StagedForm {
         StagedForm::Series
     }
 }
+
+/// Fusion components own their predicates. Other data shapes use the request predicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fused { None } else { Some(predicate) },
+))]
+pub(super) fn outer_predicate<P>(fused: bool, predicate: P) -> Option<P> {
+    if fused { None } else { Some(predicate) }
+}

@@ -1,6 +1,8 @@
 {
   "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/typed.rs",
+    "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/typed/append.rs",
@@ -53,6 +55,8 @@
     "--verify-module",
     "carried",
     "--verify-module",
+    "total_frame",
+    "--verify-module",
     "native_fields",
     "--verify-module",
     "said_limits",
@@ -80,6 +84,10 @@
     "laws"
   ],
   "required_functions": {
+    "proof::total_frame::fields": "rust/crates/adapter-api/src/typed/total_frame.rs",
+    "proof::total_frame::read": "rust/crates/adapter-api/src/typed/total_frame.rs",
+    "proof::laws::total_frame_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::total_frame_reencodes": "verification/verus/told/laws.rs",
     "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
     "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
@@ -301,6 +309,40 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "total_frame_omitted_moving": {
+      "defect": "Leave the valid-time choice unset.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "find": "    (Some(live_at), Some(moving))",
+          "replace": "    (Some(live_at), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "total_frame_changed_choice": {
+      "defect": "Invert the supplied valid-time choice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "find": "Ok((time, choice))",
+          "replace": "Ok((time, !choice))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/total_frame.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "hold_window_order": {
       "defect": "The stored hold begins at its expiry and expires at its start.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","find":"    (valid_at, expires_at)","replace":"    (expires_at, valid_at)"}],

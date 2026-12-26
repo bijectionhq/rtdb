@@ -43,6 +43,8 @@ pub mod trie { pub use crate::messages::trie as proto; }
 
 #[path = "../../../rust/crates/adapter-api/src/carried.rs"]
 pub mod carried;
+#[path = "../../../rust/crates/adapter-api/src/typed/total_frame.rs"]
+mod total_frame;
 #[path = "../../../rust/crates/native-api/src/native_fields.rs"]
 mod native_fields;
 #[path = "../../../rust/crates/fold-persisted/src/said_limits.rs"]

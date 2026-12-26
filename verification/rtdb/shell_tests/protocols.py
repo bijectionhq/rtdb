@@ -32,6 +32,20 @@ class ProtocolsShellTests(ShellCase):
             "history-evidence-requests", "A census counter cannot reuse a group name",
             "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
 
+    def test_typed_query_wire_bindings(self):
+        filters = "Typed predicates preserve keyset, logical structure and membership residuals"
+        shape = "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components"
+        total = "A present total frame uses the checked pair without defaults"
+        for law, original, mutant in (
+            (filters, "Wire::Or(filters(terms))", "Wire::And(filters(terms))"),
+            (filters, "place_set_to_wire(membership, residual.as_deref())", "place_set_to_wire(membership, None)"),
+            (shape, "check_continuation(query, section_after)?;", ""),
+            (shape, "total_frame::fields(frame.live_at.0, frame.moving_valid_time)", "total_frame::fields(0, false)"),
+            (shape, "outer_predicate(matches!(query.shape, Shape::Fuse { .. }),", "outer_predicate(false,"),
+            (total, "total_frame::read(frame.live_at_micros, frame.moving_valid_time)", "total_frame::read(frame.live_at_micros, Some(false))"),
+        ):
+            self.check_rejected_replacements("queries-filter", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

@@ -34,6 +34,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. Zero time and a stationary frame keep both presence bits.
+fn total_frame_crosses(time: i64, moving: bool) {
+    let fields = crate::total_frame::fields(time, moving);
+    let read = crate::total_frame::read(fields.0, fields.1);
+    assert(read == Ok((time, moving)));
+}
+
+/// M59. An admitted image re-encodes exactly. Missing coordinates are never defaulted.
+fn total_frame_reencodes(time: Option<i64>, moving: Option<bool>) {
+    let read = crate::total_frame::read(time, moving);
+    match read {
+        Ok((at, choice)) => {
+            let fields = crate::total_frame::fields(at, choice);
+            assert(fields == (time, moving));
+        },
+        Err(error) => {
+            assert(time is None || moving is None);
+            assert(time is None ==> error.field == "total.frame.live_at_micros");
+            assert(time is Some ==> error.field == "total.frame.moving_valid_time");
+        },
+    }
+}
+
 /// The decision over a drop that was written is the one that is read.
 fn a_hold_decision_crosses(statement: &Statement) {
     let form = statement_form(statement);

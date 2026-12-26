@@ -473,9 +473,9 @@ pub fn query_to_wire(
         Shape::Total { index, group, frame } => q::Shape::Total(q::Total {
             index: index.clone(),
             group: group.iter().map(value_to_wire).collect(),
-            frame: frame.map(|frame| q::total::Frame {
-                live_at_micros: Some(frame.live_at.0),
-                moving_valid_time: Some(frame.moving_valid_time),
+            frame: frame.map(|frame| {
+                let (live_at_micros, moving_valid_time) = super::total_frame::fields(frame.live_at.0, frame.moving_valid_time);
+                q::total::Frame { live_at_micros, moving_valid_time }
             }),
         }),
         Shape::Text {
@@ -547,7 +547,7 @@ pub fn query_to_wire(
         }),
     };
     Ok(proto::Query {
-        predicate: (!matches!(query.shape, Shape::Fuse { .. })).then(|| predicate_to_wire(&query.predicate)),
+        predicate: encode_step::outer_predicate(matches!(query.shape, Shape::Fuse { .. }), &query.predicate).map(predicate_to_wire),
         shape: Some(shape),
         staged: staged_to_wire(&query.staged)?,
         section_after: section_after.map(SealedSectionCursor::to_wire),

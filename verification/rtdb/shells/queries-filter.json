@@ -1,6 +1,23 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/encode.rs"
+      ],
+      "require": {
+        "Typed predicates preserve keyset, logical structure and membership residuals": "(?s)fn filter_to_wire\\(.*?filters: terms\\.iter\\(\\)\\.map\\(filter_to_wire\\)\\.collect\\(\\),.*?Filter::Keyset \\{ order, key, side \\} => Wire::Keyset\\(KeysetBound \\{\\s*order: order_to_wire\\(order\\),\\s*key: Some\\(keyset_to_wire\\(key\\)\\),\\s*side: Some\\(side_to_wire\\(\\*side\\) as i32\\),\\s*\\}\\),\\s*Filter::And\\(terms\\) => Wire::And\\(filters\\(terms\\)\\),\\s*Filter::Or\\(terms\\) => Wire::Or\\(filters\\(terms\\)\\),\\s*Filter::Not\\(term\\) => Wire::Not\\(Box::new\\(filter_to_wire\\(term\\)\\)\\),\\s*Filter::PlaceSet \\{ membership, residual \\} => Wire::PlaceSet\\(place_set_to_wire\\(membership, residual\\.as_deref\\(\\)\\)\\.into\\(\\)\\),\\s*Filter::PlaceSetUnion \\{ union, residual \\} => Wire::PlaceSetUnion\\(proto::filter::PlaceSetUnion \\{\\s*selectors: union\\.selectors\\(\\)\\.map\\(selector_to_wire\\)\\.collect\\(\\),\\s*residual: residual\\.as_deref\\(\\)\\.map\\(\\|operand\\| filter_to_wire\\(operand\\)\\.into\\(\\)\\),",
+        "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components": "(?s)fn query_to_wire\\(.*?check_continuation\\(query, section_after\\)\\?;.*?Shape::Describe => return describe_query\\(query\\),.*?Shape::Total \\{ index, group, frame \\}.*?frame: frame\\.map\\(\\|frame\\| \\{\\s*let \\(live_at_micros, moving_valid_time\\) = super::total_frame::fields\\(frame\\.live_at\\.0, frame\\.moving_valid_time\\);\\s*q::total::Frame \\{ live_at_micros, moving_valid_time \\}.*?Shape::Fuse \\{ components, limit, after \\} => \\{\\s*query\\.check_fuse\\(\\)\\.map_err\\(tonic::Status::invalid_argument\\)\\?;.*?components: components\\.iter\\(\\)\\.map\\(component_to_wire\\).*?predicate: encode_step::outer_predicate\\(matches!\\(query\\.shape, Shape::Fuse \\{ \\.\\. \\}\\), &query\\.predicate\\)\\.map\\(predicate_to_wire\\),\\s*shape: Some\\(shape\\),\\s*staged: staged_to_wire\\(&query\\.staged\\)\\?,\\s*section_after: section_after\\.map\\(SealedSectionCursor::to_wire\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed.rs"
+      ],
+      "require": {
+        "A present total frame uses the checked pair without defaults": "(?s)fn decode_total_shape\\(.*?frame: total\\.frame\\.as_ref\\(\\)\\.map\\(\\|frame\\| \\{\\s*let \\(time, moving_valid_time\\) = total_frame::read\\(frame\\.live_at_micros, frame\\.moving_valid_time\\)\\.map_err\\(field_refused\\)\\?;\\s*Ok::<_, Status>\\(rtdb_index::total::TotalFrame \\{ live_at: rtdb_value::timestamp::Timestamp\\(time\\), moving_valid_time \\}\\)\\s*\\}\\)\\.transpose\\(\\)\\?,"
+      }
+    },
+    {
       "paths": ["rust/crates/query/src/context.rs"],
       "require": {
         "read settings require the supplied scope": "(?s)impl<V> ReadSettings<V> \\{.*?pub fn at\\(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, asker: rtdb_lang::Asker, reader_scope: V, delivery_guard: DeliveryGuard\\) -> Self \\{.*?reader_scope, delivery_guard,",

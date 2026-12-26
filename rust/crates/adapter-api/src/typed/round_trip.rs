@@ -438,6 +438,29 @@ fn codec_round_trips_every_typed_query_shape() {
 }
 
 #[test]
+fn a_total_frame_preserves_zero_and_false_and_names_the_first_missing_coordinate() {
+    let request = Query {
+        predicate: selection_predicate(),
+        shape: Shape::Total {
+            index: "totals".into(),
+            group: vec![Value::Utf8("x".into())],
+            frame: Some(rtdb_index::total::TotalFrame {
+                live_at: rtdb_value::timestamp::Timestamp(0), moving_valid_time: false,
+            }),
+        },
+        section_after: None,
+        staged: Staged::default(),
+    };
+    let encoded = protobuf(query_to_wire(&request, None).unwrap());
+    assert_eq!(query(&encoded).unwrap().query, request);
+    let Some(proto::query::Shape::Total(mut total)) = encoded.shape else { panic!("missing total") };
+    total.frame.as_mut().unwrap().moving_valid_time = None;
+    assert_eq!(decode_total_shape(&total).unwrap_err().message(), "total.frame.moving_valid_time is missing");
+    total.frame.as_mut().unwrap().live_at_micros = None;
+    assert_eq!(decode_total_shape(&total).unwrap_err().message(), "total.frame.live_at_micros is missing");
+}
+
+#[test]
 fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
     let cursor = section();
     let mut predicate = selection_predicate();

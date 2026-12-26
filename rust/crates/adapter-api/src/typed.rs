@@ -35,6 +35,8 @@ pub mod work;
 mod retention;
 mod answer;
 mod encode;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod total_frame;
 mod submit;
 mod reply_bytes;
 mod wire_ipc;
@@ -1007,10 +1009,10 @@ fn decode_total_shape(total: &proto::query::Total) -> Result<Shape, Status> {
     Ok(Shape::Total {
         index: total.index.clone(),
         group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
-        frame: total.frame.as_ref().map(|frame| Ok::<_, Status>(rtdb_index::total::TotalFrame {
-            live_at: rtdb_value::timestamp::Timestamp(present("total.frame.live_at_micros", frame.live_at_micros).map_err(field_refused)?),
-            moving_valid_time: present("total.frame.moving_valid_time", frame.moving_valid_time).map_err(field_refused)?,
-        })).transpose()?,
+        frame: total.frame.as_ref().map(|frame| {
+            let (time, moving_valid_time) = total_frame::read(frame.live_at_micros, frame.moving_valid_time).map_err(field_refused)?;
+            Ok::<_, Status>(rtdb_index::total::TotalFrame { live_at: rtdb_value::timestamp::Timestamp(time), moving_valid_time })
+        }).transpose()?,
     })
 }
 

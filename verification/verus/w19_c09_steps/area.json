@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::opening_of": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -69,6 +70,23 @@
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
   },
   "controls": {
+    "w19_c09_query_outer": {
+      "defect": "Send an outer predicate only on fused requests.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "    if fused { None } else { Some(predicate) }",
+          "replace": "    if !fused { None } else { Some(predicate) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "outer_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "watch_handoff_keeps_the_stop": {
       "defect": "A late refusal after handoff is reported against work the writer owns.",
       "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Watched { held: detached, work: None, stopped: false }", "replace": "Watched { held: detached, work: None, stopped: true }"}],

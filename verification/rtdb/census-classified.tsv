@@ -402,7 +402,7 @@ rust/crates/adapter-api/src/typed.rs	decode_spatial_join_shape	shell	thin wire-c
 rust/crates/adapter-api/src/typed.rs	decode_strict_scan_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_total_index_kind	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_total_policies	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	decode_total_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	decode_total_shape	shell	Projects index and group, delegating both optional frame coordinates to total_frame::read.
 rust/crates/adapter-api/src/typed.rs	decode_union_selector	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_value_leaf	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decoded_query_staged_edits	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -626,6 +626,7 @@ rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each c
 rust/crates/adapter-api/src/typed/encode.rs	compare_to_wire	shell	one wire form for each operator
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component
 rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	describes_alone decides; words the refusal
+rust/crates/adapter-api/src/typed/encode.rs	filter_to_wire	shell	Exhaustive filter-to-oneof projection, preserving nested operands, keyset and membership residuals.
 rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	one wire form for each guard; refuses a global one
 rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each area to the variant of the same name
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
@@ -639,6 +640,7 @@ rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each colu
 rust/crates/adapter-api/src/typed/encode.rs	place_set_to_wire	shell	one wire form for each membership selector
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
 rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	packs all, expiry or column names into the corresponding projection oneof
+rust/crates/adapter-api/src/typed/encode.rs	query_to_wire	shell	Forwards shape, component and cursor fields after continuation and fuse checks. total_frame and encode_step choose frame presence and outer predicate.
 rust/crates/adapter-api/src/typed/encode.rs	rank_to_wire	shell	one wire form for each ranking
 rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fields of a registry
 rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	maps the parts of a selection
