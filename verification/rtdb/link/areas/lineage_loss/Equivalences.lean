@@ -5,6 +5,27 @@ namespace RTDB.Link.lineage_loss
 
 open RTDB.Writer
 
+theorem link_resolved_mark_spec {T : Type} [Nonempty T] (reading : Option (T × Bool)) :
+    resolved_mark_spec reading = LineageLoss.resolved reading := by
+  cases reading with
+  | none => rfl
+  | some pair =>
+    obtain ⟨mark, owes⟩ := pair
+    cases owes <;> rfl
+
+theorem link_after_models_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (prefix : T) (changed : Except E Bool) :
+    after_models_spec prefix changed = LineageLoss.afterModels prefix changed := by
+  cases changed with
+  | error => rfl
+  | ok wrote => cases wrote <;> rfl
+
+#print axioms link_resolved_mark_spec
+#print axioms link_after_models_spec
+#print axioms LineageLoss.record_requires_same_resolved_capture
+#print axioms LineageLoss.failed_model_erase_refuses_record
+#print axioms LineageLoss.covers_every_inherited_deadline
+
 theorem link_earliest (held : Option Int) (next : Int) :
     earliest held next = LineageLoss.deadline held next := by
   cases held with

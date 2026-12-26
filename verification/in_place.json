@@ -113915,6 +113915,8 @@
         "rtdb_writer::pipeline::kept_evidence::stock_step::raised": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::admits_corrections": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::after_models": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::resolved_mark": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::begin_refresh": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::erased_after": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::evidence_room": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
@@ -114765,6 +114767,18 @@
         "rtdb_writer::pipeline::writer::revocations::revocations_step::warning_due": "rust/crates/writer/src/pipeline/writer/revocations_step.rs"
       },
       "controls": {
+        "lineage_publishes_old_capture": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::after_models",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "Ok(true) => Ok(None),\n        Err(error) => Err(error),",
+          "replace": "Ok(true) => Ok(Some(prefix)),\n        Err(error) => Err(error),"
+        },
+        "lineage_pending_can_advance": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::resolved_mark",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "Some((mark, false)) => Some(mark),\n        Some((_, true)) | None => None,",
+          "replace": "Some((mark, _)) => Some(mark),\n        None => None,"
+        },
         "flow_guess_halves_the_block": {
           "function": "rtdb_writer::pipeline::flow::flow_step::group_window",
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",

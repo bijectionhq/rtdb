@@ -112,14 +112,14 @@ impl WriterCore {
     pub(super) async fn apply_lineage_mask_part(&mut self) -> Result<bool> {
         self.erasure_work().finish_owed_erasure().await?;
         self.erasure_work().hold_family_closure().await?;
-        let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
-        if read.erasures().has_unresolved() { return Ok(false); }
-        let erases = self.unapplied_lineage_masks(read.mark())?;
-        if !erases.is_empty() {
-            if self.erase_models_under(&erases).await? { return Ok(true); }
-            return self.record_lineage_mask(erases).await;
-        }
-        Ok(false)
+        let reading = self.erasure_reader.reading();
+        let Some(mark) = step::resolved_mark(reading.as_ref().map(|read| (read.mark(), read.erasures().has_unresolved())))
+            else { return Ok(false) };
+        let erases = self.unapplied_lineage_masks(mark)?;
+        if erases.is_empty() { return Ok(false); }
+        let changed = self.erase_models_under(&erases).await;
+        let Some(erases) = step::after_models(erases, changed)? else { return Ok(true) };
+        self.record_lineage_mask(erases).await
     }
 
     /// The correction of the text statistics that the record at `version` carries, where the database admitted its schema.
@@ -337,6 +337,16 @@ fn tables_told(head: &HeadState, followed: BTreeSet<TableRef>, position: Version
 #[cfg(test)]
 mod tests {
     use super::{step, unreflected_erase};
+
+    #[test]
+    fn only_a_resolved_capture_unchanged_by_model_erasure_reaches_the_mask_record() {
+        assert_eq!(step::resolved_mark::<u64>(None), None);
+        assert_eq!(step::resolved_mark(Some((17, true))), None);
+        assert_eq!(step::resolved_mark(Some((17, false))), Some(17));
+        assert_eq!(step::after_models::<_, u8>(17, Ok(false)), Ok(Some(17)));
+        assert_eq!(step::after_models::<_, u8>(17, Ok(true)), Ok(None));
+        assert_eq!(step::after_models(17, Err(9)), Err(9));
+    }
 
     #[test]
     fn an_unknown_loss_reaches_even_tables_without_a_surviving_series() {

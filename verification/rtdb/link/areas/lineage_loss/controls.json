@@ -1,5 +1,26 @@
 [
   {
+    "name": "an_unresolved_family_erase_allows_a_prefix",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "if pending { None } else { Some(mark) }",
+    "replace": "Some(mark)",
+    "theorem": "link_resolved_mark_spec"
+  },
+  {
+    "name": "a_model_erase_reuses_the_old_prefix",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "if wrote { Ok(None) } else { Ok(Some(prefix)) }",
+    "replace": "Ok(Some(prefix))",
+    "theorem": "link_after_models_spec"
+  },
+  {
+    "name": "a_model_failure_can_publish_the_mask",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(_) => Ok(Some(prefix)),",
+    "theorem": "link_after_models_spec"
+  },
+  {
     "name": "a_later_erase_relaxes_the_deadline",
     "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "find": "if held < next { held } else { next }",

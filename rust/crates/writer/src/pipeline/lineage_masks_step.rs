@@ -10,6 +10,22 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.resolved
+pub(super) open spec fn resolved_mark_spec<T>(reading: Option<(T, bool)>) -> Option<T> {
+    match reading {
+        None => None,
+        Some((mark, pending)) => if pending { None } else { Some(mark) },
+    }
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.afterModels
+pub(super) open spec fn after_models_spec<T, E>(prefix: T, changed: Result<bool, E>) -> Result<Option<T>, E> {
+    match changed {
+        Err(reason) => Err(reason),
+        Ok(wrote) => if wrote { Ok(None) } else { Ok(Some(prefix)) },
+    }
+}
+
 // lean-link: lineage_loss = RTDB.Writer.LineageLoss.deadline
 pub open spec fn earliest(held: Option<i64>, next: i64) -> i64 {
     match held {
@@ -52,6 +68,25 @@ pub open spec fn rank_of(place: Option<usize>) -> usize {
         None => usize::MAX,
     }
 }
+}
+
+/// Only the exact mark of a reading with no unresolved family erase can authorize a prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == resolved_mark_spec(reading)))]
+pub(super) fn resolved_mark<T>(reading: Option<(T, bool)>) -> Option<T> {
+    match reading {
+        Some((mark, false)) => Some(mark),
+        Some((_, true)) | None => None,
+    }
+}
+
+/// A model erase changes the ledger. Discard this prefix and capture another after finishing the erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == after_models_spec(prefix, changed)))]
+pub(super) fn after_models<T, E>(prefix: T, changed: Result<bool, E>) -> Result<Option<T>, E> {
+    match changed {
+        Ok(false) => Ok(Some(prefix)),
+        Ok(true) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// The mark that passed both the local cut and ancestor checks, retained across the refresh.

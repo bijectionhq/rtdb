@@ -36756,8 +36756,10 @@ rust/crates/writer/src/pipeline/fresh.rs	unprobed	shell	Constructs FRESH_UNPROBE
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
 rust/crates/writer/src/pipeline/grant.rs	retired_epoch	shell	Formats the retired epoch in the Gone refusal before the caller adds the current scope
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
+rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_mask_part	shell	Opens one family reading after closure, uses resolved_mark to select the prefix and forwards only the unchanged prefix from after_models to record_lineage_mask.
 rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes mask records until there is none to make
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark
+rust/crates/writer/src/pipeline/lineage_masks.rs	erase_models_under	shell	Reads every inherited suffix and folds first_deadline over its entries before submitting the model change. The k12-refreeze-after-clear shell binds the prefix, ids, deadline, mark and write.
 rust/crates/writer/src/pipeline/lineage_masks.rs	lineage_text_subjects	shell	collects the subjects of each unapplied ledger suffix
 rust/crates/writer/src/pipeline/lineage_masks.rs	masked_deadline_rows	shell	collects the deadline rows of each table with an inherited erase
 rust/crates/writer/src/pipeline/lineage_masks.rs	masked_evidence	shell	captures within evidence_room and repeats only on the prefix returned by retry_prefix

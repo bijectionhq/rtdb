@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::lineage_masks_step::after_models": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::resolved_mark": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::begin_refresh": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::laws::recorded_masks_survive_only_an_unchanged_refresh": "verification/verus/w20_c07_steps/laws.rs",
@@ -86,6 +88,40 @@
     "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
   },
   "controls": {
+    "lineage_publishes_old_capture": {
+      "defect": "The capture survives a model erase that wrote a new entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "Ok(true) => Ok(None),\n        Err(error) => Err(error),",
+          "replace": "Ok(true) => Ok(Some(prefix)),\n        Err(error) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "after_models",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lineage_pending_can_advance": {
+      "defect": "The issued mask can cover unresolved family erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "Some((mark, false)) => Some(mark),\n        Some((_, true)) | None => None,",
+          "replace": "Some((mark, _)) => Some(mark),\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "function": "resolved_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_end_written_size": {
       "defect": "The statement omits a field from its array length.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    16\n", "replace": "    15\n"}],
