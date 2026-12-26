@@ -68832,6 +68832,7 @@
         "rtdb_plan::filter_carry::build_operand": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
+        "rtdb_plan::filter_carry::join_term": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::key_slots": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::filter_carry::source_column": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::group_filter::answers_alike": "rust/crates/plan/src/group_filter.rs",
@@ -68845,6 +68846,7 @@
         "rtdb_plan::join_push::condition_pushes_into": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::join_push::extends_side": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::join_push::filter_passes": "rust/crates/plan/src/join_push.rs",
+        "rtdb_plan::join_push::inherits_equalities": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::join_push::mark_joins": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::join_push::null_extends": "rust/crates/plan/src/join_push.rs",
         "rtdb_plan::join_push::of_mark": "rust/crates/plan/src/join_push.rs",
@@ -69414,6 +69416,18 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false })",
           "replace": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: true })"
+        },
+        "plan_inherits_equalities_from_unmatched_rows": {
+          "function": "rtdb_plan::join_push::inherits_equalities",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "matches!(kind, JoinKind::Inner | JoinKind::Cross)",
+          "replace": "matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Left)"
+        },
+        "plan_treats_disjunction_as_conjunction": {
+          "function": "rtdb_plan::filter_carry::join_term",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "BinaryOp::And => JoinTerm::Both",
+          "replace": "BinaryOp::And | BinaryOp::Or => JoinTerm::Both"
         },
         "plan_access_claim_foreign_table": {
           "function": "rtdb_plan::access_step::claim_scope",

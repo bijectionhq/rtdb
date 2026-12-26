@@ -1,9 +1,9 @@
 use rtdb_value::error::Result;
 
-use crate::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Schema};
+use crate::{ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Schema};
 use crate::{
     backfill::passes_rows,
-    filter_carry::{Carry, Operator, build_operand, carry, hands_down, key_slots, source_column},
+    filter_carry::{Carry, JoinTerm, Operator, build_operand, carry, hands_down, join_term, key_slots, source_column},
     join_push::filter_passes, physical_step::is_whole_sort,
 };
 
@@ -59,9 +59,10 @@ pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &
 pub use crate::relation::relation_node::probe_scan;
 
 pub fn join_key_bound(expr: &Expr) -> usize {
-    key_slots(match expr {
-        Expr::Binary { op: BinaryOp::And, left, right } => Some((join_key_bound(left), join_key_bound(right))),
-        _ => None,
+    let Expr::Binary { op, left, right } = expr else { return key_slots(None) };
+    key_slots(match join_term(*op, left.as_ref(), right.as_ref()) {
+        JoinTerm::Both(a, b) => Some((join_key_bound(a), join_key_bound(b))),
+        JoinTerm::Equality(_) | JoinTerm::Other => None,
     })
 }
 
@@ -71,13 +72,14 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
     fn visit(expr: &Expr, build: &Schema, probe: &Schema,
         accept: &mut impl FnMut(&Expr, &Field) -> Result<bool>,
     ) -> Result<()> {
-        match expr {
-            Expr::Binary { op: BinaryOp::And, left, right } => {
+        let Expr::Binary { op, left, right } = expr else { return Ok(()) };
+        match join_term(*op, left.as_ref(), right.as_ref()) {
+            JoinTerm::Both(left, right) => {
                 visit(left, build, probe, accept)?;
                 visit(right, build, probe, accept)?;
             }
-            Expr::Binary { op: BinaryOp::Eq, left, right } => {
-                for (expression, candidate) in [(left.as_ref(), right.as_ref()), (right.as_ref(), left.as_ref())] {
+            JoinTerm::Equality(pairs) => {
+                for (expression, candidate) in pairs {
                     let Expr::Column { id, .. } = candidate else { continue; };
                     let Some(field) = probe.get(*id) else { continue; };
                     let columns = expression.referenced_columns();
@@ -85,7 +87,7 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
                     if accept(expression, field)? { break; }
                 }
             }
-            _ => {}
+            JoinTerm::Other => {}
         }
         Ok(())
     }
@@ -95,12 +97,23 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SetOperator;
+    use crate::{BinaryOp, SetOperator};
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     fn columns(ids: [u32; 2]) -> Schema {
         Schema::new(ids.map(|id| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }).to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_disjunction_cannot_supply_independent_join_keys() {
+        let build = columns([1, 2]);
+        let probe = columns([3, 4]);
+        let equality = |a, b| Expr::binary(BinaryOp::Eq,
+            build.get(ColumnId(a)).unwrap().expression(), probe.get(ColumnId(b)).unwrap().expression());
+        let condition = Expr::binary(BinaryOp::Or, equality(1, 3), equality(2, 4));
+        assert_eq!(join_key_bound(&condition), 1);
+        visit_join_keys(&condition, &build, &probe, |_, _| panic!("neither equality is required")).unwrap();
     }
 
     #[test]

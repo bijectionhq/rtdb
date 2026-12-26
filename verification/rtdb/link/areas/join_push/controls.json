@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_left_join_inherits_unmatched_equalities",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "ensures out == (kind is Inner || kind is Cross),",
+    "replace": "ensures out == (kind is Inner || kind is Cross || kind is Left),",
+    "theorem": "link_inherits_equalities"
+  },
+  {
     "name": "left_join_extends_left",
     "file": "rust/crates/plan/src/join_push.rs",
     "find": "pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",

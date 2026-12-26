@@ -227,9 +227,29 @@ pub fn filter_passes(kind: JoinKind, left: bool) -> bool {
     }
 }
 
+/// Each output has both input rows and satisfies the join condition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (kind is Inner || kind is Cross),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.inheritsEqualities
+pub(crate) fn inherits_equalities(kind: JoinKind) -> bool {
+    matches!(kind, JoinKind::Inner | JoinKind::Cross)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inherited_equality_needs_a_matched_pair() {
+        use JoinKind::{Anti, Cross, Full, Inner, Left, Right, Semi, Single};
+        for kind in [Inner, Cross] {
+            assert!(inherits_equalities(kind));
+        }
+        for kind in [Left, Right, Full, Anti, Semi, Single] {
+            assert!(!inherits_equalities(kind));
+        }
+    }
 
     #[test]
     fn a_selection_moves_below_a_join_onto_a_side_never_extended_with_null() {

@@ -8,8 +8,31 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::binary_op::BinaryOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A conjunction contributes both subtrees. An equality supplies at most one key from two orientations.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum JoinTerm<T> {
+    Both(T, T),
+    Equality([(T, T); 2]),
+    Other,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Both <==> op is And,
+    out is Equality <==> op is Eq,
+    out matches JoinTerm::Both(a, b) ==> a == left && b == right,
+    out matches JoinTerm::Equality(pairs) ==> pairs@[0] == (left, right) && pairs@[1] == (right, left),
+))]
+pub(crate) fn join_term<T: Copy>(op: BinaryOp, left: T, right: T) -> JoinTerm<T> {
+    match op {
+        BinaryOp::And => JoinTerm::Both(left, right),
+        BinaryOp::Eq => JoinTerm::Equality([(left, right), (right, left)]),
+        _ => JoinTerm::Other,
+    }
+}
 
 /// An operator over the input that a filter would reach.
 #[derive(Clone, Copy)]

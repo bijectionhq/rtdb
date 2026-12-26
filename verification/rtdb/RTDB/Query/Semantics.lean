@@ -739,6 +739,23 @@ def joined (kind : JoinKind) (on : α → β → Truth) (l : List α) (r : List 
   | .cross => keptJoin .neither on l r
   | .single => keptJoin .left on l r
 
+/-- Every result row carries both original rows and satisfies the condition used to derive equalities. -/
+theorem inherited_pair (kind : JoinKind) (on : α → β → Truth) (l : List α) (r : List β)
+    (eligible : kind.inheritsEqualities = true) {row : Option α × Option β}
+    (seen : row ∈ joined kind on l r) :
+    ∃ a ∈ l, ∃ b ∈ r, admits (on a b) = true ∧ row = (some a, some b) := by
+  have shape : joined kind on l r = keptJoin .neither on l r := by
+    cases kind <;> simp [JoinKind.inheritsEqualities, joined] at eligible ⊢
+  rw [shape] at seen
+  simp only [keptJoin, join, select] at seen
+  obtain ⟨⟨a, b⟩, paired, e⟩ := List.mem_map.mp seen
+  obtain ⟨source, accepted⟩ := List.mem_filter.mp paired
+  rw [cross_flatMap] at source
+  obtain ⟨x, hx, pair⟩ := List.mem_flatMap.mp source
+  obtain ⟨y, hy, xy⟩ := List.mem_map.mp pair
+  cases xy
+  exact ⟨_, hx, _, hy, accepted, e.symm⟩
+
 /-! ### The hash join
 
 A hash join builds a table from one side and probes it with the other. It emits each probe row's matches, a probe row

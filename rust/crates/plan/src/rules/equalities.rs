@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 use rtdb_value::logical::{LogicalType, ScalarType};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, Relation, RelationNode, Schema, equal_columns, implied_constants::implied};
+use crate::{BinaryOp, ColumnId, Expr, Relation, RelationNode, Schema, equal_columns, implied_constants::implied};
+use crate::{filter_carry::{JoinTerm, join_term}, join_push::inherits_equalities};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod equality_step;
@@ -102,10 +103,15 @@ pub(super) fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
     fn record(predicate: &Expr, known: &mut Vec<Expr>) {
         let mut pending = vec![predicate];
         while let Some(expr) = pending.pop() {
-            if let Expr::Binary { op: BinaryOp::And, left, right } = expr {
-                pending.extend([left.as_ref(), right.as_ref()]);
-            } else if equality_step::is_new_constant(constant_equality(expr).is_some(), known.contains(expr)) {
-                known.push(expr.clone());
+            let Expr::Binary { op, left, right } = expr else { continue };
+            match join_term(*op, left.as_ref(), right.as_ref()) {
+                JoinTerm::Both(a, b) => pending.extend([a, b]),
+                JoinTerm::Equality(_) => {
+                    if equality_step::is_new_constant(constant_equality(expr).is_some(), known.contains(expr)) {
+                        known.push(expr.clone());
+                    }
+                }
+                JoinTerm::Other => {}
             }
         }
     }
@@ -120,7 +126,7 @@ pub(super) fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
                 record(predicate, known);
                 pending.push(input);
             }
-            RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, left, right, condition } => {
+            RelationNode::Join { kind, left, right, condition } if inherits_equalities(*kind) => {
                 if let Some(condition) = condition { record(condition, known); }
                 pending.extend([left.as_ref(), right.as_ref()]);
             }

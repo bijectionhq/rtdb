@@ -1,6 +1,7 @@
 {
   "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole. Both decisions are taken by join kind, as is which side a join extends, so which rows a hash join keeps and which output columns are nullable, and so is which side a key filter from a join above may reach. A selection on a mark becomes a semi join, and on a negated mark an anti join only where no comparison is unknown.",
   "caller_sources": [
+    "rust/crates/plan/src/rules/equalities.rs",
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/pushdown.rs",
@@ -13,6 +14,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::inherits_equalities": "rust/crates/plan/src/join_push.rs",
     "proof::production::null_extends": "rust/crates/plan/src/join_push.rs",
     "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs",
     "proof::production::condition_pushes_into": "rust/crates/plan/src/join_push.rs",
@@ -26,6 +28,11 @@
     "proof::production::mark_joins": "rust/crates/plan/src/join_push.rs"
   },
   "controls": {
+    "inherit_a_right_side_hidden_by_a_semi_join": {
+      "defect": "A semi join is treated as if the result carried both input rows.",
+      "mutate": [{"file":"rust/crates/plan/src/join_push.rs","find":"matches!(kind, JoinKind::Inner | JoinKind::Cross)","replace":"matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Semi)"}],
+      "expect": [{"file":"rust/crates/plan/src/join_push.rs","function":"inherits_equalities","category":"postcondition not satisfied"}]
+    },
     "the_kept_side_is_extended": {
       "defect": "A left join is taken to extend its left side, so a hash join keeps the rows of the wrong side.",
       "mutate": [

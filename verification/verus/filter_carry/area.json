@@ -1,6 +1,7 @@
 {
   "summary": "A key filter of a join above passes beneath an operator only where a selection on the same columns does: never beneath a row bound, a window or an expression that can fail. Beneath a set operation it passes only to the column at the same place. That the operator and the places given are those of the plan, and that a projection which `copies` cannot fail, is read.",
   "caller_sources": [
+    "rust/crates/plan/src/rules/equalities.rs",
     "rust/crates/plan/src/pushdown.rs",
     "rust/crates/query-operators/src/join_filters.rs",
     "rust/crates/query/src/operators.rs"
@@ -9,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::filter_carry::join_term": "rust/crates/plan/src/filter_carry.rs",
     "proof::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
     "proof::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
     "proof::filter_carry::source_column": "rust/crates/plan/src/filter_carry.rs",
@@ -19,6 +21,11 @@
     "proof::laws::a_bound_is_not_crossed": "verification/verus/filter_carry/laws.rs"
   },
   "controls": {
+    "reverse_equality_is_never_tried": {
+      "defect": "The written orientation is tried twice, omitting a key on the other side.",
+      "mutate": [{"file":"rust/crates/plan/src/filter_carry.rs","find":"JoinTerm::Equality([(left, right), (right, left)])","replace":"JoinTerm::Equality([(left, right), (left, right)])"}],
+      "expect": [{"file":"rust/crates/plan/src/filter_carry.rs","function":"join_term","category":"postcondition not satisfied"}]
+    },
     "plan_filter_reuses_projected_id": {
       "defect": "A projected key reaches its output id even when the projection computes the value.",
       "mutate": [

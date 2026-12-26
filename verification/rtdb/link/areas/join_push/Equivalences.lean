@@ -74,7 +74,12 @@ theorem link_mark_joins (negated certain : Bool) :
   cases negated <;> cases certain <;>
     simp [RTDB.Link.join_push.mark_joins, RTDB.Query.OuterJoin.markJoins]
 
+theorem link_inherits_equalities (kind : RTDB.Query.OuterJoin.JoinKind) :
+    RTDB.Link.join_push.inherits_equalities kind ↔ kind.inheritsEqualities = true := by
+  cases kind <;> simp [RTDB.Link.join_push.inherits_equalities, RTDB.Query.OuterJoin.JoinKind.inheritsEqualities]
+
 #print axioms link_null_extends
+#print axioms link_inherits_equalities
 #print axioms link_pushes_into
 #print axioms link_condition_pushes_into
 #print axioms link_preserved

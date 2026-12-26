@@ -443,6 +443,11 @@ def JoinKind.filterPasses : JoinKind → Bool → Bool
   | .single, isLeft => isLeft
   | _, _ => true
 
+/-- A join can inherit equalities of both inputs only when each result is a matched pair. -/
+def JoinKind.inheritsEqualities : JoinKind → Bool
+  | .inner | .cross => true
+  | _ => false
+
 /-! ## An apply and the reader of its subquery
 
 An apply evaluates its dependent relation for each input row. `Semantics.applyAnswer` is its answer, and
