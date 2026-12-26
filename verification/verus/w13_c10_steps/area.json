@@ -94,6 +94,8 @@
     "proof::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::write_lineage": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::publication_body": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::laws::publication_route": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::fence_lineage_covers_both_arms": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -973,6 +975,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "publication_ignores_quorum": {
+      "defect": "A staged part requesting quorum bypasses ordered control.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"if epochs || quorum { return None; }","replace":"if epochs { return None; }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"publication_body","category":"postcondition not satisfied"}]
+    },
+    "publication_loses_continuation": {
+      "defect": "A staged continuation loses the edits contributed to the false arm.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"Some((false, edits)) => Some(PublicationBody::Continuation(edits)),","replace":"Some((false, _)) => Some(PublicationBody::Transaction),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"publication_body","category":"postcondition not satisfied"}]
     },
     "native_ignores_alternative_fence": {
       "defect": "A fence in the alternative can proceed without a lineage.",

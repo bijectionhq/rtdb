@@ -74,6 +74,29 @@ pub(crate) fn ordered_frame(tag: bool, lease: bool, epochs: bool, quorum: bool) 
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PublicationBody<T> {
+    Transaction,
+    Continuation(T),
+}
+
+/// A staged continuation contributes edits to a condition supplied by another part.
+/// The shared append envelope still checks that those edits are nonempty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> frame_control(false, false, epochs, quorum),
+    !epochs && !quorum ==> out == Some(match alternative {
+        Some((false, edits)) => PublicationBody::Continuation(edits),
+        _ => PublicationBody::Transaction,
+    }),
+))]
+pub(super) fn publication_body<T>(epochs: bool, quorum: bool, alternative: Option<(bool, T)>) -> Option<PublicationBody<T>> {
+    if epochs || quorum { return None; }
+    match alternative {
+        Some((false, edits)) => Some(PublicationBody::Continuation(edits)),
+        Some((true, _)) | None => Some(PublicationBody::Transaction),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DataFrame {
     EnvelopeExceeded,
     RequiresOrder,

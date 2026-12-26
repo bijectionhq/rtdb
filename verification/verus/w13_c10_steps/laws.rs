@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Epochs and quorum take precedence for every shape of a staged part.
+fn publication_route<T: Copy>(epochs: bool, quorum: bool, edits: T) {
+    let ordered = native::ordered_frame(false, false, epochs, quorum);
+    let plain = native::publication_body::<T>(epochs, quorum, None);
+    let guarded = native::publication_body(epochs, quorum, Some((true, edits)));
+    let continuation = native::publication_body(epochs, quorum, Some((false, edits)));
+    assert(plain == guarded);
+    assert(plain is None <==> ordered);
+    assert(continuation is None <==> ordered);
+    assert(!ordered ==> guarded == Some(native::PublicationBody::Transaction));
+    assert(!ordered ==> continuation == Some(native::PublicationBody::Continuation(edits)));
+}
+
 /// Choosing either arm preserves the original lineage, even when only the other arm writes.
 fn fence_lineage_covers_both_arms<T: Copy>(name: Option<T>, primary: bool, second: bool) {
     let forward = native::write_lineage(name, primary, second);

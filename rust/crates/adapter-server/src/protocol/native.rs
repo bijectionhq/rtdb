@@ -277,19 +277,21 @@ pub fn lower_data_submit(
 
 /// Decode a part under a publication target that admission has already decoded.
 pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Part, DataSubmitError> {
-    if request.expect_epochs.is_some() || request.require_keeper_quorum {
-        return Err(DataSubmitError::RequiresOrderedControl);
-    }
+    use native_step::PublicationBody;
+    let body = native_step::publication_body(
+        request.expect_epochs.is_some(), request.require_keeper_quorum,
+        request.alternative.as_ref().map(|arm| (arm.condition.is_some(), arm.on_false.as_slice())),
+    ).ok_or(DataSubmitError::RequiresOrderedControl)?;
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
-    let part = match &request.alternative {
-        Some(continuation) if continuation.condition.is_none() => {
+    let part = match body {
+        PublicationBody::Continuation(edits) => {
             let rows = bounded_rows(request, append_bytes, memory)?;
             let primary = lower_mutations(&request.mutations, &rows)?;
-            let on_false = lower_mutations(&continuation.on_false, &rows)?;
+            let on_false = lower_mutations(edits, &rows)?;
             let guards = lower_common_guards(request)?;
             Part::fragment(guards, primary, None, on_false)
         }
-        _ => {
+        PublicationBody::Transaction => {
             let transaction = decode_transaction(request, None, append_bytes, memory)?;
             Part::new(transaction.guards, transaction.ops, transaction.alternative)
         }
@@ -1247,7 +1249,19 @@ mod tests {
             assert!(lower_data_submit(&binding, &malformed, malformed.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
             assert!(lower_publication_part(&malformed, malformed.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
         }
-        assert_eq!(lower_publication_part(&wire, bytes.len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), Part::new(vec![], submit.ops, None).unwrap());
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
+        assert_eq!(lower_publication_part(&wire, bytes.len(), &memory).unwrap(), Part::new(vec![], submit.ops.clone(), None).unwrap());
+        let mut staged = wire;
+        staged.alternative = Some(proto::Alternative { condition: None, on_false: staged.mutations.split_off(1) });
+        let mut primary = submit.ops;
+        let fallback = primary.split_off(1);
+        assert_eq!(lower_publication_part(&staged, staged.encoded_len(), &memory).unwrap(),
+            Part::fragment(vec![], primary, None, fallback).unwrap());
+        staged.alternative.as_mut().unwrap().on_false.clear();
+        assert!(matches!(lower_publication_part(&staged, staged.encoded_len(), &memory),
+            Err(DataSubmitError::Malformed(status)) if status.message() == "missing adapter alternative condition"));
+        staged.require_keeper_quorum = true;
+        assert!(matches!(lower_publication_part(&staged, staged.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
     }
 
     #[test]

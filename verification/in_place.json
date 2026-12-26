@@ -4670,6 +4670,7 @@
         "rtdb_adapter_server::protocol::native::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::write_lineage": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+        "rtdb_adapter_server::protocol::native::native_step::publication_body": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::outer_debits": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::receipt": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -7253,6 +7254,18 @@
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "find": "    length == 0\n}",
           "replace": "    length <= 1\n}"
+        },
+        "publication_ignores_quorum": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::publication_body",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "if epochs || quorum { return None; }",
+          "replace": "if epochs { return None; }"
+        },
+        "publication_loses_continuation": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::publication_body",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "Some((false, edits)) => Some(PublicationBody::Continuation(edits)),",
+          "replace": "Some((false, _)) => Some(PublicationBody::Transaction),"
         },
         "native_ignores_alternative_fence": {
           "function": "rtdb_adapter_server::protocol::native::native_step::write_lineage",

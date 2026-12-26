@@ -2263,7 +2263,7 @@ rust/crates/adapter-server/src/protocol/native.rs	lower_condition	shell	converts
 rust/crates/adapter-server/src/protocol/native.rs	lower_data_submit	shell	Relays data_frame refusals and its byte charge to the decoder, checks ordered_transaction and binds the admitted transaction to the writer log.
 rust/crates/adapter-server/src/protocol/native.rs	lower_hold	shell	builds hold sets and rejects repeated entries using distinct_entries
 rust/crates/adapter-server/src/protocol/native.rs	lower_mutations	shell	projects oneof carriers through typed decoders after outer_debits admission, retaining definition coverage and visibility from definition
-rust/crates/adapter-server/src/protocol/native.rs	lower_publication_part	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	lower_publication_part	shell	projects ordered-control fields and the alternative into publication_body, applies the shared append envelope before row decoding, and binds claims and incarnation under the staged-publication shell checks
 rust/crates/adapter-server/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_row_deadline	shell	converts between native submit fields and the typed transaction representation
