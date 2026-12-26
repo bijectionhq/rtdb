@@ -958,6 +958,22 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_recovery_read_attestation_uses_independent_route_and_witness(self):
+        for original, mutant in (
+            ("(activation, read.sealed_certificate.len()), stated, asked,", "(activation, read.sealed_certificate.len()), asked, asked,"),
+            ("database: &context.database.0,", "database: &certified.database,"),
+            ("writer_epoch: context.writer_epoch.get(),", "writer_epoch: certified.writer_epoch,"),
+            ("generation: context.route_generation.get(), database:", "generation: read.route_generation, database:"),
+            ("revision: checked.revision, digest: &checked.digest", "revision: checked.revision, digest: &certified.family.digest"),
+            ("(certified.bucket_time, certified.expires_at),", "(certified.cut_time, certified.expires_at),"),
+            ("challenge: context.challenge,", "challenge: [0; 32],"),
+            ("if signed != expected {", "if signed.activation != expected.activation {"),
+        ):
+            self.check_rejected_replacements(
+                "recovery-certificate", "read attestation verifies the outstanding route and challenge under the selected slot",
+                original, (mutant,),
+            )
+
     def test_bucket_signed_floor_mutants(self):
         for law, original, mutant in (
             ("live bucket admission preserves the inclusive signed restore floor",

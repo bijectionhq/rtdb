@@ -272,7 +272,7 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode_family_
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	expect_items	shell	has_items decides; reads the head of one list
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_family	shell	stated_revision decides; reads a family head out of its message
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_head	shell	names_parties and is_sound decide; reads a head out of its message
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_read	shell	has_evidence, regresses and is_witnessed decide; reads a statement out of its message
+rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_read	shell	Projects both routes, family heads and bucket into attested_time before binding the request challenge and sealed digest
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	invalid	shell	names one refusal
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	is_sound	shell	names_bucket, regions_ascend, are_numbered and bucket_holds decide; reads the fields of a head
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	read_family	shell	has_items decides; reads the two fields of a family head

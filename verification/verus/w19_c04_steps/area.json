@@ -68,6 +68,7 @@
     "proof::bound_step::filters_versions": "rust/crates/typed/src/read/bound_step.rs",
     "proof::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
     "proof::bound_step::read_entries": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::laws::recovery_family_witness": "verification/verus/w19_c04_steps/laws.rs",
     "proof::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::is_witnessed": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -75,8 +76,11 @@
     "proof::certificate_step::names_bucket": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::regions_ascend": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::attested_time": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::has_items": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::same_bytes": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+    "proof::certificate_step::same_route": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
     "proof::census_step::is_unheld": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
@@ -1291,6 +1295,40 @@
         }
       ]
     },
+    "w19_c04_certificate_attested_time": {
+      "defect": "Trust the checked family digest for both revisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "same_bytes(checked.digest.as_slice(), certified.digest.as_slice())",
+          "replace": "same_bytes(checked.digest.as_slice(), checked.digest.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "attested_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_attested_time_bucket": {
+      "defect": "Return the bucket time in place of the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    Some(now)\n}",
+          "replace": "    Some(window.0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "attested_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c04_certificate_bucket_holds": {
       "defect": "Takes a bucket that ends after it expires.",
       "mutate": [
@@ -1321,6 +1359,57 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
           "function": "has_items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_same_bytes": {
+      "defect": "Match databases or digests by width alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    same\n}",
+          "replace": "    left.len() == right.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_same_route": {
+      "defect": "Accept the wrong writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "        && stated.writer_epoch == asked.writer_epoch\n}",
+          "replace": "\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "same_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c04_certificate_same_route_generation": {
+      "defect": "Accept an older route generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    stated.generation == asked.generation\n",
+          "replace": "    stated.generation <= asked.generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "function": "same_route",
           "category": "postcondition not satisfied"
         }
       ]

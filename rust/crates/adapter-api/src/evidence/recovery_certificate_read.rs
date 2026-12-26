@@ -115,14 +115,18 @@ impl Statement {
     fn from_read(read: &proto::RecoveryCertificateRead, context: ReadContext<'_>, activation: u64) -> Option<Self> {
         let certified = Certified::from_head(read.certified_head.as_ref()?)?;
         let checked = from_family(read.checked_family_head.as_ref()?)?;
-        if !certificate_step::has_evidence(activation, read.sealed_certificate.len())
-            || read.route_generation != context.route_generation.get()
-            || certified.database != context.database.0 || certified.writer_epoch != context.writer_epoch.get()
-            || certificate_step::regresses(checked.revision, certified.family.revision, checked == certified.family)
-            || !certificate_step::is_witnessed(read.witnessed_now_micros, certified.bucket_time, certified.expires_at)
-        {
-            return None;
-        }
+        let stated = certificate_step::Route {
+            generation: read.route_generation, database: &certified.database, writer_epoch: certified.writer_epoch,
+        };
+        let asked = certificate_step::Route {
+            generation: context.route_generation.get(), database: &context.database.0, writer_epoch: context.writer_epoch.get(),
+        };
+        let now = certificate_step::attested_time(
+            (activation, read.sealed_certificate.len()), stated, asked,
+            certificate_step::Family { revision: checked.revision, digest: &checked.digest },
+            certificate_step::Family { revision: certified.family.revision, digest: &certified.family.digest },
+            (certified.bucket_time, certified.expires_at), read.witnessed_now_micros,
+        )?;
         Some(Self {
             activation,
             cell: context.cell.as_str().into(),
@@ -130,7 +134,7 @@ impl Statement {
             route_generation: read.route_generation,
             challenge: context.challenge,
             checked,
-            now: read.witnessed_now_micros,
+            now,
             certified,
             sealed_digest: Sha256::digest(&read.sealed_certificate).into(),
         })

@@ -173,6 +173,7 @@
         "rtdb_adapter_api::evidence::read_selection::selection_step::same_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::sole_window": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::attested_time": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_items": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -181,6 +182,8 @@
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::names_parties": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regions_ascend": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_bytes": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_route": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::bucket_regional_key_count_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_digest": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -2650,6 +2653,20 @@
           "replace": "&& second != 0",
           "defect": "Takes a head without an escrow number."
         },
+        "w19_c04_certificate_attested_time": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::attested_time",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "same_bytes(checked.digest.as_slice(), certified.digest.as_slice())",
+          "replace": "same_bytes(checked.digest.as_slice(), checked.digest.as_slice())",
+          "defect": "Trust the checked family digest for both revisions."
+        },
+        "w19_c04_certificate_attested_time_bucket": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::attested_time",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    Some(now)\n}",
+          "replace": "    Some(window.0)\n}",
+          "defect": "Return the bucket time in place of the witness."
+        },
         "w19_c04_certificate_bucket_holds": {
           "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds",
           "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -2705,6 +2722,27 @@
           "find": " || (checked == certified && !same)",
           "replace": "",
           "defect": "Takes another head of the certified revision."
+        },
+        "w19_c04_certificate_same_bytes": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_bytes",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    same\n}",
+          "replace": "    left.len() == right.len()\n}",
+          "defect": "Match databases or digests by width alone."
+        },
+        "w19_c04_certificate_same_route": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_route",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "        && stated.writer_epoch == asked.writer_epoch\n}",
+          "replace": "\n}",
+          "defect": "Accept the wrong writer epoch."
+        },
+        "w19_c04_certificate_same_route_generation": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::same_route",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
+          "find": "    stated.generation == asked.generation\n",
+          "replace": "    stated.generation <= asked.generation\n",
+          "defect": "Accept an older route generation."
         },
         "w19_c04_certificate_stated_revision": {
           "function": "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::stated_revision",

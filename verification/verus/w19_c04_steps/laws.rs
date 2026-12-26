@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// At a tied family revision only the certified digest admits the inclusive first instant.
+/// No family can use the exclusive expiry as its witness.
+fn recovery_family_witness(
+    route: certificate_step::Route<'_>, checked: certificate_step::Family<'_>, certified: certificate_step::Family<'_>,
+    start: i64, expires: i64,
+)
+    requires start < expires, checked.revision == certified.revision,
+{
+    let first = certificate_step::attested_time((1, 1), route, route, checked, certified, (start, expires), start);
+    let after = certificate_step::attested_time((1, 1), route, route, checked, certified, (start, expires), expires);
+    assert(first == Some(start) <==> checked.digest@ == certified.digest@);
+    assert(after is None);
+}
+
 /// Charging more subjects cannot release a reservation, including when either product overflows.
 fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
     requires subjects <= more,

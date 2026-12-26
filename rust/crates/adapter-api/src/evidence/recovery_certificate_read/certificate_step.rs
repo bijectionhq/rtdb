@@ -38,6 +38,64 @@ pub(super) fn is_witnessed(now: i64, bucket_time: i64, expires: i64) -> bool {
     bucket_time <= now && now < expires
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Route<'a> {
+    pub generation: u64,
+    pub database: &'a [u8; 16],
+    pub writer_epoch: u64,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Family<'a> {
+    pub revision: u64,
+    pub digest: &'a [u8; 32],
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (left@ == right@)))]
+fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+    let same = left == right;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(left@ =~= right@); } }
+    same
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (stated.generation == asked.generation && stated.database@ == asked.database@
+        && stated.writer_epoch == asked.writer_epoch),
+))]
+fn same_route(stated: Route<'_>, asked: Route<'_>) -> bool {
+    stated.generation == asked.generation
+        && same_bytes(stated.database.as_slice(), asked.database.as_slice())
+        && stated.writer_epoch == asked.writer_epoch
+}
+
+/// A later checked revision may have a different digest. At equal revisions every byte must agree.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (
+        evidence.0 > 0 && evidence.1 > 0 && stated.generation == asked.generation
+        && stated.database@ == asked.database@ && stated.writer_epoch == asked.writer_epoch
+        && (checked.revision > certified.revision
+            || (checked.revision == certified.revision && checked.digest@ == certified.digest@))
+        && window.0 <= now < window.1
+    ),
+    out is Some ==> out == Some(now),
+))]
+pub(super) fn attested_time(
+    evidence: (u64, usize), stated: Route<'_>, asked: Route<'_>, checked: Family<'_>, certified: Family<'_>,
+    window: (i64, i64), now: i64,
+) -> Option<i64> {
+    if !has_evidence(evidence.0, evidence.1) || !same_route(stated, asked) {
+        return None;
+    }
+    let same = same_bytes(checked.digest.as_slice(), certified.digest.as_slice());
+    if regresses(checked.revision, certified.revision, same) || !is_witnessed(now, window.0, window.1) {
+        return None;
+    }
+    Some(now)
+}
+
 /// Whether a head names both the database and its founder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (no_database || no_founder)))]
 pub(super) fn names_parties(no_database: bool, no_founder: bool) -> bool {

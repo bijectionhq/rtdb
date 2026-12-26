@@ -129,3 +129,33 @@ fn expired_or_incoherent_projections_cannot_be_sealed() {
         assert!(seal_projection(&mut read, request, &signer).is_err());
     }
 }
+
+#[test]
+fn attestation_requires_one_route_and_a_nonregressing_family_at_the_witness() {
+    use prost::Message as _;
+    let cell = CellName::try_from("c".to_owned()).unwrap();
+    let pool = PoolName::try_from("p".to_owned()).unwrap();
+    let request = context(&cell, &pool);
+    let mut read = response();
+    let mut altered = vec![8u8; 32];
+    altered[31] = 9;
+    for (revision, digest, valid) in [
+        (7, vec![8; 32], false), (8, vec![8; 32], true), (8, altered.clone(), false), (9, altered, true),
+    ] {
+        read.checked_family_head = Some(proto::RecoveryFamilyHead { revision, digest: digest.into() });
+        for now in [-5, -4, 8, 9] {
+            read.witnessed_now_micros = now;
+            let decoded = proto::RecoveryCertificateRead::decode(read.encode_to_vec().as_slice()).unwrap();
+            let observation = Statement::from_read(&decoded, request, 1).map(|s| s.now);
+            assert_eq!(observation, (valid && (-4..9).contains(&now)).then_some(now));
+        }
+    }
+
+    let mut swapped = response();
+    swapped.route_generation = request.writer_epoch.get();
+    swapped.certified_head.as_mut().unwrap().writer_epoch = request.route_generation.get();
+    assert!(Statement::from_read(&swapped, request, 1).is_none());
+    let mut other = request;
+    other.database.0[15] ^= 1;
+    assert!(Statement::from_read(&response(), other, 1).is_none());
+}
