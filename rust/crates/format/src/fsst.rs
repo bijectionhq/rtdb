@@ -4,12 +4,13 @@
 
 use std::collections::HashMap;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "fsst_step.rs"]
+mod fsst_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stream;
 use stream::{ESC, Piece, Symbol, WIDTH};
-
-const SAMPLE: usize = 2048;
 
 #[derive(Debug)]
 pub struct FsstSymbolTable {
@@ -24,20 +25,20 @@ impl FsstSymbolTable {
     #[allow(clippy::indexing_slicing, reason = "The table of lengths has a place for every byte.")]
     pub fn train(rows: &[impl AsRef<[u8]>]) -> Self {
         let mut counts = HashMap::<Symbol, usize>::new();
-        let mut budget = SAMPLE;
+        let mut budget = fsst_step::SAMPLE;
         for row in rows {
             let bytes = row.as_ref();
-            let sample = bytes.get(..budget).unwrap_or(bytes);
+            let sample = &bytes[..fsst_step::sample_size(bytes.len(), budget)];
             for start in 0..sample.len() {
                 for (symbol, _) in (1..=WIDTH).map_while(|len| Symbol::take(sample, start, len)) {
                     *counts.entry(symbol).or_default() += 1;
                 }
             }
-            budget -= sample.len();
+            budget = fsst_step::unspent(budget, sample.len());
             if budget == 0 { break; }
         }
-        let mut ranked: Vec<_> = counts.into_iter().filter(|(_, n)| *n > 1)
-            .map(|(s, n)| ((2 * s.slice().len() - 1) * (n - 1), s)).collect();
+        let mut ranked: Vec<_> = counts.into_iter()
+            .filter_map(|(s, n)| fsst_step::score(&s, n).map(|points| (points, s))).collect();
         ranked.sort_unstable_by(|a, b| b.cmp(a));
         let symbols: Vec<_> = ranked.into_iter().take(ESC as usize).map(|(_, s)| s).collect();
         let mut lengths = [0; 256];
@@ -55,9 +56,8 @@ impl FsstSymbolTable {
         while let Some((&first, mut rest)) = bytes.split_first() {
             let mut lengths = self.lengths[first as usize];
             let mut code = ESC;
-            while lengths != 0 {
-                let n = WIDTH - lengths.leading_zeros() as usize;
-                lengths ^= 1 << (n - 1);
+            while let Some((n, shorter)) = fsst_step::longest(lengths) {
+                lengths = shorter;
                 if let Some((symbol, after)) = Symbol::take(bytes, 0, n)
                     && let Some(&id) = self.codes.get(&symbol) {
                     rest = after;
@@ -148,6 +148,22 @@ impl FsstStringColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn training_stops_mid_row_and_probe_retries_only_shorter_lengths() {
+        let rows = [vec![b'a'; fsst_step::SAMPLE - 1], b"bbbbbbbb".to_vec()];
+        let table = FsstSymbolTable::train(&rows);
+        assert_eq!(table.compress(b"b"), [ESC, b'b']);
+        let (symbol, _) = Symbol::take(b"abcdefgh", 0, WIDTH).unwrap();
+        assert_eq!(fsst_step::score(&symbol, 1), None);
+        assert_eq!(fsst_step::score(&symbol, fsst_step::SAMPLE), Some(15 * 2047));
+        assert_eq!(fsst_step::score(&symbol, usize::MAX), None);
+        for mask in 0u8..=255 {
+            let expected = (0..8).rev().find(|&bit| mask & (1 << bit) != 0)
+                .map(|bit| (bit + 1, mask - (1 << bit)));
+            assert_eq!(fsst_step::longest(mask), expected);
+        }
+    }
 
     #[test]
     fn comparison_uses_the_local_dictionary_and_validates_the_whole_row() {

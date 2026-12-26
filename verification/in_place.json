@@ -29025,6 +29025,11 @@
         "rtdb_format::float_xor::window_step::own_is_sized": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::float_xor::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
+        "rtdb_format::fsst::fsst_step::longest": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::sample_size": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::score": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::unspent": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::stream::Symbol::one_key": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::Symbol::take": "rust/crates/format/src/fsst/stream.rs",
@@ -30315,6 +30320,18 @@
           "find": "Self::Float64(_) => return false,",
           "replace": "Self::Float64(_) => return true,"
         },
+        "fsst_double_counts_first_symbol": {
+          "function": "rtdb_format::fsst::fsst_step::score",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "savings.checked_mul(count - 1)",
+          "replace": "savings.checked_mul(count)"
+        },
+        "fsst_forgets_shorter_probes": {
+          "function": "rtdb_format::fsst::fsst_step::longest",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "Some((bit as usize + 1, mask ^ (1u8 << bit)))",
+          "replace": "Some((bit as usize + 1, 0u8))"
+        },
         "fsst_full_symbol_refused": {
           "function": "rtdb_format::fsst::stream::Symbol::take",
           "file": "rust/crates/format/src/fsst/stream.rs",
@@ -30326,6 +30343,24 @@
           "file": "rust/crates/format/src/fsst/stream.rs",
           "find": "&all[0..self.len as usize]",
           "replace": "&all[0..WIDTH]"
+        },
+        "fsst_rank_singletons": {
+          "function": "rtdb_format::fsst::fsst_step::repeated",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "    count > 1\n",
+          "replace": "    count > 0\n"
+        },
+        "fsst_sample_over_budget": {
+          "function": "rtdb_format::fsst::fsst_step::sample_size",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "if available < budget { available } else { budget }",
+          "replace": "available"
+        },
+        "fsst_spent_budget_reused": {
+          "function": "rtdb_format::fsst::fsst_step::unspent",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "if taken < budget { budget - taken } else { 0 }",
+          "replace": "budget"
         },
         "ignore_only_null": {
           "function": "rtdb_format::ipc::record_spans_step::needs_validity",

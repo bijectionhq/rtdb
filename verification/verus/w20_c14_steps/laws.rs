@@ -1,9 +1,21 @@
 //! Composition laws for bounded reads, row decoding and custody.
 
+use crate::{custody_step, fsst_step, read_tiers_step, row_step, server_step, stream, yaml_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn comparing_a_sampled_prefix_never_exceeds_either_bound(row: &[u8], literal: &[u8], budget: usize)
+    -> (out: (usize, usize))
+    ensures
+        out.0 <= row@.len(), out.0 + out.1 == budget,
+        out.0 == row@.len() || out.1 == 0,
+        stream::compared(literal@, row@.take(out.0 as int), true) <= literal@.len(),
+        stream::compared(literal@, row@.take(out.0 as int), true) <= budget,
+{
+    let size = fsst_step::sample_size(row.len(), budget);
+    (size, fsst_step::unspent(budget, size))
+}
 
 proof fn a_peer_chunk_consumes_only_the_outstanding_span(at: u64, length: u64, limit: u64)
     requires at < length, limit > 0,

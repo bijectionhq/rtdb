@@ -21,9 +21,11 @@
     "proof::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
     "proof::fsst_step::score": "rust/crates/format/src/fsst_step.rs",
     "proof::fsst_step::longest": "rust/crates/format/src/fsst_step.rs",
-    "proof::fsst_step::escaped": "rust/crates/format/src/fsst_step.rs",
-    "proof::fsst_step::compare_size": "rust/crates/format/src/fsst_step.rs",
-    "proof::fsst_step::complete": "rust/crates/format/src/fsst_step.rs",
+    "proof::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::write": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::advance": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
     "proof::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs",
     "proof::read_tiers_step::chunk_size": "rust/crates/read-tiers/src/read_tiers_step.rs",
     "proof::read_tiers_step::chunk_end": "rust/crates/read-tiers/src/read_tiers_step.rs",
@@ -76,6 +78,74 @@
     "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
   },
   "controls": {
+    "w20_c14_fsst_sample": {
+      "defect": "Trains past the remaining budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "if available < budget { available } else { budget }",
+          "replace": "available"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "function": "sample_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_fsst_score": {
+      "defect": "Counts the first occurrence as a saving.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "savings.checked_mul(count - 1)",
+          "replace": "savings.checked_mul(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "function": "score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_fsst_longest": {
+      "defect": "Retries the same failed length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "Some((bit as usize + 1, mask ^ (1u8 << bit)))",
+          "replace": "Some((bit as usize + 1, mask))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "function": "longest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c14_fsst_unspent_budget": {
+      "defect": "Drops unspent training bytes after a short row.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c14_steps/laws.rs",
+          "find": "(size, fsst_step::unspent(budget, size))",
+          "replace": "(size, 0usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c14_steps/laws.rs",
+          "function": "comparing_a_sampled_prefix_never_exceeds_either_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c14_read_tiers_range_bytes": {
       "defect": "Skips the range charge.",
       "mutate": [

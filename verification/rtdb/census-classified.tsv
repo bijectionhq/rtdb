@@ -13192,6 +13192,7 @@ rust/crates/format/src/event_file.rs	sniff_reader_format	shell	lacks_bytes and f
 rust/crates/format/src/event_file.rs	unknown_format	shell	names the refusal of an unknown format
 rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
 rust/crates/format/src/fsst.rs	compare	shell	passes all decoded pieces to stream::advance and stream::finished while visit checks the remaining tokens
+rust/crates/format/src/fsst.rs	compress	shell	Allocates a buffer and passes the input to append.
 rust/crates/format/src/fsst.rs	decode	shell	passes the selected encoded row to the dictionary decoder
 rust/crates/format/src/fsst.rs	decompress	shell	collects the slices emitted by visit and propagates invalid input
 rust/crates/format/src/fsst.rs	matches	shell	passes the selected row to the dictionary comparison and propagates invalid input
