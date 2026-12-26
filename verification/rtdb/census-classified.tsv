@@ -8919,6 +8919,7 @@ rust/crates/database/src/held_read.rs	fragment_capture	shell	opens the named tab
 rust/crates/database/src/held_read.rs	history_incarnation	shell	asks the head for the incarnation at the cut
 rust/crates/database/src/held_read.rs	require_erasure	shell	Passes the admitted and sealed fingerprints to same_masks and maps a mismatch to ERASED_SINCE_BASIS.
 rust/crates/database/src/held_read.rs	statement_head	shell	Dispatches the linearizable selector first, reads the applied predecessor for AsOf and executes instant_head with the live seat and clock under view-cache.
+rust/crates/database/src/history.rs	check_read_floor	shell	Forwards the selected table iterator and both cut coordinates to check_history_floor, preserving each refusal and the reported position. The open callee check_history_floor is in reclaim/src/history.rs.
 rust/crates/database/src/lib.rs	applied_head	shell	seat_head of the verified handle_step decides where a seat's head comes from
 rust/crates/database/src/lib.rs	assembled	shell	gives each capability of the writer handle its field
 rust/crates/database/src/lib.rs	bind_jobs	shell	puts a token in a field and cancels the one before it
@@ -9176,6 +9177,7 @@ rust/crates/database/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim 
 rust/crates/database/src/read_tokens.rs	seal_section_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	seal_witness	shell	is_own decides; seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	with_writer	shell	hands the writer the custody of the answers
+rust/crates/database/src/read_tokens/custody.rs	redeem	shell	Reads HeldAnswers::get for the same handle. The answer-guard rule requires RecordedAnswer::is_recorded_body on those exact bytes before returning them.
 rust/crates/database/src/replica.rs	admits	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	advance_hint	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
@@ -9383,6 +9385,8 @@ rust/crates/database/src/transaction/native_request.rs	effects	shell	maps declar
 rust/crates/database/src/transaction/native_request.rs	guard	shell	translates each guard, version expectation and count phase to the corresponding transaction variant without evaluating it
 rust/crates/database/src/transaction/native_request.rs	native_transaction	shell	copies the request envelope, wraps its admission payload and maps both guard lists and branches in order
 rust/crates/database/src/transaction/native_request.rs	row	shell	copies identity and validity and maps each named value or transaction placeholder to its matching cell variant
+rust/crates/database/src/view_cache.rs	drop	shell	ActiveRoundGuard calls Turns::land before notifying the waiting refreshes, including during cancellation.
+rust/crates/database/src/view_cache.rs	turns	shell	Acquires the existing round mutex and recovers its unchanged guard on poison. Turns owns the round transitions.
 rust/crates/database/src/visibility.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
 rust/crates/database/src/visibility.rs	check_hold	shell	visibility_step::sought_publication decides whether a publication is read; the fold judges the hold
 rust/crates/database/src/visibility.rs	declared_rule	shell	visibility_step::row_rule decides; reads the declaration at the cut

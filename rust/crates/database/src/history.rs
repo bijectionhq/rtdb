@@ -18,7 +18,7 @@ pub fn check_read_floor<'a>(
 ) -> Result<(), ReadFloorRefusal> {
     check_history_floor(floors, tables, position, system_time).map_err(|refusal| match refusal {
         Refusal::BelowFloor { floor } => ReadFloorRefusal::Retired { floor },
-        _ => ReadFloorRefusal::Unknown,
+        Refusal::UnknownHistoryFloor => ReadFloorRefusal::Unknown,
     })
 }
 
@@ -41,5 +41,11 @@ mod tests {
         );
         assert_eq!(check_read_floor(None, [&objects], 23, None), Err(ReadFloorRefusal::Unknown));
         assert_eq!(check_read_floor(None, [], 23, None), Ok(()));
+        assert_eq!(
+            check_read_floor(Some(&floors), [&facts], 23, Some(Timestamp(57))),
+            Err(ReadFloorRefusal::Retired { floor: 23 }),
+        );
+        assert_eq!(check_read_floor(Some(&floors), [&facts], 23, Some(Timestamp(58))), Ok(()));
+        assert_eq!(check_read_floor(Some(&floors), [&objects], 23, Some(Timestamp(45))), Ok(()));
     }
 }

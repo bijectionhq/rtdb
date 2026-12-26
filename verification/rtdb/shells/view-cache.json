@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/database/src/view_cache.rs"],
+      "require": {
+        "ending a refresh gives back the turn before waking all waiters": "(?s)self\\.turns\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\).*?impl<T> Drop for ActiveRoundGuard<'_, T> \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.0\\.turns\\(\\)\\.land\\(\\);\\s*self\\.0\\.turn_free\\.notify_waiters\\(\\);\\s*\\}",
+        "both direct and promoted refreshes hold the round guard across the work": "(?s)let Some\\(\\(my_id, mut rx\\)\\) = role else \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*(?:if rtdb_effects::buggify!\\(\"database::delay_refresh_leader\"\\) \\{\\s*rtdb_effects::yield_now\\(\\)\\.await;\\s*\\}\\s*)?return refresh\\(extra\\)\\.await;.*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.channel\\.0\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/exact_mirror.rs"],
       "require": {
         "the mirror checks the requested database and cut under the same guard as the retained head": "fn probe\\(&self, basis: Basis\\) -> Option<ExactMirrorView> \\{\\s*let fresh = step::fresh_probe\\(self\\.fresh\\.clone\\(\\)\\)\\.ok\\(\\)\\?;\\s*let guard = self\\.snapshot\\.read\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\);\\s*let state = step::installed_head\\(guard\\.as_ref\\(\\)\\)\\.ok\\(\\)\\?;\\s*if step::check_database\\(u128::from_be_bytes\\(basis\\.database_id\\(\\)\\), u128::from_be_bytes\\(state\\.database_id\\)\\)\\.is_err\\(\\)\\s*\\|\\| step::check_basis\\(basis\\.order\\(state\\.head\\.applied\\.cut\\(\\)\\.basis\\)\\)\\.is_err\\(\\)\\s*\\{\\s*return None;\\s*\\}\\s*let committed_lsn = state\\.committed_lsn;\\s*let head = Arc::clone\\(&state\\.head\\);\\s*drop\\(guard\\);\\s*Some\\(ExactMirrorView \\{\\s*head: head\\.projected\\(\\)\\.clone\\(\\),\\s*committed_lsn,\\s*probe: fresh,\\s*masking: Arc::clone\\(&head\\.masks\\.evidence\\),\\s*\\}\\)"

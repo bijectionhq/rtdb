@@ -1209,7 +1209,7 @@ rust/crates/database/src/handle_step.rs	rust/crates/database	kernel	9	6	2	0	0	0	
 rust/crates/database/src/head_choice.rs	rust/crates/database	kernel+test	11	2	2	0	0	0	0	0	5	2	4	0	head_choice
 rust/crates/database/src/head_source.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	read_selection
 rust/crates/database/src/held_read.rs	rust/crates/database	kernel	14	0	0	4	0	0	0	10	0	0	0	0	-
-rust/crates/database/src/history.rs	rust/crates/database	kernel+test	3	0	0	0	0	1	0	0	1	1	0	0	-
+rust/crates/database/src/history.rs	rust/crates/database	kernel+test	3	0	0	0	0	0	0	1	1	1	0	0	-
 rust/crates/database/src/lib.rs	rust/crates/database	kernel	45	0	0	9	0	0	1	34	0	1	0	0	-
 rust/crates/database/src/local_cut_step.rs	rust/crates/database	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c08_steps
 rust/crates/database/src/ordered_reads.rs	rust/crates/database	kernel+test	43	0	0	3	0	0	0	32	8	0	0	0	-
@@ -1232,7 +1232,7 @@ rust/crates/database/src/read_progress/watched.rs	rust/crates/database	kernel+te
 rust/crates/database/src/read_residency_tests.rs	rust/crates/database	test	12	0	0	0	0	0	0	0	12	0	0	0	-
 rust/crates/database/src/read_selector.rs	rust/crates/database	kernel+test	12	9	0	0	0	0	0	0	2	1	9	0	head_choice;read_selection
 rust/crates/database/src/read_tokens.rs	rust/crates/database	kernel+test	42	0	0	2	0	0	0	34	6	0	0	0	-
-rust/crates/database/src/read_tokens/custody.rs	rust/crates/database	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
+rust/crates/database/src/read_tokens/custody.rs	rust/crates/database	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/database/src/read_tokens/read_tokens_step.rs	rust/crates/database	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w17_c08_steps
 rust/crates/database/src/replica.rs	rust/crates/database	kernel+test	92	0	0	9	0	0	4	52	21	6	0	0	-
 rust/crates/database/src/replica/answer.rs	rust/crates/database	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
@@ -1255,7 +1255,7 @@ rust/crates/database/src/standing_holds.rs	rust/crates/database	kernel+test	6	0	
 rust/crates/database/src/transaction.rs	rust/crates/database	kernel+test	27	0	0	13	0	0	0	12	2	0	0	0	-
 rust/crates/database/src/transaction/native_request.rs	rust/crates/database	kernel+test	8	0	0	1	0	1	0	4	2	0	0	0	-
 rust/crates/database/src/transaction_step.rs	rust/crates/database	kernel+test	10	5	2	0	0	0	0	0	1	2	7	0	w22_c07_steps
-rust/crates/database/src/view_cache.rs	rust/crates/database	kernel+test	8	0	0	1	0	2	1	0	4	0	0	0	-
+rust/crates/database/src/view_cache.rs	rust/crates/database	kernel+test	8	0	0	1	0	0	1	2	4	0	0	0	-
 rust/crates/database/src/view_cache/turns.rs	rust/crates/database	kernel	5	5	0	0	0	0	0	0	0	0	5	0	fresh_cut
 rust/crates/database/src/visibility.rs	rust/crates/database	kernel+test	19	0	0	0	0	0	0	13	6	0	0	0	-
 rust/crates/database/src/visibility/visibility_step.rs	rust/crates/database	kernel	11	5	5	0	0	0	0	0	0	1	10	0	w21_c08_steps

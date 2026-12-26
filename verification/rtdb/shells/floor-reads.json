@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/database/src/history.rs"],
+      "require": {
+        "read admission preserves the selected tables and both cut coordinates through each refusal": "check_history_floor\\(floors, tables, position, system_time\\)\\.map_err\\(\\|refusal\\| match refusal \\{\\s*Refusal::BelowFloor \\{ floor \\} => ReadFloorRefusal::Retired \\{ floor \\},\\s*Refusal::UnknownHistoryFloor => ReadFloorRefusal::Unknown,\\s*\\}\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/persisted/timeseries_store.rs"],
       "require": {
         "series admission passes the exact requested version and the manifest floor": "fn admit_cut\\(floor: u64, cut: Version\\) -> Result<AdmittedCut> \\{\\s*admitted_cut::admit\\(floor, cut\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(crate::errors::CUT_RETIRED, [^\\n]*\\s*\\.with_context\\(\"position\", cut\\.0\\.into\\(\\)\\)\\.with_context\\(\"floor\", floor\\.into\\(\\)\\)[\\s\\S]*?pub fn admit\\(&self, cut: Version\\) -> Result<AdmittedCut> \\{ admit_cut\\(self\\.retained_floor, cut\\) \\}[\\s\\S]*?pub fn check_retained_version\\(&self, cut: Version\\) -> Result<AdmittedCut> \\{\\s*admit_cut\\(self\\.retained_floor, cut\\)\\s*\\}",

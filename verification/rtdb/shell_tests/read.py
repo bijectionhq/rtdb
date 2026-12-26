@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_database_read_floor_and_refresh_monitor(self):
+        floor = "read admission preserves the selected tables and both cut coordinates through each refusal"
+        release = "ending a refresh gives back the turn before waking all waiters"
+        refresh = "both direct and promoted refreshes hold the round guard across the work"
+        for shell, law, original, mutant in (
+            ("floor-reads", floor, "check_history_floor(floors, tables, position, system_time)",
+             "check_history_floor(floors, tables, position, None)"),
+            ("floor-reads", floor, "Refusal::BelowFloor { floor } => ReadFloorRefusal::Retired { floor }",
+             "Refusal::BelowFloor { floor } => ReadFloorRefusal::Retired { floor: position }"),
+            ("view-cache", release, "self.0.turns().land();", ""),
+            ("view-cache", release, "self.0.turn_free.notify_waiters();", "self.0.turn_free.notify_one();"),
+            ("view-cache", refresh, "return refresh(extra).await;", "return refresh(false).await;"),
+            ("view-cache", refresh, "let result = refresh(round.extra).await;", "let result = refresh(extra).await;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_cleared_reply_and_stream_custody(self):
         grants = "a successful cleared result keeps the grants of both answers and their earliest deadline"
         poison = "a poisoned stream lock closes both frame and cutoff admission"
