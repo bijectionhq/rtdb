@@ -85,6 +85,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	page_digest	shell	hashes the
 rust/crates/adapter-api/src/evidence/certificate.rs	page_window	shell	copies the window of the certificate and refuses one without a start
 rust/crates/adapter-api/src/evidence/certificate.rs	read_cut_frame	shell	sealed_frame decides; refuses an anchor with another digest
 rust/crates/adapter-api/src/evidence/certificate.rs	reduce_scan	shell	writes the page window into the certificate
+rust/crates/adapter-api/src/evidence/certificate.rs	registry_comparison_frame	shell	projects the birth_frame point and authenticated Home version into registry_base
 rust/crates/adapter-api/src/evidence/certificate.rs	required	shell	refuses an absent wire field
 rust/crates/adapter-api/src/evidence/certificate.rs	scan_predecessor	shell	keeps the digest and the opening of the delivered certificate
 rust/crates/adapter-api/src/evidence/certificate.rs	scan_successor	shell	Reads the single answer and required section cursor. certificate_step admits the exact completion shape without extra continuations.
@@ -103,6 +104,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_inherited_page	shell	
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_change_page	shell	Opens the owner certificate on a clone and publishes only the history released by owner_history
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_pass_cut	shell	covers_database, verify_wire and core::verify_single_log_owner_cut decide
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refuses another database and hands the page to the judge of its evidence
+rust/crates/adapter-api/src/evidence/certificate.rs	verify_registry_comparison_base	shell	uses the cursor when no evidence is provided and otherwise projects registry_comparison_frame
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	clock_bounds	shell	hands the three signed numbers to the validation of ClockBounds
 rust/crates/adapter-api/src/evidence/clock_bounds.rs	decode_bounds	shell	hands the three numbers to ClockBounds and its answer to the proved carried
@@ -294,6 +296,7 @@ rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
+rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	requires registry_comparison_frame and admit_writer before a signed origin can replace the cursor
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
 rust/crates/adapter-api/src/evidence/request.rs	of	shell	Hashes the encoded request under the label that domain gives its kind.
@@ -2564,7 +2567,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	head_evidence	shell	pairs each
 rust/crates/adapter-server/src/verbs/directory.rs	head_last_restore	shell	projects the verified opening into restore_matches and opening_reaches
 rust/crates/adapter-server/src/verbs/directory.rs	head_restores	shell	restorable_floor and head_last_restore decide
 rust/crates/adapter-server/src/verbs/directory.rs	incarnation_stands	shell	generation_stands decides; refuses a generation without a name and a name without one
-rust/crates/adapter-server/src/verbs/directory.rs	indexed_sealed_change_page	shell	projects the frontier into frontier_fits before checking sealed_change_page
+rust/crates/adapter-server/src/verbs/directory.rs	indexed_sealed_change_page	shell	projects the signed comparison origin into frontier_fits and excludes skipped positions from the groups and frontier before sealed_change_page
 rust/crates/adapter-server/src/verbs/directory.rs	inherited_registry	shell	verify_inherited_cut decides; refuses a second proof
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_birth	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_changes_page	shell	builds one refusal
@@ -2593,7 +2596,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	retained_floor_reply	shell	map
 rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the cell of the first served scope
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	Checks the requested page and owner or seal evidence, then calls admit_page on the whole-commit window before change_groups.
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
-rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
+rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix and comparison origin, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
 rust/crates/adapter-server/src/verbs/directory.rs	suspension_stands	shell	Resolves the database through serving_scope_reply and passes the writer epoch and retry_key result to suspension_bound
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement

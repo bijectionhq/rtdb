@@ -681,6 +681,9 @@ message SealedChangesReply {
 message IndexedSealedChangesPage {
   RowChangePage page = 1;
   SealedChangesRegistryPin registry_frontier = 2;
+  // Present only when the cursor is the signed inherited cut and the first
+  // local frame skips positions. Its Home version starts the comparison window.
+  ReadCutEvidence comparison_birth = 3;
 }
 
 message SealedChangesRegistryPin {

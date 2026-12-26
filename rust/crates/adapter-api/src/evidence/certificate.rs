@@ -506,6 +506,26 @@ pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16])
     Ok((frame, BirthCut { birth, root }))
 }
 
+/// Open the comparison origin under the key in the supplied segment.
+/// Clients use [`super::reply::ReplyVerifier::registry_comparison_base`] to check the writer as well.
+pub fn verify_registry_comparison_base(
+    evidence: Option<&proto::ReadCutEvidence>, database: [u8; 16], after: u64,
+) -> Result<u64> {
+    let Some(evidence) = evidence else { return Ok(after) };
+    registry_comparison_frame(evidence, database, after).map(|(_, base)| base)
+}
+
+pub(super) fn registry_comparison_frame(
+    evidence: &proto::ReadCutEvidence, database: [u8; 16], after: u64,
+) -> Result<(SealedFrame, u64)> {
+    use rtdb_history::frame_facts::{AlignedFacts, FrameFacts as _};
+    let (frame, birth) = birth_frame(evidence, database)?;
+    let first = AlignedFacts.home_version(&frame.verified_opening().map_err(Invalid::anomaly)?)?;
+    let selected = birth.birth.point().map(|point| point.cut.basis.position());
+    let base = step::registry_base(after, selected, first.0).ok_or_else(|| Invalid::Judge.anomaly())?;
+    Ok((frame, base))
+}
+
 fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Record(anchor)) = &evidence.anchor else { return Err(invalid()) };

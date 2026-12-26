@@ -4149,7 +4149,9 @@ fn a_sealed_page_of_an_imported_database_is_judged_by_its_versions() {
     let pin = |position, digest| proto::SealedChangesRegistryPin { cut: Some(cut(position)), digest: Bytes::from_static(digest) };
     let (next_sealed, next_frame) = sealed_frame(signer, genesis, 1, 4, 4, offset);
     let changed = proto::SealedChangesRegistryChanged {
-        prefix: Some(proto::IndexedSealedChangesPage { page: Some(page(103, Some(frame))), registry_frontier: Some(pin(103, &[1; 32])) }),
+        prefix: Some(proto::IndexedSealedChangesPage {
+            page: Some(page(103, Some(frame))), registry_frontier: Some(pin(103, &[1; 32])), comparison_birth: None,
+        }),
         registry_pin: Some(pin(104, &[2; 32])), sealed: Some(next_sealed), frame: Some(next_frame), inherited: None,
     };
     assert!(directory::sealed_registry_changed(&changed, range, &interests).is_ok());

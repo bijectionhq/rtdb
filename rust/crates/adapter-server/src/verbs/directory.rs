@@ -187,20 +187,27 @@ pub(super) fn owner_change_evidence(
 
 pub(crate) fn indexed_sealed_change_page<'a>(
     indexed: &'a proto::IndexedSealedChangesPage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
-) -> Result<&'a proto::SealedChangesRegistryPin, Status> {
+) -> Result<(&'a proto::SealedChangesRegistryPin, u64), Status> {
     let invalid = || internal("invalid indexed changes frontier");
     let page = indexed.page.as_ref().ok_or_else(invalid)?;
     let pin = indexed.registry_frontier.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
     let at = cut.told().map_err(|_| invalid())?.position;
+    let base = rtdb_adapter_api::evidence::certificate::verify_registry_comparison_base(
+        indexed.comparison_birth.as_ref(), request.database.0, request.after,
+    ).map_err(|_| invalid())?;
     if !directory_step::frontier_fits(
         request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
-        at, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW,
-    ) {
+        at, base, rtdb_typed::interest::INDEXED_CHANGE_WINDOW,
+    ) || (at != request.after && at <= base)
+        || request.through.is_some_and(|end| end != request.after && end <= base)
+        || page.groups.iter().any(|group| group.at.is_none_or(|position| position <= base))
+        || page.range_completeness.iter().any(|mark| request.after < mark.complete_through && mark.complete_through <= base)
+    {
         return Err(invalid());
     }
     sealed_change_page(page, request, interests)?;
-    Ok(pin)
+    Ok((pin, base))
 }
 
 /// The birth record of a history that a fork inherited proves the cut of the new registry alone.
@@ -217,15 +224,15 @@ pub(crate) fn sealed_registry_changed(
 ) -> Result<(), Status> {
     let invalid = || internal("invalid sealed registry change");
     let prefix = terminal.prefix.as_ref().ok_or_else(invalid)?;
-    let previous = indexed_sealed_change_page(prefix, request, interests)?;
+    let (previous, base) = indexed_sealed_change_page(prefix, request, interests)?;
     let before = previous.cut.as_ref().ok_or_else(invalid)?.told().map_err(|_| invalid())?;
     let pin = terminal.registry_pin.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
     let at = cut.told().map_err(|_| invalid())?;
     if !directory_step::replacement_fits(
-        at.database == before.database, follows(at.position, before.position),
+        at.database == before.database, follows(at.position, before.position.max(base)),
         directory_step::is_new_pin(cut.time_micros.is_some(), pin.digest.len(), pin.digest == previous.digest),
-        at.position, request.after, rtdb_typed::interest::INDEXED_CHANGE_WINDOW, request.through,
+        at.position, base, rtdb_typed::interest::INDEXED_CHANGE_WINDOW, request.through,
     ) {
         return Err(invalid());
     }

@@ -24,6 +24,20 @@ pub open spec fn within_birth(position: u64, stated: Option<i64>, through: u64, 
 }
 }
 
+/// Only a nonempty gap after the cursor signed at birth can enlarge the window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (selected == Some(after) && first > after + 1),
+        out matches Some(base) ==> (after < base && base + 1 == first),
+))]
+pub(super) fn registry_base(after: u64, selected: Option<u64>, first: u64) -> Option<u64> {
+    if selected == Some(after) && first > 0 && first - 1 > after {
+        Some(first - 1)
+    } else {
+        None
+    }
+}
+
 /// A birth opens its own sealed frame and cannot also cite an ordinary certificate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

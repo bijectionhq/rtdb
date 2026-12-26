@@ -343,6 +343,16 @@ impl<'a> ReplyVerifier<'a> {
         Ok(birth)
     }
 
+    /// Return the origin for counting registry comparisons after this cursor.
+    /// Only the certified birth at this exact cursor can skip any positions.
+    /// The origin is a counting bound and cannot replace the cursor on a page.
+    pub fn registry_comparison_base(&self, evidence: Option<&proto::ReadCutEvidence>, after: u64) -> Result<u64> {
+        let Some(evidence) = evidence else { return Ok(after) };
+        let (frame, base) = super::certificate::registry_comparison_frame(evidence, self.database, after)?;
+        self.admit_writer(&frame)?;
+        Ok(base)
+    }
+
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {
         let named = &frame.genesis.db;

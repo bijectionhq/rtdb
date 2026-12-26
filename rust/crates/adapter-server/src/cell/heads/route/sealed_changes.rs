@@ -165,7 +165,16 @@ impl BoundHeads {
                     let through = TimedCut { basis: Cut::new(at.database, at.position),
                         system_time: Timestamp(range_step::told_time(at.time_micros)) };
                     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
-                    let prefix = proto::IndexedSealedChangesPage { page: Some(page), registry_frontier: Some(wire_pin(frontier)) };
+                    let comparison_birth = match window.comparison_birth {
+                        None => None,
+                        Some(cursor) => match opened_at(&sealed, &wire_cut(cursor)).await? {
+                            OpenedEnd::Inherited(birth) => Some(birth),
+                            OpenedEnd::Frame { .. } => return Err(Reason::IncompleteHistory(Empty {})),
+                        },
+                    };
+                    let prefix = proto::IndexedSealedChangesPage {
+                        page: Some(page), registry_frontier: Some(wire_pin(frontier)), comparison_birth,
+                    };
                     if let Some(changed) = changed {
                         let mut terminal = proto::SealedChangesRegistryChanged {
                             prefix: Some(prefix), registry_pin: Some(wire_pin(changed)), ..Default::default()

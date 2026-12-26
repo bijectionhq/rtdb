@@ -144,6 +144,8 @@ pub struct RegistryPin {
 
 pub struct IndexedChangeWindow {
     pub opening: RegistrySnapshot,
+    /// The inherited cursor whose birth must prove a skipped range.
+    pub comparison_birth: Option<TimedCut>,
     pub through: TimedCut,
     pub changed: Option<RegistryPin>,
 }
@@ -188,7 +190,8 @@ pub async fn indexed_change_window(
         through_cut = snapshot.pin.cut;
         compared = position;
     }
-    Ok(IndexedChangeWindow { opening, through: through_cut, changed })
+    let comparison_birth = (base > after).then_some(opening.pin.cut);
+    Ok(IndexedChangeWindow { opening, comparison_birth, through: through_cut, changed })
 }
 
 impl IndexedChangeWindow {
@@ -338,6 +341,7 @@ fn registry_frontier_requires_both_bounds_on_the_same_database_line() {
     let cut = |id, position| TimedCut { basis: Cut::new([id; 16], position), system_time: Timestamp(10) };
     let mut window = IndexedChangeWindow {
         opening: RegistrySnapshot::new(cut(1, 3), BTreeMap::new()),
+        comparison_birth: None,
         through: cut(1, 5),
         changed: None,
     };

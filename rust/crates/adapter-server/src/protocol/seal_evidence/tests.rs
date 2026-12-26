@@ -1328,6 +1328,44 @@ mod birth_cut {
     }
 
     #[test]
+    fn only_a_certified_sparse_birth_at_the_registry_cursor_skips_comparisons() {
+        let signer = Signer::generate().unwrap();
+        let trust = TestIdentities::new();
+        let verifier = ReplyVerifier::new("cell", child().0, &trust);
+        let root = VERSION + 100;
+        let segment = genesis(&signer, root + 1, Predecessor::Root {
+            digest: ROOT, through: Lsn(root), chain: [2; 32], basis: RootBasis::Empty,
+        });
+        let sparse = evidence(&signer, &segment, branch(), 0, 0);
+        assert_eq!(verifier.registry_comparison_base(None, VERSION).unwrap(), VERSION);
+        assert_eq!(verifier.registry_comparison_base(Some(&sparse), VERSION).unwrap(), root);
+        for cursor in [0, VERSION] {
+            let from = ForkPoint {
+                cut: TimedCut {
+                    basis: Cut::new(SOURCE, cursor),
+                    system_time: if cursor == 0 { Timestamp::MIN } else { Timestamp(TIME) },
+                },
+                filter: Some(rtdb_history::lineage::FilterDigest([4; 32])),
+            };
+            let filtered = ForkedBirth::new(child(), ForkOrigin::Branch { from }, terms()).unwrap();
+            let proof = evidence(&signer, &segment, filtered, 0, 0);
+            assert_eq!(verifier.registry_comparison_base(Some(&proof), cursor).unwrap(), root);
+        }
+        for at in [0, VERSION - 1, VERSION + 1, root] {
+            assert!(verifier.registry_comparison_base(Some(&sparse), at).is_err());
+        }
+        assert!(ReplyVerifier::new("other", child().0, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
+        assert!(ReplyVerifier::new("cell", SOURCE, &trust).registry_comparison_base(Some(&sparse), VERSION).is_err());
+        let dense = evidence(&signer, &forked_segment(&signer), branch(), 0, 0);
+        assert!(verifier.registry_comparison_base(Some(&dense), VERSION).is_err());
+        let imported = evidence(&signer, &genesis(&signer, 1, Predecessor::Empty), import(), VERSION as i64, 0);
+        assert!(verifier.registry_comparison_base(Some(&imported), VERSION).is_err());
+        let mut damaged = sparse;
+        damaged.frame = None;
+        assert!(verifier.registry_comparison_base(Some(&damaged), VERSION).is_err());
+    }
+
+    #[test]
     fn an_inherited_cut_lies_at_or_below_the_birth() {
         use rtdb_adapter_api::evidence::certificate::verify_inherited_cut;
         let signer = Signer::generate().unwrap();
