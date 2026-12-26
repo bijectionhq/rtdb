@@ -123,6 +123,142 @@ pub(crate) fn poll_due(row: usize) -> bool {
     row % 1024 == 0
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// Each argument read so far came from this row, in operand order.
+pub(crate) open spec fn inputs<A, T, E, R: Fn(A, usize) -> Result<T, E>>(
+    args: Seq<A>, row: usize, read: R, cells: Seq<T>,
+) -> bool {
+    &&& cells.len() <= args.len()
+    &&& forall|j: int| 0 <= j < cells.len() ==> call_ensures(read, (args[j], row), Ok(#[trigger] cells[j]))
+}
+
+/// A row stops at cancellation, a refused operand after a successful prefix,
+/// or the result of applying the evaluator to the whole argument list.
+pub(crate) open spec fn lifted<A, T, E, C: Fn(usize) -> Result<(), E>, R: Fn(A, usize) -> Result<T, E>, F: Fn(&[T]) -> Result<T, E>>(
+    args: Seq<A>, row: usize, check: C, read: R, apply: F, result: Result<T, E>,
+) -> bool {
+    ||| result matches Err(e) && call_ensures(check, (row,), Err(e))
+    ||| call_ensures(check, (row,), Ok(())) && (
+        (result matches Err(e) && exists|cells: Seq<T>| {
+            &&& #[trigger] inputs(args, row, read, cells)
+            &&& cells.len() < args.len()
+            &&& call_ensures(read, (args[cells.len() as int], row), Err(e))
+        })
+        || exists|cells: &[T]| {
+            &&& inputs(args, row, read, cells@)
+            &&& cells@.len() == args.len()
+            &&& #[trigger] call_ensures(apply, (cells,), result)
+        }
+    )
+}
+
+pub(crate) open spec fn lifted_prefix<A, T, E, C: Fn(usize) -> Result<(), E>, R: Fn(A, usize) -> Result<T, E>, F: Fn(&[T]) -> Result<T, E>>(
+    args: Seq<A>, check: C, read: R, apply: F, values: Seq<T>,
+) -> bool {
+    forall|i: int| 0 <= i < values.len() ==> lifted(args, i as usize, check, read, apply, Ok(#[trigger] values[i]))
+}
+}
+
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the operand index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        call_requires(*check, (row,)),
+        forall|j: int| 0 <= j < args@.len() ==> #[trigger] call_requires(*read, (args@[j], row)),
+        forall|values: &[T]| #[trigger] call_requires(*apply, (values,)),
+    ensures lifted(args@, row, *check, *read, *apply, out),
+))]
+fn lift_row<A: Copy, T, E, C: Fn(usize) -> Result<(), E>, R: Fn(A, usize) -> Result<T, E>, F: Fn(&[T]) -> Result<T, E>>(
+    args: &[A], row: usize, cells: &mut Vec<T>, check: &C, read: &R, apply: &F,
+) -> Result<T, E> {
+    if let Err(error) = check(row) { return Err(error); }
+    cells.clear();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            call_ensures(*check, (row,), Ok(())),
+            forall|j: int| 0 <= j < args@.len() ==> #[trigger] call_requires(*read, (args@[j], row)),
+            forall|values: &[T]| #[trigger] call_requires(*apply, (values,)),
+            inputs(args@, row, *read, cells@),
+        decreases args@.len() - cells@.len(),
+    ))]
+    while cells.len() < args.len() {
+        let arg = args[cells.len()];
+        match read(arg, row) {
+            Ok(value) => {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost previous = cells@; }
+                cells.push(value);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|i: int| 0 <= i < cells@.len() implies
+                        call_ensures(*read, (args@[i], row), Ok(#[trigger] cells@[i])) by {
+                        if i < previous.len() { assert(cells@[i] == previous[i]); }
+                    }
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    apply(cells.as_slice())
+}
+
+/// Retain the answer at its row position. A refusal after any successful prefix ends the lift.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|row: usize| row < len ==> #[trigger] call_requires(check, (row,)),
+        forall|j: int, row: usize| 0 <= j < args@.len() && row < len ==> #[trigger] call_requires(read, (args@[j], row)),
+        forall|values: &[T]| #[trigger] call_requires(apply, (values,)),
+    ensures match out {
+        Ok(values) => values@.len() == len && lifted_prefix(args@, check, read, apply, values@),
+        Err(error) => exists|before: Seq<T>| {
+            &&& before.len() < len
+            &&& #[trigger] lifted_prefix(args@, check, read, apply, before)
+            &&& lifted(args@, before.len() as usize, check, read, apply, Err(error))
+        },
+    },
+))]
+pub(crate) fn lift_rows<A: Copy, T, E, C: Fn(usize) -> Result<(), E>, R: Fn(A, usize) -> Result<T, E>, F: Fn(&[T]) -> Result<T, E>>(
+    args: &[A], len: usize, check: C, read: R, apply: F,
+) -> Result<Vec<T>, E> {
+    let mut values = Vec::with_capacity(len);
+    let mut cells = Vec::with_capacity(args.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            values@.len() <= len,
+            lifted_prefix(args@, check, read, apply, values@),
+            forall|row: usize| row < len ==> #[trigger] call_requires(check, (row,)),
+            forall|j: int, row: usize| 0 <= j < args@.len() && row < len ==> #[trigger] call_requires(read, (args@[j], row)),
+            forall|slice: &[T]| #[trigger] call_requires(apply, (slice,)),
+        decreases len - values@.len(),
+    ))]
+    while values.len() < len {
+        match lift_row(args, values.len(), &mut cells, &check, &read, &apply) {
+            Ok(value) => {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost previous = values@; }
+                values.push(value);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|i: int| 0 <= i < values@.len() implies
+                        lifted(args@, i as usize, check, read, apply, Ok(#[trigger] values@[i])) by {
+                        if i < previous.len() { assert(values@[i] == previous[i]); }
+                    }
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(values)
+}
+
+/// With no declared result, infer the type from all completed rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if nothing { None } else { Some(declared) },
+))]
+pub(crate) fn lift_type<T>(declared: T, nothing: bool) -> Option<T> {
+    if nothing { None } else { Some(declared) }
+}
+
 /// Type derivation must read the selected operand or report that it is absent.
 #[allow(clippy::indexing_slicing, reason = "The index is below the operand count.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -157,6 +293,30 @@ mod tests {
     use super::*;
 
     type Example = Source<u8, u16, u32, char>;
+
+    #[test]
+    fn a_lift_combines_the_operands_of_each_row_in_order() {
+        let read = |operand: usize, row: usize| Ok::<_, u8>(operand + row);
+        let apply = |cells: &[usize]| Ok(cells[0] * 100 + cells[1]);
+        assert_eq!(lift_rows(&[3, 5], 3, |_| Ok(()), read, apply), Ok(vec![305, 406, 507]));
+        assert_eq!(lift_rows(&[3, 5], 0, |_| Err(1), read, apply), Ok(vec![]));
+        assert_eq!(lift_rows(&[], 2, |_| Ok(()), read, |cells| Ok(cells.len())), Ok(vec![0, 0]));
+        assert_eq!(lift_type(7, false), Some(7));
+        assert_eq!(lift_type(7, true), None);
+    }
+
+    #[test]
+    fn a_lift_stops_at_the_first_refusal_without_reading_later_rows() {
+        let check = |row| if row == 1 { Err(1) } else { Ok(()) };
+        let read = |operand: usize, row: usize| {
+            assert!(row <= 1);
+            if row == 1 && operand == 5 { Err(2) } else { Ok(operand + row) }
+        };
+        let apply = |cells: &[usize]| if cells[0] == 4 { Err(3) } else { Ok(cells[0]) };
+        assert_eq!(lift_rows(&[3, 5], 3, check, read, apply), Err(1));
+        assert_eq!(lift_rows(&[3, 5], 3, |_| Ok(()), read, apply), Err(2));
+        assert_eq!(lift_rows(&[3, 6], 3, |_| Ok(()), read, apply), Err(3));
+    }
 
     #[test]
     fn operand_positions_and_counts_stop_at_the_first_missing_value() {

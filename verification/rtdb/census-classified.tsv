@@ -20136,6 +20136,7 @@ rust/crates/lang/src/kernel.rs	eval_row	shell	Invokes the callback chosen by Sou
 rust/crates/lang/src/kernel.rs	fmt	shell	Writes the variant name and omits the function pointers.
 rust/crates/lang/src/kernel.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
 rust/crates/lang/src/lift.rs	eval_column_as_row	shell	Wraps each constant_cell as an operand, invokes the column callback for one row and decodes that row at the supplied type.
+rust/crates/lang/src/lift.rs	lift_elementwise_column	shell	Reserves the two value buffers via checked budget arithmetic, supplies check_row, Arrow reads and the evaluator to lift_rows and builds funded output using lift_type or the joined row types.
 rust/crates/lang/src/like.rs	compiled	shell	On a compile_needed miss, drops the old lease, reserves retained_size plus key bytes and installs a successfully compiled pattern.
 rust/crates/lang/src/like.rs	is_match	shell	Borrows the middle runs as a slice and passes the three Run readers and the emptiness check to like_runs::like.
 rust/crates/lang/src/like.rs	new	shell	Reads pattern scalars and any escape operand, builds runs from token and run_flags, and installs the anchors from finish_runs and cost from retained_size. The cache constructor stores its arguments.
@@ -20179,7 +20180,7 @@ rust/crates/lang/src/series.rs	prepare_temporal	shell	Reserves scratch_total, ma
 rust/crates/lang/src/series.rs	result_type	shell	Traverses the Cartesian product of the legs selected by operands and joins the results of series_type, propagating its first refusal.
 rust/crates/lang/src/series.rs	series_type	shell	Projects scalar and Boolean type legs into typed_operands, wraps an admitted element as a list and translates null and mismatch.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
-rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use lift_elementwise_column, which remains open.
+rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use the same lift_rows path as scalar callbacks.
 rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
 rust/crates/lang/src/text_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

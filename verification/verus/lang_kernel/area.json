@@ -1,5 +1,5 @@
 {
-  "summary": "A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. Missing constants and NULL arrays collapse to NULL. Annotated non-null columns need a logical reader. Canonicalizing a declared NULL result preserves every row. Polling starts at row zero and repeats every 1024 rows. Callback implementations, Arrow counts, downcasts and metadata remain caller obligations.",
+  "summary": "A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. Missing constants and NULL arrays collapse to NULL. Annotated non-null columns need a logical reader. Canonicalizing a declared NULL result preserves every row. Polling starts at row zero and repeats every 1024 rows. Each lifted answer follows its row check and all operands in order. A check, operand or evaluator refusal ends the successful prefix with that same error. Only a result declared Nothing needs inference. Callback implementations, Arrow counts, downcasts and metadata remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/arrow_kernel.rs",
     "rust/crates/lang/src/functions/mod.rs",
@@ -11,6 +11,9 @@
   "required_functions": {
     "proof::kernel_step::argument": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::integer_count": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::lift_row": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::lift_rows": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::lift_type": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::text_scratch": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
@@ -23,6 +26,45 @@
     "proof::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs"
   },
   "controls": {
+    "kernel_lift_omits_operands": {
+      "defect": "The evaluator receives an empty list even after its operands were read.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "apply(cells.as_slice())",
+        "replace": "apply(&[])"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "lift_row",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_lift_stops_after_first_row": {
+      "defect": "A successful batch returns only the first answer.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "while values.len() < len {",
+        "replace": "while values.len() < len && values.is_empty() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "lift_rows",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_lift_replaces_declared_type": {
+      "defect": "Inference discards the declared result type and leaves Nothing unresolved.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "    if nothing { None } else { Some(declared) }\n",
+        "replace": "    if !nothing { None } else { Some(declared) }\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "lift_type",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "kernel_first_operand_repeated": {
       "defect": "The second argument is typed as the first.",
       "mutate": [{

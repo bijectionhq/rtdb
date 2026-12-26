@@ -9,6 +9,7 @@ use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
 use crate::context::EvalContext;
 use crate::kernel::{ColumnFn, Operand};
+use crate::kernel_step;
 
 /// Generically lifts an elementwise [`RowFn`](crate::kernel::RowFn) into a batch [`ChargedColumn`] over `len` rows.
 /// Checks cancellation periodically and charges the resulting Arrow array to `ctx.budget`.
@@ -22,20 +23,15 @@ pub fn lift_elementwise_column(
     ctx.check_cancelled()?;
     let cells = rtdb_budget::allocation::checked_add(len, args.len())?;
     let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(cells, size_of::<Value>())?)?;
-    let mut values = Vec::with_capacity(len);
-    let mut row_args = Vec::with_capacity(args.len());
-    for row in 0..len {
-        crate::arrow_kernel::check_row(row, ctx)?;
-        row_args.clear();
-        for arg in args {
-            row_args.push(arg.read_row(row)?);
-        }
-        values.push(func(&row_args, ctx)?);
-    }
-    let output_type = if matches!(result_type, LogicalType::Nothing) {
-        LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>())
-    } else {
-        result_type.clone()
+    let values = kernel_step::lift_rows(
+        args, len,
+        |row| crate::arrow_kernel::check_row(row, ctx),
+        |arg, row| arg.read_row(row),
+        |cells| func(cells, ctx),
+    )?;
+    let output_type = match kernel_step::lift_type(result_type, matches!(result_type, LogicalType::Nothing)) {
+        Some(ty) => ty.clone(),
+        None => LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>()),
     };
     let column = rtdb_columnar::build_funded_column(&output_type, &values, ctx.budget)?;
     ChargedColumn::from_funded(column, ctx.budget)
@@ -51,7 +47,7 @@ pub fn eval_column_as_row(
     let operands: Vec<Operand<'_>> = args
         .iter()
         .map(|v| {
-            crate::kernel_step::constant_cell(v, v.is_null(), matches!(v, Value::Undefined))
+            kernel_step::constant_cell(v, v.is_null(), matches!(v, Value::Undefined))
                 .map_or(Operand::Null, Operand::Constant)
         })
         .collect();

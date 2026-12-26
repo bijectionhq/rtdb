@@ -60706,6 +60706,9 @@
         "rtdb_lang::kernel_step::column_read": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::constant_cell": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::integer_count": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::lift_row": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::lift_rows": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::lift_type": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::null_array_len": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::text_scratch": "rust/crates/lang/src/kernel_step.rs",
@@ -61397,6 +61400,24 @@
           "file": "rust/crates/lang/src/kernel_step.rs",
           "find": "matches!(self, Self::Column { .. } | Self::Text(_))",
           "replace": "matches!(self, Self::Elementwise(_) | Self::Column { .. } | Self::Text(_))"
+        },
+        "kernel_lift_omits_operands": {
+          "function": "rtdb_lang::kernel_step::lift_row",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "apply(cells.as_slice())",
+          "replace": "apply(&[])"
+        },
+        "kernel_lift_replaces_declared_type": {
+          "function": "rtdb_lang::kernel_step::lift_type",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "    if nothing { None } else { Some(declared) }\n",
+          "replace": "    if !nothing { None } else { Some(declared) }\n"
+        },
+        "kernel_lift_stops_after_first_row": {
+          "function": "rtdb_lang::kernel_step::lift_rows",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "while values.len() < len {",
+          "replace": "while values.len() < len && values.is_empty() {"
         },
         "kernel_loses_present_rows": {
           "function": "rtdb_lang::kernel_step::null_array_len",
