@@ -52,7 +52,7 @@ impl MemoryDatabase {
     /// A marker remains provisional until every other registration has also
     /// passed the erase check. A projection must be side-effect free: only
     /// entries in the returned prefix are authorized for delivery.
-    pub fn whole_changes<T, E>(
+    pub fn merged_changes<T, E>(
         &self, window: Window<'_>,
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
     ) -> Result<FeedSpan<Merged<T>>, ReadError<E>> {

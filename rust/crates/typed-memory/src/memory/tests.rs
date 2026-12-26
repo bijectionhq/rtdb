@@ -1795,7 +1795,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
         limits: ChangeLimits { groups: 1, events: 1, ..ChangeLimits::default() }, work: Default::default(),
         scope: &ReaderScope::Unrestricted, now: Timestamp(3), holds_nothing: false,
     };
-    let merged = db.whole_changes(window, |source, stamp, event| {
+    let merged = db.merged_changes(window, |source, stamp, event| {
         assert_eq!(stamp.basis, event.receipt.commit);
         Ok::<_, ()>(Some((event.receipt.ordinal.get(), source)))
     }).unwrap();
@@ -2046,7 +2046,7 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
                         filter: None, projection: ChangeProjection::Full,
                     }));
                 }
-                let merged = db.whole_changes(feeds::Window {
+                let merged = db.merged_changes(feeds::Window {
                     after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
                     scope: &holder, now: Timestamp(time), holds_nothing: false, work: Default::default(),
                 }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap();
