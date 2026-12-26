@@ -22,6 +22,21 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+def straddles (prior now next : Int) : Prop := prior ≤ now ∧ now < next
+
+def seriesAdvance (ordered sameKey withinKey : Bool) : Prop :=
+  ordered = true ∧ (sameKey = true → withinKey = true)
+
+def seriesResume (count limit : Nat) (same : Bool) : Prop :=
+  same = true ∧ count = limit
+
+/-- Two increasing samples on one key exhaust its present selection even across a page break. -/
+theorem no_third_present {first middle now : Int} (pair : straddles first now middle) (last : Int) :
+    ¬ straddles middle now last := fun third => (Int.not_lt.mpr third.1) pair.2
+
+theorem resume_requires_full_page {count limit : Nat} {same : Bool} (resumed : seriesResume count limit same) :
+    count = limit ∧ same = true := ⟨resumed.2, resumed.1⟩
+
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage
 
 /-- Each comparison is present exactly when there is a lower bound or

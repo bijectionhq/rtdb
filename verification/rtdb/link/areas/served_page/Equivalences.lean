@@ -9,6 +9,29 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_straddles (prior now next : Int) :
+    straddles prior now next ↔ PageLaws.straddles prior now next := by
+  rfl
+
+theorem link_advance (ordered sameKey withinKey : Bool) :
+    advance ordered sameKey withinKey ↔ PageLaws.seriesAdvance ordered sameKey withinKey := by
+  cases sameKey <;> simp [advance, PageLaws.seriesAdvance]
+
+theorem link_resume_at_last (count limit : Nat) (same : Bool) :
+    resume_at_last count limit same ↔ PageLaws.seriesResume count limit same := by
+  simp [resume_at_last, PageLaws.seriesResume, and_comm]
+
+theorem one_present_pair {first middle now : Int} (pair : straddles first now middle) (last : Int) :
+    ¬ straddles middle now last := by
+  rw [link_straddles]
+  exact PageLaws.no_third_present ((link_straddles _ _ _).mp pair) last
+
+#print axioms link_straddles
+#print axioms link_advance
+#print axioms link_resume_at_last
+#print axioms one_present_pair
+#print axioms PageLaws.resume_requires_full_page
+
 theorem link_row_boundary_spec (valid : Bool) (advanced covered : Option Bool) :
     row_boundary_spec valid advanced covered ↔
       PageLaws.rowBoundary valid advanced covered := by

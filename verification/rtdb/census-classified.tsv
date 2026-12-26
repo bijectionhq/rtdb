@@ -37768,7 +37768,7 @@ rust/crates/typed/src/query/section.rs	encode	shell	Serializes the cursor with t
 rust/crates/typed/src/query/section.rs	encoding	shell	Configures fixed integer encoding, trailing byte rejection and the token byte limit.
 rust/crates/typed/src/query/section.rs	scan_context	shell	Appends the predicate and shape of a committed scan and finalizes the digest.
 rust/crates/typed/src/query/series_admission.rs	admits	shell	Validates cursor alignment and iterates samples before matching the continuation to the last row.
-rust/crates/typed/src/query/series_admission.rs	advances	shell	Projects key ordering and the within-key temporal policy into advance.
+rust/crates/typed/src/query/series_admission.rs	advances	shell	Projects the selector and tuple order into follows_sample, which checks repeated keys and present pairs.
 rust/crates/typed/src/query/series_admission.rs	aligned	shell	Passes cursor presence, decoded context presence and context equality to the alignment rule.
 rust/crates/typed/src/query/series_admission.rs	position	shell	Projects a four-cell keyset only after checking the context width.
 rust/crates/typed/src/query/series_admission.rs	request_admitted	shell	Checks the request shape, selector bounds and table and place for each edit.

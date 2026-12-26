@@ -1,5 +1,26 @@
 [
   {
+    "name": "pair_repeats_the_present",
+    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "find": "prior <= now && now < next",
+    "replace": "prior <= now && now <= next",
+    "theorem": "link_straddles"
+  },
+  {
+    "name": "advance_reverses_the_key_order",
+    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "find": "out == (ordered && (!same_key || within_key))",
+    "replace": "out == (!same_key || within_key)",
+    "theorem": "link_advance"
+  },
+  {
+    "name": "resume_a_short_series_page",
+    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "find": "out == (count == limit && same)",
+    "replace": "out == (count <= limit && same)",
+    "theorem": "link_resume_at_last"
+  },
+  {
     "name": "empty_row_page_retreats",
     "file": "rust/crates/typed/src/query/row_admission_step.rs",
     "find": "valid && advanced != Some(false) && covered != Some(false)",

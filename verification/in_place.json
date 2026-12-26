@@ -87531,6 +87531,7 @@
         "rtdb_typed::query::series_admission::series_admission_step::context_width": "rust/crates/typed/src/query/series_admission_step.rs",
         "rtdb_typed::query::series_admission::series_admission_step::crosses_present": "rust/crates/typed/src/query/series_admission_step.rs",
         "rtdb_typed::query::series_admission::series_admission_step::edit_allowed": "rust/crates/typed/src/query/series_admission_step.rs",
+        "rtdb_typed::query::series_admission::series_admission_step::follows_sample": "rust/crates/typed/src/query/series_admission_step.rs",
         "rtdb_typed::query::series_admission::series_admission_step::in_window": "rust/crates/typed/src/query/series_admission_step.rs",
         "rtdb_typed::query::series_admission::series_admission_step::key_width": "rust/crates/typed/src/query/series_admission_step.rs",
         "rtdb_typed::query::series_admission::series_admission_step::open_at": "rust/crates/typed/src/query/series_admission_step.rs",
@@ -94879,6 +94880,12 @@
           "file": "rust/crates/typed/src/query/section_step.rs",
           "find": "    bytes.extend_from_slice(&scope);\n",
           "replace": "    bytes.extend_from_slice(&scope);\n    bytes.extend_from_slice(&scope);\n"
+        },
+        "point_accepts_another_sample": {
+          "function": "rtdb_typed::query::series_admission::series_admission_step::follows_sample",
+          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present",
+          "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"
         },
         "w24_c20_series_admission_advance": {
           "function": "rtdb_typed::query::series_admission::series_admission_step::advance",

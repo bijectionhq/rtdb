@@ -20,8 +20,9 @@ pub open spec fn inside(at: i64, from: i64, end: Option<i64>) -> bool {
     from <= at && before_end(at, end)
 }
 
+// lean-link: served_page = RTDB.Read.PageLaws.straddles
 pub open spec fn straddles(prior: i64, now: i64, next: i64) -> bool {
-    prior <= now < next
+    prior <= now && now < next
 }
 }
 
@@ -68,8 +69,9 @@ pub(crate) fn at_or_before(at: i64, horizon: i64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (ordered && (!same_key || within_key)),
+    ensures out == (ordered && (!same_key || within_key)),
 ))]
+// lean-link: served_page = RTDB.Read.PageLaws.seriesAdvance
 pub(crate) fn advance(ordered: bool, same_key: bool, within_key: bool) -> bool {
     ordered && (!same_key || within_key)
 }
@@ -81,6 +83,26 @@ pub(crate) fn crosses_present(previous: i64, now: i64, next: i64) -> bool {
     previous <= now && now < next
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SeriesOrder { Single, Around(i64), Increasing }
+
+/// A point query admits one sample per key. A present query can cross its instant only once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (ordered && (!same_key || match order {
+        SeriesOrder::Single => false,
+        SeriesOrder::Around(now) => straddles(previous, now, next),
+        SeriesOrder::Increasing => true,
+    })),
+))]
+pub(crate) fn follows_sample(order: SeriesOrder, ordered: bool, same_key: bool, previous: i64, next: i64) -> bool {
+    let within_key = match order {
+        SeriesOrder::Single => false,
+        SeriesOrder::Around(now) => crosses_present(previous, now, next),
+        SeriesOrder::Increasing => true,
+    };
+    advance(ordered, same_key, within_key)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (live is None || (live matches Some(now) && before_end(now, expires))),
 ))]
@@ -89,8 +111,9 @@ pub(crate) fn unexpired(live: Option<i64>, expires: Option<i64>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (count == limit && same),
+    ensures out == (count == limit && same),
 ))]
+// lean-link: served_page = RTDB.Read.PageLaws.seriesResume
 pub(crate) fn resume_at_last(count: usize, limit: usize, same: bool) -> bool {
     same && count == limit
 }

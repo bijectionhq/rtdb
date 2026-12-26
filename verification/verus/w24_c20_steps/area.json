@@ -66,6 +66,8 @@
     "proof::series_admission_step::open_at": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::in_window": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::at_or_before": "rust/crates/typed/src/query/series_admission_step.rs",
+    "proof::series_admission_step::follows_sample": "rust/crates/typed/src/query/series_admission_step.rs",
+    "proof::laws::no_third_present": "verification/verus/w24_c20_steps/laws.rs",
     "proof::series_admission_step::advance": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::crosses_present": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::unexpired": "rust/crates/typed/src/query/series_admission_step.rs",
@@ -82,6 +84,11 @@
     "proof::laws::present_is_inside_the_straddling_interval": "verification/verus/w24_c20_steps/laws.rs"
   },
   "controls": {
+    "point_accepts_another_sample": {
+      "defect": "A point page repeats the same series at a second instant.",
+      "mutate": [{"file": "rust/crates/typed/src/query/series_admission_step.rs", "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present", "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"}],
+      "expect": [{"file": "rust/crates/typed/src/query/series_admission_step.rs", "function": "follows_sample", "category": "postcondition not satisfied"}]
+    },
     "w24_c20_replay_follows": {
       "defect": "Allows replay against another parent at the same clock.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "same_parent && same_witness && action == kind", "replace": "same_witness && action == kind"}],

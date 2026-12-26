@@ -4648,8 +4648,8 @@ rust/crates/typed/src/query/row_admission.rs	rust/crates/typed	kernel+test	16	0	
 rust/crates/typed/src/query/row_admission_step.rs	rust/crates/typed	kernel	6	5	1	0	0	0	0	0	0	0	6	0	w14_c01_steps
 rust/crates/typed/src/query/section.rs	rust/crates/typed	kernel+test	9	0	0	1	0	0	0	6	1	1	0	0	-
 rust/crates/typed/src/query/section_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c20_steps
-rust/crates/typed/src/query/series_admission.rs	rust/crates/typed	kernel+test	9	0	0	0	0	0	0	8	1	0	0	0	-
-rust/crates/typed/src/query/series_admission_step.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w24_c20_steps
+rust/crates/typed/src/query/series_admission.rs	rust/crates/typed	kernel+test	10	0	0	0	0	0	0	8	2	0	0	0	-
+rust/crates/typed/src/query/series_admission_step.rs	rust/crates/typed	kernel	13	10	2	0	0	0	0	0	0	1	12	0	w24_c20_steps
 rust/crates/typed/src/query/spatial.rs	rust/crates/typed	kernel+test	82	0	0	4	0	0	0	58	17	3	0	0	-
 rust/crates/typed/src/query/spatial/spatial_step.rs	rust/crates/typed	kernel	22	14	0	0	0	0	0	0	0	8	14	0	w10_qqt_steps
 rust/crates/typed/src/query/spatial_join.rs	rust/crates/typed	kernel	12	0	0	0	0	6	0	6	0	0	0	0	-

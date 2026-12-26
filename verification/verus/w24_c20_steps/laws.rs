@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// When the lower bound is the previous page's last sample, it already counts towards the pair.
+fn no_third_present(first: i64, middle: i64, last: i64, now: i64) {
+    let left = series_admission_step::follows_sample(
+        series_admission_step::SeriesOrder::Around(now), first < middle, true, first, middle,
+    );
+    let right = series_admission_step::follows_sample(
+        series_admission_step::SeriesOrder::Around(now), middle < last, true, middle, last,
+    );
+    assert(!(left && right));
+    let fresh = series_admission_step::follows_sample(
+        series_admission_step::SeriesOrder::Around(now), true, false, middle, last,
+    );
+    assert(fresh);
+}
+
 /// The decoded register, the journal header and the live database must agree on one optional witness.
 fn register_replay_preserves_the_clock(
     snapshot: Option<i64>, written: Option<i64>, live: Option<i64>, trailing: usize, parent: bool,

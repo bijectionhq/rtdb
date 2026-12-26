@@ -68,12 +68,12 @@ impl SeriesPage<'_> {
     }
 
     fn advances(&self, previous: Address<'_>, next: Address<'_>) -> bool {
-        let within_key = match self.predicate.valid {
-            ValidSelect::At(_) => false,
-            ValidSelect::Present(t) => series::crosses_present(previous.2, t, next.2),
-            ValidSelect::All | ValidSelect::Overlaps(_) => true,
+        let order = match self.predicate.valid {
+            ValidSelect::At(_) => series::SeriesOrder::Single,
+            ValidSelect::Present(t) => series::SeriesOrder::Around(t),
+            ValidSelect::All | ValidSelect::Overlaps(_) => series::SeriesOrder::Increasing,
         };
-        series::advance(previous < next, (previous.0, previous.1) == (next.0, next.1), within_key)
+        series::follows_sample(order, previous < next, (previous.0, previous.1) == (next.0, next.1), previous.2, next.2)
     }
 
     fn request_admitted(&self, count: usize, limit: usize) -> bool {
@@ -119,6 +119,31 @@ impl SeriesPage<'_> {
 mod tests {
     use super::*;
     use crate::model::TableName;
+
+    #[test]
+    fn only_a_new_series_can_restart_a_present_pair() {
+        let mut predicate = Predicate {
+            table: TableName::new("app", "ticks").unwrap(), places: [vec![1]].into(),
+            families: Default::default(), valid: ValidSelect::Present(0), filter: None,
+        };
+        let ids = [vec![1], vec![2]].into();
+        let sample = |id: &'static [u8], from| Sample { place: &[1], id, from, to: sample_end(from), expires: None };
+        let before = sample(&[1], i64::MIN);
+        let at = sample(&[1], 0);
+        let next = sample(&[1], 1);
+        let later = sample(&[1], i64::MAX);
+        let other = sample(&[2], i64::MIN);
+        let page = SeriesPage { predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
+        assert!(page.admits([at, next, other].into_iter(), None));
+        assert!(!page.admits([before, at].into_iter(), None));
+        assert!(!page.admits([at, next, later].into_iter(), None));
+        assert!(!page.admits([other, at].into_iter(), None));
+        predicate.valid = ValidSelect::At(0);
+        let point = SeriesPage { predicate: &predicate, ids: &ids, prefix: None, limit: 3, after: None, edits: &[] };
+        assert!(point.admits([before, other].into_iter(), None));
+        assert!(!point.admits([before, at].into_iter(), None));
+        assert!(!point.admits([next].into_iter(), None));
+    }
 
     #[test]
     fn continuation_binds_context_scope_horizon_and_last_instant() {
