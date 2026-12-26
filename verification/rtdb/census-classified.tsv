@@ -14046,6 +14046,8 @@ rust/crates/format/src/segment_bitmap.rs	union_with	shell	replaces the set only 
 rust/crates/format/src/series_pack.rs	open	shell	checks the SHA prefix of read_envelope output and converts the count to native width
 rust/crates/format/src/series_pack.rs	seal	shell	appends the CHECK-byte prefix from the SHA library to a framed stream
 rust/crates/format/src/series_pack.rs	unpacked	shell	renders the three code_frame refusal variants as damage anomalies
+rust/crates/format/src/spatial_index_spec.rs	decode	shell	maps frame errors and UTF-8 conversion errors to the catalog anomaly and owns the name
+rust/crates/format/src/spatial_index_spec.rs	encode	shell	reports failure of the counted frame writer as an invalid encoding name
 rust/crates/format/src/statistics.rs	build_blooms	shell	buffers serialized bitmaps at checked list offsets
 rust/crates/format/src/statistics.rs	build_statistics	shell	assembles named flavour arrays into the summary struct
 rust/crates/format/src/statistics.rs	byte_cell	shell	borrows the raw bytes of an Arrow cell

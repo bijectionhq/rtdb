@@ -391,6 +391,35 @@ def flag : Codec Bool :=
   (Codec.arms flagTags (arm := fun _ => Unit) fun _ => unit).along
     ⟨fun a => a.1, fun b => ⟨b, ()⟩, fun _ => rfl, fun _ => rfl⟩
 
+/-- The spatial encoding name is counted in bytes with a single length byte.
+The catalog checks UTF-8 after reading this frame. -/
+def encodingName : Codec (List Byte) where
+  write name := bigEndian 1 name.length ++ name
+  ok name := name.length < 256
+  read bytes := ((word 1).read bytes).bind fun p => readFixed p.1 p.2
+  reads bytes name rest := by
+    constructor
+    · intro h
+      obtain ⟨p, count, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨fits, front⟩ := ((word 1).reads bytes p.1 p.2).mp count
+      obtain ⟨size, back⟩ := (read_fixed p.1 p.2 name rest).mp h
+      refine ⟨Nat.lt_of_le_of_lt (Nat.le_of_eq size) fits, ?_⟩
+      show (bigEndian 1 name.length ++ name) ++ rest = bytes
+      rw [List.append_assoc, back, size]
+      exact front
+    · rintro ⟨fits, joined⟩
+      have count := ((word 1).reads bytes name.length (name ++ rest)).mpr
+        ⟨fits, (List.append_assoc _ _ _).symm.trans joined⟩
+      exact Option.bind_eq_some_iff.mpr ⟨_, count, (read_fixed _ _ name rest).mpr ⟨rfl, rfl⟩⟩
+
+/-- The version and counted name of `spatial_index_spec/frame.rs`. -/
+def spatialDeclaration : Codec (List Byte) := encodingName.behind [1]
+
+theorem spatialDeclaration_iff (bytes name : List Byte) :
+    spatialDeclaration.decode bytes = some name ↔
+      name.length < 256 ∧ [1] ++ (bigEndian 1 name.length ++ name) = bytes :=
+  spatialDeclaration.decode_iff bytes name
+
 inductive Method where
   | ivf
 

@@ -10,9 +10,28 @@
     "proof::frame::write": "rust/crates/format/src/spatial_index_spec/frame.rs",
     "proof::frame::read": "rust/crates/format/src/spatial_index_spec/frame.rs",
     "proof::laws::bytes_name_one_encoding": "verification/verus/spatial_declaration/laws.rs",
-    "proof::laws::a_name_reads_back": "verification/verus/spatial_declaration/laws.rs"
+    "proof::laws::a_name_reads_back": "verification/verus/spatial_declaration/laws.rs",
+    "proof::laws::accepted_bytes_write_back": "verification/verus/spatial_declaration/laws.rs",
+    "proof::laws::a_suffix_is_refused": "verification/verus/spatial_declaration/laws.rs"
   },
   "controls": {
+    "wrong_version_is_accepted": {
+      "defect": "The reader accepts a second version tag for the same spatial encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "bytes.len() < 2 || bytes[0] != 1",
+          "replace": "bytes.len() < 2 || bytes[0] > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_long_name_is_stored": {
       "defect": "A name whose length does not fit one byte is stored with a shorter length.",
       "mutate": [

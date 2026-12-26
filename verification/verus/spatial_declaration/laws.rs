@@ -27,4 +27,28 @@ fn a_name_reads_back(name: &[u8]) {
     }
 }
 
+/// The other half of StoredRecords.spatialDeclaration_iff.
+/// A successful read consumes exactly the only image the writer can emit.
+fn accepted_bytes_write_back(bytes: &[u8]) {
+    if let Ok(name) = read(bytes) {
+        match write(name) {
+            Some(image) => { assert(image@ == bytes@); }
+            None => { assert(false); }
+        }
+    }
+}
+
+fn a_suffix_is_refused(name: &[u8], longer: &[u8])
+    requires
+        name@.len() <= 255,
+        longer@.len() > laid(name@).len(),
+        longer@.take(laid(name@).len() as int) == laid(name@),
+{
+    if let Ok(found) = read(longer) {
+        assert(longer@[1] == laid(name@)[1]);
+        assert(found@.len() == name@.len());
+        assert(false);
+    }
+}
+
 }

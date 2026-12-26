@@ -50,6 +50,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_spatial_length_byte_counts_utf8_bytes_and_excludes_any_suffix() {
+        for encoding in [String::new(), "é".repeat(127) + "a"] {
+            let spec = SpatialSpec { encoding };
+            let mut image = spec.encode().unwrap();
+            assert_eq!(image[1] as usize, spec.encoding.len());
+            assert_eq!(SpatialSpec::decode(&image).unwrap(), spec);
+            image.push(0);
+            assert!(SpatialSpec::decode(&image).is_err());
+        }
+        assert!(SpatialSpec { encoding: "é".repeat(128) }.encode().is_err());
+    }
+
+    #[test]
     fn sql_spatial_spec_preserves_catalog_bytes() {
         let bytes = b"\x01\x0dtagged-wkb-v1";
         let spec = SpatialSpec::decode(bytes).unwrap();
