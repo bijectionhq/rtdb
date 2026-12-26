@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub use crate::fields_rule::{TEXT_BYTES, Walked};
+pub use crate::told::table::adapter_extensions;
 
 /// Judges the bytes of a whole message, after its fields were found in its table.
 pub type Admit<E> = fn(&[u8]) -> Result<(), E>;
@@ -284,22 +285,5 @@ mod tests {
         assert_eq!(check::<MarkReply>(&reply), Ok(()));
         prost::encoding::bytes::encode(15, &error, &mut reply);
         assert_eq!(check::<MarkReply>(&reply), refused("rtdb.error.v1.Error", 4000));
-    }
-}
-
-/// Numbers of a placed certificate, which this build cannot check.
-pub fn adapter_extensions(message: &str) -> &'static [u32] {
-    match message {
-        ".rtdb.data.v1.EdepEvidence" => &[2],
-        ".rtdb.data.v1.CutCertificate" => &[17],
-        ".rtdb.data.v1.ReadPage" => &[12, 13],
-        ".rtdb.data.v1.OwnerFrame.Sealed" => &[3, 4, 5],
-        ".rtdb.data.v1.Applied" => &[14],
-        ".rtdb.cell.v1.PoolWatchHead" => &[12, 13],
-        ".rtdb.cell.v1.HeadEvidence" => &[14, 15],
-        ".rtdb.cell.v1.ForkBirthEvidence" => &[3],
-        ".rtdb.cell.v1.ForkRequest" => &[14],
-        ".rtdb.cell.v1.RestoreDone" => &[7, 8, 9, 10, 11],
-        _ => &[],
     }
 }

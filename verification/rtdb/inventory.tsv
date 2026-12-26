@@ -8247,6 +8247,7 @@ rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules
 rust/crates/wire/src/admission_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: admission proof-arm matching and fixed-width extraction (Verus wire_rules)	design	active
 rust/crates/wire/src/error_codec.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 rust/crates/wire/src/error_codec/table.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
+rust/crates/wire/src/fields.rs	told	verus	keep	r-w11-adapter	Reject placed certificate fields before descriptor lookup (told)	design	active
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: protobuf field memory and traversal bounds (Verus wire_rules)	design	active
 rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of pool_rule (Verus wire_rules)	design	active

@@ -29,7 +29,8 @@
     "rust/crates/tx/src/family/request.rs",
     "rust/crates/tx/src/family/typed.rs",
     "rust/crates/tx/src/transact/entry.rs",
-    "rust/crates/tx/src/transact/outcome.rs"
+    "rust/crates/tx/src/transact/outcome.rs",
+    "rust/crates/wire/src/fields.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -102,6 +103,7 @@
     "proof::reach::one_limit": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::reach": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
+    "proof::table::adapter_extensions": "rust/crates/wire/src/told/table.rs",
     "proof::table::field_at": "rust/crates/wire/src/told/table.rs",
     "proof::carried::issuer": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::statement": "rust/crates/adapter-api/src/carried.rs",
@@ -254,6 +256,7 @@
     "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
     "proof::laws::silence_reaches_nothing": "verification/verus/told/laws.rs",
     "proof::laws::a_window_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::certificate_tags_take_precedence": "verification/verus/told/laws.rs",
     "proof::laws::a_field_outside_the_table_is_never_passed_over": "verification/verus/told/laws.rs",
     "proof::laws::a_restore_marker_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_series_removal_crosses": "verification/verus/told/laws.rs",
@@ -2339,6 +2342,40 @@
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "restored",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_certificate_loses_its_last_tag": {
+      "defect": "A RestoreDone carrying the last certificate field loses its extension refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/table.rs",
+          "find": "&[7, 8, 9, 10, 11] }",
+          "replace": "&[7, 8, 9, 10] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/table.rs",
+          "function": "adapter_extensions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certificate_contract_keeps_only_the_count": {
+      "defect": "An unrelated tag could be refused in place of certificate evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/table.rs",
+          "find": "out@ =~= excluded_fields(message@)",
+          "replace": "out@.len() == excluded_fields(message@).len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "certificate_tags_take_precedence",
+          "category": "assertion failed"
         }
       ]
     },

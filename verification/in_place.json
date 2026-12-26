@@ -72122,6 +72122,7 @@
         "rtdb_wire::told::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
         "rtdb_wire::told::reach::one_limit": "rust/crates/wire/src/told/reach.rs",
         "rtdb_wire::told::reach::reach": "rust/crates/wire/src/told/reach.rs",
+        "rtdb_wire::told::table::adapter_extensions": "rust/crates/wire/src/told/table.rs",
         "rtdb_wire::told::table::field_at": "rust/crates/wire/src/told/table.rs",
         "rtdb_wire::told::table::find": "rust/crates/wire/src/told/table.rs",
         "rtdb_wire::told::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
@@ -72129,6 +72130,12 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "restore_certificate_loses_its_last_tag": {
+          "function": "rtdb_wire::told::table::adapter_extensions",
+          "file": "rust/crates/wire/src/told/table.rs",
+          "find": "&[7, 8, 9, 10, 11] }",
+          "replace": "&[7, 8, 9, 10] }"
+        },
         "admission_rule_accepts_named_as_proved": {
           "function": "rtdb_wire::admission_rule::is_proved_wire",
           "file": "rust/crates/wire/src/admission_rule.rs",

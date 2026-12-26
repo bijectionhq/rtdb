@@ -30677,6 +30677,7 @@ rust/crates/value/src/zone.rs	tzdb_version	shell	reads one field
 rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
+rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs and analytical-client/build.rs, with held-loss Debug guarded by held-copy-subject-erase
 rust/crates/wire/data.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/wire/data.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
 rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to custody_observation::agrees
@@ -30685,7 +30686,7 @@ rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and m
 rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
 rust/crates/wire/limit.rs	admitted_bound	shell	projects protobuf kinds and coordinates into delivery_limit, row_delivery, told and exact_bytes and translates refusals
-rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library
+rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs and analytical-client/build.rs
 rust/crates/wire/src/admission.rs	decode_proved_actor	shell	decodes prost v1::Actor fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body
 rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the number from proof_wire_number into prost v1::Actor

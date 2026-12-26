@@ -25,7 +25,7 @@ use crate::said_limits;
 use crate::restore_fields;
 use crate::root_fields;
 use crate::row_times;
-use crate::table::{field_at, Outside};
+use crate::table::{adapter_extensions, excluded_fields, field_at, Outside};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use crate::v1::{CountAtMost, CountRangeConstraint, TransactRequest};
 use vstd::prelude::*;
@@ -199,6 +199,13 @@ fn a_window_crosses(not_before: Option<i64>, before: Option<i64>) {
         one_limit(told.to, to->Ok_0, before);
     }
     assert(from->Ok_0 == not_before && to->Ok_0 == before);
+}
+
+/// An adapter must refuse a certificate tag as an extension even if the embedded schema declares it.
+fn certificate_tags_take_precedence(message: &str, fields: &[u32], number: u32) {
+    let extensions = adapter_extensions(message);
+    let read = field_at(fields, extensions, number);
+    assert((read matches Err(Outside::Extension)) <==> excluded_fields(message@).contains(number));
 }
 
 /// A field that the table of its message does not have is refused, whatever its number and whatever else the message is
