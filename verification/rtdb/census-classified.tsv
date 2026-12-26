@@ -1741,7 +1741,7 @@ rust/crates/adapter-server/src/data/service.rs	fence_lineage	shell	thin data-ser
 rust/crates/adapter-server/src/data/service.rs	finish_owner_scoped_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	finish_plan_join_order	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	forwarded_commands	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	frame_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	frame_witness	shell	only the serving origin samples the keeper at this window before passing FrameSource to frame_delivery
 rust/crates/adapter-server/src/data/service.rs	from_wire_witness	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	handoff	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	heads	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1808,6 +1808,7 @@ rust/crates/adapter-server/src/data/service.rs	relayed_feed	shell	thin data-serv
 rust/crates/adapter-server/src/data/service.rs	relayed_reply	shell	turns an error of the reply into a status
 rust/crates/adapter-server/src/data/service.rs	relayed_with_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	release_feed_pin	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	released_feed	shell	pumps controls after answers rejects data and batches through ReleasedFrames, sampling their own cutoff once and applying frame_delivery to every pulled frame
 rust/crates/adapter-server/src/data/service.rs	remaining_deadline	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	require_features	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	require_owner_scope	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step

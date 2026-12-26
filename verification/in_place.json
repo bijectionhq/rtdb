@@ -4078,6 +4078,7 @@
         "rtdb_adapter_server::data::service::service_step::counts_writer_certified_demand": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::dispatch_group_of": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::feed_witness_mode": "rust/crates/adapter-server/src/data/service/service_step.rs",
+        "rtdb_adapter_server::data::service::service_step::frame_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::is_opening_head_read": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::listener_heads_feature_supported": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::needs_scoped_read_check": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -5783,6 +5784,12 @@
           "file": "rust/crates/adapter-server/src/data/service/unary_step.rs",
           "find": "if routed { Some(database) } else { None }",
           "replace": "if routed { None } else { Some(database) }"
+        },
+        "relay_strips_peer_frame": {
+          "function": "rtdb_adapter_server::data::service::service_step::frame_delivery",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "FrameSource::Forward => unary_delivery(true, arrived),",
+          "replace": "FrameSource::Forward => unary_delivery(false, arrived),"
         },
         "relay_unchecked_final_hop": {
           "function": "rtdb_adapter_server::data::service::service_step::unary_delivery",

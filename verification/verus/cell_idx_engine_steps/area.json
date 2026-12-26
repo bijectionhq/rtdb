@@ -100,6 +100,8 @@
     "proof::laws::route_generation_is_monotone": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::service_step::single_witness": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::unary_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::service_step::frame_delivery": "rust/crates/adapter-server/src/data/service/service_step.rs",
+    "proof::laws::routed_frame": "verification/verus/cell_idx_engine_steps/laws.rs",
     "proof::laws::peer_witness_delivery": "verification/verus/cell_idx_engine_steps/laws.rs"
   },
   "controls": {
@@ -1411,6 +1413,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "feed_forwards_old_round": {
+      "defect": "The origin trusts the incoming witness instead of the round for this delivery.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","find":"FrameSource::Origin(fresh) => Ok(Some(fresh)),","replace":"FrameSource::Origin(_) => Ok(arrived),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","function":"frame_delivery","category":"postcondition not satisfied"}]
+    },
+    "feed_skips_missing_witness": {
+      "defect": "The relay forwards a frame with no witness.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","find":"FrameSource::Forward => unary_delivery(true, arrived),","replace":"FrameSource::Forward => Ok(arrived),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","function":"frame_delivery","category":"postcondition not satisfied"}]
     },
     "relay_unchecked_final_hop": {
       "defect": "Allows a final reply after peer release admission failed.",

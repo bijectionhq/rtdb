@@ -223,7 +223,7 @@ rust/crates/adapter-server/src/data/adapter/change_port.rs	rust/crates/adapter-s
 rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-server	kernel+test	27	0	0	0	0	0	0	21	6	0	0	0	-
 rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w8_acs_steps
 rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	28	13	0	0	0	0	0	0	11	4	13	0	publication_writer;writer_access
-rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	261	0	0	1	0	2	2	159	93	4	0	0	-
+rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	262	0	0	1	0	1	2	160	94	4	0	0	-
 rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	48	17	6	0	0	0	0	0	12	13	23	0	data_call_step;w24_c09_steps;w24_c10_steps
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	7	0	0	0	0	0	1	6	0	0	0	0	-
@@ -244,7 +244,7 @@ rust/crates/adapter-server/src/data/service/page_release.rs	rust/crates/adapter-
 rust/crates/adapter-server/src/data/service/publication.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/reaction_lanes.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	0	0	2	0	1	0	0	-
 rust/crates/adapter-server/src/data/service/recovery.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/adapter-server/src/data/service/service_step.rs	rust/crates/adapter-server	kernel	25	21	0	0	0	0	0	0	0	4	21	0	cell_idx_engine_steps
+rust/crates/adapter-server/src/data/service/service_step.rs	rust/crates/adapter-server	kernel	27	22	0	0	0	0	0	0	0	5	22	0	cell_idx_engine_steps
 rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/unary_step.rs	rust/crates/adapter-server	kernel+test	12	8	0	0	0	0	0	0	2	2	8	0	w25_c14_steps
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	13	6	0	0	0	0	0	0	3	4	6	0	writer_access

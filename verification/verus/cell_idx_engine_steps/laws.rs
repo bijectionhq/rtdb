@@ -23,6 +23,22 @@ fn peer_witness_delivery<W>(first: Option<W>, more: bool, spent: bool, routed: b
     unary_delivery(routed, checked)
 }
 
+/// An origin overwrites incoming evidence. Relays preserve that round and strip it at the reader.
+fn routed_frame<W>(fresh: W, arrived: Option<W>) {
+    let origin = frame_delivery(FrameSource::Origin(fresh), arrived);
+    assert(origin == Ok(Some(fresh)));
+    if let Ok(wire) = origin {
+        let relay = frame_delivery(FrameSource::Forward, wire);
+        assert(relay == Ok(Some(fresh)));
+        if let Ok(last) = relay {
+            let client = frame_delivery(FrameSource::Unrouted, last);
+            assert(client == Ok(None));
+        }
+    }
+    let missing = frame_delivery::<W>(FrameSource::Forward, None);
+    assert(missing is Err);
+}
+
 /// Restart key headers always correspond to a zero shared prefix in entry header packing.
 proof fn restart_header_has_zero_prefix(is_plus: bool)
     ensures

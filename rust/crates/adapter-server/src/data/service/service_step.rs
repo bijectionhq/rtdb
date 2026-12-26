@@ -200,6 +200,30 @@ pub fn unary_delivery<W>(routed: bool, checked: Option<W>) -> Result<Option<W>, 
     }
 }
 
+/// A control window or a batch supplies one fresh round for all its frames when served locally.
+#[derive(Clone)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FrameSource<W> {
+    Unrouted,
+    Origin(W),
+    Forward,
+}
+
+/// A relay cannot replace missing peer evidence, even with a witness from an earlier frame.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Err <==> source is Forward && arrived is None,
+    out == Ok(None) <==> source is Unrouted,
+    source matches FrameSource::Origin(fresh) ==> out == Ok(Some(fresh)),
+    source is Forward && arrived is Some ==> out == Ok(arrived),
+))]
+pub fn frame_delivery<W>(source: FrameSource<W>, arrived: Option<W>) -> Result<Option<W>, MissingRelease> {
+    match source {
+        FrameSource::Unrouted => Ok(None),
+        FrameSource::Origin(fresh) => Ok(Some(fresh)),
+        FrameSource::Forward => unary_delivery(true, arrived),
+    }
+}
+
 /// Selects the feed witness mode for a locally served change feed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

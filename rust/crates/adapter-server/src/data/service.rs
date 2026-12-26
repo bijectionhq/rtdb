@@ -435,23 +435,19 @@ fn released_feed(
                         Err(internal_status("A change feed answer reached its stream without a release", RefusalEffect::NotApplied))?;
                     }
                     let window = DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
-                    reply.relay_witness = frame_witness(&witness, &window, reply.relay_witness.take()).await?;
+                    let source = frame_witness(&witness, &window).await?;
+                    reply.relay_witness = service_step::frame_delivery(source, reply.relay_witness.take())
+                        .map_err(|_| relay_read_deadline())?;
                     yield reply;
                 }
                 FeedFrame::Released(replies, release) => {
                     let mut frames = ReleasedFrames::cleared(replies, release, Arc::clone(&monotonic), Arc::clone(&wall))
                         .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-                    let origin = match &witness {
-                        FeedWitness::Origin(database) => Some(to_wire_witness(&origin_witness(database.serving(), frames.cutoff()).await?)),
-                        FeedWitness::Unrouted | FeedWitness::Forward => None,
-                    };
+                    let source = frame_witness(&witness, frames.cutoff()).await?;
                     while let Some(reply) = frames.next_frame() {
                         let mut reply = reply.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
-                        reply.relay_witness = match &witness {
-                            FeedWitness::Unrouted => None,
-                            FeedWitness::Origin(_) => origin.clone(),
-                            FeedWitness::Forward => Some(reply.relay_witness.take().ok_or_else(relay_read_deadline)?),
-                        };
+                        reply.relay_witness = service_step::frame_delivery(source.clone(), reply.relay_witness.take())
+                            .map_err(|_| relay_read_deadline())?;
                         yield reply;
                     }
                 }
@@ -460,15 +456,15 @@ fn released_feed(
     })
 }
 
-/// The witness one control reply carries: none unrouted, a fresh round of the origin's database for one answer window,
-/// or the origin's own witness as it arrived.
+/// Sample the serving keeper once per control window or released batch, before pulling any frame.
 async fn frame_witness(
-    witness: &FeedWitness, window: &DeliveryCutoff, arrived: Option<proto::RelayWitness>,
-) -> Result<Option<proto::RelayWitness>, Status> {
+    witness: &FeedWitness, window: &DeliveryCutoff,
+) -> Result<service_step::FrameSource<proto::RelayWitness>, Status> {
+    use service_step::FrameSource;
     Ok(match witness {
-        FeedWitness::Unrouted => None,
-        FeedWitness::Origin(database) => Some(to_wire_witness(&origin_witness(database.serving(), window).await?)),
-        FeedWitness::Forward => Some(arrived.ok_or_else(relay_read_deadline)?),
+        FeedWitness::Unrouted => FrameSource::Unrouted,
+        FeedWitness::Origin(database) => FrameSource::Origin(to_wire_witness(&origin_witness(database.serving(), window).await?)),
+        FeedWitness::Forward => FrameSource::Forward,
     })
 }
 
@@ -2726,6 +2722,15 @@ mod tests {
         }
         assert!(check_relayed_page(ReadCut::Head, None, Some(&cut(4, 1)), page(1)).is_ok());
         assert!(check_relayed_page(ReadCut::Head, None, Some(&cut(4, 1)), PageCut { speculative: Some(1), ..page(1) }).is_err());
+    }
+
+    #[test]
+    fn a_feed_relay_cannot_reuse_the_last_frame_witness() {
+        use service_step::{FrameSource, MissingRelease, frame_delivery};
+        assert_eq!(frame_delivery(FrameSource::Origin(7), Some(5)), Ok(Some(7)));
+        assert_eq!(frame_delivery(FrameSource::Forward, Some(7)), Ok(Some(7)));
+        assert_eq!(frame_delivery(FrameSource::Forward, None::<u8>), Err(MissingRelease));
+        assert_eq!(frame_delivery(FrameSource::Unrouted, Some(7)), Ok(None));
     }
 
     #[tokio::test]
