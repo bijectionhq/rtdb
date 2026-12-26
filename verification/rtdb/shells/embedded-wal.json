@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/durable/local.rs"
+      ],
+      "note": "The calls and propagation of their results are checked here. The effects of write_all and sync_all remain filesystem premises.",
+      "require": {
+        "the file medium propagates the full append and the barrier": "impl Medium for File \\{\\s+type Error = io::Error;\\s+fn append\\(&mut self, bytes: &\\[u8\\]\\) -> io::Result<\\(\\)> \\{\\s*self\\.write_all\\(bytes\\)\\s*\\}\\s+fn barrier\\(&mut self\\) -> io::Result<\\(\\)> \\{\\s*self\\.sync_all\\(\\)\\s*\\}\\s*\\}",
+        "the directory barrier syncs the locked root": "fn sync_directory\\(&self\\) -> io::Result<\\(\\)> \\{\\s*File::open\\(&self\\.root\\)\\?\\.sync_all\\(\\)\\s*\\}",
+        "a replacement syncs the new file before rename and the directory after it": "let mut file = private_file\\(&staging\\)\\?;\\s+write\\(&mut file\\)\\?;\\s+file\\.sync_all\\(\\)\\?;\\s+fs::rename\\(staging, self\\.root\\.join\\(name\\)\\)\\?;\\s+self\\.sync_directory\\(\\)\\?;\\s+Ok\\(file\\)",
+        "reopening takes the existing WAL and its measured length under the checkpoint lock": "let directory = Locked::acquire\\(dir\\.as_ref\\(\\), false\\)\\?;\\s+let bytes = fs::read\\(directory\\.root\\.join\\(\"checkpoint\\.bin\"\\)\\)\\?;\\s+let Restored \\{ mut database, sequence, \\.\\. \\} = Restored::read\\(FORMAT, &bytes, Opening::Independent \\{ id, key \\}\\)\\?;\\s+let file = OpenOptions::new\\(\\)\\.read\\(true\\)\\.write\\(true\\)\\.open\\(directory\\.root\\.join\\(\"wal\"\\)\\)\\?;\\s+let length = file\\.metadata\\(\\)\\?\\.len\\(\\);\\s+let journal = SingleWriter::recover\\(&directory, file, length, sequence, &mut database\\)\\?;",
+        "a local register goes through its live writer when present": "fn register<T>[^\\{]+\\{\\s+self\\.ready\\(\\)\\?;\\s+match &mut self\\.writer \\{\\s+Some\\(writer\\) => writer\\.journal\\.register\\(&mut self\\.database, &\\[\\], apply\\),\\s+None => Ok\\(apply\\(&mut self\\.database\\)\\),\\s+\\}",
+        "a cursor handle changes only after the registered advance succeeds": "let mut next = pin\\.stage_advance\\(\\);\\s+let result = self\\.register\\(\\|db\\| db\\.advance_cursor_pin\\(&mut next, cursor, time\\)\\)\\?;\\s+if result\\.is_ok\\(\\) \\{ \\*pin = next; \\}\\s+Ok\\(result\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/durable.rs"
+      ],
+      "require": {
+        "recovery reissues the exact live interval and crosses a barrier before serving": "let recovered = replay\\(io::BufReader::new\\(&mut file\\), length, checkpoint, apply\\)\\?;\\s+self\\.sync_directory\\(\\)\\?;\\s+if length > 0 \\{\\s+self\\.position\\(&mut file, recovered\\.live\\.start\\)\\?;\\s+let count = recovered\\.live\\.end - recovered\\.live\\.start;\\s+file = self\\.replace\\(\"wal\", \\|replacement\\| \\{\\s+let copied = io::copy\\(&mut file\\.take\\(count\\), replacement\\)\\?;\\s+require!\\(copied == count, [^;]+;\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\?;\\s+\\}\\s+file\\.barrier\\(\\)\\?;\\s+Ok\\(wal::Log::opened\\(file, recovered\\.sequence\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/durable/checkpoint.rs"
+      ],
+      "require": {
+        "a blocking checkpoint stops the writer until the covered image and new WAL are durable": "let sequence = self\\.sequence\\(\\);\\s+self\\.stop\\(\\);\\s+save_full\\(directory, format, db, sequence\\)\\?;\\s+let file = directory\\.replace\\(\"wal\", \\|_\\| Ok\\(\\(\\)\\)\\)\\?;\\s+self\\.log = Log::opened\\(file, sequence\\);\\s+self\\.checkpoint = sequence;",
+        "mirror publication is uncertain from switching until successful return": "save\\(directory, format, self\\.database, key, self\\.sequence, host, &image\\)\\?;\\s+directory\\.publish_mirror\\(\\|\\| self\\.publication = Publication::Uncertain\\)\\?;\\s+self\\.publication = Publication::Settled;"
+      }
+    }
+  ]
+}

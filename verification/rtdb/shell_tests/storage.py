@@ -4,6 +4,36 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_embedded_wal_effects(self):
+        for law, original, mutant in (
+            ("the file medium propagates the full append and the barrier",
+             "self.write_all(bytes)", "self.write(bytes).map(drop)"),
+            ("the file medium propagates the full append and the barrier",
+             "self.sync_all()", "Ok(())"),
+            ("the directory barrier syncs the locked root",
+             "File::open(&self.root)?.sync_all()", "Ok(())"),
+            ("a replacement syncs the new file before rename and the directory after it",
+             "write(&mut file)?;\n        file.sync_all()?;", "write(&mut file)?;"),
+            ("a replacement syncs the new file before rename and the directory after it",
+             "self.sync_directory()?;", ""),
+            ("reopening takes the existing WAL and its measured length under the checkpoint lock",
+             "file.metadata()?.len()", "0"),
+            ("a local register goes through its live writer when present",
+             "writer.journal.register(&mut self.database, &[], apply)", "Ok(apply(&mut self.database))"),
+            ("a cursor handle changes only after the registered advance succeeds",
+             "if result.is_ok() { *pin = next; }", "*pin = next;"),
+            ("recovery reissues the exact live interval and crosses a barrier before serving",
+             "recovered.live.end - recovered.live.start", "recovered.live.end"),
+            ("recovery reissues the exact live interval and crosses a barrier before serving",
+             "file.barrier()?;", ""),
+            ("a blocking checkpoint stops the writer until the covered image and new WAL are durable",
+             "save_full(directory, format, db, sequence)?;", ""),
+            ("mirror publication is uncertain from switching until successful return",
+             "self.publication = Publication::Uncertain", "self.publication = Publication::Settled"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("embedded-wal", law, original, (mutant,))
+
     def test_hold_lease_protocol_mutants(self):
         """\u00a72.10-H-d (H.8, H.12, H.16.1, H.18, H.19 G1, G2, G5, G11, U1, U2, U5): each law of the lease protocol rejects its mutant."""
         for shell, law, original, mutants in (

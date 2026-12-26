@@ -27591,14 +27591,17 @@ rust/crates/typed-memory/src/durable/checkpoint.rs	finish_rotation	shell	Install
 rust/crates/typed-memory/src/durable/checkpoint.rs	save	shell	Prefixes host metadata with the WAL sequence and passes the checkpoint to the directory.
 rust/crates/typed-memory/src/durable/checkpoint.rs	save_full	shell	Exports a full snapshot and delegates standalone checkpoint encoding to save.
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
+rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Checks readiness and forwards a durable database and its directory to the single writer, rejecting the in-memory case.
 rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::register
 rust/crates/typed-memory/src/durable/local.rs	memory	shell	constructs a MemoryDatabase without a directory writer
+rust/crates/typed-memory/src/durable/local.rs	open	shell	Acquires the existing lock and passes the independently restored checkpoint and measured file to SingleWriter::recover.
 rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through register
 rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
 rust/crates/typed-memory/src/durable/local.rs	private_file	shell	opens a new private read-write file using platform permissions
 rust/crates/typed-memory/src/durable/local.rs	read	shell	forwards the read with default options
 rust/crates/typed-memory/src/durable/local.rs	ready	shell	maps the WAL stopped verdict to the reopen error
 rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	dispatches the requested floor to the writer or the in-memory reclaim operation
+rust/crates/typed-memory/src/durable/local.rs	register	shell	Checks readiness and dispatches the same operation to the journal or the in-memory database.
 rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::register
 rust/crates/typed-memory/src/durable/local.rs	release_feed_pin	shell	forwards client, principal and release time through register
 rust/crates/typed-memory/src/durable/local.rs	snapshot	shell	forks a snapshot after the writer readiness check

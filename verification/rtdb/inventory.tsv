@@ -10285,6 +10285,7 @@ verification/rtdb/shells/edep-upper-bound.json	-	shell	keep	r-w2-fold	D5 scalar 
 verification/rtdb/shells/edep-wire-cutover.json	-	shell	keep	r-w11-adapter	D5 SubmitRequest retires 26 and carries 27 [RTDB protobuf, rtdb-adapter-api, rtdb-adapter-server]	design	active
 verification/rtdb/shells/edep-xact-share.json	-	shell	keep	r-w2-fold	R123 the Xact author writes a cover only as an optional framed owner share section [rtdb-fold-persisted, rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/embedded-reservation.json	-	shell	keep	r-shard-xact	a guard matches its signed dependency, occupied slots and epoch misses bypass ticket admission [rtdb-typed, rtdb-typed-memory, rtdb-tx]	design	active
+verification/rtdb/shells/embedded-wal.json	-	shell	keep	r-w1-core	Propagate file and directory errors and publish each covered checkpoint before replacing the WAL [spec/storage.allium]	design	active
 verification/rtdb/shells/erase-follow-up-dues.json	-	shell	keep	eg-multi-route	the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53) [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/erase-home-failover-matrix.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erase-joined-writes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
