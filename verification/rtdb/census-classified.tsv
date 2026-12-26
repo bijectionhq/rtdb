@@ -12263,8 +12263,10 @@ rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold	shell	gives ba
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_publication_version	shell	reads a selected put and returns it only for a readable label
 rust/crates/fold-persisted/src/history/scoped_hold.rs	unavailable	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/settlement.rs	birth	shell	gives back what `fork_edge` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/settlement.rs	held_archive	shell	gives back what `cold_index`, `archived` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history/settlement.rs	held	shell	loads each table's files and appends Held::file projections to the archived manifests
+rust/crates/fold-persisted/src/history/settlement.rs	held_archive	shell	supplies the inherited cut and every manifest's highest version to Held::archived
 rust/crates/fold-persisted/src/history/settlement.rs	record	shell	encodes the one record of the settlement
+rust/crates/fold-persisted/src/history/settlement.rs	settlement	shell	free decides whether to skip the catalog, otherwise passes the entire loaded set to decide
 rust/crates/fold-persisted/src/history/snapshots.rs	anchored	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	append_cap_valid_times	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step
 rust/crates/fold-persisted/src/history/snapshots.rs	apply_cap_valid_times	shell	thin protobuf register snapshot codec delegating pure narrowing, partition, raised-floor, erase-ordering, and domain checks to snapshots_step

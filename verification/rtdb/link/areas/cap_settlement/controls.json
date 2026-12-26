@@ -19,7 +19,14 @@
     "find": "    match cap { Some(marker) => capped_at <= marker, None => false }",
     "replace": "    match cap { Some(marker) => capped_at < marker, None => false }",
     "theorem": "link_reached",
-    "also_fails": ["link_needs_spec"]
+    "also_fails": ["link_needs_spec", "link_archive_waits_spec"]
+  },
+  {
+    "name": "offload_ignores_the_inherited_cut",
+    "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "find": "reached(through, cap) || (edged && reached(through, birth))",
+    "replace": "reached(through, cap)",
+    "theorem": "link_archive_waits_spec"
   },
   {
     "name": "needs_whatever_the_edge",

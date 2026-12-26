@@ -17,6 +17,11 @@ theorem link_needs_spec (capped_at : Nat) (inherited : Bool) (cap : Option Nat) 
   cases cap <;> cases inherited <;> cases edged <;>
     simp [needs_spec, reached, CapSettlement.needsCap, CapSettlement.reachedBy]
 
+theorem link_archive_waits_spec (through : Nat) (birth cap : Option Nat) (edged : Bool) :
+    archive_waits_spec through birth cap edged ↔ CapSettlement.archiveWaits through birth cap edged = true := by
+  cases birth <;> cases cap <;> cases edged <;>
+    simp [archive_waits_spec, reached, CapSettlement.archiveWaits, CapSettlement.needsCap, CapSettlement.reachedBy]
+
 theorem link_line_start_spec (first : Nat) (taken : Option Nat) (limit : Nat) :
     line_start_spec first taken limit = CapSettlement.lineStart first taken limit := by
   cases taken with
@@ -33,5 +38,6 @@ theorem link_line_start_spec (first : Nat) (taken : Option Nat) (limit : Nat) :
 #print axioms link_line_start_spec
 #print axioms link_reached
 #print axioms link_needs_spec
+#print axioms link_archive_waits_spec
 
 end RTDB.Link.cap_settlement

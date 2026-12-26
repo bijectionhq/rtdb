@@ -34,6 +34,15 @@ def reachedBy (cappedAt : Nat) (cap : Option Nat) : Bool :=
 def needsCap (cappedAt : Nat) (inherited : Bool) (cap : Option Nat) (edged : Bool) : Bool :=
   reachedBy cappedAt cap || (edged && inherited)
 
+/-- A new archive entry inherits through the parent's selected cut.
+The birth edge may stand at a later root. -/
+def archiveWaits (through : Nat) (birth cap : Option Nat) (edged : Bool) : Bool :=
+  needsCap through (reachedBy through birth) cap edged
+
+theorem inherited_archive_waits {through birth : Nat} (parent : through ≤ birth) (cap : Option Nat) :
+    archiveWaits through (some birth) cap true = true := by
+  simp [archiveWaits, needsCap, reachedBy, parent]
+
 /-- The first version of a child whose log starts at `first`.
 The inherited bound includes restore markers and the birth root even after files have been rewritten. -/
 def lineStart (first : Nat) (highest : Option Nat) (limit : Nat) : Option Nat :=
@@ -92,6 +101,12 @@ theorem first_child_run {highest : Option Nat} {caps : List Cap} {first limit : 
         simp [needsCap, reachedBy, Nat.not_le.mpr beyond]
       · simp [lineStart, room] at opening
   exact settled_run bound free v
+
+/-- A run that offload judges free has the same reads after dropping all caps. -/
+theorem offload_preserves_reads {highest birth : Option Nat} {edged : Bool} {caps : List Cap} {r : Run}
+    (bound : Highest highest caps) (free : archiveWaits r.coord birth highest edged = false) (v : Nat) :
+    Reads caps r v ↔ Reads [] r v :=
+  settled_run (r := r) (inherited := reachedBy r.coord birth) (edged := edged) bound free v
 
 theorem settled_manifest {highest : Option Nat} {caps : List Cap} {runs : List Run} {through : Nat}
     {inherited edged : Bool} (bound : Highest highest caps) (reached : ∃ r ∈ runs, r.coord = through)

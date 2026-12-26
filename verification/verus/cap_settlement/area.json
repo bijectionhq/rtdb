@@ -14,12 +14,68 @@
     "rust/crates/maintenance/src/jobs/domain.rs"
   ],
   "required_functions": {
+    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Held::file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
     "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs"
   },
   "controls": {
+    "archive_at_birth_is_local": {
+      "defect": "The last inherited run becomes local at the selected parent cut.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "find": "let inherited = match birth { Some(at) => through <= at, None => false };",
+        "replace": "let inherited = match birth { Some(at) => through < at, None => false };"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "function": "archived",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "catalog_uses_the_cap_as_admission": {
+      "defect": "A file admitted at zero is taken for a child file because its cap coordinate is positive.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "find": "Self { capped_at, inherited: admitted == 0 }",
+        "replace": "Self { capped_at, inherited: capped_at == 0 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "function": "file",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "offload_uses_the_later_root": {
+      "defect": "Offload tests inheritance against the birth edge's root instead of the selected parent version.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "find": "Held::archived(through, birth).waits_for(cap, edge)",
+        "replace": "Held::archived(through, edge).waits_for(cap, edge)"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "function": "archive_waits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "skip_the_edge_without_caps": {
+      "defect": "A birth edge without a restore cap skips the live catalog check.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "find": "caps.is_empty() && edge.is_none()",
+        "replace": "caps.is_empty()"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "function": "free",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_run_at_the_cap_is_free": {
       "defect": "A run exactly at the highest cap is taken to need none.",
       "mutate": [

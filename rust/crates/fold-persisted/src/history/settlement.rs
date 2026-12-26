@@ -32,15 +32,10 @@ impl HeadState {
 
     fn birth(&self) -> Option<u64> { self.meta.fork_edge().map(|edge| edge.frontier.0) }
 
-    /// An archived run or manifest that reaches `through`. It is the parent's while it ends at or below the birth version.
-    fn archived(&self, through: Version) -> Held {
-        let inherited = self.meta.inherited_birth_version().is_some_and(|birth| through <= birth);
-        Held { capped_at: through.0, inherited }
-    }
-
     fn held_archive(&self) -> impl Iterator<Item = Held> + '_ {
+        let birth = self.meta.inherited_birth_version().map(|version| version.0);
         self.meta.cold_index().iter().flat_map(|(_, archive)| &archive.manifests)
-            .map(|manifest| self.archived(manifest.max_through.0))
+            .map(move |manifest| Held::archived(manifest.max_through.0.0, birth))
     }
 
     /// Everything this head can open: each file of its catalog and each manifest of its cold archive. It loads every
@@ -50,7 +45,7 @@ impl HeadState {
         let mut held: Vec<Held> = self.held_archive().collect();
         for table in catalog.tables() {
             held.extend(catalog.tries(table).await?.files().iter()
-                .map(|file| Held { capped_at: file.capped_at.0, inherited: file.admitted == Version(0) }));
+                .map(|file| Held::file(file.capped_at.0, file.admitted.0)));
         }
         Ok(held)
     }
@@ -58,7 +53,7 @@ impl HeadState {
     /// Whether this head's caps and birth edge may be dropped.
     pub async fn settlement(&self) -> Result<Settlement> {
         let (caps, edge) = (self.caps(), self.birth());
-        if caps.is_empty() && edge.is_none() { return Ok(Settlement::Free); }
+        if decision::free(&caps, edge) { return Ok(Settlement::Free); }
         Ok(decision::decide(&caps, edge, &self.held().await?))
     }
 
@@ -67,6 +62,8 @@ impl HeadState {
     /// as the archive names it. Once the archive holds them anyway, waiting gains nothing.
     pub fn offload_awaits_settlement(&self, through: Version) -> bool {
         let (top, edge) = (decision::top(&self.caps()), self.birth());
-        self.archived(through).waits_for(top, edge) && !self.held_archive().any(|held| held.waits_for(top, edge))
+        let birth = self.meta.inherited_birth_version().map(|version| version.0);
+        decision::archive_waits(through.0, birth, top, edge)
+            && !self.held_archive().any(|held| held.waits_for(top, edge))
     }
 }

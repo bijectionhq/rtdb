@@ -51,6 +51,12 @@ pub open spec fn needs_spec(capped_at: nat, inherited: bool, cap: Option<nat>, e
     reached(capped_at, cap) || (edged && inherited)
 }
 
+/// Offloading a run would hold a cap or keep the edge open at the inherited cut.
+// lean-link: cap_settlement = RTDB.System.Compose.CapSettlement.archiveWaits
+pub open spec fn archive_waits_spec(through: nat, birth: Option<nat>, cap: Option<nat>, edged: bool) -> bool {
+    reached(through, cap) || (edged && reached(through, birth))
+}
+
 pub open spec fn natural(at: Option<u64>) -> Option<nat> {
     match at { Some(at) => Some(at as nat), None => None }
 }
@@ -89,12 +95,45 @@ impl Settled {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Held {
+    /// Archived runs and manifests belong to the parent through the inherited cut, inclusively.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.capped_at == through,
+        out.inherited == match birth { Some(at) => through <= at, None => false },
+    ))]
+    pub(super) fn archived(through: u64, birth: Option<u64>) -> Self {
+        let inherited = match birth { Some(at) => through <= at, None => false };
+        Self { capped_at: through, inherited }
+    }
+
+    /// Catalog files keep their admission coordinate even when their cap coordinate is older.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.capped_at == capped_at,
+        out.inherited == (admitted == 0),
+    ))]
+    pub(super) fn file(capped_at: u64, admitted: u64) -> Self {
+        Self { capped_at, inherited: admitted == 0 }
+    }
+
     /// Whether this still needs the highest cap or the birth edge.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.waits(cap, edge)))]
     pub fn waits_for(self, cap: Option<u64>, edge: Option<u64>) -> bool {
         let reached = match cap { Some(marker) => self.capped_at <= marker, None => false };
         reached || (edge.is_some() && self.inherited)
     }
+}
+
+/// The candidate is the same run that settlement would inspect after offload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == archive_waits_spec(through as nat, natural(birth), natural(cap), edge is Some),
+))]
+pub(super) fn archive_waits(through: u64, birth: Option<u64>, cap: Option<u64>, edge: Option<u64>) -> bool {
+    Held::archived(through, birth).waits_for(cap, edge)
+}
+
+/// Only a head with neither a cap nor an edge can skip loading the catalog.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (caps@.len() == 0 && edge is None)))]
+pub(super) fn free(caps: &[u64], edge: Option<u64>) -> bool {
+    caps.is_empty() && edge.is_none()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures highest(out, caps@, caps@.len() as int)))]
@@ -166,7 +205,21 @@ pub fn decide(caps: &[u64], edge: Option<u64>, held: &[Held]) -> Settlement {
 mod tests {
     use super::*;
 
-    fn own(capped_at: u64) -> Held { Held { capped_at, inherited: false } }
+    fn own(capped_at: u64) -> Held { Held::file(capped_at, 1) }
+
+    #[test]
+    fn offload_and_settlement_agree_at_the_inherited_cut() {
+        assert!(free(&[], None));
+        assert!(!free(&[], Some(0)));
+        assert!(!free(&[0], None));
+        assert!(archive_waits(4, Some(4), None, Some(7)));
+        assert!(!archive_waits(5, Some(4), None, Some(7)));
+        assert!(!archive_waits(4, Some(4), None, None));
+        assert!(archive_waits(4, None, Some(4), None));
+        assert_eq!(decide(&[], Some(7), &[Held::archived(4, Some(4))]), Settlement::Waiting);
+        assert_eq!(decide(&[], Some(7), &[Held::file(9, 0)]), Settlement::Waiting);
+        assert_eq!(decide(&[], Some(7), &[Held::file(0, 9)]), Settlement::Settled(Settled { at: 7 }));
+    }
 
     #[test]
     fn caps_wait_for_everything_at_or_below_the_highest() {
