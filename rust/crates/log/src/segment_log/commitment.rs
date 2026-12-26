@@ -243,7 +243,7 @@ impl crate::DatabaseLog {
         use logkeeper_contract::{Predecessor, RootBasis};
         use crate::sealed_frame::SealedBirth;
 
-        if let Some(registers) = &self.scoped_heads {
+        if let Some(registers) = self.scoped_heads() {
             return registers.birth(&self.db).await.map_err(crate::log_anomaly);
         }
         let mut segment = head.segment().map(|seg| (seg, None::<Lsn>));
@@ -264,7 +264,7 @@ impl crate::DatabaseLog {
         use logkeeper_contract::{Predecessor, RootBasis};
         use crate::sealed_frame::SealedBirth;
 
-        if let Some(registers) = &self.scoped_heads {
+        if let Some(registers) = self.scoped_heads() {
             return registers.fork_birth(&self.db).await.map_err(crate::log_anomaly);
         }
         let mut segment = head.segment();
@@ -278,7 +278,7 @@ impl crate::DatabaseLog {
     }
 
     pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
-        let Some(registers) = &self.scoped_heads else { return Ok(None); };
+        let Some(registers) = self.scoped_heads() else { return Ok(None); };
         let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
         if !birth.frame.opening.header.birth().is_some_and(|birth| birth.filter_digest().is_some()) {
             return Ok(None);
@@ -345,7 +345,7 @@ impl crate::DatabaseLog {
     pub async fn observed_frame(
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
     ) -> Result<crate::HistoryRead<SealedFrame>> {
-        observed.with_seal_read(self.scoped_heads.as_deref(), async {
+        observed.with_seal_read(self.scoped_heads().map(std::sync::Arc::as_ref), async {
             match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
                 crate::HistoryHolding::Segment { segment, end } => self.retained_frame_pinned(&segment, at, end).await,
                 crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),

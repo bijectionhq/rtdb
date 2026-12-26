@@ -323,7 +323,7 @@ struct SelectedDrop {
 /// another order than its record is damaged, and nobody is told an order of it.
 async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
     let SettledHead { log, head, .. } = settled;
-    let heads = log.scoped_heads.as_ref().ok_or_else(|| keeper_refusal(Refusal::InvalidBasis))?;
+    let heads = log.scoped_heads().ok_or_else(|| keeper_refusal(Refusal::InvalidBasis))?;
     let envelope = heads.read_control_record(&log.db, &head.annex, ControlKind::Terminal).await.map_err(keeper_refusal)?;
     let record = match crate::lifecycle::pool_heads::decode_drop_envelope(&log.db, head, &envelope)?.0 {
         DropEvidence::Named { record, .. } | DropEvidence::Unbound { record } => record,

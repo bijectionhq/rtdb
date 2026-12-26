@@ -564,7 +564,7 @@ impl WriterCore {
 
 impl SeatLifecycle<'_> {
     async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_log::scoped_head::RecordedCut>> {
-        if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
+        if matches!(head.value, Head::Cold(_)) && let Some(registers) = log.scoped_heads() {
             let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
             if observed.head != *head {
                 return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The cold head changed before its recorded cut was opened"));
@@ -1652,7 +1652,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     let end = fenced.end();
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let sealed = log_b
-        .heads
+        .heads()
         .seal(SealEnvelope::new(&log_b.db, fenced.version(), Next::Hot { checkpoint: None, last_allowed: None }))
         .await
         .unwrap();
@@ -1770,7 +1770,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
     let logkeeper_contract::Sealed::Hot { head, writer } = log_b
-        .heads
+        .heads()
         .seal(logkeeper_contract::SealEnvelope::new(
             &log_b.db,
             fenced_2.version(),

@@ -190,7 +190,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   A covered or terminal segment drop and each physical release consume evidence of the exact journal roster.
   Terminal listing requires the ending whose inventory the journal accepted.
   Pre-barrier retirement requires a receipt covering the listed key, database, barrier base and drop limit after lease and roster registration.
-  A departing pool checks the directory's pool counts and advances its revision under one tag.
+  A departing pool looks up its own count in the directory's pool tree and advances its revision under one tag.
   Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
   Up to seven departures keep their progress and original hold tags across passes. The worker fills free slots in listing order.
   A separate cursor lets an eighth departure keep its progress for two passes and promotes it with its original hold tag if space opens.
@@ -201,15 +201,19 @@ Root collection grants keys through the ranking of the [root retention model](..
   Each database examines up to 32 installation names per pass, counting foreign entries and refusals.
   The old pool journals each candidate before requesting retirement. Each page hands over its confirmed rosters in one tagged update against the current register.
   The first traversal attempts every candidate without reading the retirement prefix. Already retired keys and cancelled private attempts can finish even if the prefix cannot be read.
-  For ordinary orphans Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
+  For ordinary orphans Logkeeper checks the public Cold or Hot head and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
   Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
   A separate case covers a cancelled private restore. The installation records its private turn and expected version.
-  An independent worker scans pool route references for parked databases, up to eight databases and 32 installation names each per pass.
-  References only suggest work. The worker never releases a pool hold and never journals a public attempt through this path.
+  An independent worker scans pool route references for Cold and Hot databases, up to eight databases and 32 installation names each per pass.
+  References only suggest work. The worker never releases a pool hold or selects an admitted public installation through this path.
+  An unadmitted reservation becomes a candidate on a changed head tag or after one retry interval.
+  Time only schedules work. After journaling, the worker must win withdrawal against admission, obtain Logkeeper retirement and record regional confirmation before handover.
+  Terminal collection fences the directory and processes all pools in pages of 32 receipts. It closes outstanding reservations even if their keys never appeared in a listing.
   It can rediscover unfinished work from the installation itself after cancellation, restart or an interrupted handover.
-  After reading that record, RTDB must observe a public Cold head here or a public Cold or Hot head in another pool.
+  For private cancellation evidence RTDB must observe a public Cold or Hot head after reading that record.
   No pending turn may remain, the physical revision must have passed the original base and the public version must be at most the recorded expectation.
   Exposure would have advanced beyond that expectation. Logkeeper checks the observed head version, pool, basis and exact key envelope before admitting this evidence through Maintenance.
+  Later versions still schedule the roster for ordinary admission, including a second pass with checkpoint evidence when needed.
   The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.

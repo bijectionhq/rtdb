@@ -27,7 +27,7 @@ Production correspondence (`shells/inherited-restore.json`, `shells/terminal-suc
 namespace RTDB.Serve.ForkBirthRetention
 
 structure Evidence where
-  /-- `log.scoped_heads` is present. -/
+  /-- `log.scoped_heads()` is present. -/
   «scoped» : Bool
   /-- `is_forked_genesis_segment`: the head says forked or SucceedsLoss. -/
   forked : Bool

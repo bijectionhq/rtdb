@@ -377,7 +377,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
     if !needs_sealed_terminal_evidence(&head.value) {
         return Ok(None);
     }
-    let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+    let registers = log.scoped_heads().ok_or_else(terminal_unsettled)?;
     let envelope = registers.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
         .await.map_err(terminal_unread)?;
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
@@ -644,7 +644,7 @@ async fn end_act(
             Told::Seen { says, ended_next, head: observed.head }
         }
         Act::Select(head) => {
-            let selected = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(terminal_unread)?;
+            let selected = log.scoped_heads().ok_or_else(terminal_unsettled)?.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(terminal_unread)?;
             let same = selected == *envelope;
             if same && let Some(batch) = *held { require_held_selection(&log.db, &head, &selected, batch)?; }
             Told::Selected { same, head }
@@ -787,7 +787,7 @@ impl PoolHeads {
 
     async fn open_drop(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::DropEvidence> {
         let log = self.log(db);
-        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+        let scope = log.scoped_heads().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(terminal_unread)?;
         decode_drop_envelope(&log.db, head, &bytes).map(|(evidence, _)| evidence)
@@ -798,7 +798,7 @@ impl PoolHeads {
             return Err(terminal_unsettled());
         };
         let log = self.log(db);
-        let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+        let scope = log.scoped_heads().ok_or_else(terminal_unsettled)?;
         let bytes = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
             .await.map_err(terminal_unread)?;
         let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, start_version: _, survivor: _, given_up: _ } =
@@ -1619,7 +1619,7 @@ impl PoolHeads {
         let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
         let log = self.log(child);
         let retirement = RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
-        let retired = own_write(log.heads.retire_unborn(retirement.clone()), |answer| matches!(answer,
+        let retired = own_write(log.heads().retire_unborn(retirement.clone()), |answer| matches!(answer,
             Err(WriteError::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
         match retired.map_err(rtdb_log::write_error)? {
             RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => {
@@ -1680,7 +1680,7 @@ impl PoolHeads {
         }
         let feed_key = self.abandoned_birth_feed_key(db).await?;
         let retirement = abandoned_birth_retirement(&log, db, feed_key);
-        match log.heads.retire_unborn(retirement).await {
+        match log.heads().retire_unborn(retirement).await {
             Ok(RetireUnbornOutcome::RetiredUnborn(_)) => Ok(super::acts::AbandonedUnborn::Retired),
             Ok(RetireUnbornOutcome::Occupied(_)) => Ok(super::acts::AbandonedUnborn::Occupied),
             Err(WriteError::Definite(Refusal::RetireUnbornConflict)) => Ok(super::acts::AbandonedUnborn::Retired),
@@ -2250,7 +2250,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
         }
-        let bytes = log.scoped_heads.as_ref().unwrap().read_control_record(
+        let bytes = log.scoped_heads().unwrap().read_control_record(
             &log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
         ).await.unwrap();
         let (_, batch) = decode_drop_envelope(&log.db, &head, &bytes).unwrap();
@@ -2506,7 +2506,7 @@ mod tests {
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
             assert!(heads.under_lost_restore(db, ledgers, None, false, None).await.unwrap().is_none(), "no restore hides the head");
 
-            let scoped = log.scoped_heads.as_ref().unwrap();
+            let scoped = log.scoped_heads().unwrap();
             let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, [9; 32], base.writer_epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
             let Sealed::Hot { writer, .. } = private.seal(base.head.version, Next::Hot { checkpoint: None, last_allowed: None })
@@ -2676,7 +2676,7 @@ mod tests {
             let units = units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
 
-            let scoped = log.scoped_heads.as_ref().unwrap();
+            let scoped = log.scoped_heads().unwrap();
             let (_, _, claim) = scoped.begin_restore(&log.db, base.head.version, RETRY, base.writer_epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
             let Sealed::Hot { head, writer } = private.seal(base.head.version, Next::Hot { checkpoint: None, last_allowed: None })
@@ -2857,7 +2857,7 @@ mod tests {
             let head = log.head().await.unwrap();
             assert_eq!(head.version, HeadVersion(u64::MAX - 1));
             assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
-            let bytes = log.scoped_heads.as_ref().unwrap().read_control_record(
+            let bytes = log.scoped_heads().unwrap().read_control_record(
                 &log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
             ).await.unwrap();
             let (_, batch) = decode_drop_envelope(&log.db, &head, &bytes).unwrap();
@@ -2952,7 +2952,7 @@ mod tests {
         async fn selected(&self) -> (Versioned<Head>, Bytes, Option<BatchSeal>) {
             let head = self.log.head().await.unwrap();
             assert_eq!(head.version.0, self.version + 1);
-            let bytes = self.log.scoped_heads.as_ref().unwrap().read_control_record(
+            let bytes = self.log.scoped_heads().unwrap().read_control_record(
                 &self.log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal,
             ).await.unwrap();
             let (_, batch) = decode_drop_envelope(&self.log.db, &head, &bytes).unwrap();

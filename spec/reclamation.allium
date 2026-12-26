@@ -294,7 +294,7 @@ entity KeeperRelease {
     -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.
     -- A final read distinguishes unpaid, paid and sealed. A seal supplies no handover receipt, even for a delayed create.
     -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
-    -- Before a head swap can install a segment, installed-keepers records its pool and members in the head's annex.
+    -- Before any key creation or keeper request for a new segment, installed-keepers records its pool and members in the head's annex.
     -- Only an installed segment can take its first record.
     -- Even a failed swap leaves that entry until the journal and pending index take over.
     -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
@@ -344,7 +344,10 @@ entity KeeperRelease {
     -- The first traversal attempts cancellation, ordinary orphan retirement and confirmation of existing tombstones independently of the prefix journal.
     -- A cancelled private comparison can be at or above a Cold or Hot destination version. Only Logkeeper admits its retirement after confirming the move and the exact envelope.
     -- The current pool separately scans at most eight route candidates per pass, up to 32 installation names each.
-    -- It journals only private cancellations observed under a later public Cold revision in that pool at or below the attempted version.
+    -- It journals stale reservations and private attempts after reopening a public Cold or Hot head in the same pool.
+    -- A changed tag or one retry interval schedules a reservation. Only a durable withdrawal excludes admission.
+    -- A later revision at or below the comparison can prove cancellation. Higher versions require ordinary chain evidence.
+    -- Terminal handover fences late reservations and closes withdrawn attempts across all pools in batches of at most 32.
     -- Until handover, repeating this traversal recovers a cancelled turn even when the database never moves.
     -- Only outstanding ordinary candidates can require a second traversal with a settled prefix under the same Cold checkpoint.
     -- Each proof step follows at most 256 predecessor links or reads one page of up to 256 rows. It checks every overlapping copy and rejects competing successors.

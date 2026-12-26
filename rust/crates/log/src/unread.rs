@@ -346,7 +346,7 @@ impl DatabaseLog {
                 extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await?),
                 extent_read::Ask::Record => {
                     // Without the head registers the record is empty and says nothing about the segments.
-                    if self.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis).into()); }
+                    if self.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis).into()); }
                     extent_read::Told::Record(
                         self.installed_keepers().await.map_err(log_error)?.into_iter()
                             .map(|keepers| extent_read::Kept { id: keepers.segment.0, keepers }).collect(),
@@ -462,7 +462,7 @@ impl DatabaseLog {
         &self, id: SegmentId, base: Lsn, end: Lsn, destroyed: &dyn DestroyedStores,
     ) -> ReadResult<Option<UnheldSegment>> {
         if !crate::scoped_head::empty_restore(base.0, end.0) { return Err(Refusal::InvalidBasis); }
-        let Some(heads) = &self.scoped_heads else { return Ok(None) };
+        let Some(heads) = self.scoped_heads() else { return Ok(None) };
         let Some(genesis) = heads.empty_genesis(&self.db, id).await? else { return Ok(None) };
         if genesis.base != base { return Err(Refusal::Corrupted); }
         self.probe_stored_nowhere(id, end, genesis, destroyed).await

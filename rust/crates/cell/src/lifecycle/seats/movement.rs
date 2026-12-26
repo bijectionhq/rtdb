@@ -197,7 +197,7 @@ impl Seats {
             return Err(log_error(Refusal::InvalidBasis));
         }
         let MoveMembership { inherited_version, read } = self.move_membership(from_log, &old.head).await?;
-        if log.scoped_heads.is_some() {
+        if log.scoped_heads().is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
                 let storage = self.databases.opener();

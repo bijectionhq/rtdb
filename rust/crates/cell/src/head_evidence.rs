@@ -352,7 +352,7 @@ async fn birth_evidence(
     log: &DatabaseLog, observed: &HeadObservation, history: Option<&SealHistory>,
 ) -> Result<Option<SealedBirth>> {
     let mut birth = observed.birth(&log.db).map_err(log_error)?;
-    let mut look = after_head(birth.is_some(), log.scoped_heads.is_some(), history.is_some());
+    let mut look = after_head(birth.is_some(), log.scoped_heads().is_some(), history.is_some());
     loop {
         look = match look {
             BirthLook::Found | BirthLook::Nowhere => return Ok(birth),

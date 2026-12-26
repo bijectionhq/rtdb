@@ -437,7 +437,7 @@ mod attempt {
             let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
             drop(writer);
             let epoch = log.observe_head().await.unwrap().writer_epoch.0;
-            let registers = log.scoped_heads.as_ref().unwrap();
+            let registers = log.scoped_heads().unwrap();
             let (_, working, claim) = registers.begin_restore(&log.db, base.version, RETRY, epoch).await.unwrap();
             let private = log.for_restore(&claim).unwrap();
             let at = Lsn(base.value.recorded().0 + 1);
@@ -575,7 +575,7 @@ impl super::WriterCore {
     /// no later restore either.
     async fn publish_owed_restore(&self, writer_epoch: AppendAuthority) -> Result<()> {
         let Some(seat) = self.db_log.seat() else { return Ok(()) };
-        if seat.log.scoped_heads.is_none() { return Ok(()); }
+        if seat.log.scoped_heads().is_none() { return Ok(()); }
         let observed = seat.log.observe_head().await.map_err(log_anomaly)?;
         match self.last_restore_debt(&observed)? {
             RestoreDebt::Settled => Ok(()),
@@ -602,7 +602,7 @@ impl super::WriterCore {
     /// Log records may be let go only while the head holds the newest folded restore: its evidence can be rebuilt from
     /// nothing but its record.
     pub(super) fn require_settled_restore(&self, observed: &HeadObservation) -> Result<()> {
-        if restore_step::owes_none(self.db_log.seat().map(|seat| seat.log.scoped_heads.is_some())) { return Ok(()); }
+        if restore_step::owes_none(self.db_log.seat().map(|seat| seat.log.scoped_heads().is_some())) { return Ok(()); }
         match self.last_restore_debt(observed)? {
             RestoreDebt::Settled => Ok(()),
             RestoreDebt::Newest | RestoreDebt::Diverged => Err(invalid_restore()),
@@ -696,7 +696,7 @@ impl super::WriterCore {
         ).await?;
         restore.verify(&log.db, log.facts())?;
         publication.keys.publish().await?;
-        if let Some(registers) = &log.scoped_heads {
+        if let Some(registers) = log.scoped_heads() {
             registers.publish_last_restore(&log.db, &restore).await?;
         }
         Ok(())
@@ -869,7 +869,7 @@ impl Forks<'_> {
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
         let retry_digest = Sha256::new().chain_update(b"rtdb.restore-cold/time")
             .chain_update(expected.0.to_be_bytes()).chain_update(time.0.to_be_bytes()).finalize().into();
-        let observed = match &log.scoped_heads {
+        let observed = match log.scoped_heads() {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_anomaly)?;
@@ -1034,7 +1034,7 @@ impl Forks<'_> {
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
         let saved = self.database.fork_history().saved_restore(retry).await?;
-        let (base, working, claim) = if let Some(registers) = &log.scoped_heads {
+        let (base, working, claim) = if let Some(registers) = log.scoped_heads() {
             let pending = registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?;
             let (base, working, claim) = match (path_step::enter(pending.is_some(), saved.is_some()), pending) {
                 (Entry::Pending, Some(heads)) => heads,
@@ -1072,7 +1072,7 @@ impl Forks<'_> {
         }
         // The restored deadlines reach the pool and the head in one order only while the claim hides the head. A log
         // without scoped heads has no claim, so a database whose deadlines fire in a pool never restores over one.
-        if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {
+        if log.scoped_heads().is_none() && self.database.options.due_reporter.is_some() {
             return Err(log_anomaly(Refusal::InvalidBasis));
         }
         Ok(())
@@ -1303,7 +1303,7 @@ impl Forks<'_> {
             retry, recorded: &recorded, sealed_restore: &sealed_restore, standing, admission: Some(admission),
             pack: None, deadlines: None, sealed: None,
         };
-        let Ok((shown, port)) = drive(lent(show_run::begin(log.scoped_heads.is_some()), port), |(ask, mut port)| async move {
+        let Ok((shown, port)) = drive(lent(show_run::begin(log.scoped_heads().is_some()), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(show_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
@@ -1983,7 +1983,7 @@ struct ExposePort<'r, 'a> {
 
 impl ExposePort<'_, '_> {
     async fn run(self, named: expose_run::Named) -> Result<()> {
-        let scoped = self.log.scoped_heads.is_some();
+        let scoped = self.log.scoped_heads().is_some();
         let Ok((shown, _)) = drive(lent(expose_run::begin(named, scoped), self), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(expose_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
@@ -2071,7 +2071,7 @@ impl StampPort<'_, '_> {
                 archive.publish(pack).await?;
             }
             Ask::Park => {
-                let birth = if opening.header.is_genesis() && log.scoped_heads.is_some() {
+                let birth = if opening.header.is_genesis() && log.scoped_heads().is_some() {
                     let witness = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
                     let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening.clone()], log.verifier.now().replication())?;
                     Some(SealedBirth::from_batch(batch)?)
@@ -2318,7 +2318,7 @@ impl RecordedRestore {
 
         let restore = SealedRestore::decode_with_replication(&self.sealed_restore, log.facts(), log.verifier.now().replication())
             .map_err(restore_proof_error)?;
-        if log.scoped_heads.is_none() {
+        if log.scoped_heads().is_none() {
             // Nothing hides a head here, and a head that holds the marker's position holds the marker.
             return Ok(plan_step::unscoped_head_shows_restore(observed.head.value.recorded().0, restore.marker_position().0));
         }
@@ -2607,7 +2607,7 @@ impl ForkHistory<'_> {
         if let Some(birth) = birth {
             return Ok(birth);
         }
-        if log.scoped_heads.is_some() {
+        if log.scoped_heads().is_some() {
             return Err(birth_evidence_missing());
         }
         use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -2873,7 +2873,7 @@ impl GiveUpPort<'_, '_> {
                 rtdb_log::HiddenRestore::Lost(lost) => self.lost = Some(lost),
             },
             (Ask::Judge, GivenUpBy::Refusal(_)) => {
-                let standing = match &log.scoped_heads {
+                let standing = match log.scoped_heads() {
                     Some(_) => Some(log.standing_retry().await?.is_some()),
                     None => None,
                 };
@@ -3227,7 +3227,7 @@ impl HiddenPort<'_, '_> {
             // The head is parked, so every row of it is in its root.
             Ask::Flush => {}
             // A head in the register is hidden by the mark. Without one, the bare head can still have moved.
-            Ask::Keep { position } => if log.scoped_heads.is_none() {
+            Ask::Keep { position } => if log.scoped_heads().is_none() {
                 let current = log.head().await.map_err(log_anomaly)?;
                 if !evidence_step::unmoved(current.version.0, self.working.0) { return Err(head_moved()); }
                 require_kept_basis(RestorableFloor::from_head(&current).map_err(log_anomaly)?.position, position)?;

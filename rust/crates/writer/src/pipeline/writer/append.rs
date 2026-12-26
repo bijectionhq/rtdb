@@ -1989,7 +1989,7 @@ mod tests {
         let current = log.head().await.unwrap();
         let root = ColdImage::of_cold_head(&current.value).unwrap();
         let Sealed::Hot { head, writer } = log
-            .heads
+            .heads()
             .seal(SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }))
             .await
             .unwrap()

@@ -173,8 +173,8 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let log = pool.database(parent);
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root, None).await.unwrap();
-    let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
-    let (head, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
+    let (head, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let database = storage.writer_database(parent).await.unwrap();
     database.open_writer(Won {
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
@@ -224,12 +224,12 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
-    let (head, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let (head, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let database = storage.writer_database(child).await.unwrap();
     database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
-    let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
+    let signed = log.scoped_heads().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
     let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
     let child_id = DatabaseId(child.into_bytes());
@@ -464,10 +464,10 @@ async fn private_restore_retry() {
         PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
     };
     let log: DatabaseLog = connect(1);
-    let registers = log.scoped_heads.as_ref().unwrap();
+    let registers = log.scoped_heads().unwrap();
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
-    let (hot, writer) = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
+    let cold = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+    let (hot, writer) = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
     let database = storage.writer_database(db).await.unwrap();
     database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
@@ -2229,7 +2229,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     writer.send(at, vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(Birth::Forked(fork)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
-    child_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    child_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
     assert_eq!(capable_head(&fixture, store, child).await, awake, "a grant hears the head of an ordinary fork unsealed");
@@ -2267,7 +2267,7 @@ async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
     let coordinates = FrameCoordinates::aligned_at(Lsn(0), Version(4)).unwrap();
     writer.send(Lsn(1), vec![evidence_record_at(writer.segment().id, b"birth", Some(Birth::Forked(birth)), coordinates)]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
-    log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
     db
 }
 
@@ -2479,7 +2479,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     let asked = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
     assert_eq!(rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await, rtdb_head_look::BirthLook::Unsigned);
-    log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
     // An operator of the domain takes the birth from the store as the writer signed it.
     let looked = rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await;
     assert_eq!(looked, rtdb_head_look::BirthLook::Signed(Box::new(birth.clone())));
@@ -2569,7 +2569,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let at = Lsn(succ_hot.value.recorded().0 + 1);
     succ_writer.send(at, vec![evidence_record_with_birth(succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
-    successor_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    successor_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
 
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);
@@ -2938,7 +2938,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
     let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    dest_born.heads.birth(&dest_born.db, logkeeper_contract::Birth::empty(dest_born.db.db, image.root)).await.unwrap();
+    dest_born.heads().birth(&dest_born.db, logkeeper_contract::Birth::empty(dest_born.db.db, image.root)).await.unwrap();
 
     for db in [moved, other] {
         let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
@@ -3240,7 +3240,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let id = query(db).database_id;
 
     let restore = sealed_restore_from_singleton(&successor.genesis, restore_seals[1], restore_frame, restore_opening);
-    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
+    log.scoped_heads().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
 
     let expected_undone = Reason::Undone(proto::refusal::Undone {
         restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }),

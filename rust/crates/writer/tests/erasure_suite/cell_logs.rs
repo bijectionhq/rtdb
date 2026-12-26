@@ -285,7 +285,7 @@ impl CellLogs {
         if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
-            current = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
     }
@@ -361,7 +361,7 @@ impl CellLogs {
         checked_head(&log, &current.value)?;
         let mut won = match current.value.clone() {
             Head::Cold(..) => {
-                let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
@@ -372,7 +372,7 @@ impl CellLogs {
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
                     .map(|published| published.into_checkpoint());
-                let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }

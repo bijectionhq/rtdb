@@ -28,7 +28,7 @@ impl HostHandle {
         &self, db: &Attachment, targets: &[logkeeper_contract::SegmentId],
     ) -> Result<tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>> {
         let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
-        self.simulated_seats(db)?.pool_log().scoped_heads.as_ref()
+        self.simulated_seats(db)?.pool_log().scoped_heads()
             .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
             .simulate_lost_cursor(database, targets).map_err(rtdb_log::log_error)
     }
@@ -38,7 +38,7 @@ impl HostHandle {
         &self, db: &Attachment, target: logkeeper_contract::SegmentId,
     ) -> Result<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Receiver<()>)>> {
         let database = logkeeper_contract::DbId(db.serving_scope().r#ref.database_id.0.as_u128());
-        self.simulated_seats(db)?.pool_log().scoped_heads.as_ref()
+        self.simulated_seats(db)?.pool_log().scoped_heads()
             .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
             .simulate_retirement_cut(database, target).map_err(rtdb_log::log_error)
     }

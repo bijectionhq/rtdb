@@ -1943,7 +1943,7 @@ impl<'a> CollectionRecords<'a> {
         if whole.is_some() {
             return Ok(ended_log_deadline(end, lost, &[], whole).map_or(LostLog::Held, LostLog::Settled));
         }
-        let recorded = !log.installed_keepers().await.map_err(rtdb_log::log_error)?.is_empty();
+        let recorded = !log.terminal_roster_page(None).await.map_err(rtdb_log::log_error)?.0.is_empty();
         let retirements = self.segment_retirements(log.database()).await?;
         let outside = self.owes_outside_journal(log.database(), &retirements).await?;
         let tiled = ended_log_deadline(end, lost, &retirements, None);

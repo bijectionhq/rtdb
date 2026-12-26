@@ -95,13 +95,13 @@ impl DatabaseLog {
     }
 
     async fn collect_votes(&self, segment: &SegmentRef) -> ReadResult<()> {
-        if self.scoped_heads.is_none() { return Ok(()); }
+        if self.scoped_heads().is_none() { return Ok(()); }
         let Some((last, votes)) = self.segments.open_votes(segment, MAX_LINKS).await? else { return Ok(()) };
         self.store_votes(segment, &KeptVotes { last, votes }).await
     }
 
     async fn store_votes(&self, segment: &SegmentRef, kept: &KeptVotes) -> ReadResult<()> {
-        let Some(registers) = &self.scoped_heads else { return Ok(()) };
+        let Some(registers) = self.scoped_heads() else { return Ok(()) };
         if link_budget(Some(&kept.votes)).is_none() { return Ok(()); }
         let mut votes = Vec::new();
         kept.votes.put(&mut votes);
@@ -123,7 +123,7 @@ impl DatabaseLog {
 
     /// The votes stored for `segment`, unverified. `None` only when a read found none.
     pub async fn kept_votes(&self, segment: &SegmentRef) -> ReadResult<Option<KeptVotes>> {
-        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some(registers) = self.scoped_heads() else { return Ok(None) };
         registers.kept_votes(segment).await.map_err(crate::scoped_head::read_error)
     }
 }

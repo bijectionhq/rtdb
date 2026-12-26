@@ -704,7 +704,7 @@ impl WriterCore {
 
     async fn publish_scoped_birth_if_missing(&self, at: Lsn) -> Result<()> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let Some(registers) = &seat.log.scoped_heads else { return Ok(()); };
+        let Some(registers) = seat.log.scoped_heads() else { return Ok(()); };
         if registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_some() { return Ok(()); }
         let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
             .into_segment_or_loss()?

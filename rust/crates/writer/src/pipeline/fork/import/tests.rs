@@ -1670,7 +1670,7 @@ async fn restore_unwoken_fork(
     assert_eq!((held.closes_in_memory(&unit), held.unresolved().len()), (owes, usize::from(owes)));
 
     let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { head: seated, writer } = child.heads.seal(SealEnvelope::new(&child.db, head.version, next)).await.unwrap()
+    let Sealed::Hot { head: seated, writer } = child.heads().seal(SealEnvelope::new(&child.db, head.version, next)).await.unwrap()
     else { panic!("a seal to Hot installs a writer") };
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     woken.seat_lifecycle().open_writer(Won {
@@ -1762,7 +1762,7 @@ async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_tha
             let log = cell.logs.observer(REPLACEMENT);
             let version = log.head().await.unwrap().version;
             let next = Next::Hot { checkpoint: None, last_allowed: None };
-            let sealed = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap();
+            let sealed = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap();
             assert!(matches!(sealed, Sealed::Hot { .. }));
         }
         assert_eq!(records.read_root_register(REPLACEMENT).await.unwrap().is_some(), opened);

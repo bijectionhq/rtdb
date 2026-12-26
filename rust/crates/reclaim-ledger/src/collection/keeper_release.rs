@@ -98,26 +98,25 @@ enum DeparturePhase {
 /// The first traversal attempts every installation without reading the retirement journal.
 /// A second traversal can use the proof only for the exact checkpoint Logkeeper reopens.
 enum InstallationPass {
-    Local,
     Independent { needs_prefix: bool },
     Covered(rtdb_log_release::RetiredParkedPrefix),
 }
 
 impl InstallationPass {
-    /// Local reconciliation never journals an ordinary installation. The public
-    /// chain can still use it, and there is no pool hold to lift on completion.
+    /// A local pass considers only reservations and private attempts. An older
+    /// comparison still needs an ordinary walk or a confirmed tombstone.
     async fn page(
-        &mut self, log: &DatabaseLog, ledger: &CollectionRecords<'_>, after: Option<DepartureCursor>,
+        &mut self, log: &DatabaseLog, ledger: &CollectionRecords<'_>, after: Option<DepartureCursor>, local: Option<u64>,
     ) -> Result<(Option<DepartureCursor>, bool)> {
         let database = log.database();
         let (entries, next) = log.departure_page(after, DEPARTURE_BATCH).await.map_err(rtdb_log::log_error)?;
         let mut blocked = false;
         let mut receipts = Vec::new();
         for entry in entries {
-            if matches!(self, Self::Local) && !entry.is_local_cancellation() { continue; }
+            if local.is_some_and(|cutoff| !entry.local_candidate(cutoff)) { continue; }
             let segment = entry.roster().segment;
             let prefix = match &*self {
-                Self::Local | Self::Independent { .. } => None,
+                Self::Independent { .. } => None,
                 Self::Covered(prefix) => Some(prefix),
             };
             let receipt = match ledger.journal_keeper_release(entry.roster().clone()).await {
@@ -150,22 +149,23 @@ impl InstallationPass {
     }
 }
 
-impl CollectionRecords<'_> {
-    /// A route is only a discovery hint. Reopen the private roster and public
-    /// register on every page, even after a worker restarts or the route moves.
-    pub async fn reconcile_cancelled_page(
-        &self, log: &DatabaseLog, after: Option<DepartureCursor>,
-    ) -> Result<Option<DepartureCursor>> {
+/// A route is only a discovery hint. Local progress can never authorize
+/// releasing a pool hold, even when it finishes an entire prefix proof.
+pub struct LocalReconciliation(PoolDeparture);
+
+impl LocalReconciliation {
+    pub fn new(log: DatabaseLog) -> Self { Self(PoolDeparture::new(log)) }
+
+    /// True asks the worker to retain this cursor for another bounded page.
+    pub async fn advance(&mut self, ledger: &CollectionRecords<'_>, issued_through: u64) -> Result<bool> {
+        let log = &self.0.log;
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::Busy | Refusal::NotFound) => return Ok(None),
+            Err(Refusal::Busy | Refusal::NotFound) => return Ok(false),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if head.pool != log.db.pool || !matches!(head.value, logkeeper_contract::Head::Cold(_)) {
-            return Ok(None);
-        }
-        let (next, _) = InstallationPass::Local.page(log, self, after).await?;
-        Ok(next)
+        if head.pool != log.db.pool || matches!(head.value, logkeeper_contract::Head::End { .. }) { return Ok(false); }
+        Ok(self.0.advance_pass(ledger, Some(issued_through)).await? == DepartureProgress::More)
     }
 }
 
@@ -190,6 +190,10 @@ impl PoolDeparture {
     /// traversal begins only after the installation register fences delayed writes
     /// and finds no roster anywhere in the pool, including before the cursor.
     pub async fn advance(&mut self, ledger: &CollectionRecords<'_>) -> Result<DepartureProgress> {
+        self.advance_pass(ledger, None).await
+    }
+
+    async fn advance_pass(&mut self, ledger: &CollectionRecords<'_>, local: Option<u64>) -> Result<DepartureProgress> {
         let log = &self.log;
         let database = log.database();
         // Every failed read invalidates its cursor. Never resume past a pending name
@@ -214,7 +218,7 @@ impl PoolDeparture {
             }
         }
         if let DeparturePhase::Installations { after, mut pass, mut blocked } = phase {
-            let (next, stalled) = pass.page(log, ledger, after).await?;
+            let (next, stalled) = pass.page(log, ledger, after, local).await?;
             blocked |= stalled;
             if next.is_some() {
                 self.phase = DeparturePhase::Installations { after: next, pass, blocked };
@@ -231,6 +235,7 @@ impl PoolDeparture {
                 }
                 return Ok(DepartureProgress::Waiting);
             }
+            if local.is_some() { return Ok(DepartureProgress::Complete); }
             if !log.fence_departure().await.map_err(rtdb_log::log_error)? {
                 return Ok(DepartureProgress::Waiting);
             }
@@ -494,11 +499,19 @@ impl CollectionRecords<'_> {
     pub(super) async fn take_over_installed(
         &self, log: &DatabaseLog, ended: rtdb_log::database_scope::EndedLog,
     ) -> Result<rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>> {
-        let mut receipts = Vec::new();
-        for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {
-            receipts.push(self.require_keeper_journal(kept).await?);
+        let mut after = None;
+        loop {
+            let (entries, next) = log.terminal_roster_page(after).await.map_err(rtdb_log::log_error)?;
+            let mut receipts = Vec::new();
+            for kept in entries {
+                let receipt = self.require_keeper_journal(kept).await?;
+                log.close_uninstalled(&receipt).await?;
+                receipts.push(receipt);
+            }
+            log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
+            if next.is_none() { break; }
+            after = next;
         }
-        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
         Ok(rtdb_log_release::journaled_end(ended))
     }
 

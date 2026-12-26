@@ -2783,7 +2783,7 @@ pub(crate) mod tests {
         use super::*;
 
         async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-            match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+            match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
                 Sealed::Hot { head, writer } => (head, writer),
                 Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
             }
@@ -2808,7 +2808,7 @@ pub(crate) mod tests {
             let window = crate::meta::DEFAULT_HISTORY_WINDOW;
             let empty = ColdImage::empty(window, terms()).unwrap();
             put_birth_root(store.as_ref(), parent, &empty, None).await.unwrap();
-            let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
             let (_, writer) = wake_as(&log, created.version).await;
             let physical = Lsn(7);
             let version = Version(47);
@@ -2884,7 +2884,7 @@ pub(crate) mod tests {
             let store = Arc::clone(units.writer());
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap();
             crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();
-            let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
+            let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, empty.root)).await.unwrap();
             let (_, writer) = wake_as(&log, created.version).await;
             for at in 1..=count {
                 writer.send(Lsn(at), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();

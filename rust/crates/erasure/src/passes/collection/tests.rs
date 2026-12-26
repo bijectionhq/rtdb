@@ -932,7 +932,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let log = cell.observer(CHILD);
     let version = log.head().await.unwrap().version;
     let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
+    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
     writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
     let mut twin = root.clone();
     twin.depth += 1;
@@ -1242,7 +1242,7 @@ async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
     let log = cell.observer(CHILD);
     let version = log.head().await.unwrap().version;
     let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
+    let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
     writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
     let checkpoint = writer.checkpoint(Lsn(7), root_digest(&root.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&root, RootBasis::Checkpoint(Box::new(checkpoint))).unwrap().object().encode().unwrap();

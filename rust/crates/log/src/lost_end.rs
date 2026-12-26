@@ -251,7 +251,7 @@ impl crate::DatabaseLog {
     pub async fn loss_line(&self, head: &logkeeper_contract::Versioned<Head>) -> Result<FrameCoordinates> {
         use logkeeper_contract::Refusal;
 
-        let Some(registers) = &self.scoped_heads else { return Ok(FrameCoordinates::default()) };
+        let Some(registers) = self.scoped_heads() else { return Ok(FrameCoordinates::default()) };
         // This checks the record against the head.
         if self.lost_segment(head).await.map_err(crate::log_error)?.is_none() {
             return Err(crate::log_error(Refusal::InvalidBasis));

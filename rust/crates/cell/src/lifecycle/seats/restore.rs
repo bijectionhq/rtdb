@@ -50,7 +50,7 @@ impl SettlePort<'_> {
             Ask::Pending => {
                 let log = &self.log;
                 if log.standing_retry().await?.is_none() { return Ok(Told::Pending(false)); }
-                let base = match &log.scoped_heads {
+                let base = match log.scoped_heads() {
                     Some(registers) => registers.observe_restore_basis(&log.db).await,
                     None => log.observe_head().await,
                 }.map_err(log_error)?;
@@ -323,7 +323,7 @@ impl Seats {
     /// and nobody may write.
     pub async fn restore_basis(&self, db: Db) -> Result<HeadView> {
         let log = self.log(db);
-        let observed = match &log.scoped_heads {
+        let observed = match log.scoped_heads() {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_error)?;
@@ -479,7 +479,7 @@ impl Seats {
 
     /// The head that a restore of `db` starts from, and a reader of it.
     async fn open_restore_head(&self, db: Db, log: &DatabaseLog) -> Result<(HeadObservation, rtdb_writer::WriterHandle)> {
-        let observed = match &log.scoped_heads {
+        let observed = match log.scoped_heads() {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_error)?;

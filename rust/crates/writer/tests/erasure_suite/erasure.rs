@@ -2043,7 +2043,7 @@ async fn retained_end(
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
     let end = Next::End(rtdb_log::terminal::decision(Lsn(through.0), decision.memo().unwrap().encode()));
-    let ended = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, parked.version, end)).await.unwrap().into_head();
+    let ended = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, parked.version, end)).await.unwrap().into_head();
     let registers = Registers::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
@@ -4219,14 +4219,14 @@ async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool
     let dropped = if quarantined {
         let held = log.segments.latest_seal(&hot.value.segment().unwrap()).await.unwrap().expect("the batch of the erase");
         let drop = SealEnvelope::new(&log.db, hot.version, ending(held.last)).recovering(held);
-        let dropped = log.heads.seal(drop).await.unwrap().into_head();
+        let dropped = log.heads().seal(drop).await.unwrap().into_head();
         assert!(dropped.value.matches_held_terminal(&log.db, &held));
         dropped
     } else {
-        let fenced = log.heads.seal(SealEnvelope::new(&log.db, hot.version, Next::Hot { checkpoint: None, last_allowed: None }))
+        let fenced = log.heads().seal(SealEnvelope::new(&log.db, hot.version, Next::Hot { checkpoint: None, last_allowed: None }))
             .await.unwrap().into_head();
         let end = fenced.value.segment().unwrap().genesis.predecessor_end();
-        log.heads.seal(SealEnvelope::new(&log.db, fenced.version, ending(end))).await.unwrap().into_head()
+        log.heads().seal(SealEnvelope::new(&log.db, fenced.version, ending(end))).await.unwrap().into_head()
     };
     let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped.value)).unwrap();
 

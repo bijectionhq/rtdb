@@ -72,7 +72,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     let (pool, node) = (Pool::new("pool"), node_of(&gone));
 
     let written = gone.of(&pool).await.unwrap().database(DB);
-    let born = written.heads.birth(
+    let born = written.heads().birth(
         &written.db, logkeeper_contract::Birth::empty(written.db.db, Bytes::from_static(b"empty")),
     ).await.unwrap();
     let (hot, writer) = wake_as(&written, born.version).await;

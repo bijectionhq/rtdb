@@ -243,7 +243,7 @@ impl World {
         self.remember_root(&self.handle, &parked);
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         let envelope = logkeeper_contract::SealEnvelope::new(&self.handle.db, parked.version, next);
-        let Sealed::Hot { head, writer } = self.handle.heads.seal(envelope).await.map_err(told)? else {
+        let Sealed::Hot { head, writer } = self.handle.heads().seal(envelope).await.map_err(told)? else {
             panic!("a seal to Hot installs a writer")
         };
         let won = woken(&self.handle, writer, head.version, &parked.value);

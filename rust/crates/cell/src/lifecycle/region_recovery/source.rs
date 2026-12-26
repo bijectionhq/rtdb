@@ -127,7 +127,7 @@ impl WriterImageSource {
         let segment = observed.head.value.segment().ok_or_else(superseded)?;
         if !step::serving_cut(
             segment.genesis.db == log.db,
-            observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads.is_some()),
+            observed.matches_recorded_tenure(&segment, WriterEpoch(at.writer_epoch.get()), log.scoped_heads().is_some()),
         ) {
             return Err(superseded());
         }
@@ -310,7 +310,7 @@ fn covering<'a>(
 
 async fn confirm_segment(log: &rtdb_log::DatabaseLog, epoch: NonZeroU64, segment: &SegmentRef) -> Result<()> {
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    if !observed.matches_recorded_tenure(segment, WriterEpoch(epoch.get()), log.scoped_heads.is_some()) {
+    if !observed.matches_recorded_tenure(segment, WriterEpoch(epoch.get()), log.scoped_heads().is_some()) {
         return Err(superseded());
     }
     Ok(())
@@ -370,7 +370,7 @@ mod tests {
         let epoch = NonZeroU64::new(observed.head.version.0).unwrap();
         confirm_segment(&log, epoch, &segment).await.unwrap();
         let next = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db);
-        next.heads.seal(SealEnvelope::new(
+        next.heads().seal(SealEnvelope::new(
             &next.db, observed.head.version, Next::Hot { checkpoint: None, last_allowed: None },
         )).await.unwrap();
         let refused = confirm_segment(&log, epoch, &segment).await.unwrap_err();

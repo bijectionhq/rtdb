@@ -185,7 +185,7 @@ impl rtdb_erasure::RuledDrops for PoolDrops<'_> {
 
 /// The checked envelope that the End of a drop selected.
 async fn drop_envelope(log: &rtdb_log::DatabaseLog, head: &Versioned<Head>) -> Result<bytes::Bytes> {
-    let scope = log.scoped_heads.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+    let scope = log.scoped_heads().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
         rtdb_cell_records::errors::REGISTER_DISPOSAL, "The selected Drop envelope is unavailable",
     ))?;
     scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(log_error)

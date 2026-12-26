@@ -583,7 +583,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "each birth is born with the mark that nobody was told of it": "log\\.create_with_deadlines\\(root,\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s+image\\.basis\\.clone\\(\\),\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await[\\s\\S]*?if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_records::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
+        "each birth is born with the mark that nobody was told of it": "log\\.create_with_deadlines\\(root,\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s+image\\.basis\\.clone\\(\\),\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.ours\\(\\)\\.await[\\s\\S]*?if\\s+log\\.scoped_heads\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_records::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
       }
     },
     {

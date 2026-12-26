@@ -158,7 +158,7 @@ impl DatabaseLog {
             self.require_not_moving(&head).await?;
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.
-            let authority = if self.scoped_heads.is_some() {
+            let authority = if self.scoped_heads().is_some() {
                 raise::Authority::Scoped { checked_epoch: epoch.0, writer_epoch: observed.writer_epoch.0 }
             } else {
                 raise::Authority::Unscoped {

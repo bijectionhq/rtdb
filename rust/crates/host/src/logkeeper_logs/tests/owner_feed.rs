@@ -246,7 +246,7 @@ async fn keeper_owner_feed_replay_cannot_substitute_a_current_head_for_a_selecte
     let through = encode_cursor_token(&ceiling, &AdvanceVector::from([(point.source, point.sequence)]));
     let log = owner.logs.of(&Pool::new("pool")).await.unwrap().database(uuid::Uuid::from_u128(db.0));
     let birth = Birth { feed_key, ..Birth::empty(db, Bytes::from_static(b"current")) };
-    log.heads.birth(&log.db, birth).await.unwrap();
+    log.heads().birth(&log.db, birth).await.unwrap();
     assert!(owner.logs.tier.scoped_heads().read(&log.db, None).await.is_ok());
 
     let selected = ReplaySpan { to: Some(through.clone()), limit: 1, selection: &owner.selection };

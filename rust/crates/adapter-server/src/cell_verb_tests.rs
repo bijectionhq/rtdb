@@ -441,7 +441,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 
     // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
-    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
+    log.scoped_heads().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
     let after_first_heads = route.heads(asked()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_first_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
@@ -502,7 +502,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
     let more = fixture.log.seals_after(&segment, Lsn(5), segment.genesis.last_allowed, 2).await.unwrap();
     let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
-    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
+    log.scoped_heads().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
     let after_second_heads = route.heads(asked()).await.into_parts().0;
     crate::verbs::directory::head_evidence(&request, &after_second_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
@@ -600,8 +600,8 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     ).await.unwrap();
 
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
-    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_sealed).await.unwrap();
-    log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_sealed).await.unwrap();
+    log.scoped_heads().unwrap().publish_last_restore(&log.db, &first_sealed).await.unwrap();
+    log.scoped_heads().unwrap().publish_last_restore(&log.db, &second_sealed).await.unwrap();
 
     let id = query(db).database_id;
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
@@ -822,7 +822,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         rtdb_reclaim_ledger::receipt_seals::record_restore_opening(
             store.as_ref(), "domain", db.0, &sealed, &rtdb_history::frame_facts::AlignedFacts,
         ).await.unwrap();
-        log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
+        log.scoped_heads().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
     }
 
     let id = query(db).database_id;

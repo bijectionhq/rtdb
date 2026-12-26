@@ -1863,6 +1863,18 @@ fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head regis
 /// RTDB's head register: the judge over the plain object store it was built on. It is the head authority a [`Log`]
 /// reads and seals through; it is never itself a plain object store, so no caller reaches the head bytes past it.
 impl logkeeper::HeadRegister for ScopedHeadRegisters {
+    fn reserve_genesis<'a>(
+        &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, tag: &'a Tag, envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<(), RegisterError>> {
+        Box::pin(self.reserve_installation(genesis, tag, envelope))
+    }
+
+    fn abandoned_genesis<'a>(
+        &'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion,
+    ) -> BoxFuture<'a, Result<bool, RegisterError>> {
+        Box::pin(self.withdrawn(db, segment, expected))
+    }
+
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             if let Some(head) = self.seal_read_head(key) {
@@ -2049,17 +2061,11 @@ impl ScopedHeadRegisters {
             let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();
             let register_input = envelope.and_then(SealEnvelope::register_input);
             let roll = envelope.and_then(SealEnvelope::roll);
-            let (current, on_record) = match &condition {
-                Condition::Matches(expected) => {
-                    let (object, on_record) = if envelope.is_some() && turn.is_none() && matches!(&next.head, Head::Hot { .. }) {
-                        self.record_installed_keepers(&next, expected, None).await?
-                    } else {
-                        (self.matching_head(key, expected).await?, KeepersOnRecord::nothing())
-                    };
-                    (Some(object), on_record)
-                }
-                Condition::Absent => (None, KeepersOnRecord::nothing()),
+            let current = match &condition {
+                Condition::Matches(expected) => Some(self.matching_head(key, expected).await?),
+                Condition::Absent => None,
             };
+            let on_record = KeepersOnRecord::nothing();
             let held = current.as_ref();
             let prior = held.map(|object| object.bytes().as_ref());
             let before = prior.map(|bytes| {
@@ -2316,18 +2322,23 @@ impl ScopedHeadRegisters {
             if let Some((pending, ..)) = private {
                 if resumed { return Err(malformed()); }
                 let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
+                let staged = PendingRestore { working: &working, ..pending }.encode()?;
                 // The exact turn, working comparison and new header have all
                 // passed admission. Only now may this installation say Private.
                 let on_record = if matches!(&next.head, Head::Hot { .. }) {
                     let object = held.ok_or_else(malformed)?;
                     let version = envelope.ok_or_else(malformed)?.expected();
-                    self.record_installed_keepers(&next, object.tag(), Some((&pending, version))).await?.1
+                    self.record_installed_keepers(&next, object.tag(), version, Some(&pending)).await?
                 } else { on_record };
-                let staged = PendingRestore { working: &working, ..pending }.encode()?;
                 return self.commit_head(replaced, staged, &on_record).await.map(HeadObject::into_tag);
             }
             self.refuse_an_answering_member(&next).await?;
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
+            let on_record = if matches!(&next.head, Head::Hot { .. }) {
+                let object = held.ok_or_else(malformed)?;
+                let version = envelope.ok_or_else(malformed)?.expected();
+                self.record_installed_keepers(&next, object.tag(), version, None).await?
+            } else { on_record };
             let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();
             if let Some((predecessor, ..)) = before {
                 self.retire_seal_preparations(&next.db, predecessor.version).await;
@@ -3303,16 +3314,16 @@ mod tests {
         let id = Uuid::from_u128(20);
         source.fence_parked_for_move(&initial, id, Bytes::from_static(b"move")).await.unwrap();
         let fenced = source.observe_head().await.unwrap();
-        let control = destination.scoped_heads.as_ref().unwrap().move_seal_control(&destination.db, &fenced, id).await.unwrap();
+        let control = destination.scoped_heads().unwrap().move_seal_control(&destination.db, &fenced, id).await.unwrap();
         let envelope = SealEnvelope::new(&destination.db, fenced.head.version, Next::Move { to: destination.db.pool.clone() });
 
-        assert!(destination.heads.seal(envelope.clone()).await.is_err());
-        assert!(destination.heads.seal(envelope.clone().with_move_control([0; 32])).await.is_err());
+        assert!(destination.heads().seal(envelope.clone()).await.is_err());
+        assert!(destination.heads().seal(envelope.clone().with_move_control([0; 32])).await.is_err());
         let envelope = envelope.with_move_control(control);
-        assert!(destination.heads.seal(envelope.clone().with_annex(fenced.head.annex.clone())).await.is_err());
+        assert!(destination.heads().seal(envelope.clone().with_annex(fenced.head.annex.clone())).await.is_err());
         assert_eq!(source.observe_head().await.unwrap().head, fenced.head);
 
-        let sealed = destination.heads.seal(envelope).await.unwrap();
+        let sealed = destination.heads().seal(envelope).await.unwrap();
         let Sealed::Settled(head) = sealed else { panic!("a parked Home stays parked"); };
         assert_eq!(head.version.0, fenced.head.version.0 + 1);
         assert_eq!(head.pool, destination.db.pool);
@@ -4045,6 +4056,7 @@ mod tests {
         // Install S1 at version 2 -> tenure epoch 2.
         let rec1 = make_record(HeadVersion(2), 2, &seg1, &db);
         let env1 = SealEnvelope::new(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::reserve_genesis(&registers, &seg1.genesis, &tag1, &env1).await.unwrap();
         let tag2 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec1.bytes().into(), Condition::Matches(tag1), &env1).await.unwrap();
         let obs1 = registers.read(&db, None).await.unwrap();
         assert_eq!(obs1.writer_epoch.0, 2);
@@ -4072,6 +4084,7 @@ mod tests {
 
         // Positive (different segment, same tenure): authentic roll S1 -> S2 preserves writer_epoch = 2.
         let rec2 = make_record(HeadVersion(3), 3, &seg2, &db);
+        logkeeper::HeadRegister::reserve_genesis(&registers, &seg2.genesis, &tag2, &roll_env).await.unwrap();
         let tag3 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec2.bytes().into(), Condition::Matches(tag2), &roll_env).await.unwrap();
         let obs2 = registers.read(&db, None).await.unwrap();
         assert_eq!(obs2.head.version, HeadVersion(3));
@@ -4080,12 +4093,14 @@ mod tests {
         // A -> B -> A placement: takeover by B advances epoch to 4, then return to node A advances epoch to 5.
         let rec_b = make_record(HeadVersion(4), 4, &seg_b, &db);
         let env_b = SealEnvelope::new(&db, HeadVersion(3), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::reserve_genesis(&registers, &seg_b.genesis, &tag3, &env_b).await.unwrap();
         let tag4 = logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_b.bytes().into(), Condition::Matches(tag3), &env_b).await.unwrap();
         let obs_b = registers.read(&db, None).await.unwrap();
         assert_eq!(obs_b.writer_epoch.0, 4);
 
         let rec_a2 = make_record(HeadVersion(5), 5, &seg_a2, &db);
         let env_a2 = SealEnvelope::new(&db, HeadVersion(4), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::reserve_genesis(&registers, &seg_a2.genesis, &tag4, &env_a2).await.unwrap();
         logkeeper::HeadRegister::put_for_seal(&registers, &key, rec_a2.bytes().into(), Condition::Matches(tag4), &env_a2).await.unwrap();
         let obs_a2 = registers.read(&db, None).await.unwrap();
         assert_eq!(obs_a2.writer_epoch.0, 5, "A -> B -> A return to node A MUST strictly advance writer_epoch");

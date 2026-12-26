@@ -1715,7 +1715,7 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
     // A -> B -> A: node 2 takes over, then node 1 wins a brand-new tenure on the exact same node and pool.
     let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db.uuid());
     let Sealed::Hot { head: hot_b, .. } = log_b
-        .heads
+        .heads()
         .seal(SealEnvelope::new(&log_b.db, obs_initial.head.version, Next::Hot { checkpoint: None, last_allowed: None }))
         .await
         .unwrap()
@@ -1724,7 +1724,7 @@ async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_repla
     };
     let log_a2 = cell.logs().database_log(Arc::new(cell.logs().handle(1)), db.uuid());
     let Sealed::Hot { .. } = log_a2
-        .heads
+        .heads()
         .seal(SealEnvelope::new(&log_a2.db, hot_b.version, Next::Hot { checkpoint: None, last_allowed: None }))
         .await
         .unwrap()
@@ -1773,7 +1773,7 @@ mod handoff_tests {
         let db = Db(uuid::Uuid::from_u128(99));
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads.seal(logkeeper_contract::SealEnvelope::new(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("wake");
+        let woken = old.heads().seal(logkeeper_contract::SealEnvelope::new(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
@@ -1781,7 +1781,7 @@ mod handoff_tests {
         old_db.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.heads.seal(logkeeper_contract::SealEnvelope::new(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("seal");
+        successor.heads().seal(logkeeper_contract::SealEnvelope::new(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("seal");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

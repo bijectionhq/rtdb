@@ -12,7 +12,7 @@ pub(super) async fn wake_as(
     log: &rtdb_log::DatabaseLog,
     expected: logkeeper_contract::HeadVersion,
 ) -> (logkeeper_contract::Versioned<Head>, Box<dyn logkeeper_contract::Writer>) {
-    match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+    match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
         logkeeper_contract::Sealed::Hot { head, writer } => (head, writer),
         logkeeper_contract::Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }
@@ -403,7 +403,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     let log = logs.of(&Pool::new("pool")).await.unwrap();
     assert_eq!(log.limits, LIMITS);
     let log = log.database(uuid::Uuid::from_u128(7));
-    let born = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
+    let born = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (won, writer) = wake_as(&log, born.version).await;
     assert!(matches!(won.value, Head::Hot { writer, .. } if writer == writer_key));
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
@@ -438,7 +438,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     let parent = pool_log.database(uuid::Uuid::from_u128(7));
     let child = pool_log.database(uuid::Uuid::from_u128(8));
     // The parent writes one record and parks on the checkpoint its fence certifies.
-    let born = parent.heads.birth(&parent.db, logkeeper_contract::Birth::empty(parent.db.db, Bytes::from_static(b"empty"))).await.unwrap();
+    let born = parent.heads().birth(&parent.db, logkeeper_contract::Birth::empty(parent.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (woken, writer) = wake_as(&parent, born.version).await;
     let segment = woken.value.segment().unwrap();
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
@@ -493,7 +493,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let to = destination.of(&Pool::new("other")).await.unwrap().database(database);
     let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(from.db.db, Bytes::from_static(b"empty")) };
-    let born = from.heads.birth(&from.db, birth).await.unwrap();
+    let born = from.heads().birth(&from.db, birth).await.unwrap();
     let id = uuid::Uuid::from_u128(8);
     let initial = from.observe_head().await.unwrap();
     assert_eq!(initial.head, born);
@@ -548,7 +548,7 @@ async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
     let log = rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope);
     let verifier = PoolFeedVerifier::new(log.clone());
     let db = log.database(uuid::Uuid::from_u128(1));
-    let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();
+    let created = db.heads().birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();
     let (previous, _prior_writer) = wake_as(&db, created.version).await;
     let (next, successor_writer) = wake_as(&db, previous.version).await;
     assert!(verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());

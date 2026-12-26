@@ -104,7 +104,7 @@ impl MoveFence {
 
     /// Reads the first control of the move `id`, which this one amends, and refuses one that selects another move.
     async fn require_first(&self, log: &DatabaseLog, id: Uuid, digest: [u8; 32]) -> Result<()> {
-        let registers = log.scoped_heads.as_ref().ok_or_else(corrupted)?;
+        let registers = log.scoped_heads().ok_or_else(corrupted)?;
         let (first_id, bytes) = registers.move_control_by_digest(&log.db, digest).await.map_err(log_error)?;
         let first: Self = serde_json::from_slice(&bytes).map_err(codec)?;
         if !move_fence_step::is_first(first_id.as_u128(), id.as_u128(), first.original_digest.is_some(), first.same_selection(self)) {

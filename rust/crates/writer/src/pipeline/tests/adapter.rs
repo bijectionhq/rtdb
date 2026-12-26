@@ -6077,7 +6077,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
@@ -8982,7 +8982,7 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
         let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), CHILD);
         let version = log.head().await.unwrap().version;
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap()
+        let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.db, version, next)).await.unwrap()
         else { panic!("a seal to Hot installs a writer") };
         drop(writer);
         let observed = log.observe_head().await.unwrap();

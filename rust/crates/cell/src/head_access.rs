@@ -848,7 +848,7 @@ impl HeadAccess {
         ))?;
         let terms = binding.terms(db)?.signed(binding.birth.seed(db)?.salt());
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
-        let birth = match &log.scoped_heads {
+        let birth = match log.scoped_heads() {
             Some(heads) => heads.birth(&log.db).await.map_err(keeper_refusal)?,
             None => None,
         };
@@ -903,7 +903,7 @@ impl HeadAccess {
         head: &Versioned<Head>,
         annex: &HeadAnnex,
     ) -> Result<FeedStanding> {
-        match (&head.value, &log.scoped_heads) {
+        match (&head.value, log.scoped_heads()) {
             (Head::End { .. }, _) => head_evidence::feed_end(&head.value)?
                 .map(FeedStanding::Ended)
                 .ok_or_else(|| keeper_refusal(Refusal::Corrupted)),

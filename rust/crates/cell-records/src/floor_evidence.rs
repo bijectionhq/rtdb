@@ -35,7 +35,7 @@ pub async fn restorable_floor(
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
         return Ok(FloorEvidence::Fork(birth));
     }
-    if log.scoped_heads.is_none()
+    if log.scoped_heads().is_none()
         && let Some(history) = history
         && let Some(birth) = history.kept_birth(log).await?
     {
@@ -67,7 +67,7 @@ async fn followed_floor(log: &DatabaseLog, value: &Head, history: Option<&SealHi
         let mut segment = Some(logkeeper_contract::SegmentRef::new(genesis.clone()));
         while let Some(current) = segment {
             match &current.genesis.predecessor {
-                Predecessor::Root { basis: RootBasis::Fork { .. }, .. } if log.scoped_heads.is_none() => {
+                Predecessor::Root { basis: RootBasis::Fork { .. }, .. } if log.scoped_heads().is_none() => {
                     let batch = log.frame_batch(&current, current.genesis.base).await?;
                     return Ok(FloorEvidence::Fork(SealedBirth::from_batch(batch)?));
                 }

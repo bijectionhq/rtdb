@@ -139,7 +139,7 @@ impl Seats {
         let recorded_cut = if split { None } else {
             Some(terminal_cut_at(&observed, line, evidence.cut_version).ok_or_else(|| moved(observed.cut.time_micros))?)
         };
-        let scoped = log.scoped_heads.is_some();
+        let scoped = log.scoped_heads().is_some();
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;

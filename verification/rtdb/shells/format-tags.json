@@ -44,10 +44,18 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head/installed_keepers.rs"
+        "rust/crates/log/src/scoped_head/installed_keepers/pages.rs"
       ],
       "require": {
-        "the installed keepers are decoded only behind their tag": "Ok\\(\\(read_tagged_json\\(INSTALLED, &bytes\\)\\?, tag\\)\\)"
+        "the installed keepers are decoded only behind their tag": "let directory: Directory = read_tagged_json\\(INSTALLED, &bytes\\)\\?;\\s*directory\\.validate\\(db\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs"
+      ],
+      "require": {
+        "installed keeper slots are decoded only behind their tag": "read_tagged_json::<Page>\\(PAGE, &bytes\\)\\?, Some\\(tag\\.0\\)"
       }
     },
     {

@@ -385,7 +385,7 @@ impl Seats {
 pub(super) fn unpublished(
     log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_log::deadline::RowDeadlineRoots,
 ) -> Result<rtdb_log::scoped_head::BirthAnnex> {
-    if log.scoped_heads.is_none() { return Ok(row_deadlines.into()); }
+    if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }
     let standing = rtdb_cell_records::standing::Standing::at_birth().encode()?;
     Ok(rtdb_log::scoped_head::BirthAnnex { row_deadlines, standing })
 }

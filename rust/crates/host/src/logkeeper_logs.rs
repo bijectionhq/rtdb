@@ -636,12 +636,11 @@ impl PoolLogs for LogkeeperLogs {
         if pool.domain != self.own.domain {
             return Err(rtdb_log::log_error(Refusal::NotInScope));
         }
-        let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::for_node(
-            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
+            &self.tier, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
         )
-            .with_scoped_heads(self.tier.scoped_heads())
+            .map_err(tier_error)?
             .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation))
             .with_wall_gap(Arc::clone(&self.wall_gap));
         let log = match &self.recovery {

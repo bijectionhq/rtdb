@@ -402,8 +402,8 @@ class LogShellTests(ShellCase):
              "self.was_restored(Asked::Undone(position))",
              "self.undone_restore(position).is_some()"),
             ("restore evidence is indexed before the head names it",
-             "publication.keys.publish().await?;\n        if let Some(registers) = &log.scoped_heads {",
-             "if let Some(registers) = &log.scoped_heads {"),
+             "publication.keys.publish().await?;\n        if let Some(registers) = log.scoped_heads() {",
+             "if let Some(registers) = log.scoped_heads() {"),
             ("a restore whose evidence is unfinished leaves its writer recovering",
              "self.database.writes().recover_unsettled();\n",
              ""),
@@ -841,7 +841,7 @@ class LogShellTests(ShellCase):
             (judged, "roots.published.last() else { return cover };", "roots.live.last().map(|(_, at, digest)| (at, digest)) else { return cover };"),
             (judged, "reach.version = read_cover(db, \"version\", self.version_at(db, at).await);", "reach.version = Some(at);"),
             (judged, "Ok(Some(root.version_line()?.version(Lsn(at))?.0))", "Ok(Some(at))"),
-            (tenure, "if log.scoped_heads.is_none() { return Ok(None); }", ""),
+            (tenure, "if log.scoped_heads().is_none() { return Ok(None); }", ""),
             (tenure, "Head::Hot { .. } => seen.writer_epoch.0,", "Head::Hot { .. } => seen.head.version.0,"),
             (tenure, "through: seen.head.value.recorded().0", "through: 0"),
         ):
@@ -2060,8 +2060,8 @@ class LogShellTests(ShellCase):
              "let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(held.last), evidence).await?;",
              ("let envelope = self.prepare_terminal_at(version, crate::terminal::drop_seal(crate::Lsn(0)), evidence).await?;",)),
             ("a successor or split End never rebases the exact evidence predecessor",
-             "let _asker = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));",
-             ("", "let _ = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));")),
+             "let _asker = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));",
+             ("", "let _ = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));")),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, mutants)
 

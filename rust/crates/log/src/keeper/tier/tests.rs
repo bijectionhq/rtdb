@@ -159,6 +159,39 @@ fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
     assert!(Arc::ptr_eq(&log, &tier.log().unwrap()));
 }
 
+#[tokio::test]
+async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory() {
+    let keepers = MemoryKeepers::new(6, 3, 1000);
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let scope = Scope { cell: cell.clone(), pool: pool.clone() };
+    let limits = crate::CellLimits::TEST_DEFAULT;
+    let fixture = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), limits, scope.clone());
+    let open = |scope| crate::PoolLog::for_node(&tier, keepers.identities(), limits, scope, fixture.claims().clone());
+
+    let own = open(scope).unwrap();
+    let routed = open(Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool("peer") }).unwrap();
+    let registers = tier.scoped_heads();
+    for handle in [own, routed] {
+        assert!(Arc::ptr_eq(handle.scoped_heads().unwrap(), &registers));
+        let db = handle.database(uuid::Uuid::from_u128(51));
+        assert!(Arc::ptr_eq(db.scoped_heads().unwrap(), &registers));
+        assert!(Arc::ptr_eq(db.pool().scoped_heads().unwrap(), &registers));
+        assert!(db.installed_keepers().await.is_err());
+        assert!(db.terminal_roster_page(None).await.is_err());
+        assert!(db.fence_departure().await.is_err());
+        let receipt = rtdb_log_release::keeper_journaled(crate::database_scope::SegmentKeepers {
+            db: db.db.clone(), segment: logkeeper_contract::SegmentId(17), members: keepers.members(), issued_by_ms: 1,
+        });
+        assert!(db.hand_over_installed(&[receipt]).await.is_err());
+    }
+
+    let foreign = logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("foreign").unwrap(), "pool");
+    assert!(open(Scope { cell, pool: foreign }).is_err());
+    assert!(open(Scope { cell: CellId::new("other").unwrap(), pool }).is_err());
+}
+
 #[tokio::test(start_paused = true)]
 async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     use logkeeper_contract::{Birth, Lsn, Record, WriteError};
@@ -334,7 +367,7 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     let target = at(&open(2, &target_pool), &target_pool);
     let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(source.db.db, Bytes::new()) };
-    source.heads.birth(&source.db, birth).await.unwrap();
+    source.heads().birth(&source.db, birth).await.unwrap();
     let initial = source.observe_head().await.unwrap();
     let id = uuid::Uuid::from_u128(88);
     let order = Bytes::from_static(b"selected move");
@@ -357,7 +390,7 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
     assert!(refusal(source.compare_control_annex(fenced.head.clone(), Bytes::new()).await.unwrap_err()));
     assert_eq!(source.head().await.unwrap(), fenced.head);
     let unprepared = Next::Move { to: target_pool.clone() };
-    assert!(target.heads.seal(logkeeper_contract::SealEnvelope::new(&target.db, fenced.head.version, unprepared)).await.is_err());
+    assert!(target.heads().seal(logkeeper_contract::SealEnvelope::new(&target.db, fenced.head.version, unprepared)).await.is_err());
     assert_eq!(source.head().await.unwrap(), fenced.head);
     assert!(target.adopt_move_at(&fenced, uuid::Uuid::from_u128(89)).await.is_err());
     target.adopt_move_at(&fenced, id).await.unwrap();
@@ -414,7 +447,7 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     assert!(matches!(log.seal(selected.head.version, wake.clone()).await,
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
     let unprepared = logkeeper_contract::SealEnvelope::new(&log.db, selected.head.version, wake);
-    assert!(matches!(log.heads.seal(unprepared.clone()).await,
+    assert!(matches!(log.heads().seal(unprepared.clone()).await,
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
     assert!(matches!(native.seal(unprepared).await,
         Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::RESUMING.name));
@@ -448,14 +481,14 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(76));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
+    let cold = log.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
     let input = claim.turn(&registers, &log.db).unwrap().register_input();
     let private = log.for_restore(&claim).unwrap();
     let given_up = crate::database_scope::HistoryGivenUp::fixture(private.database(), Lsn(0));
     assert!(matches!(private.terminal_segments(&given_up).await, Err(Refusal::InvalidBasis)), "a private view deletes no key");
-    assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
+    assert_eq!(private.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await,
         Err(WriteError::Definite(Refusal::InvalidBasis)));
     for captured in [private.observe_head().await.unwrap(), registers.observe_restore_basis(&log.db).await.unwrap()] {
         assert_eq!(captured.head, cold);
@@ -469,10 +502,10 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     wrong[0] ^= 1;
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     let implicit = SealEnvelope::new(&log.db, cold.version, wake.clone());
-    assert!(matches!(private.heads.seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert!(matches!(private.heads().seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     let misbound = SealEnvelope::new(&log.db, cold.version, wake.clone())
         .with_register_input(wrong.into());
-    assert!(matches!(private.heads.seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert!(matches!(private.heads().seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), cold);
 
     let Sealed::Hot { head, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
@@ -481,7 +514,7 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let from = writer.segment().id;
     let wrong_roll = SealEnvelope::new(&log.db, head.version, wake)
         .rolling_from(SegmentId(from.0 ^ 1)).with_register_input(input);
-    assert!(matches!(private.heads.seal(wrong_roll).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert!(matches!(private.heads().seal(wrong_roll).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
     assert_eq!(private.head().await.unwrap(), head);
     let writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("the private roll was refused: {:?}", failed.error));
     let segment = writer.segment().clone();
@@ -546,6 +579,40 @@ async fn a_restore_whose_own_keepers_are_lost_is_given_up_only_under_evidence_of
     restore.release().await.unwrap();
     assert_eq!(log.head().await.unwrap(), cold);
     assert_eq!(private.head().await, Err(Refusal::Busy), "the restore can expose nothing any more");
+}
+
+#[tokio::test(start_paused = true)]
+async fn recovery_fences_a_delayed_create_and_send_even_if_the_key_never_arrived() {
+    use logkeeper::HeadRegister;
+    use logkeeper_contract::{Lsn, SealEnvelope, Signer};
+
+    let genesis = crate::sealed_frame::tests::test_genesis(&Signer::from_seed(&[9; 32]), Lsn(1));
+    let db = &genesis.db;
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(db.cell.clone()).unwrap();
+    let tier = tier(&keepers, &db.cell, &db.pool, &db.cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
+        Scope { cell: db.cell.clone(), pool: db.pool.clone() })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(db.db.0));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let wake = SealEnvelope::new(db, cold.version, Next::Hot { checkpoint: None, last_allowed: None });
+    let (_, tag) = registers.get_for_seal(&logkeeper::locator::head_key(db), &wake).await.unwrap().unwrap();
+    registers.reserve_genesis(&genesis, &tag, &wake).await.unwrap();
+    assert!(!registers.abandoned_genesis(db, genesis.id(), cold.version).await.unwrap());
+    let (page, _) = log.departure_page(None, 1).await.unwrap();
+    assert!(page[0].local_candidate(u64::MAX));
+    let receipt = rtdb_log_release::keeper_journaled(page[0].roster().clone());
+    assert_eq!(registers.withdraw_preparation(receipt.roster()).await.unwrap(), Some(cold.version));
+    assert!(log.hand_over_installed(std::slice::from_ref(&receipt)).await.is_err());
+    assert!(registers.abandoned_genesis(db, genesis.id(), cold.version).await.unwrap());
+    assert!(!registers.abandoned_genesis(db, genesis.id(), HeadVersion(cold.version.0 + 1)).await.unwrap());
+    log.close_uninstalled(&receipt).await.unwrap();
+    assert!(log.segment_key_state(db, genesis.id()).await.is_tombstoned());
+    assert_eq!(registers.reserve_genesis(&genesis, &tag, &wake).await, Err(logkeeper::RegisterError::Lost));
+    log.close_uninstalled(&receipt).await.unwrap();
+    log.hand_over_installed(&[receipt]).await.unwrap();
+    assert!(!registers.abandoned_genesis(db, genesis.id(), cold.version).await.unwrap());
+    assert_eq!(log.head().await.unwrap(), cold);
 }
 
 #[tokio::test(start_paused = true)]
@@ -748,7 +815,7 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
     let ((_first_tier, first), (_later_tier, later)) = (open(1), open(2));
     let cold = first.create(Bytes::from_static(b"root")).await.unwrap();
     let epoch = first.observe_head().await.unwrap().writer_epoch.0;
-    let restoring = first.scoped_heads.as_ref().unwrap();
+    let restoring = first.scoped_heads().unwrap();
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
     assert!(later.end_unrecorded_restore(None).await.unwrap().is_none(), "no restore is pending");
 
@@ -1512,7 +1579,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
             expected_end: Lsn(1), memo: Bytes::new(),
         }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
         assert_eq!(log.head().await.unwrap(), sealed);
-        let selected = log.scoped_heads.as_ref().unwrap().read_control_record(
+        let selected = log.scoped_heads().unwrap().read_control_record(
             &log.db, &sealed.annex, crate::head_annex::ControlKind::Terminal,
         ).await.unwrap();
         assert_eq!(selected, Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string()));
@@ -2096,7 +2163,7 @@ async fn no_seal_but_a_resolution_passes_a_quarantined_head() {
     let cold = log.compare_control_annex(log.create(Bytes::from_static(b"root")).await.unwrap(), marked()).await.unwrap();
     let refused = log.seal_hot_decided(&cold).await.err().unwrap();
     assert!(crate::refusal::refused_by_quarantine(&refused), "{refused:?}");
-    let registers = log.scoped_heads.as_ref().unwrap();
+    let registers = log.scoped_heads().unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let refused = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.err().unwrap();
     assert!(crate::refusal::refused_by_quarantine(&refused.into()), "{:?}", log.head().await);
@@ -2144,7 +2211,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let park = crate::ParkedRoot::assumed(Bytes::from_static(b"parked"), end, chain, Lsn(0));
     let mut newer = HeadAnnex::default();
     newer.control = Bytes::from([crate::head_annex::STANDING_TAG, br#"{"Live":{"service":"s","quarantine":null}}"#].concat());
-    let newer = log.heads.set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();
+    let newer = log.heads().set_annex(&log.db, head.version, newer.encode().unwrap()).await.unwrap();
     let standing = Bytes::from_static(b"suspended at the park seal");
     let stale = log.seal_parked_with_standing(head.version, park.clone(), RecordedCut::default(), standing.clone()).await.unwrap_err();
     assert!(matches!(stale, WriteError::Definite(Refusal::HeadMoved { .. })));
@@ -2238,7 +2305,7 @@ async fn a_seal_lookup_on_a_stale_observation_leaves_other_tasks_head_register_r
         else { panic!("expected a writer"); };
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"held"), [3; 32])]).unwrap().await.unwrap();
     let stale = log.observe_head().await.unwrap();
-    let current = log.heads.set_annex(&log.db, stale.head.version, stale.head.annex.clone()).await.unwrap();
+    let current = log.heads().set_annex(&log.db, stale.head.version, stale.head.annex.clone()).await.unwrap();
     assert!(current.version > stale.head.version);
 
     let reads = Arc::new(ConcurrentHeadRead {
@@ -2802,7 +2869,7 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     assert!(!page[0].is_cancelled_private());
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_none());
-    let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
+    let cold = log.heads().set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());
     assert_eq!(log.installed_keepers().await.unwrap(), recorded, "retiring a key cannot forget a roster");
 

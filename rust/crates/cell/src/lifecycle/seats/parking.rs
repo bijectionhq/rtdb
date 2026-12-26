@@ -97,7 +97,7 @@ impl Seats {
         if before.head.version.0 != expected_version || before.head.pool != log.db.pool || identity.database_id != db.0 {
             return Err(head_moved(db, "the head to suspend has changed"));
         }
-        if log.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis)); }
+        if log.scoped_heads().is_none() { return Err(log_error(Refusal::InvalidBasis)); }
         log.require_not_moving(&before.head).await.map_err(log_error)?;
         let standing = Standing::read_live(&log, &before.head).await?;
         standing.require_unquarantined(db)?;

@@ -66,7 +66,7 @@ impl HotTenure<'_> {
         let observed = self.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if erasure_step::standing_tenure_matches(
             self.segment.genesis.db == self.log.db,
-            observed.matches_recorded_tenure(&self.segment, self.epoch.epoch, self.log.scoped_heads.is_some()),
+            observed.matches_recorded_tenure(&self.segment, self.epoch.epoch, self.log.scoped_heads().is_some()),
         ) {
             return Ok(());
         }

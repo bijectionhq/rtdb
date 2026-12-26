@@ -32,7 +32,7 @@ const QUIET: Duration = Duration::from_millis(100);
 pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> logkeeper_contract::WriteResult<Sealed> {
     let mut waits = 8;
     loop {
-        let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, version, next.clone())).await;
+        let sealed = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, version, next.clone())).await;
         match sealed {
             Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotSilent { remaining_ms })) if waits > 0 => {
                 waits -= 1;
@@ -230,7 +230,7 @@ impl CellLogs {
         if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Terminal { expected_end: through, memo: bytes::Bytes::new() });
-            current = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
     }

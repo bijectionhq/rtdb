@@ -747,7 +747,7 @@ impl Seat {
     fn held_tenure(&self, log: &DatabaseLog, epoch: u64) -> Option<crate::scoped_head::HeldTenure> {
         let opened = self.settlement_origin.get().map(|(origin, opened)| (*opened, origin.db == log.db));
         turn::tenure_holds(self.stand().segment.db() == &log.db, opened, epoch)
-            .then(|| crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads.is_some()))
+            .then(|| crate::scoped_head::HeldTenure::at(epoch, log.scoped_heads().is_some()))
     }
 
     /// Evidence that `observed` names a segment owned by this seat's tenure (the active segment or an in-place rolled
@@ -1403,7 +1403,7 @@ impl Seat {
                 }
             }
         }
-        log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
+        log.scoped_heads().ok_or(Refusal::Fenced)?;
         self.recover_via_head(log, held, stand, epoch, from, claims).await
     }
 
@@ -1459,7 +1459,7 @@ impl Seat {
         &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
         from: SegmentId, claims: &[RetainedClaim],
     ) -> WriteResult<Option<Recovered>> {
-        log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
+        log.scoped_heads().ok_or(Refusal::Fenced)?;
         let mut backoff = crate::retry::Backoff::new();
         loop {
             let Some(observed) = self.observe_recovery_head(log, &mut backoff).await? else { continue; };
@@ -2476,6 +2476,18 @@ mod tests {
     }
 
     impl logkeeper::HeadRegister for CountedJudge {
+        fn reserve_genesis<'a>(
+            &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, tag: &'a logkeeper::Tag, seal: &'a logkeeper_contract::SealEnvelope,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<(), logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::reserve_genesis(self.judge.as_ref(), genesis, tag, seal)
+        }
+
+        fn abandoned_genesis<'a>(
+            &'a self, db: &'a logkeeper_contract::DbRef, id: logkeeper_contract::SegmentId, expected: logkeeper_contract::HeadVersion,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<bool, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::abandoned_genesis(self.judge.as_ref(), db, id, expected)
+        }
+
         fn get<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
             logkeeper::HeadRegister::get(self.judge.as_ref(), key)
         }
@@ -3908,8 +3920,7 @@ mod tests {
         let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0002);
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new())));
-        let mut log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
-        log.scoped_heads = Some(Arc::clone(&registers));
+        let log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
 
         let born = log.create(bytes::Bytes::from_static(b"root")).await.unwrap();
         let Sealed::Hot { head: hot1, writer: w1 } = log
@@ -3944,7 +3955,7 @@ mod tests {
             version: HeadVersion(3),
             nonce: 99,
             annex: crate::head_annex::HeadAnnex::default().encode().unwrap(),
-            head: Head::Hot { segment: changed_id, writer: s1.genesis.writer, genesis: changed_branch },
+            head: Head::Hot { segment: changed_id, writer: s1.genesis.writer, genesis: changed_branch.clone() },
         };
         let cold = HeadRecord {
             db: log.db.clone(),
@@ -3964,6 +3975,7 @@ mod tests {
             head: Head::Hot { segment: s1.id, writer: s1.genesis.writer, genesis: s1.genesis.clone() },
         };
         let env1 = logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &s1.genesis, &tag1, &env1).await.unwrap();
         let tag2 = logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, rec1.bytes().into(), logkeeper::Condition::Matches(tag1), &env1).await.unwrap();
         // Force a non-chaining segment under the same epoch directly into the backing store isn't accepted by put_for_seal;
         // verify instead that a seat without capability refuses a changed-branch head (and that hot1 stays distinct).
@@ -3971,7 +3983,9 @@ mod tests {
         seat.stand().unknown_seen.store(true, Ordering::Release);
         // Replace register head with a non-rolling successor (advancing epoch) OR mismatched predecessor:
         let env_takeover = logkeeper_contract::SealEnvelope::new(&log.db, HeadVersion(2), Next::Hot { checkpoint: None, last_allowed: None });
+        logkeeper::HeadRegister::reserve_genesis(registers.as_ref(), &changed_branch, &tag2, &env_takeover).await.unwrap();
         logkeeper::HeadRegister::put_for_seal(registers.as_ref(), &key, forged_record.bytes().into(), logkeeper::Condition::Matches(tag2), &env_takeover).await.unwrap();
+        let log = log.pool().with_scoped_heads(registers).database(db_uuid);
         let err = seat.recover_append(&log, s1.id, 2).await.unwrap_err();
         assert!(matches!(err, WriteError::Definite(Refusal::HeadMoved { .. })));
         assert!(seat.stand().fence_seen());

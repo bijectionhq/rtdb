@@ -181,7 +181,7 @@ impl<R> InMemoryHostedHarness<R> {
         durable_roots::put_birth_root(storage.store(), ID, &cold, None).await.unwrap();
         let current = log.create(cold.root.clone()).await.unwrap();
         let seal = SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None });
-        let Sealed::Hot { head, writer } = log.heads.seal(seal).await.unwrap() else { panic!("expected writer seat") };
+        let Sealed::Hot { head, writer } = log.heads().seal(seal).await.unwrap() else { panic!("expected writer seat") };
         let won = rtdb_writer::recovery::Won {
             log, writer, version: head.version, root: ColdImage::of_cold_head(&current.value).unwrap(), tail: Vec::new(),
         };

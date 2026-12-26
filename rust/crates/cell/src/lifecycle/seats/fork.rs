@@ -629,7 +629,7 @@ impl Seats {
         head: &Head,
     ) -> Result<bool> {
         let log = self.log(child);
-        let published = match log.scoped_heads.as_ref() {
+        let published = match log.scoped_heads() {
             Some(registers) => registers.fork_birth(&log.db).await.map_err(rtdb_log::log_anomaly)?,
             None => None,
         };
@@ -968,7 +968,7 @@ impl Seats {
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
         let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
         let observed = self.observe(child).await?.ok_or_else(conflict)?;
-        let birth = if log.scoped_heads.is_some() {
+        let birth = if log.scoped_heads().is_some() {
             observed.fork_birth(&log.db).map_err(log_error)?
         } else {
             log.fork_birth_evidence(&observed.head.value).await?

@@ -665,7 +665,7 @@ mod tests {
     use super::*;
 
     async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-        match log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
+        match log.heads().seal(logkeeper_contract::SealEnvelope::new(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (head, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -695,7 +695,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
         let prior = previous.value.segment().unwrap();
@@ -745,7 +745,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
         let (next, _writer) = wake_as(&log, previous.version).await;
@@ -789,7 +789,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         // Empty segments so `birth.through == Lsn(0)` covers every predecessor (`predecessor_end == Lsn(0)`).
         let (first, _w1) = wake_as(&log, created.version).await;
         let s1 = first.value.segment().unwrap();
@@ -883,11 +883,11 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log_p.heads.birth(&log_p.db, logkeeper_contract::Birth::empty(log_p.db.db, birth.root.clone())).await.unwrap();
+        let created = log_p.heads().birth(&log_p.db, logkeeper_contract::Birth::empty(log_p.db.db, birth.root.clone())).await.unwrap();
         // S1 in pool-p, then live move to S2 in pool-q, then S3 in pool-q.
         let (first, _w1) = wake_as(&log_p, created.version).await;
         let s1 = first.value.segment().unwrap();
-        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
+        let Sealed::Hot { head: second, writer: _w2 } = log_q.heads().seal(
             logkeeper_contract::SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
@@ -968,7 +968,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let created = log.heads().birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (hot, writer) = wake_as(&log, created.version).await;
         faults.inject(LogCall::Reseal, Refusal::Busy.into());
         let busy = (Withdrawn { log, writer }).reseal(store.as_ref()).await.err().unwrap();
@@ -1000,7 +1000,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
-        let created = log_a.heads.birth(&log_a.db, logkeeper_contract::Birth::empty(log_a.db.db, birth.root.clone())).await.unwrap();
+        let created = log_a.heads().birth(&log_a.db, logkeeper_contract::Birth::empty(log_a.db.db, birth.root.clone())).await.unwrap();
         let (hot1, writer1) = wake_as(&log_a, created.version).await;
         writer1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
 

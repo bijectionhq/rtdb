@@ -120,7 +120,7 @@ fn read_cover<T>(db: Uuid, what: &str, read: Result<Option<T>>) -> Option<T> {
 /// begins after every record of an earlier epoch, and a parked head covers its own epoch too. An old answer stays true.
 /// A register that records no epoch answers nothing: a roll moves its version within one tenure.
 async fn tenures_ended(log: &DatabaseLog) -> Result<Option<TenuresEnded>> {
-    if log.scoped_heads.is_none() { return Ok(None); }
+    if log.scoped_heads().is_none() { return Ok(None); }
     let seen = log.observe_head().await.map_err(rtdb_log::log_error)?;
     let below = match &seen.head.value {
         Head::Hot { .. } => seen.writer_epoch.0,

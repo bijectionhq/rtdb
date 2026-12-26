@@ -620,10 +620,36 @@ pub struct RegionalSegmentDrop {
     segment: SegmentId,
 }
 
+impl RegionalSegmentDrop {
+    /// Segment keys share a domain across moves. The roster retains its original pool.
+    pub(crate) fn covers(&self, db: &DbRef, segment: SegmentId) -> bool {
+        self.db.same_database(db) && self.segment == segment
+    }
+}
+
 /// An exact Resume retry returns the original installed head without issuing a writer capability.
 pub enum ResumeSeat {
     Installed { head: Versioned<Head>, writer: Box<dyn logkeeper_contract::Writer> },
     Replayed(Versioned<Head>),
+}
+
+/// Production handles carry the installation register of their Logkeeper client.
+/// Only an in-memory fixture may operate without an installation directory.
+#[derive(Clone)]
+enum HeadAuthority {
+    Scoped(Arc<ScopedHeadRegisters>),
+    #[cfg(any(test, feature = "test-fixtures"))]
+    UnregisteredFixture,
+}
+
+impl HeadAuthority {
+    fn scoped(&self) -> Option<&Arc<ScopedHeadRegisters>> {
+        match self {
+            Self::Scoped(registers) => Some(registers),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Self::UnregisteredFixture => None,
+        }
+    }
 }
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
@@ -634,9 +660,21 @@ pub enum ResumeSeat {
 ///     let _ = &log.maintenance;
 /// }
 /// ```
+///
+/// ```compile_fail,E0616
+/// fn replace(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.registers = other.registers.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0616
+/// fn replace_writer(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.heads = other.heads.clone();
+/// }
+/// ```
 #[derive(Clone)]
 pub struct PoolLog {
-    pub heads: HeadActs,
+    heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     maintenance: Arc<dyn Maintenance>,
@@ -649,7 +687,7 @@ pub struct PoolLog {
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub scope: Scope,
-    pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
+    registers: HeadAuthority,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Set only on a handle of the node's own pool.
@@ -673,6 +711,12 @@ enum LossRead {
 }
 
 impl PoolLog {
+    /// Head writes always use the client bound to this installation register.
+    pub fn heads(&self) -> &HeadActs { &self.heads }
+
+    /// The client's head registers. Only unregistered fixtures have none.
+    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.registers.scoped() }
+
     pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
     /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
@@ -701,7 +745,7 @@ impl PoolLog {
         let claims = ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
         )));
-        Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims)
+        Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims, HeadAuthority::UnregisteredFixture)
     }
 
     /// This pool log with the claim keeper that the node's other pool logs of a test have.
@@ -711,27 +755,45 @@ impl PoolLog {
         self
     }
 
-    /// The host has one claim keeper across all routed pools.
+    /// One tier supplies both the node's client and the register that tracks its installations.
+    /// The host shares its claim keeper across all routed pools in the same cell and domain.
     pub fn for_node(
-        log: Arc<logkeeper::Log>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
+        tier: &crate::keeper::LogTier, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
-    ) -> Self {
-        let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims);
+    ) -> std::io::Result<Self> {
+        let log = tier.log()?;
+        let registers = tier.scoped_heads();
+        let served = registers.served_database(&log, log.node())
+            .map_err(|_| std::io::Error::other("head register is not bound to the node's log"))?;
+        if served.cell != scope.cell || served.pool.domain != scope.pool.domain {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "pool outside the node's cell or domain"));
+        }
+        let mut pool = Self::assemble(
+            log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims,
+            HeadAuthority::Scoped(registers),
+        );
         pool.native = Some(log);
-        pool
+        Ok(pool)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn assemble<L>(
         monotonic: Arc<dyn bijection_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
-        claims: ClaimKeeper,
+        claims: ClaimKeeper, registers: HeadAuthority,
     ) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
+        let heads = HeadActs::new(Arc::clone(&log) as Arc<dyn Heads>);
+        let heads = match &registers {
+            HeadAuthority::Scoped(bound) => heads.scoped(Arc::clone(bound)),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            HeadAuthority::UnregisteredFixture => heads,
+        };
         Self {
-            heads: HeadActs::new(Arc::clone(&log) as Arc<dyn Heads>),
+            heads,
             head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
             segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
@@ -743,7 +805,7 @@ impl PoolLog {
             verifier,
             limits,
             scope,
-            scoped_heads: None,
+            registers,
             append_capacity: None,
             recovery: None,
             own_keepers: None,
@@ -788,9 +850,10 @@ impl PoolLog {
         self.fleet_clock_bounds()
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
         self.heads = self.heads.scoped(Arc::clone(&scoped_heads));
-        self.scoped_heads = Some(scoped_heads);
+        self.registers = HeadAuthority::Scoped(scoped_heads);
         self
     }
 
@@ -888,7 +951,7 @@ impl PoolLog {
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             db: log_address::db_ref(&self.scope, db),
-            scoped_heads: self.scoped_heads.clone(),
+            registers: self.registers.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.own_keepers.clone(),
@@ -909,9 +972,21 @@ impl PoolLog {
 ///     let _ = &log.maintenance;
 /// }
 /// ```
+///
+/// ```compile_fail,E0616
+/// fn replace(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.registers = other.registers.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0616
+/// fn replace_writer(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.heads = other.heads.clone();
+/// }
+/// ```
 #[derive(Clone)]
 pub struct DatabaseLog {
-    pub heads: HeadActs,
+    heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     maintenance: Arc<dyn Maintenance>,
@@ -924,7 +999,7 @@ pub struct DatabaseLog {
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub db: DbRef,
-    pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
+    registers: HeadAuthority,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Set only on a handle of the node's own pool.
@@ -1070,6 +1145,12 @@ fn restore_fence_refused(error: WriteError) -> Anomaly {
 }
 
 impl DatabaseLog {
+    /// Head writes always use the client bound to this installation register.
+    pub fn heads(&self) -> &HeadActs { &self.heads }
+
+    /// The client's head registers. Only unregistered fixtures have none.
+    pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.registers.scoped() }
+
     pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
 
     /// A fence is scoped to the database. A move can leave its segment in a different pool of the same domain.
@@ -1130,7 +1211,7 @@ impl DatabaseLog {
     }
 
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
-        self.scoped_heads.as_ref().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
+        self.scoped_heads().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
     }
 
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
@@ -1193,7 +1274,7 @@ impl DatabaseLog {
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
             scope: self.scope(),
-            scoped_heads: self.scoped_heads.clone(),
+            registers: self.registers.clone(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.own_keepers.clone(),
@@ -1764,7 +1845,7 @@ impl DatabaseLog {
     }
 
     fn restore_owner(&self) -> ReadResult<(&ScopedHeadRegisters, &RestoreTurn)> {
-        let registers = self.scoped_heads.as_deref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().map(Arc::as_ref).ok_or(Refusal::InvalidBasis)?;
         let turn = self.restore.as_ref().filter(|turn| turn.db == self.db).ok_or(Refusal::InvalidBasis)?;
         Ok((registers, turn))
     }
@@ -1792,7 +1873,7 @@ impl DatabaseLog {
     pub async fn settle_private_rewind(&self) -> Result<Option<Head>> {
         use crate::scoped_head::{RestoreObservation, capture_restore};
 
-        let Some(registers) = &self.scoped_heads else { return Ok(None); };
+        let Some(registers) = self.scoped_heads() else { return Ok(None); };
         let Some((base, working, unchanged)) = registers.pending_restore(&self.db).await.map_err(crate::log_error)? else {
             return Ok(None);
         };
@@ -1827,7 +1908,7 @@ impl DatabaseLog {
     pub async fn end_unrecorded_restore(&self, decided: Option<[u8; 32]>) -> Result<Option<CommittedRestore<'_>>> {
         use crate::scoped_head::{RestoreEnd, StandingRestore};
 
-        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some(registers) = self.scoped_heads() else { return Ok(None) };
         let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
         let StandingRestore { retry, predecessor_epoch, base, working, unstarted, claim } = standing;
         self.check_head(&base.value).map_err(crate::log_anomaly)?;
@@ -1859,14 +1940,14 @@ impl DatabaseLog {
 
     /// The retry of the restore that hides this database's head.
     pub async fn standing_retry(&self) -> Result<Option<[u8; 32]>> {
-        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some(registers) = self.scoped_heads() else { return Ok(None) };
         Ok(registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)?.map(|standing| standing.retry))
     }
 
     /// Makes sure that no restore which read this parked head before now can still hide it. Busy when one hides it already.
     /// A due that a restore armed calls this before it ends, so no restore outlives its due unseen.
     pub async fn withdraw_unmarked_restores(&self) -> ReadResult<()> {
-        match &self.scoped_heads {
+        match self.scoped_heads() {
             Some(registers) => registers.withdraw_unmarked_restores(&self.db).await,
             None => Ok(()),
         }
@@ -1880,7 +1961,7 @@ impl DatabaseLog {
     pub async fn hidden_restore(&self, evidence: &LossEvidence) -> Result<HiddenRestore<'_>> {
         use crate::scoped_head::StandingRestore;
 
-        let Some(registers) = &self.scoped_heads else { return Ok(HiddenRestore::Settles) };
+        let Some(registers) = self.scoped_heads() else { return Ok(HiddenRestore::Settles) };
         let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else {
             return Ok(HiddenRestore::Settles);
         };
@@ -1914,7 +1995,7 @@ impl DatabaseLog {
         if !segment.consistent() || segment.db() != &self.db {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
-        let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
+        let owner = self.scoped_heads().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
         let (end, chain, certificate) = self.restore_end(segment, restore_fence_refused).await?;
         Ok(RestoreFence { owner, segment, end, chain, certificate })
     }
@@ -1922,7 +2003,7 @@ impl DatabaseLog {
     /// The acquired register claim fixes the private view for all
     /// reads, seals and writer rolls, including lost-response retries.
     pub fn for_restore(&self, claim: &RestoreClaim<'_>) -> ReadResult<Self> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let turn = claim.turn(registers, &self.db)?;
         self.under(registers, turn)
     }
@@ -1930,7 +2011,7 @@ impl DatabaseLog {
     /// The parked base under the restore that hides this database's head, for a Drop. `None` when no restore hides it.
     /// It asks no keeper and changes nothing.
     pub async fn hidden_base(&self) -> Result<Option<HiddenBase>> {
-        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some(registers) = self.scoped_heads() else { return Ok(None) };
         let Some((retry, base, working, turn)) = registers.ending(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
         self.check_head(&base.head.value).map_err(crate::log_anomaly)?;
         self.check_head(&working.value).map_err(crate::log_anomaly)?;
@@ -1956,7 +2037,7 @@ impl DatabaseLog {
 
     /// A linearizable read of the head register: `NotFound` if it was never created.
     pub async fn head(&self) -> ReadResult<Versioned<Head>> {
-        if self.restore.is_some() && let Some(registers) = &self.scoped_heads {
+        if self.restore.is_some() && let Some(registers) = self.scoped_heads() {
             return Ok(registers.read(&self.db, self.restore.as_ref()).await?.head);
         }
         self.head_reads.head(&self.db).await?.ok_or(Refusal::NotFound)
@@ -1968,7 +2049,7 @@ impl DatabaseLog {
     }
 
     pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
-        if let Some(registers) = &self.scoped_heads { return registers.read(&self.db, self.restore.as_ref()).await; }
+        if let Some(registers) = self.scoped_heads() { return registers.read(&self.db, self.restore.as_ref()).await; }
         let head = self.head().await?;
         let version = head.version;
         Ok(HeadObservation::from_parts(head, WriterEpoch(version.0), version, RecordedCut::default()))
@@ -1982,7 +2063,7 @@ impl DatabaseLog {
     pub async fn seal_parked_with_standing(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         self.seal_park(version, next, cut, Some(control), None, None, None).await
@@ -1992,7 +2073,7 @@ impl DatabaseLog {
     pub async fn seal_parked_for_move(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
         self.seal_park(version, next, cut, Some(control), None, None, None).await
     }
@@ -2011,7 +2092,7 @@ impl DatabaseLog {
             None => None,
             Some(standing) => {
                 self.restore_owner()?;
-                let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+                let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
                 Some(registers.prepare_control(&self.db, ControlKind::Standing, standing).await.map_err(crate::scoped_head::read_error)?)
             }
         };
@@ -2050,7 +2131,7 @@ impl DatabaseLog {
             if decides { Self::require_move_room(&observed.head)?; }
             let expected = observed.head.version;
             let mut envelope = self.seal_envelope(expected, next.clone());
-            if let Some(registers) = &self.scoped_heads {
+            if let Some(registers) = self.scoped_heads() {
                 let mut annex = self.read_annex(&observed.head).await?;
                 let decided = crate::deadline::decided_row_deadline_roots(
                     self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
@@ -2067,7 +2148,7 @@ impl DatabaseLog {
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
-            let route = match (kept, &self.scoped_heads) {
+            let route = match (kept, self.scoped_heads()) {
                 (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
                 _ => Route::Park,
             };
@@ -2083,7 +2164,7 @@ impl DatabaseLog {
     }
 
     pub async fn begin_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let next = registers.prepare_control(&self.db, ControlKind::Resume, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, next).await
@@ -2092,7 +2173,7 @@ impl DatabaseLog {
     /// Selects a suspended Standing over the parked head `observed`. The head keeps its cut, its writer epoch and its last
     /// seal, and its version advances. A wake that seals first moves the head, and then nothing is suspended.
     pub async fn suspend_parked(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         if !end_step::takes(end_step::Write::Suspend, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
@@ -2100,7 +2181,7 @@ impl DatabaseLog {
     }
 
     pub async fn complete_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         if !end_step::takes(end_step::Write::Resumed, state(&observed.head.value)) { return Err(Refusal::InvalidBasis.into()); }
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
@@ -2109,14 +2190,14 @@ impl DatabaseLog {
 
     /// Records an incident against the pending Resume and releases its selection, so that the quarantine can be resolved.
     pub async fn quarantine_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
     }
 
     pub async fn resume_seat_at(&self, observed: &HeadObservation) -> WriteResult<ResumeSeat> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let predecessor = &observed.head;
         if matches!(&predecessor.value, Head::Hot { .. }) {
             return Err(crate::scoped_head::resume_refusal().into());
@@ -2158,7 +2239,7 @@ impl DatabaseLog {
     }
 
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
-        match &self.scoped_heads {
+        match self.scoped_heads() {
             Some(registers) => registers.move_control(&self.db, head).await,
             None => Ok(None),
         }
@@ -2180,7 +2261,7 @@ impl DatabaseLog {
     pub async fn fence_parked_for_move(
         &self, observed: &HeadObservation, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Unfenced, control).await
     }
@@ -2188,7 +2269,7 @@ impl DatabaseLog {
     pub async fn finish_move(
         &self, observed: &HeadObservation, id: Uuid, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, standing)
             .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
@@ -2197,13 +2278,13 @@ impl DatabaseLog {
     pub async fn revise_move(
         &self, observed: &HeadObservation, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.prepare_move_control(&self.db, id, body).await?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Moving(id.as_u128()), control).await
     }
 
     pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let control = registers.move_seal_control(&self.db, observed, id).await?;
         let next = Next::Move { to: self.db.pool.clone() };
         let envelope = self.seal_envelope(observed.head.version, next).with_move_control(control);
@@ -2264,7 +2345,7 @@ impl DatabaseLog {
     async fn seal_over_annex_changes(
         &self, version: HeadVersion, next: Next, route: Route, decided: Option<&Versioned<Head>>,
     ) -> WriteResult<Sealed> {
-        if end_step::needs_its_control(self.scoped_heads.is_some(), head_acts::after(&next)) {
+        if end_step::needs_its_control(self.scoped_heads().is_some(), head_acts::after(&next)) {
             return Err(Refusal::InvalidBasis.into());
         }
         let mut observed = self.observe_head().await?;
@@ -2284,7 +2365,7 @@ impl DatabaseLog {
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
         let envelope = self.prepare_terminal_at(version, next, evidence).await?;
         // An End without a root is written only after the register asked the keepers of the segment it gives up.
-        let _asker = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));
+        let _asker = self.scoped_heads().map(|registers| registers.bind_loss_asker(self.clone()));
         self.heads.replace(Route::End, envelope).await
     }
 
@@ -2295,7 +2376,7 @@ impl DatabaseLog {
     }
 
     async fn prepare_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<SealEnvelope> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
         // A restore's own turn ends nothing, so an ordinary End waits for it.
         let ending_turn = self.restore.as_ref().filter(|turn| turn.ends());
@@ -2330,7 +2411,7 @@ impl DatabaseLog {
             annex.control = Bytes::new();
             annex.control_digest = Some(control);
         }
-        match &self.scoped_heads {
+        match self.scoped_heads() {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error),
             None => annex.encode(),
         }
@@ -2361,7 +2442,7 @@ impl DatabaseLog {
     }
 
     async fn require_open_seal(&self, current: &Versioned<Head>) -> ReadResult<()> {
-        if current.pool != self.db.pool && self.scoped_heads.is_some() {
+        if current.pool != self.db.pool && self.scoped_heads().is_some() {
             return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
         }
         self.require_not_moving(current).await?;
@@ -2395,7 +2476,7 @@ impl DatabaseLog {
     pub async fn require_end_envelope(&self, head: &Versioned<Head>) -> ReadResult<()> {
         if crate::lost_end::LostEnd::is_lost(&head.value) {
             self.lost_segment(head).await?;
-        } else if let Some(registers) = &self.scoped_heads {
+        } else if let Some(registers) = self.scoped_heads() {
             registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
         }
         Ok(())
@@ -2421,7 +2502,7 @@ impl DatabaseLog {
 
     async fn loss_record(&self, head: &Versioned<Head>) -> ReadResult<Option<(crate::lost_end::LossRecord, SegmentRef)>> {
         let Head::End { cause: EndCause::Lost { .. }, end, basis, .. } = &head.value else { return Ok(None); };
-        let Some(registers) = &self.scoped_heads else { return Ok(None); };
+        let Some(registers) = self.scoped_heads() else { return Ok(None); };
         let record = registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
         let record: crate::lost_end::LossRecord = serde_json::from_slice(&record).map_err(|_| Refusal::Corrupted)?;
         let segment = record.checked_segment(&self.db, head.version, *end, basis, self.verifier.as_ref())?;
@@ -2429,7 +2510,7 @@ impl DatabaseLog {
     }
 
     pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {
-        match &self.scoped_heads {
+        match self.scoped_heads() {
             Some(registers) => registers.open_annex(&self.db, &observed.annex).await.map_err(crate::scoped_head::read_error),
             None => crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted),
         }
@@ -2448,7 +2529,7 @@ impl DatabaseLog {
     pub(crate) async fn update_annex(&self, annex: Staged<Versioned<Head>, HeadAnnex>) -> WriteResult<Versioned<Head>> {
         let (head, mut annex) = annex.into_parts();
         self.require_not_moving(&head).await?;
-        let bytes = match &self.scoped_heads {
+        let bytes = match self.scoped_heads() {
             Some(registers) => registers.encode_annex(&self.db, &mut annex).await.map_err(crate::scoped_head::read_error)?,
             None => annex.encode()?,
         };
@@ -2472,7 +2553,7 @@ impl DatabaseLog {
 
     /// Opens the Cell standing named by the observed head's annex.
     pub async fn control_annex(&self, observed: &Versioned<Head>) -> ReadResult<Bytes> {
-        match &self.scoped_heads {
+        match self.scoped_heads() {
             Some(registers) => {
                 let annex = HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?;
                 let kind = if annex.control_digest.is_some_and(|control| control.kind == ControlKind::Resume) {
@@ -2551,8 +2632,8 @@ impl DatabaseLog {
         self.check_head(&observed.value)?;
         let mut open = self.open_annex(observed).await?;
         let annex = open.value_mut();
-        let form = end_step::form(control.is_empty(), self.scoped_heads.is_some(), annex.control_digest.is_some());
-        match (form, &self.scoped_heads) {
+        let form = end_step::form(control.is_empty(), self.scoped_heads().is_some(), annex.control_digest.is_some());
+        match (form, self.scoped_heads()) {
             (end_step::Form::Default, _) => {
                 annex.control = control;
                 annex.control_digest = None;
@@ -2571,7 +2652,7 @@ impl DatabaseLog {
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {
-        let Some(lookup) = self.scoped_heads.as_ref().and_then(|registers| registers.feed_keys()) else {
+        let Some(lookup) = self.scoped_heads().and_then(|registers| registers.feed_keys()) else {
             return Ok(FeedKey::for_database(self.db.db));
         };
         let key = lookup.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)?;
@@ -2598,7 +2679,7 @@ impl DatabaseLog {
         let control_digest = if birth.standing.is_empty() {
             None
         } else {
-            let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+            let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
             Some(registers.prepare_control(&self.db, ControlKind::Standing, birth.standing)
                 .await.map_err(crate::scoped_head::read_error)?)
         };
@@ -2740,7 +2821,7 @@ impl DatabaseLog {
     pub async fn restore_segment(
         &self, header: &logkeeper_contract::SegmentHeader, through: Lsn,
     ) -> ReadResult<Option<SegmentRef>> {
-        if header.base != through || self.scoped_heads.is_none() { return Ok(None); }
+        if header.base != through || self.scoped_heads().is_none() { return Ok(None); }
         let last = self.observe_head().await?.last_restore(&self.db).map_err(crate::refusal::unread_evidence)?;
         let Some(last) = last.filter(|last| last.marker_position() == through) else { return Ok(None) };
         Ok((last.sealed.genesis.header() == *header).then(|| SegmentRef::new(last.sealed.genesis)))
@@ -2826,7 +2907,7 @@ impl DatabaseLog {
             HistoryHolding::Released(release) => return Ok(HistoryRead::Released(release)),
             HistoryHolding::Lost(loss) => return Ok(HistoryRead::Lost(loss)),
         };
-        match observed.read_seal(self.segments.as_ref(), self.scoped_heads.as_deref(), &segment, at).await {
+        match observed.read_seal(self.segments.as_ref(), self.scoped_heads().map(Arc::as_ref), &segment, at).await {
             Ok(seal) => Ok(HistoryRead::Held((segment.genesis, seal))),
             Err(refusal) => self.classify_segment_read_refusal(&segment, at, end, refusal).await,
         }
@@ -2895,7 +2976,7 @@ impl DatabaseLog {
     /// Reads the latest batch seal in the Hot segment selected by `observed`.
     pub async fn latest_seal_from(&self, observed: &HeadObservation) -> ReadResult<Option<BatchSeal>> {
         let Some(segment) = observed.head.value.segment() else { return Ok(None) };
-        observed.with_seal_read(self.scoped_heads.as_deref(), self.segments.latest_seal(&segment)).await
+        observed.with_seal_read(self.scoped_heads().map(Arc::as_ref), self.segments.latest_seal(&segment)).await
     }
 
     /// Classifies what the current head's predecessor chain holds for `at`, including below the replay tail.

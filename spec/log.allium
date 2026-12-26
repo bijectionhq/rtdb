@@ -404,8 +404,13 @@
 -- An empty annex encodes as no bytes.
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
--- The v5 installation directory carries a monotone revision, sorted page bounds, slot revisions and per-pool counts.
--- Each v1 slot holds up to 32 entries. One tagged directory change publishes all replacement pages atomically.
+-- A production pool takes its immutable scoped register and writer from the same bound tier. Missing storage refuses the operation.
+-- The v6 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
+-- Each v2 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
+-- Before creating a key or sending genesis, Logkeeper reserves the roster under the exact head tag and comparison version.
+-- Only this reservation can become an admitted installation. A journaled withdrawal competes with admission under the same tag.
+-- Logkeeper confirms an exact withdrawal before tombstoning even an absent key to exclude a delayed create.
+-- An open reservation or unconfirmed withdrawal prevents handover. Regional retirement closes the withdrawal.
 -- Readers take pending replacements from the directory. Writers finish them before the next change, including after a crash.
 -- An emptied slot can be reused. Its revision excludes a stale helper and an old reader restarts on a later occupant.
 -- An attempt to install a hot segment reads the roster tag before comparing the head tag, and repeats both reads on a conflict.
@@ -414,17 +419,18 @@
 -- Each installation binds its segment to a public attempt or to one checked private turn and its expected working version.
 -- Saving an empty predecessor's full genesis preserves this origin. Retrying under a different origin is refused.
 -- A departure page reads the current register after the last examined name and counts foreign names against the initial traversal budget.
--- A point read needs at most one slot. A departure reads only slots intersecting its page.
--- The final fenced census checks the pool counts of the entire directory under the same conditional write.
+-- A point read follows one path. A departure reads paths to the leaves intersecting its page.
+-- The final fenced census looks up the departing pool count under the same conditional write.
 -- Only a receipt from the keeper journal authorizes removal of an installed roster.
 -- The receipt binds the database, pool, segment, issue time and ordered membership including every store incarnation.
--- A tagged update removes a batch of accepted rosters together, comparing every remaining entry again after a conflict.
+-- A tagged update removes at most 32 accepted rosters together, comparing every remaining entry again after a conflict.
 -- A mismatch leaves the batch unpublished. A receipt for an already removed entry has no further effect.
 -- A departure request carries a journal receipt and targets a segment of the departing pool.
--- Ordinary parked admission requires a public Cold head and a decided losing key outside the protected chain.
+-- Ordinary orphan admission requires a public Cold or Hot head and a decided losing key outside the protected chain.
 -- After reading a private installation RTDB reads the public head without a turn. A pending restore refuses that read.
 -- A destination's public Cold or Hot version at or below the private comparison proves cancellation because exposure must have passed that version.
--- A public Cold head in the original pool also admits cancellation at or below the comparison.
+-- A public Cold or Hot head in the original pool also admits cancellation at or below the comparison.
+-- A later public version still schedules an ordinary chain walk and cannot use cancellation evidence.
 -- The physical revision must exceed the turn's base revision. A delayed private write loses its tag and a retry has a new turn.
 -- Only this exact installation may use the cancellation evidence. Logkeeper checks the observed head version, protected references, key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.

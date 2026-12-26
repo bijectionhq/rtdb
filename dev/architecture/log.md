@@ -194,10 +194,18 @@ After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
-The [v5 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) maps each page's last segment id to its slot, revision and pool counts.
-A v1 slot holds at most 32 entries.
-A point read opens at most one slot and a departure reads just the slots intersecting the requested page.
-Each operation still reads the directory, whose size grows with the number of pages.
+The [production pool handle](../../rust/crates/log/src/database_scope.rs) constructs head writes and installation reads from the same bound Logkeeper tier.
+Only fixtures can omit this register. A missing provisioned directory stops recovery.
+Logkeeper reserves each exact genesis roster under the current head tag and version before creating its key or asking any keeper to store it.
+After validating the successor, RTDB admits only that reservation to a public or private head swap.
+Recovery can instead withdraw it under the same directory comparison. An absent, withdrawn or closed reservation cannot cross admission.
+Logkeeper reopens the exact withdrawal before retiring even a missing key, so a delayed create meets a tombstone.
+Only the regional retirement receipt can close the withdrawal for journal handover.
+
+The [v6 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
+One tree orders rosters by segment. The other counts installations by pool.
+Each v2 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
+Point reads and edits follow the affected paths. A handover publishes at most 32 removals, including pool count changes.
 One tagged directory write publishes all replacement pages together.
 Readers use pending pages immediately and any writer can finish installing them before another edit.
 A cleared slot can be reused because conditional writes compare the old slot tag and each new occupant carries a higher revision.
@@ -205,7 +213,7 @@ A reader that encounters a later revision reopens the directory.
 A departure releases the register image before checking any private turn.
 It retains only the last segment name and the number of names left from the initial count.
 Entries in other pools count against that limit, so destination writes cannot extend a traversal indefinitely.
-The final inventory after a move or End checks pool counts across the directory and advances its revision under the same tag.
+The final inventory after a move or End reads the departing pool’s count and advances its revision under the same tag.
 A late registration using the earlier tag fails even when a pass resumed in the middle.
 The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
 The constructor stays in `rtdb-log-release`, alongside the archive and disposal statements.
@@ -471,7 +479,7 @@ A cancelled turn can therefore leave segment keys whose expected versions exceed
 The installation register records the exact turn and its expected working version for each private segment before the head swap.
 The register compares the turn against the pending claim under the same head tag and retains it when an empty roster gains its full genesis.
 After reading the roster, RTDB needs a public head with no pending turn.
-It accepts a Cold head here or a Cold or Hot head in the destination pool.
+It accepts a Cold or Hot head in either pool.
 The physical revision must exceed the revision in the turn ticket.
 Every cancellation advances that revision even while restoring the same logical version and writer epoch.
 This rejects delayed comparisons against the private wrapper and prevents a retry with the same digest from reusing the turn.
@@ -479,8 +487,9 @@ If its version is still at or below the private comparison, exposure was impossi
 RTDB pairs that observation with the exact roster and journal receipt.
 Logkeeper checks the current public version, protected references and the key's own identity and expected version before admitting this cancellation through `Maintenance`.
 A wake between observation and admission invalidates the observation.
-Only a destination in a different pool can supply a new Hot observation.
-Public attempts and later observed versions follow ordinary orphan admission.
+The next pass can reopen a Hot observation in either pool.
+If an annex change or wake passed the comparison, the worker still submits the name for the ordinary chain walk.
+An incomplete walk keeps the duty outstanding. No later version can use the special cancellation evidence.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.
 Each replacement must still start at the same physical position and carry the same masking base.

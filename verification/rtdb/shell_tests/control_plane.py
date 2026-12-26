@@ -2172,7 +2172,7 @@ class ControlPlaneShellTests(ShellCase):
             ("each birth is born with the mark that nobody was told of it",
              "Standing::at_birth().encode()?;", ("Standing::default().encode()?;",)),
             ("each birth is born with the mark that nobody was told of it",
-             "if log.scoped_heads.is_none() { return Ok(row_deadlines.into()); }", ("return Ok(row_deadlines.into());",)),
+             "if log.scoped_heads().is_none() { return Ok(row_deadlines.into()); }", ("return Ok(row_deadlines.into());",)),
             ("only the last write of the Move of an attach publishes a moved fork",
              "matches!(guard.authority(), rtdb_cell_records::records::MoveAuthority::PreparedFork(_))", ("true",)),
             ("a birth that finds its database ended frees the name only after a drop",
@@ -2468,7 +2468,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a pool database never restores over a log without scoped heads",
-            "if log.scoped_heads.is_none() && self.database.options.due_reporter.is_some() {", ("if false {",),
+            "if log.scoped_heads().is_none() && self.database.options.due_reporter.is_some() {", ("if false {",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "the work a member still owes an erase starts before the incident",
@@ -6139,7 +6139,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the restore marker pairs the acknowledged frame with its own seal",
              "log.acknowledged_frame(&segment, at, segment_end)", "log.acknowledged_frame(&segment, at, None)"),
             ("scoped rewind reads the fork birth from the observation",
-             "        if log.scoped_heads.is_some() {\n            return Err(birth_evidence_missing());\n        }", ""),
+             "        if log.scoped_heads().is_some() {\n            return Err(birth_evidence_missing());\n        }", ""),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
              "log.observed_frame(observed, at).await?", "log.observed_frame(observed, root_lsn).await?"),
             ("a forked head with no birth evidence refuses rather than reporting no birth",
@@ -7134,8 +7134,8 @@ class ControlPlaneShellTests(ShellCase):
              "let version = AlignedFacts.home_version(&opened)?;",
              "let Ok(version) = AlignedFacts.home_version(&opened) else { return Ok(None); };"),
             ("owner-archive-passive", "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier",
-             "PoolLog::for_node(\n            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()",
-             "PoolLog::for_node(\n            log, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()"),
+             "PoolLog::for_node(\n            &self.tier, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()",
+             "PoolLog::for_node(\n            &self.tier, pool.verifier(), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()"),
             ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
              "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",

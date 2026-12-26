@@ -799,7 +799,7 @@ mod tests {
                     let fenced = writer_a.fence_for_move(rtdb_writer::MoveBasis::Settled).await?.confirmed()?;
                     let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
                     let sealed = log_b
-                        .heads
+                        .heads()
                         .seal(SealEnvelope::new(
                             &log_b.db,
                             fenced.version(),
@@ -923,7 +923,7 @@ mod tests {
         let fenced = writer_a.fence_for_move(rtdb_writer::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
-            .heads
+            .heads()
             .seal(SealEnvelope::new(
                 &log_b.db,
                 fenced.version(),
@@ -965,7 +965,7 @@ mod tests {
         let fenced = writer_a.fence_for_move(rtdb_writer::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
-            .heads
+            .heads()
             .seal(SealEnvelope::new(
                 &log_b.db,
                 fenced.version(),
@@ -1012,7 +1012,7 @@ mod tests {
         let fenced = other_writer.fence_for_move(rtdb_writer::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
         let log_other = cell.logs().database_log(Arc::new(cell.logs().handle(2)), other);
         let sealed = log_other
-            .heads
+            .heads()
             .seal(SealEnvelope::new(
                 &log_other.db,
                 fenced.version(),
@@ -1093,7 +1093,7 @@ mod tests {
         let fenced = writer_a.fence_for_move(rtdb_writer::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
-            .heads
+            .heads()
             .seal(SealEnvelope::new(
                 &log_b.db,
                 fenced.version(),

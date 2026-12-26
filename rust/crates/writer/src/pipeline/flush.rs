@@ -2368,7 +2368,7 @@ impl FlushWriter<'_> {
         if !plan_step::drop_pass_needed(through.is_some(), has_extra_outstanding, check_purged_barrier) {
             return resumed;
         }
-        if seat.log.scoped_heads.is_some() {
+        if seat.log.scoped_heads().is_some() {
             let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
             self.database.require_settled_restore(&observed)?;
         }

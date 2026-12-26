@@ -781,7 +781,7 @@ pub async fn settle_stream(
                 | (Head::End { .. }, _) => CutPair::Changed,
             };
             if hold_step::stream_settles(
-                pair, log.scoped_heads.is_some(), lease.map(|held| held.epoch), epoch,
+                pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,
                 HoldLease::settles(lease.as_ref(), instance, through),
             ) {
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });

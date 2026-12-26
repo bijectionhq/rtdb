@@ -275,8 +275,9 @@ async fn a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_e
     let first = writer.transact(put(1, 1, 0)).await.unwrap();
     let claims = Arc::new(Claims(std::sync::atomic::AtomicBool::new(false)));
     let observer = cell.logs().observer_pool();
-    let log = rtdb_log::PoolLog::for_node(
+    let log = rtdb_log::PoolLog::new(
         Arc::new(cell.logs().handle(9)), cell.logs().verifier(), observer.limits, observer.scope.clone(),
+    ).with_claims(
         rtdb_log::served::ClaimKeeper::Pool(Arc::clone(&claims) as Arc<dyn rtdb_log::served::PoolClaims>),
     ).database(DATABASE);
     let head = log.head().await.unwrap();

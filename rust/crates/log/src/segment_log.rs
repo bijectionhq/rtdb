@@ -843,7 +843,7 @@ impl SegmentLog {
     }
 
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
-        self.seat.as_ref().and_then(|seat| seat.log.scoped_heads.as_ref())
+        self.seat.as_ref().and_then(|seat| seat.log.scoped_heads())
             .map_or(self.frame_facts, |registers| registers.facts)
     }
 
@@ -4625,9 +4625,9 @@ mod tests {
             rtdb_effects::system::monotonic(), Arc::new(FaultLog::new(inner)), world.lock().unwrap().segment_keys(),
             identities.clone(), crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
-        let cold = db_log.heads.birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")))
+        let cold = db_log.heads().birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")))
             .await.unwrap();
-        let Sealed::Hot { head, writer } = db_log.heads.seal(
+        let Sealed::Hot { head, writer } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let segment = head.value.segment().unwrap();
@@ -4741,11 +4741,11 @@ mod tests {
             crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_3s),
             scope.clone(),
         ).database(db);
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db,
             logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
@@ -4845,7 +4845,7 @@ mod tests {
             crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_500ms),
             scope.clone(),
         ).database(db);
-        let Sealed::Hot { head: second, writer: w2 } = db_log_reopen.heads.seal(
+        let Sealed::Hot { head: second, writer: w2 } = db_log_reopen.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log_reopen.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
@@ -4907,7 +4907,7 @@ mod tests {
             crate::CellLimits::TEST_DEFAULT.with_clock_bounds(configured_10s),
             scope,
         ).database(db);
-        let Sealed::Hot { head: third, writer: w3 } = db_log_wide.heads.seal(
+        let Sealed::Hot { head: third, writer: w3 } = db_log_wide.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log_wide.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s3 = third.value.segment().unwrap();
@@ -5009,16 +5009,16 @@ mod tests {
             Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![framed(s1.id, b"r1")])
             .unwrap().await.unwrap();
-        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
@@ -5101,10 +5101,10 @@ mod tests {
             Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: h1, writer: w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: h1, writer: w1 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = h1.value.segment().unwrap();
@@ -5114,7 +5114,7 @@ mod tests {
         ]).unwrap().await.unwrap();
 
         // Single-frame intermediate segment s2 at Lsn(3).
-        let Sealed::Hot { head: h2, writer: w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: h2, writer: w2 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, h1.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = h2.value.segment().unwrap();
@@ -5124,7 +5124,7 @@ mod tests {
         ]).unwrap().await.unwrap();
 
         // Third segment s3 holding Lsn(4) and Lsn(5) (e.g., where a later RootPublish lives).
-        let Sealed::Hot { head: h3, writer: w3 } = db_log.heads.seal(
+        let Sealed::Hot { head: h3, writer: w3 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, h2.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s3 = h3.value.segment().unwrap();
@@ -5167,7 +5167,7 @@ mod tests {
         assert!(silent.iter().filter_map(|frame| frame.entry).next().is_none());
 
         // An empty rolled active segment s4 at Lsn(6) completes only an unpromised probe.
-        let Sealed::Hot { head: h4, writer: w4 } = db_log.heads.seal(
+        let Sealed::Hot { head: h4, writer: w4 } = db_log.heads().seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, h3.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
@@ -5214,12 +5214,12 @@ mod tests {
         )
         .database(db);
         let cold = db_log
-            .heads
+            .heads()
             .birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")))
             .await
             .unwrap();
         let Sealed::Hot { head: first, writer: w1 } = db_log
-            .heads
+            .heads()
             .seal(logkeeper_contract::SealEnvelope::new(
                 &db_log.db,
                 cold.version,
@@ -5359,7 +5359,7 @@ mod tests {
         )
         .database(db);
         let Sealed::Hot { head: second, writer: w2 } = db_log2
-            .heads
+            .heads()
             .seal(logkeeper_contract::SealEnvelope::new(
                 &db_log2.db,
                 first.version,
@@ -5443,7 +5443,7 @@ mod tests {
             )
             .database(db);
             let Sealed::Hot { head: next_head, writer: next_writer } = db_log_cfg
-                .heads
+                .heads()
                 .seal(logkeeper_contract::SealEnvelope::new(
                     &db_log_cfg.db,
                     head_version,

@@ -252,7 +252,7 @@ impl WriteView<'_> {
     async fn ancestor_birth(&self, ancestor: Uuid) -> Result<Option<SealedBirth>> {
         let log = &self.database.db_log;
         if let Some(seat) = log.seat()
-            && let Some(registers) = &seat.log.scoped_heads
+            && let Some(registers) = seat.log.scoped_heads()
             && let Some(birth) = registers.birth(&seat.log.sibling(ancestor).db).await.map_err(log_error)?
         {
             return Ok(Some(birth));
@@ -594,7 +594,7 @@ impl WriteView<'_> {
     /// Whether `segment` holds the birth the head must name before these records go. A scoped head names every birth. An
     /// unscoped log archives only a forked one.
     async fn owes_birth_copy(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<bool> {
-        match own_birth::copy(self.before(segment), log.scoped_heads.is_some()) {
+        match own_birth::copy(self.before(segment), log.scoped_heads().is_some()) {
             BirthCopy::No => Ok(false),
             BirthCopy::Owed => Ok(true),
             BirthCopy::IfBornOfAnother => self.born_of_another().await,
@@ -610,7 +610,7 @@ impl WriteView<'_> {
         if !evidence_step::birth_copy_needed(through.0, segment.genesis.base.0, owes) {
             return Ok(());
         }
-        if let Some(registers) = &log.scoped_heads {
+        if let Some(registers) = log.scoped_heads() {
             if registers.birth(&log.db).await.map_err(log_error)?.is_some() {
                 return Ok(());
             }
@@ -650,7 +650,7 @@ impl WriteView<'_> {
     }
 
     async fn require_durable_birth(&self, log: &DatabaseLog, segment: &SegmentRef) -> Result<()> {
-        let owes = own_birth::copy(self.before(segment), log.scoped_heads.is_some());
+        let owes = own_birth::copy(self.before(segment), log.scoped_heads().is_some());
         let Ok((end, ())) = drive(lent(birth_run::begin(owes), ()), |(ask, ())| async move {
             let told = match ask {
                 birth_run::Ask::Born => self.born_of_another().await,
@@ -666,7 +666,7 @@ impl WriteView<'_> {
 
     /// Whether a copy of the birth stands outside its segment.
     async fn birth_copied(&self, log: &DatabaseLog) -> Result<bool> {
-        Ok(match &log.scoped_heads {
+        Ok(match log.scoped_heads() {
             Some(registers) => registers.birth(&log.db).await.map_err(log_error)?.is_some(),
             None => {
                 let options = &self.database.options;
@@ -1046,7 +1046,7 @@ async fn kept_birth(
     store: &UnitStore, domain: &str, log: &rtdb_log::segment_log::SegmentLog,
 ) -> Result<Option<SealedBirth>> {
     if let Some(seat) = log.seat()
-        && let Some(registers) = &seat.log.scoped_heads
+        && let Some(registers) = seat.log.scoped_heads()
         && let Some(birth) = registers.birth(&seat.log.db).await.map_err(log_error)?
     {
         return Ok(Some(birth));

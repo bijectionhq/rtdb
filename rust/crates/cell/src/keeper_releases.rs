@@ -16,12 +16,12 @@ use futures::{StreamExt, stream};
 use rtdb_blob::{ListContinuation, ListingWalk, key::ObjectKey};
 use rtdb_cell_records::records::{ControlRecords, HeldPoolSegments};
 use rtdb_effects::Effects;
-use rtdb_log::{PoolLog, database_scope::DepartureCursor};
+use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
     CollectionRecords,
     keeper_release::{
         DEPARTURE_BATCH, DepartureProgress, KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS,
-        KeeperIndex, PoolDeparture, keeper_release_passes,
+        KeeperIndex, LocalReconciliation, PoolDeparture, keeper_release_passes,
     },
 };
 use rtdb_store::register::{Cell, Pool};
@@ -99,7 +99,7 @@ struct CancellationRounds<'a> {
     releases: &'a KeeperReleases,
     effects: &'a Effects,
     routes: Traversal,
-    active: Vec<(Uuid, Option<DepartureCursor>)>,
+    active: Vec<(Uuid, LocalReconciliation)>,
 }
 
 impl Job for CancellationRounds<'_> {
@@ -120,23 +120,25 @@ impl Job for CancellationRounds<'_> {
                     }
                     for db in databases {
                         if !self.active.iter().any(|(id, _)| *id == db.0) {
-                            self.active.push((db.0, None));
+                            self.active.push((db.0, LocalReconciliation::new(releases.log.database(db.0))));
                         }
                     }
                 }
                 Err(error) => {
                     let restarted = self.routes.failed();
-                    tracing::warn!(%pool, restarted, code = %error.code, "Could not list parked database candidates");
+                    tracing::warn!(%pool, restarted, code = %error.code, "Could not list database cleanup candidates");
                 }
             }
         }
         let ledger = CollectionRecords::new(releases.store.as_ref());
-        for (database, after) in std::mem::take(&mut self.active) {
-            match ledger.reconcile_cancelled_page(&releases.log.database(database), after).await {
-                Ok(Some(next)) => self.active.push((database, Some(next))),
-                Ok(None) => {}
+        let now = rtdb_cell_records::timing::wall_millis(self.effects.wall().as_ref());
+        let cutoff = now.saturating_sub(KEEPER_RELEASE_RETRY.as_millis() as i64).max(0) as u64;
+        for (database, mut progress) in std::mem::take(&mut self.active) {
+            match progress.advance(&ledger, cutoff).await {
+                Ok(true) => self.active.push((database, progress)),
+                Ok(false) => {}
                 Err(error) => tracing::warn!(%database, %pool, code = %error.code,
-                    "Retrying cancelled restore cleanup on the next route traversal"),
+                    "Retrying installation cleanup on the next route traversal"),
             }
         }
     }
@@ -563,6 +565,10 @@ mod tests {
             tokio::time::sleep(2 * quiet).await;
             private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
         }
+        // Annex publication passes both first comparisons without exposing
+        // either private turn. Older rows must remain discoverable for Walk.
+        let standing = rtdb_cell_records::standing::Standing::at_birth().encode().unwrap();
+        let cold = log.compare_control_annex(cold, standing).await.unwrap();
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
         let mut first = worker();
         first.pass().await;
@@ -575,6 +581,24 @@ mod tests {
         assert_eq!(ledger.keeper_release_window(pool.as_str(), None).await.unwrap().1.len(), ids.len());
         assert_eq!(log.head().await.unwrap(), cold);
         assert!(!records.pool_holds_segments(&pool).await.unwrap());
+
+        let epoch = log.observe_head().await.unwrap().writer_epoch.0;
+        let (_, _, claim) = heads.begin_restore(&log.db, cold.version, [8; 32], epoch).await.unwrap();
+        let private = log.for_restore(&claim).unwrap();
+        let wake = Next::Hot { checkpoint: None, last_allowed: None };
+        let Sealed::Hot { writer, .. } = private.seal(cold.version, wake.clone()).await.unwrap() else { panic!("private") };
+        let first = writer.segment().id;
+        let writer = writer.reseal(None).await.unwrap_or_else(|failure| panic!("{:?}", failure.error));
+        let last = writer.segment().clone();
+        drop(writer);
+        tokio::time::sleep(2 * quiet).await;
+        private.fence_restore(&last).await.unwrap().cancel_empty().await.unwrap();
+        let Sealed::Hot { head, writer } = log.seal(cold.version, wake).await.unwrap() else { panic!("public") };
+        worker().pass().await;
+        assert!(keys.is_deleted(first) && keys.is_deleted(last.id));
+        assert!(keys.has_live(writer.segment().id));
+        assert_eq!(log.head().await.unwrap(), head);
+        assert_eq!(log.installed_keepers().await.unwrap().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -608,7 +632,7 @@ mod tests {
         let target = open(2, "target").database(database);
         let cold = old.create(Bytes::from_static(b"root")).await.unwrap();
         let epoch = old.observe_head().await.unwrap().writer_epoch.0;
-        let heads = source.scoped_heads.as_ref().unwrap();
+        let heads = source.scoped_heads().unwrap();
         let (_, _, claim) = heads.begin_restore(&old.db, cold.version, [7; 32], epoch).await.unwrap();
         let private = old.for_restore(&claim).unwrap();
         let wake = Next::Hot { checkpoint: None, last_allowed: None };

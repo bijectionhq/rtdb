@@ -482,16 +482,16 @@ mod tests {
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
-        let cold = db_log.heads.birth(
+        let cold = db_log.heads().birth(
             &db_log.db, Birth::empty(db_log.db.db, Bytes::from_static(b"root0")),
         ).await.unwrap();
-        let Sealed::Hot { head: first, writer: w1 } = db_log.heads.seal(
+        let Sealed::Hot { head: first, writer: w1 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [7; 32])])
             .unwrap().await.unwrap();
-        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
 
@@ -568,7 +568,7 @@ mod tests {
         ];
         w2.send(Lsn(2), group.iter().map(|(_, record)| record.clone()).collect())
             .unwrap().await.unwrap();
-        let Sealed::Hot { head: third, .. } = db_log.heads.seal(
+        let Sealed::Hot { head: third, .. } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let original = faults.plain_batch(&s1, Lsn(1)).await.unwrap();

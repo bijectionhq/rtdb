@@ -497,7 +497,7 @@ impl Seats {
         })
     }
 
-    fn scoped(&self, db: Db) -> bool { self.log(db).scoped_heads.is_some() }
+    fn scoped(&self, db: Db) -> bool { self.log(db).scoped_heads().is_some() }
 
     /// Re-opens the head after replay, immediately before the seat is installed: its version, and the evidence
     /// that it finds the writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
