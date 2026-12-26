@@ -8,11 +8,30 @@
   ],
   "required_functions": {
     "proof::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::announcement::point_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "proof::laws::a_candidate_requires_a_known_miss": "verification/verus/point_announcement/laws.rs",
     "proof::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
     "proof::laws::an_answer_counts_for_every_earlier_root": "verification/verus/point_announcement/laws.rs",
     "proof::laws::no_older_point_claims_either": "verification/verus/point_announcement/laws.rs"
   },
   "controls": {
+    "an_unread_point_releases_the_key": {
+      "defect": "A damaged catalog is treated as a confirmed miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "find": "!matches!(named, Some(false))",
+          "replace": "matches!(named, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "function": "point_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "keep_an_answer_for_another_root_at_the_position": {
       "defect": "A pass deletes what a point names that was announced after the answer was read.",
       "mutate": [

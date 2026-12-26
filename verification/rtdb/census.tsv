@@ -1316,7 +1316,7 @@ rust/crates/erasure/src/footprint_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	
 rust/crates/erasure/src/incidents.rs	rust/crates/erasure	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/erasure/src/overlooked.rs	rust/crates/erasure	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	overlooked_erase
 rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	241	0	0	15	0	17	0	200	0	9	0	0	-
-rust/crates/erasure/src/passes/collection/announcement.rs	rust/crates/erasure	kernel+test	4	0	2	0	0	0	0	0	2	0	2	0	-
+rust/crates/erasure/src/passes/collection/announcement.rs	rust/crates/erasure	kernel+test	6	0	3	0	0	0	0	0	3	0	3	0	-
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	page_reach
 rust/crates/erasure/src/passes/collection/checkpoint_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c03_steps
 rust/crates/erasure/src/passes/collection/claims_after.rs	rust/crates/erasure	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
@@ -1333,7 +1333,8 @@ rust/crates/erasure/src/passes/collection/disposed_log.rs	rust/crates/erasure	ke
 rust/crates/erasure/src/passes/collection/end_run.rs	rust/crates/erasure	kernel	7	3	0	0	0	0	0	0	0	4	2	0	swap_or_mark
 rust/crates/erasure/src/passes/collection/erase_retirement.rs	rust/crates/erasure	kernel	5	0	0	0	0	4	0	0	0	1	0	0	-
 rust/crates/erasure/src/passes/collection/erase_retirement/members.rs	rust/crates/erasure	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	retired_members
-rust/crates/erasure/src/passes/collection/family_points.rs	rust/crates/erasure	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/family_points.rs	rust/crates/erasure	kernel	6	0	0	0	0	1	0	5	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/family_points_step.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c19_steps
 rust/crates/erasure/src/passes/collection/history_floor.rs	rust/crates/erasure	kernel+test	10	0	0	2	0	5	0	1	1	1	0	0	-
 rust/crates/erasure/src/passes/collection/last_word.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	4	0	6	9	0	0	0	-
 rust/crates/erasure/src/passes/collection/last_word/word.rs	rust/crates/erasure	kernel	12	9	0	0	0	0	0	0	0	3	9	0	erase_last_word

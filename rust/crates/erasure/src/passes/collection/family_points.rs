@@ -19,7 +19,7 @@
 mod family_points_step;
 
 use super::*;
-use super::announcement::{answer_holds, can_claim};
+use super::announcement::{answer_holds, can_claim, point_holds};
 use super::late_erase::{Roots, released_by_custody, warn_held};
 use super::withdrawal::{Step, step};
 
@@ -101,16 +101,20 @@ impl Reclamation<'_> {
         }
         for &(at, digest) in points.claims.get(&member).into_iter().flat_map(|(_, roots)| roots) {
             let root = (member, at, digest);
-            if points.unread.contains(&root) { return Ok(true); }
-            match probes.catalog_contains(root, key).await {
-                Err(error) if is_damaged(&error) || birth_page_went(&error) => {
-                    tracing::warn!(database = %member, position = at, code = %error.code.name,
-                        "Keeping shared objects because a recovery point cannot say what it names");
-                    points.unread.insert(root);
-                    return Ok(true);
+            let named = if points.unread.contains(&root) {
+                None
+            } else {
+                match probes.catalog_contains(root, key).await {
+                    Err(error) if is_damaged(&error) || birth_page_went(&error) => {
+                        tracing::warn!(database = %member, position = at, code = %error.code.name,
+                            "Keeping shared objects because a recovery point cannot say what it names");
+                        points.unread.insert(root);
+                        None
+                    }
+                    answer => Some(answer?),
                 }
-                named => if named? { return Ok(true); },
-            }
+            };
+            if point_holds(named) { return Ok(true); }
         }
         Ok(false)
     }

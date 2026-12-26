@@ -4,6 +4,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every point at or beyond the last complete one vetoes deletion until its catalog rules out this key.
+fn a_candidate_requires_a_known_miss(at: u64, complete: Option<u64>, named: Option<bool>) {
+    let candidate = can_claim(at, complete);
+    let held = point_holds(named);
+    assert(candidate && !held ==> named == Some(false));
+    assert(!candidate ==> (complete matches Some(whole) && at < whole));
+}
+
 /// The announcements were read after a register that named every root up to `newest` or a later one.
 proof fn an_answer_counts_for_every_earlier_root(read_for: int, same: bool, newest: int, earlier: int)
     requires

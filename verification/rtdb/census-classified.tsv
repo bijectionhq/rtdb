@@ -9699,6 +9699,8 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	verdict	shell	dis
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	wait	shell	names the wait of each answer about the relatives
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	waits	shell	keeps the wait beside the verdict and answers unknown
 rust/crates/erasure/src/passes/collection/disposed_log.rs	retire	shell	settles the drops, the terminal segments and the releases, in that order; open callees: retire_terminal_segments (reclaim-ledger/src/collection.rs), settle_database_releases (reclaim-ledger/src/collection/keeper_release.rs)
+rust/crates/erasure/src/passes/collection/family_points.rs	claimed	shell	Refreshes cached claims via answer_holds and passes each root read or damaged catalog to point_holds, propagating other errors
+rust/crates/erasure/src/passes/collection/family_points.rs	recovery_claims	shell	Lists announcements after the register in descending root order and asks can_claim and whole_root_copy before retaining each arrival
 rust/crates/erasure/src/passes/collection/family_points.rs	roots	shell	unions arriving roots with the complete point by full root identity
 rust/crates/erasure/src/passes/collection/family_points.rs	whole_root_copy	shell	reads fresh bytes and checks stored identity and recovery history
 rust/crates/erasure/src/passes/collection/family_points.rs	withdraw_member_points	shell	withdraws the uncovered inventory and reports loss of the last complete point

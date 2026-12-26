@@ -747,6 +747,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_a_relatives_complete_point_keeps_what_it_names(self):
         hold = "an object that a relative's complete point names goes only after a late erase withdrew that point"
+        copy = "a complete copy is credited only for the fresh stored root and a whole recovery copy"
         unread = "a relative's point that cannot say what it names claims every object"
         lost = "the member that loses its point is the one the incident names"
         again = "the claims of a member are read again once a decision rests on a newer root"
@@ -758,8 +759,14 @@ class ReclamationShellTests(ShellCase):
             (hold, "                self.withdraw_member_points(member, key).await?;\n", ""),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", "                self.withdraw_member_points(member, key).await.ok();\n"),
             (hold, "waits == Some(true)", "waits.is_some()"),
-            (unread, "                    points.unread.insert(root);\n                    return Ok(true);\n", "                    points.unread.insert(root);\n"),
-            (unread, "named => if named? { return Ok(true); },", "named => { named?; }"),
+            (unread, "points.unread.insert(root);\n                        None", "points.unread.insert(root);\n                        Some(false)"),
+            (unread, "points.unread.contains(&root) {\n                None", "points.unread.contains(&root) {\n                Some(false)"),
+            (unread, "answer => Some(answer?),", "answer => Some(answer.unwrap_or(false)),"),
+            (unread, "if point_holds(named) { return Ok(true); }", "if point_holds(named) { continue; }"),
+            (copy, "family_points_step::read_bytes(read, missing)?", "family_points_step::read_bytes(read, true)?"),
+            (copy, "family_points_step::validated_bytes(bytes, checked)", "Some(bytes)"),
+            (copy, "family_points_step::history_answer(object, whole)?", "Some(object)"),
+            (announced, "if claims.complete.is_none() { self.whole_root_copy", "if true { self.whole_root_copy"),
             (lost, "RecoveryPointLost { database: member, ", "RecoveryPointLost { database: db, "),
             (again, "answer_holds(read_for.0, read_for == newest, newest.0)", "answer_holds(read_for.0, true, newest.0)"),
             (again, "claims.newest.map_or(newest, |read| read.max(newest))", "newest"),

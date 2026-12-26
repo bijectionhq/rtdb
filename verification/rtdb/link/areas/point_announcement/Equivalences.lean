@@ -13,6 +13,13 @@ theorem link_claims_beside («at» : Int) (complete : Option Int) :
     claims_beside «at» complete ↔ RTDB.Reclaim.PointAnnouncement.claimsBeside «at» complete := by
   cases complete <;> simp [claims_beside, RTDB.Reclaim.PointAnnouncement.claimsBeside]
 
+theorem link_point_holds (named : Option Bool) :
+    point_holds named ↔ RTDB.Reclaim.PointAnnouncement.pointHolds named := by
+  cases named with
+  | none => simp [point_holds, RTDB.Reclaim.PointAnnouncement.pointHolds]
+  | some found => cases found <;> simp [point_holds, RTDB.Reclaim.PointAnnouncement.pointHolds]
+
+#print axioms link_point_holds
 #print axioms link_answer_covers
 #print axioms link_claims_beside
 

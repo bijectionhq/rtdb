@@ -32,6 +32,18 @@ def claimsBeside (point : Int) (complete : Option Int) : Prop :=
   | some whole => whole ≤ point
   | none => True
 
+/-- Unread catalogs keep every object. -/
+def pointHolds (named : Option Bool) : Prop := named ≠ some false
+
+/-- An empty search discharges the unclaimed premise of a deletion, provided each negative reading is sound. -/
+theorem unclaimed_of_misses {Root : Type} (found names : Root → Prop) (position : Root → Int)
+    (complete : Option Int) (read : Root → Option Bool)
+    (sound : ∀ root, read root = some false → ¬ names root)
+    (free : ∀ root, found root → claimsBeside (position root) complete → ¬ pointHolds (read root)) :
+    ∀ root, found root → claimsBeside (position root) complete → ¬ names root := by
+  intro root seen eligible
+  exact sound root (by simpa [pointHolds] using free root seen eligible)
+
 /-- The newest root of one database over time. -/
 structure Register (Root : Type) where
   newest : Nat → Root

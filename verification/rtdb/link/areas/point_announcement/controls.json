@@ -1,5 +1,12 @@
 [
   {
+    "name": "an_unread_point_claims_nothing",
+    "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+    "find": "!(named matches Some(found) && !found)",
+    "replace": "(named matches Some(found) && found)",
+    "theorem": "link_point_holds"
+  },
+  {
     "name": "an_answer_counts_for_a_later_root",
     "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
     "find": "    newest < read_for || (newest == read_for && same)",

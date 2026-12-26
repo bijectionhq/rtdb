@@ -24954,6 +24954,7 @@
         "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
         "rtdb_erasure::passes::collection::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
+        "rtdb_erasure::passes::collection::announcement::point_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
         "rtdb_erasure::passes::collection::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
         "rtdb_erasure::passes::collection::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
         "rtdb_erasure::passes::collection::catalog_candidates::exclude": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -25444,6 +25445,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "settled || matches!(ended_roots, Some(false))",
           "replace": "settled || ended_roots.is_some()"
+        },
+        "a_known_recovery_claim_releases_the_key": {
+          "function": "rtdb_erasure::passes::collection::announcement::point_holds",
+          "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
+          "find": "!matches!(named, Some(false))",
+          "replace": "named.is_none()"
         },
         "a_listing_alone_cannot_keep_a_root": {
           "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",
