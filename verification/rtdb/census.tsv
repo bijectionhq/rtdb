@@ -890,6 +890,7 @@ rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	10	7	0	
 rust/crates/columnar/src/client_input.rs	rust/crates/columnar	kernel+test	12	0	0	1	0	7	0	0	4	0	0	0	-
 rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	column_presence
 rust/crates/columnar/src/conform.rs	rust/crates/columnar	kernel	21	0	0	5	0	16	0	0	0	0	0	0	-
+rust/crates/columnar/src/conform/conform_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps
 rust/crates/columnar/src/conform/physical.rs	rust/crates/columnar	kernel+test	63	0	0	2	0	0	0	59	1	1	0	0	-
 rust/crates/columnar/src/conform/physical/physical_step.rs	rust/crates/columnar	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w13_c04_steps
 rust/crates/columnar/src/copy_format.rs	rust/crates/columnar	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
@@ -953,6 +954,7 @@ rust/crates/columnar/src/rows_only/tests.rs	rust/crates/columnar	test	11	0	0	0	0
 rust/crates/columnar/src/run_ends.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	value_columns
 rust/crates/columnar/src/run_slice.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_slice
 rust/crates/columnar/src/schema.rs	rust/crates/columnar	kernel+test	16	0	0	1	0	14	0	0	1	0	0	0	-
+rust/crates/columnar/src/schema_step.rs	rust/crates/columnar	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w19_c14_steps
 rust/crates/columnar/src/selection.rs	rust/crates/columnar	kernel+test	14	0	0	5	0	2	0	5	2	0	0	0	-
 rust/crates/columnar/src/selection_step.rs	rust/crates/columnar	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	picked_rows
 rust/crates/columnar/src/spans.rs	rust/crates/columnar	kernel	8	0	0	1	0	6	0	0	0	1	0	0	-
@@ -3955,7 +3957,7 @@ rust/crates/tx/tests/calendar_admission.rs	rust/crates/tx	test	1	0	0	0	0	0	0	0	1
 rust/crates/tx/tests/single_row_commit_alloc_budget.rs	rust/crates/tx	test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/typed-memory/examples/local.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/durable.rs	rust/crates/typed-memory	kernel+test	13	0	0	1	0	6	0	2	4	0	0	0	-
-rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	35	0	0	0	0	10	0	16	9	0	0	2	-
+rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	38	0	0	0	0	9	0	20	9	0	0	2	-
 rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel	22	20	0	0	0	0	0	0	0	2	20	0	embedded_wal
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	223	0	0	10	0	2	0	196	3	12	0	0	-
 rust/crates/typed-memory/src/memory/ancestry.rs	rust/crates/typed-memory	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
@@ -4048,6 +4050,7 @@ rust/crates/typed/src/count_contributors/cursor.rs	rust/crates/typed	kernel	11	3
 rust/crates/typed/src/count_contributors/frame.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0	0	0	0	5	0	contributor_page;value_bytes
 rust/crates/typed/src/count_contributors/row.rs	rust/crates/typed	kernel	13	0	0	1	0	12	0	0	0	0	0	0	-
 rust/crates/typed/src/count_contributors/value_bytes.rs	rust/crates/typed	kernel+test	11	5	5	0	0	0	0	0	1	0	10	0	value_bytes
+rust/crates/typed/src/digest_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c11_steps
 rust/crates/typed/src/duty.rs	rust/crates/typed	kernel	10	0	0	2	0	8	0	0	0	0	0	0	-
 rust/crates/typed/src/erase.rs	rust/crates/typed	kernel+test	14	0	0	0	0	13	0	0	1	0	0	0	-
 rust/crates/typed/src/erase/binding.rs	rust/crates/typed	kernel+test	51	0	0	6	0	0	0	32	11	2	0	0	-
@@ -4087,6 +4090,7 @@ rust/crates/typed/src/filter/meaning.rs	rust/crates/typed	kernel	20	10	9	0	0	0	0
 rust/crates/typed/src/filter/named.rs	rust/crates/typed	kernel+test	4	0	0	1	0	1	0	0	1	1	0	0	-
 rust/crates/typed/src/filter/needs.rs	rust/crates/typed	kernel	7	5	0	0	0	0	0	0	0	2	5	0	filter_needs
 rust/crates/typed/src/filter/operand.rs	rust/crates/typed	kernel+test	28	0	0	0	0	15	0	0	12	1	0	0	-
+rust/crates/typed/src/filter/operand_step.rs	rust/crates/typed	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c12_steps
 rust/crates/typed/src/filter/places.rs	rust/crates/typed	kernel+test	10	6	0	0	0	0	0	0	3	1	6	0	decision_clearance;footprint_touch;interest_postings
 rust/crates/typed/src/filter/shape.rs	rust/crates/typed	kernel+test	9	4	0	0	0	0	0	0	4	1	4	0	filter_shape
 rust/crates/typed/src/filter/unmet.rs	rust/crates/typed	kernel	3	2	0	0	0	0	0	0	0	1	2	0	unmet_condition
@@ -4275,6 +4279,7 @@ rust/crates/typed/src/read/answer_charge.rs	rust/crates/typed	kernel+test	15	0	0
 rust/crates/typed/src/read/answer_step.rs	rust/crates/typed	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w16_c06_steps
 rust/crates/typed/src/read/arrow_answer.rs	rust/crates/typed	kernel+test	9	0	0	0	0	6	0	0	2	1	0	0	-
 rust/crates/typed/src/read/batch_cut.rs	rust/crates/typed	kernel	5	3	0	0	0	0	0	0	0	2	3	0	batch_cut
+rust/crates/typed/src/read/bound_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w19_c04_steps
 rust/crates/typed/src/read/empty_range.rs	rust/crates/typed	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/typed/src/read/empty_range/occupied.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	empty_range
 rust/crates/typed/src/read/ended_page.rs	rust/crates/typed	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	ended_page
@@ -4302,6 +4307,7 @@ rust/crates/typed/src/read/series/range/range_step.rs	rust/crates/typed	kernel	1
 rust/crates/typed/src/read/series/step.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	series_walk
 rust/crates/typed/src/read/series/verdict.rs	rust/crates/typed	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	series_page
 rust/crates/typed/src/read/series/window.rs	rust/crates/typed	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	series_window
+rust/crates/typed/src/read/series_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c13_steps
 rust/crates/typed/src/read/walk_ranges.rs	rust/crates/typed	kernel+test	8	2	2	0	0	0	0	0	4	0	4	0	walk_ranges
 rust/crates/typed/src/read/window_rows.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	window_rows
 rust/crates/typed/src/read/work.rs	rust/crates/typed	kernel+test	35	0	0	8	0	0	0	17	6	4	0	0	-
@@ -4316,6 +4322,7 @@ rust/crates/typed/src/reservation.rs	rust/crates/typed	kernel+test	34	0	0	3	0	14
 rust/crates/typed/src/reservation/book.rs	rust/crates/typed	kernel	37	34	0	1	0	0	0	0	0	2	34	0	reservation_book
 rust/crates/typed/src/reservation/named.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	widened_turn
 rust/crates/typed/src/reservation/stock.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	reservation_book
+rust/crates/typed/src/reservation_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c14_steps
 rust/crates/typed/src/seek.rs	rust/crates/typed	kernel+test	133	0	0	15	0	0	0	74	41	3	0	0	-
 rust/crates/typed/src/seek/choices.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	seek_choices
 rust/crates/typed/src/seek/posting.rs	rust/crates/typed	kernel	12	6	4	0	0	0	0	0	0	2	10	0	change_posting;change_reach
