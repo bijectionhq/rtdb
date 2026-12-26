@@ -1,0 +1,621 @@
+{
+  "summary": "Pure decisions for family publications, fork cuts, typed page bounds and seeks, and ranked seed pages.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/local/family.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::retirement_replaces": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::route_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::admission_follows": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::erase_is_newer": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::retirement_matches": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::birth_is_new": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::family_w29_step::expiry_has_room": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+    "proof::fork_w29_step::discard_cut_time": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::cut_time_agrees": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::signed_birth_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::cut_is_empty": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::staging_deadline_ms": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::window_is_kept": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::seal_proves_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::filter_names_cut": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+    "proof::read_w29_step::page_lookahead": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::reads_epochs": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::cell_is_required": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::refuses_uncalibrated": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::seek_candidates": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::window_is_contradictory": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::seek_total": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::read_w29_step::stops_measuring": "rust/crates/typed/src/read/read_w29_step.rs",
+    "proof::ranked_state_w29_step::page_is_foreign": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::served_binding": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::contradicts_absence": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::output_changed": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::reads_visible_keys": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::any_change": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::partner_row_is_selected": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::without_reused_bucket": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::ranked_state_w29_step::row_is_shared": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+    "proof::laws::waiting_erases_only_go_forward": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::an_attached_admission_keeps_its_attachment": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::a_cut_has_one_time": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::a_later_attempt_expires_no_earlier": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::a_window_counts_in_any_order": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::a_page_sees_past_its_limit": "verification/verus/w29_c17_steps/laws.rs",
+    "proof::laws::a_reused_bucket_is_counted_once": "verification/verus/w29_c17_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c17_family_intake_advances": {
+      "defect": "Refuses a second publication of one epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "    epoch >= before",
+          "replace": "    epoch > before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "intake_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_retirement_replaces": {
+      "defect": "Writes a new image for a retirement without a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "    !known && payload",
+          "replace": "    !known"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "retirement_replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_route_follows": {
+      "defect": "Attaches a member that was not reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "if same { true } else { reserved && attached }",
+          "replace": "if same { true } else { attached }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "route_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_admission_follows": {
+      "defect": "Lets an attached admission change its attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "same_preparation && (unattached || same_attachment),",
+          "replace": "same_preparation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "admission_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_erase_is_newer": {
+      "defect": "Takes the same waiting erase as a newer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "=> held < found,",
+          "replace": "=> held <= found,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "erase_is_newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_retirement_matches": {
+      "defect": "Retires a member under another fork key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "    same_key && same_birth && same_root",
+          "replace": "    same_birth && same_root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "retirement_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_birth_is_new": {
+      "defect": "Admits a member born at the last publication as a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "    birth > epoch",
+          "replace": "    birth >= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "birth_is_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_family_expiry_has_room": {
+      "defect": "Retires one reservation more than a turn may.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "find": "    limit > retired",
+          "replace": "    limit >= retired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
+          "function": "expiry_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_discard_cut_time": {
+      "defect": "Forgets the recorded time of a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "(None, None) => recorded,",
+          "replace": "(None, None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "discard_cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_cut_time_agrees": {
+      "defect": "Lets any two known times of a cut agree.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "(Some(kept), Some(asked)) => kept == asked,",
+          "replace": "(Some(_kept), Some(_asked)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "cut_time_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_signed_birth_matches": {
+      "defect": "Takes a signed birth at another time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "    same_database && same_feed && same_parent && same_version && same_time\n",
+          "replace": "    same_database && same_feed && same_parent && same_version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "signed_birth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_cut_is_empty": {
+      "defect": "Takes the first commit for an empty database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "    version == 0\n",
+          "replace": "    version <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "cut_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_staging_deadline_ms": {
+      "defect": "Expires an attempt at the start of the clock when its deadline is past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ i64::MIN } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "staging_deadline_ms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_window_is_kept": {
+      "defect": "Accepts an image that keeps another window.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "Some(same) => same,",
+          "replace": "Some(_same) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "window_is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_seal_proves_cut": {
+      "defect": "Lets a writer that sealed nothing prove a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "seal_proves_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_fork_filter_names_cut": {
+      "defect": "Takes a filter made for another child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "find": "    same_position && same_child && same_time",
+          "replace": "    same_position && same_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_w29_step.rs",
+          "function": "filter_names_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_page_lookahead": {
+      "defect": "Asks for no entry past the limit, so a page never shows that more are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "{ limit + 1 }",
+          "replace": "{ limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "page_lookahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_reads_epochs": {
+      "defect": "Asks for statistics of an empty window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "    to > from && !no_terms",
+          "replace": "    to >= from && !no_terms"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "reads_epochs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_cell_is_required": {
+      "defect": "Needs one cell more than the calibration says.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "    calibrated > index",
+          "replace": "    calibrated >= index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "cell_is_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_refuses_uncalibrated": {
+      "defect": "Refuses a small population that needs no router.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "    past_small_bound && awaiting",
+          "replace": "    awaiting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "refuses_uncalibrated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_seek_candidates": {
+      "defect": "Leaves the static window out of the candidates.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "{ alternatives + 1 }",
+          "replace": "{ alternatives }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "seek_candidates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_window_is_contradictory": {
+      "defect": "Takes a window with one range for an empty one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "    ranges == 0\n",
+          "replace": "    ranges <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "window_is_contradictory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_seek_total": {
+      "defect": "Drops the count of a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "{ Some(held + more) }",
+          "replace": "{ Some(held) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "seek_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_read_stops_measuring": {
+      "defect": "Goes on with a window whose count is unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "find": "if counted { loses } else { true }",
+          "replace": "if counted { loses } else { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w29_step.rs",
+          "function": "stops_measuring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_page_is_foreign": {
+      "defect": "Takes a routed page for an exact spatial one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "if routed { true } else { text }",
+          "replace": "if routed { false } else { text }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "page_is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_served_binding": {
+      "defect": "Binds the evidence of another index over the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "Some(false) => Binding::Changed,",
+          "replace": "Some(false) => Binding::Bind,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "served_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_contradicts_absence": {
+      "defect": "Refuses each new row as a contradiction.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "    held && absent",
+          "replace": "    absent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "contradicts_absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_output_changed": {
+      "defect": "Hides a change of the left side.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "if left { true } else { pairs }",
+          "replace": "if left { pairs } else { pairs }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "output_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_reads_visible_keys": {
+      "defect": "Reads the visible keys before the partner side is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "    complete && left_changed",
+          "replace": "    left_changed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "reads_visible_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_any_change": {
+      "defect": "Forgets the change of an earlier leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "    before || changes != 0",
+          "replace": "    changes != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "any_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_partner_row_is_selected": {
+      "defect": "Selects a row outside the places of the partner side.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "    matched && admitted",
+          "replace": "    matched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "partner_row_is_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_without_reused_bucket": {
+      "defect": "Counts the key of a held bucket twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "Some(total - bucket)",
+          "replace": "Some(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "without_reused_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_ranked_row_is_shared": {
+      "defect": "Counts one leg alone as shared.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "find": "{ legs > 1 }",
+          "replace": "{ legs > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_w29_step.rs",
+          "function": "row_is_shared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

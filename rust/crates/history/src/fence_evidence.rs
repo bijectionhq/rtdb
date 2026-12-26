@@ -3,10 +3,14 @@
 #[path = "fence_evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_evidence_step;
+#[path = "fence_evidence_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_evidence_w29_step;
 
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, EvidenceVerifier, Lsn, RootBasis, UnbornFenceReceipt};
 
 use crate::certificate::Invalid;
+use fence_evidence_w29_step as step;
 
 /// Selection contents and digests can identify erased rows. Only the fact
 /// that a filter was used survives retirement.
@@ -54,14 +58,16 @@ impl ForkTarget {
     /// A spent identity alone cannot rule out a previous attachment.
     /// No conclusion about a different target is available at all.
     pub fn resolve(self, expected: Self, disposition: ForkDisposition) -> Option<Publication> {
-        if self != expected || self.child == self.claim.source.parent
-            || self.child == [0; 16] || self.claim.source.parent == [0; 16]
-        { return None; }
+        if !step::resolves(self == expected, names_fork(&self.child, &self.claim.source.parent)) { return None; }
         Some(match disposition {
             ForkDisposition::NeverAdmitted | ForkDisposition::Discarded => Publication::Excluded,
             ForkDisposition::Spent => Publication::Possible,
         })
     }
+}
+
+fn names_fork(child: &[u8; 16], parent: &[u8; 16]) -> bool {
+    step::names_fork(child == parent, *parent == [0; 16], *child == [0; 16])
 }
 
 /// Bind the authenticated home to the original request, including the
@@ -134,39 +140,50 @@ impl<'a> DiscardOrder<'a> {
     }
 
     pub fn admit(self, supplied: Digests, fence: DiscardFence<'_>) -> Result<AdmittedDiscard<'a>, Invalid> {
-        use rtdb_value::birth::{EndedBirth, EndedFork, ended_as_ordered, feed_key};
-        if self.cell.is_empty() || self.pool.is_empty() || self.source.parent == self.child
-            || self.source.parent == [0; 16] || self.child == [0; 16] || supplied != self.digests()
-        {
-            return Err(Invalid::Identity);
-        }
-        let inherits_all = !self.source.filtered;
+        if !self.stands(supplied) { return Err(Invalid::Identity); }
         match fence {
-            DiscardFence::LocalUnborn(claim) => {
-                if claim.key != self.retry_key || claim.source != self.source
-                    || claim.feed_key.as_ref().map(|feed| feed.as_slice()) != Some(self.feed_key)
-                { return Err(Invalid::Identity); }
-            }
+            DiscardFence::LocalUnborn(claim) => self.require_claim(claim)?,
             DiscardFence::RetiredUnborn(bytes) => verify_unborn(
-                bytes, self.cell, self.pool, self.child, feed_key(self.feed_key, &self.child),
+                bytes, self.cell, self.pool, self.child, rtdb_value::birth::feed_key(self.feed_key, &self.child),
                 supplied.reservation, supplied.decision,
             )?,
-            DiscardFence::Ended { head_version, position, unreadable_by, birth } => {
-                let birth = match birth {
-                    DiscardBirth::BeforeSeal => EndedBirth::BeforeSeal,
-                    DiscardBirth::Sealed { filtered } => EndedBirth::Sealed { inherits_all, filtered },
-                    DiscardBirth::Control { source, first_frame } => {
-                        if source != self.source { return Err(Invalid::Identity); }
-                        EndedBirth::Control { inherits_all, filtered: source.filtered, first_frame }
-                    }
-                };
-                if !ended_as_ordered(&EndedFork {
-                    head_version, position, unreadable_by, parent_cut: self.source.cut.position, birth,
-                }) { return Err(Invalid::Identity); }
-            }
+            DiscardFence::Ended { head_version, position, unreadable_by, birth } => require_ended(&rtdb_value::birth::EndedFork {
+                head_version, position, unreadable_by, parent_cut: self.source.cut.position, birth: self.ended_birth(birth)?,
+            })?,
         }
         Ok(AdmittedDiscard(self))
     }
+
+    fn stands(&self, supplied: Digests) -> bool {
+        step::order_stands(
+            self.cell.is_empty(), self.pool.is_empty(), names_fork(&self.child, &self.source.parent), supplied == self.digests(),
+        )
+    }
+
+    fn require_claim(&self, claim: ForkClaim) -> Result<(), Invalid> {
+        let own_feed = claim.feed_key.as_ref().map(|feed| feed.as_slice() == self.feed_key);
+        if !step::claim_answers(claim.key == self.retry_key, claim.source == self.source, own_feed) { return Err(Invalid::Identity); }
+        Ok(())
+    }
+
+    /// The birth that the fence tells of, under what the order inherits. A control frame names its own source.
+    fn ended_birth(&self, birth: DiscardBirth) -> Result<rtdb_value::birth::EndedBirth, Invalid> {
+        use rtdb_value::birth::EndedBirth;
+        let inherits_all = !self.source.filtered;
+        Ok(match birth {
+            DiscardBirth::BeforeSeal => EndedBirth::BeforeSeal,
+            DiscardBirth::Sealed { filtered } => EndedBirth::Sealed { inherits_all, filtered },
+            DiscardBirth::Control { source, first_frame } => {
+                if source != self.source { return Err(Invalid::Identity); }
+                EndedBirth::Control { inherits_all, filtered: source.filtered, first_frame }
+            }
+        })
+    }
+}
+
+fn require_ended(ended: &rtdb_value::birth::EndedFork) -> Result<(), Invalid> {
+    if !rtdb_value::birth::ended_as_ordered(ended) { return Err(Invalid::Identity); }
+    Ok(())
 }
 
 /// Open the exact head-slot receipt under the reservation that the caller ordered.

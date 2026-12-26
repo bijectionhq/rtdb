@@ -11,6 +11,11 @@
 //! these optional votes before fencing and retains at most 16 segment entries. A timeout, crash or eviction can leave
 //! only writer evidence. Missing votes cannot establish a quorum. Supplied votes must always verify.
 
+#[path = "commit_proof_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod commit_proof_step;
+use commit_proof_step as step;
+
 use logkeeper_contract::{BatchSeal, HeldVotes, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
@@ -28,7 +33,7 @@ pub enum CommitRequirement {
 
 impl CommitRequirement {
     pub fn for_reply(require_keeper_quorum: bool) -> Self {
-        if require_keeper_quorum { Self::KeeperQuorum } else { Self::Standard }
+        step::requirement(require_keeper_quorum, Self::KeeperQuorum, Self::Standard)
     }
 }
 
@@ -38,7 +43,7 @@ pub const MAX_LINKS: usize = 64;
 /// How many seals may precede the votes in a proof. A vote set that
 /// already exceeds the limit cannot prove even its own batch here.
 pub fn link_budget(held: Option<&HeldVotes>) -> Option<usize> {
-    MAX_LINKS.checked_sub(held.map_or(0, HeldVotes::link_count))
+    step::budget(MAX_LINKS, held.map_or(0, HeldVotes::link_count))
 }
 
 /// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
@@ -66,16 +71,16 @@ impl CommitProof {
         ) {
             return Err(Invalid::Malformed);
         }
-        let successor = match (successor.is_empty(), successor_seal.is_empty()) {
-            (true, true) => None,
-            (false, false) => Some(Box::new((SegmentGenesis::decode(successor).ok_or(Invalid::Malformed)?, seal(successor_seal)?))),
-            _ => return Err(Invalid::Malformed),
+        let successor = match step::successor_form(successor.is_empty(), successor_seal.is_empty()) {
+            step::Successor::Absent => None,
+            step::Successor::Present => Some(Box::new((SegmentGenesis::decode(successor).ok_or(Invalid::Malformed)?, seal(successor_seal)?))),
+            step::Successor::Torn => return Err(Invalid::Malformed),
         };
         let held = match held {
             [] => None,
             bytes => Some(HeldVotes::decode(bytes).ok_or(Invalid::Malformed)?),
         };
-        if links.len() > link_budget(held.as_ref()).ok_or(Invalid::Malformed)? { return Err(Invalid::Malformed); }
+        if !step::links_fit(links.len(), link_budget(held.as_ref())) { return Err(Invalid::Malformed); }
         Ok(Self { links: links.iter().map(|link| seal(link.as_ref())).collect::<Result<_, _>>()?, successor, held })
     }
 
@@ -97,22 +102,10 @@ impl CommitProof {
     pub fn verify(
         &self, segment: &SegmentGenesis, seal: &BatchSeal, at: Lsn, trust: &dyn EvidenceVerifier,
     ) -> Result<CommitEvidence, Invalid> {
-        if self.links.len() > link_budget(self.held.as_ref()).ok_or(Invalid::Malformed)? { return Err(Invalid::Malformed); }
+        if !step::links_fit(self.links.len(), link_budget(self.held.as_ref())) { return Err(Invalid::Malformed); }
         let links = self.links.iter().map(|link| VerifiedSeal::verify(segment, link)).collect::<Result<Vec<_>, _>>()
             .map_err(|_| Invalid::Seal)?;
-        let next = match self.successor.as_deref() {
-            None => None,
-            Some((next, sealed)) => {
-                // `next` continues the segment that the caller judged, and one log has one replication policy.
-                verify_writer(next, trust).map_err(|refused| if refused == Invalid::OtherReplication { Invalid::Writer } else { refused })?;
-                if !next.db.same_database(&segment.db) { return Err(Invalid::Seal); }
-                Some(Continuation {
-                    after: predecessor_end(next).ok_or(Invalid::Seal)?,
-                    base: next.base,
-                    seal: VerifiedSeal::verify(next, sealed).map_err(|_| Invalid::Seal)?,
-                })
-            }
-        };
+        let next = continuation(segment, self.successor.as_deref(), trust)?;
         let held = match &self.held {
             None => None,
             // `check` binds the votes to certified members of this genesis, along `links` to the batch they were kept for.
@@ -122,14 +115,27 @@ impl CommitProof {
             }
         };
         let quorum = held.is_some();
-        let committed = shown(segment.id(), seal, &links, next, held, at).ok_or(Invalid::Seal)?;
-        Ok(match (committed, quorum) {
-            (true, true) => CommitEvidence::KeeperQuorum,
-            (true, false) => CommitEvidence::CertifiedWriter,
-            (false, false) => CommitEvidence::SignedOnly,
-            (false, true) => return Err(Invalid::Seal),
-        })
+        let committed = shown(segment.id(), seal, &links, next, held, at);
+        step::graded(
+            committed, quorum, CommitEvidence::KeeperQuorum, CommitEvidence::CertifiedWriter, CommitEvidence::SignedOnly,
+        ).ok_or(Invalid::Seal)
     }
+}
+
+/// The segment that a proof says continues `segment`, with the verified seal of its certified writer.
+fn continuation(
+    segment: &SegmentGenesis, successor: Option<&(SegmentGenesis, BatchSeal)>, trust: &dyn EvidenceVerifier,
+) -> Result<Option<Continuation>, Invalid> {
+    let Some((next, sealed)) = successor else { return Ok(None) };
+    // `next` continues the segment that the caller judged, and one log has one replication policy.
+    verify_writer(next, trust)
+        .map_err(|refused| step::writer_refusal(refused == Invalid::OtherReplication, Invalid::Writer, refused))?;
+    if !next.db.same_database(&segment.db) { return Err(Invalid::Seal); }
+    Ok(Some(Continuation {
+        after: predecessor_end(next).ok_or(Invalid::Seal)?,
+        base: next.base,
+        seal: VerifiedSeal::verify(next, sealed).map_err(|_| Invalid::Seal)?,
+    }))
 }
 
 /// The end of the segment `next` continues, or `None` when it continues no segment.

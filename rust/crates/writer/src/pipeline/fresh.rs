@@ -12,9 +12,12 @@ use super::seat::{SeatLifecycle, SeatStatus};
 use super::AppendAuthority;
 use confirm_step::{Confirm, Round};
 pub(crate) use confirm_step::ReadThrough;
+use fresh_w29_step::{Unanswered, catch_up_target, names_other_pool, reader_answer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod confirm_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fresh_w29_step;
 
 fn round_of(cut: FreshCut) -> Round {
     match cut {
@@ -71,7 +74,7 @@ impl SeatLifecycle<'_> {
         let db = &seat.log.db;
         let admission = self.database.seat.admission.suspension;
         if let Some(scope) = scope {
-            if scope.pool.as_deref().is_some_and(|pool| pool != db.pool.name.as_str()) {
+            if names_other_pool(scope.pool.as_deref().map(|pool| pool == db.pool.name.as_str())) {
                 return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
             }
             admission.require_scope(db, held.epoch.0, scope.epoch.0)?;
@@ -127,43 +130,9 @@ impl SeatLifecycle<'_> {
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<ReadThrough> {
         self.database.require_locally_clear()?;
         let read = if self.database.seat.phase.writer().is_some() {
-            // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
-            // the roll in flight before it reads as the head moving past this writer; a cut of a segment this seat itself
-            // rolled off in place remains covered by this writer's applied state.
-            let owns = match (self.database.db_log.seat(), &cut) {
-                (Some(seat), FreshCut::Hot { segment, .. }) if seat.writer.owns_segment(*segment) => true,
-                (Some(seat), FreshCut::Hot { segment, .. }) => seat.writer.settled().await.owns_segment(*segment),
-                _ => false,
-            };
-            let applied = if owns { Some(self.database.require_prefix()?.head.0) } else { None };
-            match confirm_step::confirm(Some(owns), applied, round_of(cut), self.database_id()) {
-                Confirm::Answer(read) => read,
-                Confirm::Uncommitted | Confirm::CatchUp => {
-                    return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
-                        "The writer's own segment has not committed what it accepted"));
-                }
-                Confirm::Superseded | Confirm::Parked => {
-                    if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
-                    self.database.writes().withdraw_writer();
-                    return Err(rtdb_log::no_writer());
-                }
-            }
+            self.confirm_as_writer(cut).await?
         } else {
-            // The fresh round can complete before the actor applies more of the same log. A covered cut needs no replay.
-            let mut step = self.reader_confirmation(cut);
-            if let (Confirm::CatchUp, FreshCut::Hot { target, .. }) = (&step, cut) {
-                self.database.catch_up(target).await?;
-                step = self.reader_confirmation(cut);
-            }
-            let Confirm::Answer(read) = step else {
-                return Err(match cut {
-                    FreshCut::Hot { .. } => Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
-                        "The database has not applied the log through the confirmed head"),
-                    FreshCut::Cold { .. } => Anomaly::from_code(crate::errors::PARKED,
-                        "The database is parked at a root this database has not opened"),
-                });
-            };
-            read
+            self.confirm_as_reader(cut).await?
         };
         self.settle_confirmed_read().await?;
         Ok(read)
@@ -176,6 +145,46 @@ impl SeatLifecycle<'_> {
         // A confirmed read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it
         // never waits on a resolution.
         self.database.erasure_work().refresh_ledgers_now().await
+    }
+
+    async fn confirm_as_writer(&mut self, cut: FreshCut) -> Result<ReadThrough> {
+        // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
+        // the roll in flight before it reads as the head moving past this writer; a cut of a segment this seat itself
+        // rolled off in place remains covered by this writer's applied state.
+        let owns = match (self.database.db_log.seat(), &cut) {
+            (Some(seat), FreshCut::Hot { segment, .. }) if seat.writer.owns_segment(*segment) => true,
+            (Some(seat), FreshCut::Hot { segment, .. }) => seat.writer.settled().await.owns_segment(*segment),
+            _ => false,
+        };
+        let applied = if owns { Some(self.database.require_prefix()?.head.0) } else { None };
+        match confirm_step::confirm(Some(owns), applied, round_of(cut), self.database_id()) {
+            Confirm::Answer(read) => Ok(read),
+            Confirm::Uncommitted | Confirm::CatchUp => Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
+                "The writer's own segment has not committed what it accepted")),
+            Confirm::Superseded | Confirm::Parked => Err(self.withdraw()),
+        }
+    }
+
+    /// Ends the writer role of a seat that the head moved past.
+    fn withdraw(&mut self) -> Anomaly {
+        if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
+        self.database.writes().withdraw_writer();
+        rtdb_log::no_writer()
+    }
+
+    async fn confirm_as_reader(&mut self, cut: FreshCut) -> Result<ReadThrough> {
+        // The fresh round can complete before the actor applies more of the same log. A covered cut needs no replay.
+        let mut step = self.reader_confirmation(cut);
+        if let Some(target) = catch_up_target(&step, round_of(cut)) {
+            self.database.catch_up(Lsn(target)).await?;
+            step = self.reader_confirmation(cut);
+        }
+        reader_answer(step, round_of(cut)).map_err(|why| match why {
+            Unanswered::Unapplied => Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
+                "The database has not applied the log through the confirmed head"),
+            Unanswered::Parked => Anomaly::from_code(crate::errors::PARKED,
+                "The database is parked at a root this database has not opened"),
+        })
     }
 
     fn reader_confirmation(&self, cut: FreshCut) -> Confirm {

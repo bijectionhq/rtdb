@@ -1,0 +1,626 @@
+{
+  "summary": "Pure decisions for pool journals, record carriage, statistics histories, point guards and SQL time regions.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/routes.rs",
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/text-epochs/src/epochs.rs",
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/value/src/sql_time.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::routes_step::snapshot_whole": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::pool_mark": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::route_listed": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::continuation_moves": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::expiry_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::position_follows": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::pool_event": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::route_assigned": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::claim_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::move_generation": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::journal_side": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::movement_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::routes_step::receipt_valid": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+    "proof::segment_log_w29_step::carriage": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+    "proof::segment_log_w29_step::folds_twice": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+    "proof::segment_log_w29_step::masking_end": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+    "proof::segment_log_w29_step::same_sender": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+    "proof::epochs_w29_step::runs_ahead": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::minimum_moves": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::counter_stays": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::precedes_history": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::exceeds_budget": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::outside_window": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::count_sample_holds": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::frequency_sample_holds": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::zero_boundary_holds": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::epochs_w29_step::frequency_in_corpus": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+    "proof::decide_w29_step::version_stands": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+    "proof::decide_w29_step::lacks_feature": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+    "proof::sql_time_w29_step::opens_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::behind_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::reads_whole": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::utc_second": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+    "proof::laws::an_expired_cursor_is_not_followed_by_the_floor": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_generation_is_a_claim_or_a_move": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_pool_event_assigns_no_route": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_later_snapshot_covers_the_mark": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::an_instant_does_not_depend_on_its_offset": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_region_moves_the_end": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_possible_frequency_is_held": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::clocks_are_not_ahead_of_each_other": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::zero_boundaries_chain": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::a_masking_end_is_settled": "verification/verus/w29_c01_steps/laws.rs",
+    "proof::laws::guards_of_one_row_agree": "verification/verus/w29_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c01_routes_snapshot_whole": {
+      "defect": "Takes a snapshot with an unread route for whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn snapshot_whole(unread: usize) -> bool {\n    unread == 0\n}",
+          "replace": "pub(super) fn snapshot_whole(unread: usize) -> bool {\n    unread <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "snapshot_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_pool_mark": {
+      "defect": "Admits a mark that the snapshot does not cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position <= covered\n}",
+          "replace": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position >= covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "pool_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_route_listed": {
+      "defect": "Admits a route that was never assigned.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0 && generation > 0\n}",
+          "replace": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "route_listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_continuation_moves": {
+      "defect": "Follows a token that it was asked with.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !empty && !repeated\n}",
+          "replace": "pub(super) fn continuation_moves(empty: bool, repeated: bool) -> bool {\n    !empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "continuation_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_expiry_valid": {
+      "defect": "Admits an expiry at the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn expiry_valid(same_pool: bool, after: u64, floor: u64) -> bool {\n    same_pool && after < u64::MAX && after + 1 < floor\n}",
+          "replace": "pub(super) fn expiry_valid(same_pool: bool, after: u64, floor: u64) -> bool {\n    same_pool && after < u64::MAX && after + 1 <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "expiry_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_position_follows": {
+      "defect": "Admits a journal with a skipped entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn position_follows(position: u64, entry: u64) -> bool {\n    position < u64::MAX && position + 1 == entry\n}",
+          "replace": "pub(super) fn position_follows(position: u64, entry: u64) -> bool {\n    position < u64::MAX && position < entry\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "position_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_pool_event": {
+      "defect": "Admits an event of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && generation == 0 && same_pool\n}",
+          "replace": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "pool_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_route_assigned": {
+      "defect": "Refuses the first generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn route_assigned(generation: u64) -> bool {\n    generation > 0\n}",
+          "replace": "pub(super) fn route_assigned(generation: u64) -> bool {\n    generation > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "route_assigned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_claim_valid": {
+      "defect": "Admits a later generation as a first claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation == 1 && same_pool\n}",
+          "replace": "pub(super) fn claim_valid(generation: u64, same_pool: bool) -> bool {\n    generation >= 1 && same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "claim_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_move_generation": {
+      "defect": "Takes the first claim for a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn move_generation(generation: u64) -> bool {\n    generation > 1\n}",
+          "replace": "pub(super) fn move_generation(generation: u64) -> bool {\n    generation >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "move_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_journal_side": {
+      "defect": "Reads the wrong side of a move.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn journal_side(destination: bool, to_here: bool, from_here: bool) -> bool {\n    if destination { to_here } else { from_here }\n}",
+          "replace": "pub(super) fn journal_side(destination: bool, to_here: bool, from_here: bool) -> bool {\n    if destination { from_here } else { to_here }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "journal_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_movement_valid": {
+      "defect": "Admits a move that is not in its own journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && to_pool && own_side\n}",
+          "replace": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    from_pool && to_pool && own_side\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "movement_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_routes_receipt_valid": {
+      "defect": "Admits a receipt without a journal position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    same_pool && position > 0\n}",
+          "replace": "pub(super) fn receipt_valid(same_pool: bool, position: u64) -> bool {\n    same_pool\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "function": "receipt_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_segment_log_carriage": {
+      "defect": "Compresses a record that no reader decodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "find": "    if length <= stored {\n        Carriage::Whole\n    } else if length > decoded {\n        Carriage::Never",
+          "replace": "    if length <= stored {\n        Carriage::Whole\n    } else if length > decoded {\n        Carriage::Compressed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "function": "carriage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_segment_log_folds_twice": {
+      "defect": "Refuses a Beacon that folds no witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "find": "    beacon && !folds_none\n}",
+          "replace": "    beacon\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "function": "folds_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_segment_log_masking_end": {
+      "defect": "Names a masking record above the end of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "find": "    if last <= target { last } else { target }\n}",
+          "replace": "    if last <= target { last } else { last }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "function": "masking_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_segment_log_same_sender": {
+      "defect": "Takes a group of another witness for one of the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "find": "-> bool {\n    writer && witness && database\n}",
+          "replace": "-> bool {\n    writer && database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
+          "function": "same_sender",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_runs_ahead": {
+      "defect": "Takes an equal clock for one that is ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "        (Some(first), Some(second)) => first > second,",
+          "replace": "        (Some(first), Some(second)) => first >= second,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "runs_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_minimum_moves": {
+      "defect": "Misses a deadline that moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "        (Some(before), Some(after)) => before != after,",
+          "replace": "        (Some(_), Some(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "minimum_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_counter_stays": {
+      "defect": "Drops a counter below zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "-> bool {\n    count != 0\n}",
+          "replace": "-> bool {\n    count > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "counter_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_precedes_history": {
+      "defect": "Refuses the first cut of a history.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "-> bool {\n    at < since\n}",
+          "replace": "-> bool {\n    at <= since\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "precedes_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_exceeds_budget": {
+      "defect": "Refuses a read that fills its budget exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "-> bool {\n    partitions > limit\n}",
+          "replace": "-> bool {\n    partitions >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "exceeds_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_outside_window": {
+      "defect": "Admits a sample after the newest cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "-> bool {\n    at < since || at > through\n}",
+          "replace": "-> bool {\n    at < since\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "outside_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_count_sample_holds": {
+      "defect": "Admits a negative published count.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "-> bool {\n    at <= through && value >= 0\n}",
+          "replace": "-> bool {\n    at <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "count_sample_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_frequency_sample_holds": {
+      "defect": "Admits a published frequency below the threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "        Some(frequency) => at <= through && frequency >= threshold,",
+          "replace": "        Some(_) => at <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "frequency_sample_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_zero_boundary_holds": {
+      "defect": "Admits a count that left zero and was not published.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "    live >= 0 && (published == 0) == (live == 0)\n}",
+          "replace": "    live >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "zero_boundary_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_epochs_frequency_in_corpus": {
+      "defect": "Admits a term in more documents than there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "find": "    frequency >= 1 && frequency <= documents\n}",
+          "replace": "    frequency >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
+          "function": "frequency_in_corpus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_decide_version_stands": {
+      "defect": "Holds for a row that another basis wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+          "find": "pub(super) fn version_stands(expected: Expected, found: bool, at_basis: bool) -> bool {\n    match expected {\n        Expected::Absent => !found,\n        Expected::Present => found,\n        Expected::Written => found && at_basis,\n    }\n}",
+          "replace": "pub(super) fn version_stands(expected: Expected, found: bool, at_basis: bool) -> bool {\n    match expected {\n        Expected::Absent => !found,\n        Expected::Present => found,\n        Expected::Written => found,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+          "function": "version_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_decide_lacks_feature": {
+      "defect": "Refuses a request that does not use the feature.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+          "find": "-> bool {\n    used && !known\n}",
+          "replace": "-> bool {\n    !known\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+          "function": "lacks_feature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_sql_time_opens_region": {
+      "defect": "Opens a region at the closing bracket.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "find": "        Some(byte) => byte == b'[',",
+          "replace": "        Some(byte) => byte == b']',"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "function": "opens_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_sql_time_behind_region": {
+      "defect": "Leaves the closing bracket unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "find": "        end + name + 2\n    } else",
+          "replace": "        end + name + 1\n    } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "function": "behind_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_sql_time_reads_whole": {
+      "defect": "Admits a text with something behind the timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "find": "-> bool {\n    end == length\n}",
+          "replace": "-> bool {\n    end <= length\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "function": "reads_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c01_sql_time_utc_second": {
+      "defect": "Ignores the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "find": "        local - shift\n    }",
+          "replace": "        local\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "function": "utc_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,9 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sql_time_step;
 use sql_time_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sql_time_w29_step;
+use sql_time_w29_step as placed;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -589,14 +592,14 @@ fn scan_timestamp(text: &str) -> std::result::Result<ParsedTimestamp<'_>, Timest
     let clock = clock_prefix(bytes, date_end);
     let (offset, mut end) = timestamp_offset(bytes, clock.map_or(date_end, |(_, end)| end))?;
     let mut zone = None;
-    if bytes.get(end) == Some(&b'[')
+    if placed::opens_region(bytes.get(end).copied())
         && let Some((name, _)) = text.get(end + 1..).and_then(|rest| rest.split_once(']'))
         && ZoneId::parse(name).is_ok()
     {
         zone = Some(name);
-        end += name.len() + 2;
+        end = placed::behind_region(end, name.len());
     }
-    if end != bytes.len() {
+    if !placed::reads_whole(end, bytes.len()) {
         return Err(TimestampParseError::Trailing(text.char_indices().take_while(|(at, _)| *at < end).count()));
     }
 
@@ -621,7 +624,7 @@ impl ParsedTimestamp<'_> {
             && let Some(offset) = self.offset
         {
             return Instant::new(
-                self.local.epoch_second() - i64::from(offset.seconds()),
+                placed::utc_second(self.local.epoch_second(), offset.seconds()),
                 self.local.nano(),
             );
         }

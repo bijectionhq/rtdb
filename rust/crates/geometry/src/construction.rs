@@ -16,6 +16,10 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod construction_step;
 use construction_step as step;
+#[path = "construction_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod construction_w29_step;
+use construction_w29_step::{self as form, Course};
 
 pub(super) fn destination(
     value: Geometry,
@@ -24,11 +28,10 @@ pub(super) fn destination(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     work.charge(1)?;
-    if value.kind != Kind::Point {
-        return Err(crate::invalid("Destination requires a Point"));
-    }
-    if step::stays(value.is_empty(), distance_m) {
-        return Ok(value);
+    match form::course_of(value.kind == Kind::Point, step::stays(value.is_empty(), distance_m)) {
+        Course::Refused => return Err(crate::invalid("Destination requires a Point")),
+        Course::Stays => return Ok(value),
+        Course::Leaves => {}
     }
     let Coords::Point(origin) = value.coords else {
         return Err(crate::invalid("Destination requires a Point"));
@@ -39,12 +42,10 @@ pub(super) fn destination(
         bearing_degrees.rem_euclid(360.0),
         distance_m,
     );
-    work.allocate(
-        value
-            .space
-            .retained_bytes()
-            .saturating_add(std::mem::size_of::<Geometry>()),
-    )?;
+    work.allocate(form::answer_bytes(
+        value.space.retained_bytes(),
+        std::mem::size_of::<Geometry>(),
+    ))?;
     Ok(Geometry::new(
         Kind::Point,
         Coords::Point([
@@ -58,7 +59,7 @@ pub(super) fn destination(
 /// Initial geodesic azimuth in degrees clockwise from true north, in
 /// [0, 360); identical positions face north. The inverse of `destination`.
 pub fn initial_bearing(from: Pos, to: Pos) -> f64 {
-    if from == to {
+    if form::is_same_place(from, to) {
         return 0.0;
     }
     let degrees = geodesy::inverse(from[1], from[0], to[1], to[0]).azi1;
@@ -80,7 +81,7 @@ pub fn local_frame(
         ));
     }
     crate::trajectory::validate_position(centre)?;
-    work.allocate(positions.len().saturating_mul(std::mem::size_of::<Pos>()))?;
+    work.allocate(form::frame_bytes(positions.len(), std::mem::size_of::<Pos>()))?;
     positions
         .iter()
         .map(|&position| framed(centre, position, work))
@@ -91,7 +92,7 @@ pub fn local_frame(
 fn framed(centre: Pos, position: Pos, work: &mut GeometryWork) -> Result<Pos, GeometryRefusal> {
     work.charge(4)?;
     crate::trajectory::validate_position(position)?;
-    if position == centre {
+    if form::is_same_place(position, centre) {
         return Ok([0.0, 0.0]);
     }
     let line = geodesy::inverse(centre[1], centre[0], position[1], position[0]);
@@ -104,7 +105,7 @@ fn framed(centre: Pos, position: Pos, work: &mut GeometryWork) -> Result<Pos, Ge
         libm::sin(line.azi1.to_radians()),
         libm::cos(line.azi1.to_radians()),
     );
-    Ok([line.s12 * sine, line.s12 * cosine])
+    Ok(form::east_and_north(line.s12, sine, cosine))
 }
 
 /// A cap holding a value and every arc between its positions. Its centre is
@@ -178,8 +179,7 @@ fn unit_of(position: Pos, sphere: bool) -> [f64; 3] {
 }
 
 fn norm(v: [f64; 3]) -> [f64; 3] {
-    let l = dot(v, v).sqrt();
-    [v[0] / l, v[1] / l, v[2] / l]
+    form::in_units_of(v, dot(v, v).sqrt())
 }
 
 fn holds(cap: &UnitCap, p: &[f64; 3]) -> bool {
@@ -187,15 +187,12 @@ fn holds(cap: &UnitCap, p: &[f64; 3]) -> bool {
 }
 
 fn cap_through_two(a: &[f64; 3], b: &[f64; 3]) -> UnitCap {
-    let c = norm([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+    let c = norm(form::between(*a, *b));
     (c, dot(*a, c))
 }
 
 fn cap_through_three(a: &[f64; 3], b: &[f64; 3], d: &[f64; 3]) -> UnitCap {
-    let x = cross(
-        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-        [d[0] - a[0], d[1] - a[1], d[2] - a[2]],
-    );
+    let x = cross(form::leading(*a, *b), form::leading(*a, *d));
     if step::are_in_line(dot(x, x).sqrt()) {
         return [cap_through_two(a, d), cap_through_two(b, d)]
             .into_iter()

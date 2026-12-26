@@ -33,6 +33,8 @@ use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_w29_step;
 use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
@@ -69,6 +71,29 @@ struct Preparing<'a> {
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+}
+
+/// Refuses a fork that names itself as its parent, and a continuation that takes a filter.
+fn require_fork_shape(child: Db, fork: &PreparedFork) -> Result<()> {
+    let parent = fork.parent;
+    let refused = |message| Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, message));
+    match fork_shape(parent == child, fork.purpose == ForkPurpose::Continue, fork.filter.is_some()) {
+        ForkShape::Admitted => {}
+        ForkShape::OwnParent => return refused("A fork requires a distinct child database"),
+        ForkShape::FilteredContinuation => return refused("A fork that continues its parent takes no filter"),
+    }
+    Ok(())
+}
+
+/// The filter of a prepared fork with its exact cut, once the filter is admitted.
+fn admitted_selection(fork: &PreparedFork) -> Result<Option<(ForkFilter, u64, i64)>> {
+    fork.filter.as_ref().map(|filter| {
+        rtdb_history::fork_filter::admit_fork_filter(filter)?;
+        let time_micros = fork.cut.time_micros.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
+        })?;
+        Ok::<_, Anomaly>((filter.clone(), fork.cut.position, time_micros))
+    }).transpose()
 }
 
 /// Prepares the staging row of `attempt` once `due`, the timer that removes it, stands. A caller that leaves in between leaves
@@ -166,35 +191,18 @@ impl Seats {
         &self, child: Db, fork: &PreparedFork, record: futures::future::BoxFuture<'_, Result<()>>,
     ) -> Result<Born> {
         let parent = fork.parent;
-        let refused = |message| Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, message));
-        match fork_shape(parent == child, fork.purpose == ForkPurpose::Continue, fork.filter.is_some()) {
-            ForkShape::Admitted => {}
-            ForkShape::OwnParent => return refused("A fork requires a distinct child database"),
-            ForkShape::FilteredContinuation => return refused("A fork that continues its parent takes no filter"),
-        }
+        require_fork_shape(child, fork)?;
         let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
         let seal = &fork.evidence;
-        let selection = fork
-            .filter
-            .as_ref()
-            .map(|filter| {
-                rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                let time_micros = fork.cut.time_micros.ok_or_else(|| {
-                    Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
-                })?;
-                Ok::<_, Anomaly>((filter.clone(), fork.cut.position, time_micros))
-            })
-            .transpose()?;
+        let selection = admitted_selection(fork)?;
 
         if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {
             self.verify_fork_log_cut(parent, fork.cut, seal).await?;
             record.await?;
             let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
-            if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
-                tracing::warn!(%child, "A settled fork's edge stays open until its timer");
-            }
+            self.close_replayed_edge(parent, child).await;
             return self.born(child, adopted, Some(Succession::from(fork.purpose))).await;
         }
 
@@ -213,6 +221,13 @@ impl Seats {
         let Ok((end, _)) = drive(lent(bear_run::begin(true), Some(record)), port).await;
         let adopted = end.map_err(|why| super::birth::bore_nothing(child, why))?;
         self.born(child, adopted, Some(Succession::from(fork.purpose))).await
+    }
+
+    /// Closes the edge of a fork that a retry found born. Its timer closes one that stays open.
+    async fn close_replayed_edge(&self, parent: Db, child: Db) {
+        if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
+            tracing::warn!(%child, "A settled fork's edge stays open until its timer");
+        }
     }
 
     /// Carries out one act of a preparation in the order of [`bear_run`]. `record` writes the child's birth record.
@@ -443,16 +458,22 @@ impl Seats {
             Err(WriteError::Definite(Refusal::Exists)) => true,
             Err(error) => return Err(write_error(error)),
         };
-        let observed = self.observe(child).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
-        if fork_step::adopted_head_is_ended(matches!(observed.head.value, Head::End { .. })) {
-            return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
-        }
+        let observed = self.standing_child_head(child).await?;
         if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms(), &observed.head.value).await?
             && self.born_for(child, &observed, fork.purpose).await?)
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
         if occupied { crate::lifecycle::may_stand(); }
+        Ok(observed)
+    }
+
+    /// The head that stands for `child` after an adoption. An ended one refuses the claim.
+    async fn standing_child_head(&self, child: Db) -> Result<rtdb_log::scoped_head::HeadObservation> {
+        let observed = self.observe(child).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+        if fork_step::adopted_head_is_ended(matches!(observed.head.value, Head::End { .. })) {
+            return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
+        }
         Ok(observed)
     }
 
@@ -469,7 +490,7 @@ impl Seats {
         );
         Ok(fork_step::prepared_fork_image_matches(
             image.parent == fork.parent.0,
-            fork.window.is_none_or(|asked| image.window == asked),
+            fork_w29_step::window_is_kept(fork.window.map(|asked| image.window == asked)),
             image.custody_edep == fork.custody_edep,
             image.terms == fork.terms(),
             image.filtered.is_none(),
@@ -523,20 +544,33 @@ impl Seats {
     pub(super) async fn birth_deadline_roots(
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, succession: Succession,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
-        use rtdb_fold_persisted::durable_roots::ForkCut;
-        use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
+        use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
 
         let storage = self.databases.opener();
         let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
         let child = Db(registered.database());
-        let fork = registered.fork();
         let position = folded.inherited_birth_version().ok_or_else(|| {
             Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its deadlines")
         })?;
+        let target = RowDeadlineIndex::new(deadlines, &storage.settings().memory, self.cell.as_str(), child);
+        if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }
+        self.continued_deadline_roots(registered, position, deadlines).await
+    }
+
+    /// The deadline roots of a child that takes over every duty that its parent had at `position`.
+    async fn continued_deadline_roots(
+        &self, registered: &RegisteredForkBirth, position: Version, deadlines: &rtdb_row_deadlines::DeadlineStore,
+    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+        use rtdb_fold_persisted::durable_roots::ForkCut;
+        use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
+        use rtdb_log::deadline::RowDeadlineRoots;
+
+        let storage = self.databases.opener();
+        let child = Db(registered.database());
+        let fork = registered.fork();
         let memory = &storage.settings().memory;
         let target = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), child);
-        if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }
         let (parent, lost) = match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } => (Db(lost), true),
             _ => (Db(fork.parent), false),
@@ -662,7 +696,7 @@ impl Seats {
         time_micros: i64,
     ) -> Result<(bool, bool)> {
         let meta_ok = fork.filtered.as_ref().is_some_and(|image| {
-            image.owner == child.0 && image.position == position && image.time.0 == time_micros
+            fork_w29_step::filter_names_cut(image.owner == child.0, image.position == position, image.time.0 == time_micros)
         });
         let filter_ok = if meta_ok {
             storage.record_keys().open_staged_fork_filter(child.0, fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
@@ -759,20 +793,7 @@ impl Seats {
             if at > *end {
                 return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
             }
-            match self.kept_fork_seal(parent, at).await? {
-                Some(exact) => exact,
-                None => {
-                    // The recorded end carries the seal of the order's cut, which a split parent parked past.
-                    let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(&log, parent, &observed.head).await?;
-                    match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_ref()).and_then(|kept| WriterSeal::decode(&kept.seal))
-                        .filter(|witness| witness.seal.is_some_and(|seal| seal.holds(at)))
-                    {
-                        Some(witness) => witness,
-                        None if at == head.recorded() => self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch)?,
-                        None => return Err(evidence_mismatch()),
-                    }
-                }
-            }
+            self.terminal_fork_seal(parent, &log, observed, at).await?
         } else {
             match self.cut_seal_at_observation(parent, &log, observed, at).await? {
                 Some(exact) => exact,
@@ -781,22 +802,30 @@ impl Seats {
         };
         // The keeper-selected history or its retained archive establishes commitment. Its
         // original signed batch can carry the commit frontier from before that batch landed.
-        let genesis = &exact.genesis;
-        if genesis != &asked.genesis
-            || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
-                if exact.holds(at)
-                    && exact.reseals(&asked)
-                    && VerifiedSeal::verify(genesis, &asked).is_ok()
-                    && (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok()))
-        {
-            return Err(evidence_mismatch());
-        }
+        require_sealed_cut(&exact, &asked, at)?;
         let time = self.cut_time_at(parent, observed, Version(cut.position)).await?;
-        if time != cut.time_micros {
+        if !fork_w29_step::cut_time_agrees(time, cut.time_micros) {
             return Err(evidence_mismatch());
         }
 
         Ok(())
+    }
+
+    /// The exact seal of the batch holding `at` that an ended parent left.
+    async fn terminal_fork_seal(
+        &self, parent: Db, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, at: Lsn,
+    ) -> Result<WriterSeal> {
+        if let Some(exact) = self.kept_fork_seal(parent, at).await? { return Ok(exact); }
+        let head = &observed.head.value;
+        // The recorded end carries the seal of the order's cut, which a split parent parked past.
+        let evidence = crate::lifecycle::pool_heads::open_sealed_terminal(log, parent, &observed.head).await?;
+        match evidence.as_ref().and_then(|evidence| evidence.sealed_batch.as_ref()).and_then(|kept| WriterSeal::decode(&kept.seal))
+            .filter(|witness| fork_w29_step::seal_proves_cut(witness.seal.map(|seal| seal.holds(at))))
+        {
+            Some(witness) => Ok(witness),
+            None if at == head.recorded() => self.parked_seal_at(parent, head, at).await?.ok_or_else(evidence_mismatch),
+            None => Err(evidence_mismatch()),
+        }
     }
 
     /// Whether the ended parent still retains forks at the selected cut.
@@ -883,7 +912,7 @@ impl Seats {
     pub(super) async fn cut_time_at(
         &self, db: Db, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
     ) -> Result<Option<i64>> {
-        if version == Version(0) { return Ok(None); }
+        if fork_w29_step::cut_is_empty(version.0) { return Ok(None); }
         let log = self.log(db);
         let reader = self.open_fork_reader(&log, observed).await?;
         Ok(reader.restore_cap_time(version).await?.map(|time| time.0))
@@ -976,11 +1005,13 @@ impl Seats {
         let requested = Version(target.cut.position);
         if let Some(birth) = birth {
             let point = birth.branch(log.facts())?.ok_or_else(conflict)?;
-            if !birth.witness.genesis.db.same_database(&log.db)
-                || birth.witness.genesis.feed_key != feed_key
-                || point.cut.basis.database.0 != target.parent.0.into_bytes()
-                || point.cut.basis.version() != requested
-                || point.time_micros() != target.cut.time_micros
+            if !fork_w29_step::signed_birth_matches(
+                birth.witness.genesis.db.same_database(&log.db),
+                birth.witness.genesis.feed_key == feed_key,
+                point.cut.basis.database.0 == target.parent.0.into_bytes(),
+                point.cut.basis.version() == requested,
+                point.time_micros() == target.cut.time_micros,
+            )
                 || point.filter.is_some() != target.filtered
             {
                 return Err(conflict());
@@ -1009,11 +1040,13 @@ impl Seats {
         if basis != &image.basis || fork.parent != target.parent.0 || matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
             return Err(conflict());
         }
-        let time_micros = match fork.cut {
+        let exact = match fork.cut {
             ForkCut::Exact { time, .. } => Some(time.0),
-            _ => fork.as_of().map(|time| time.0),
+            _ => None,
         };
-        let time_micros = fork.filtered_child(fork.parent, child.0).map(|filtered| filtered.time.0).or(time_micros);
+        let time_micros = fork_w29_step::discard_cut_time(
+            fork.filtered_child(fork.parent, child.0).map(|filtered| filtered.time.0), exact, fork.as_of().map(|time| time.0),
+        );
         // The selection itself is not compared or opened: an erase can have destroyed it.
         if time_micros != target.cut.time_micros || fork.filtered.is_some() != target.filtered {
             return Err(conflict());
@@ -1057,6 +1090,14 @@ impl Seats {
             return Err(Anomaly::gone(format!("{parent} has ended")));
         }
         let fixed_parent = fork_step::fork_parent_uses_fixed_head(moving, ended).then_some(&observed);
+        let selection = self.timed_selection(parent, cut_position, filter, fixed_parent).await?;
+        self.stage_fork_root_image(parent, child, cut_position, window, selection, fixed_parent, custody_edep, terms).await
+    }
+
+    /// The admitted filter of a fork with its cut, timed by the head that is fixed or by the writer.
+    async fn timed_selection(
+        &self, parent: Db, cut_position: u64, filter: Option<&ForkFilter>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
+    ) -> Result<Option<(ForkFilter, TimedCut)>> {
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
@@ -1069,7 +1110,7 @@ impl Seats {
             }
             None => None,
         };
-        self.stage_fork_root_image(parent, child, cut_position, window, selection, fixed_parent, custody_edep, terms).await
+        Ok(selection)
     }
 
     async fn prepare_staging_attempt(
@@ -1080,7 +1121,7 @@ impl Seats {
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let keeper_deadline = hi.div_euclid(1_000).saturating_add(rtdb_cell_records::timing::millis(STAGING_BOUND));
+        let keeper_deadline = fork_w29_step::staging_deadline_ms(hi.div_euclid(1_000), rtdb_cell_records::timing::millis(STAGING_BOUND));
         let wall = fork_step::non_negative_wall_ms(self.databases.opener().settings().wall.now().as_millis());
         let mut due = DueMarker::of_db(self.pool.clone(), cleanup_at(wall, hi, STAGING_BOUND), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
@@ -1139,6 +1180,19 @@ impl Seats {
     pub async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         fork_time(&self.own, minimum).await
     }
+}
+
+/// Whether the parent's own seal of the batch holding `at` is the one that the order carries, and both verify.
+fn require_sealed_cut(exact: &WriterSeal, asked: &WriterSeal, at: Lsn) -> Result<()> {
+    let genesis = &exact.genesis;
+    if genesis != &asked.genesis
+        || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
+            if exact.holds(at) && exact.reseals(&asked) && VerifiedSeal::verify(genesis, &asked).is_ok()
+                && (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok()))
+    {
+        return Err(evidence_mismatch());
+    }
+    Ok(())
 }
 
 /// When a timer fires that takes back what an attempt left `bound` after the keepers' `hi_micros`. A wall clock that runs ahead

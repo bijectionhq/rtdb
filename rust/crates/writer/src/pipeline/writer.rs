@@ -2224,12 +2224,23 @@ enum Upkeep {
     Fences(EnrollmentObservation),
     IdleCut,
     Relief(ReliefMark),
-    SeedTurn,
     Cut(Result<(AppendAuthority, CutReady)>),
-    Ship,
-    Shipped(SegmentId, Result<()>),
+    Shipment(Shipment),
     Recovery,
     HoldLease,
+    Page(PageUpkeep),
+}
+
+/// The shipment of a segment that a recovery left behind.
+enum Shipment {
+    Due,
+    Ended(SegmentId, Result<()>),
+}
+
+/// One page of work over stored rows. Each kind has a source of its own.
+enum PageUpkeep {
+    /// A seeding page that goes ahead of fresh writes.
+    SeedTurn,
     Expiry,
     Seeding,
     Reclaim,
@@ -2568,53 +2579,78 @@ impl WriterDesk {
     }
 
     async fn keep(&mut self, upkeep: Upkeep) {
-        let monotonic = self.database.monotonic();
         match upkeep {
-            Upkeep::Fences(observed) => {
-                if let Err(error) = Box::pin(self.database.order_fence_enrollment(observed)).await {
-                    tracing::warn!(code = %error.code, "Home will retry fence enrollment");
-                    Box::pin(self.database.writes().recover_after_failure()).await;
-                }
+            Upkeep::Fences(observed) => self.enroll_fences(observed).await,
+            Upkeep::IdleCut => self.cut_idle().await,
+            Upkeep::Relief(mark) => self.relieve(mark).await,
+            Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
+            Upkeep::Shipment(shipment) => return self.hear_shipment(shipment),
+            Upkeep::Recovery => self.recover().await,
+            Upkeep::HoldLease => return self.end_idle_hold().await,
+            Upkeep::Page(page) => self.turn_page(page).await,
+        }
+        self.status.publish(&self.database);
+    }
+
+    async fn enroll_fences(&mut self, observed: EnrollmentObservation) {
+        if let Err(error) = Box::pin(self.database.order_fence_enrollment(observed)).await {
+            tracing::warn!(code = %error.code, "Home will retry fence enrollment");
+            Box::pin(self.database.writes().recover_after_failure()).await;
+        }
+    }
+
+    async fn cut_idle(&mut self) {
+        let monotonic = self.database.monotonic();
+        self.begin_cut().await;
+        self.retry_cut = Some(monotonic.now().saturating_add(std::time::Duration::from_secs(1)));
+    }
+
+    async fn relieve(&mut self, mark: ReliefMark) {
+        let monotonic = self.database.monotonic();
+        if let Some(slot) = self.cuts.idle() { relieve_log(&mut self.database, slot, mark.step).await; }
+        self.relief_schedule.ran(mark, monotonic.now());
+    }
+
+    fn hear_shipment(&mut self, shipment: Shipment) {
+        match shipment {
+            Shipment::Due => self.ship(),
+            Shipment::Ended(id, result) => self.shipped(id, &result, self.database.monotonic().now()),
+        }
+    }
+
+    /// A seat that recovers goes on with its recovery. Any other owes the publication of an erase of its own.
+    async fn recover(&mut self) {
+        if !self.database.seat.phase.recovering() {
+            if let Err(error) = Box::pin(self.database.erasure_work().mask_own_erase()).await {
+                tracing::warn!(code = %error.code, "The writer will retry the publication of its erase");
             }
-            Upkeep::IdleCut => {
-                self.begin_cut().await;
-                self.retry_cut = Some(monotonic.now().saturating_add(std::time::Duration::from_secs(1)));
-            }
-            Upkeep::Relief(mark) => {
-                if let Some(slot) = self.cuts.idle() { relieve_log(&mut self.database, slot, mark.step).await; }
-                self.relief_schedule.ran(mark, monotonic.now());
-            }
-            Upkeep::SeedTurn => {
+            return;
+        }
+        let monotonic = self.database.monotonic();
+        Box::pin(self.database.writes().recover_after_failure()).await;
+        self.writer_recovery_schedule.record_attempt(self.database.seat.phase.recovering(), monotonic.now());
+        self.begin_cut().await;
+    }
+
+    async fn turn_page(&mut self, page: PageUpkeep) {
+        match page {
+            PageUpkeep::SeedTurn => {
+                let monotonic = self.database.monotonic();
                 Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await;
                 self.seed_turn = monotonic.now().saturating_add(bound_seed::TURN);
             }
-            Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
-            Upkeep::Ship => return self.ship(),
-            Upkeep::Shipped(id, result) => return self.shipped(id, &result, monotonic.now()),
-            Upkeep::Recovery if !self.database.seat.phase.recovering() => {
-                if let Err(error) = Box::pin(self.database.erasure_work().mask_own_erase()).await {
-                    tracing::warn!(code = %error.code, "The writer will retry the publication of its erase");
-                }
-            }
-            Upkeep::Recovery => {
-                Box::pin(self.database.writes().recover_after_failure()).await;
-                self.writer_recovery_schedule.record_attempt(self.database.seat.phase.recovering(), monotonic.now());
-                self.begin_cut().await;
-            }
-            Upkeep::HoldLease => return self.end_idle_hold().await,
-            Upkeep::Expiry => match duty_step::swept(self.expire_page().await) {
+            PageUpkeep::Expiry => match duty_step::swept(self.expire_page().await) {
                 Swept::Cut => self.begin_cut().await,
                 Swept::Rest => {}
                 Swept::Retry => self.database.defer_row_expiry(),
             },
-            Upkeep::Seeding => Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await,
-            Upkeep::Reclaim => match duty_step::swept(self.reclaim_page().await) {
+            PageUpkeep::Seeding => Box::pin(seed_bound(&mut self.database, &mut self.cuts.upload)).await,
+            PageUpkeep::Reclaim => match duty_step::swept(self.reclaim_page().await) {
                 Swept::Cut => self.begin_cut().await,
                 Swept::Rest => {}
                 Swept::Retry => self.database.defer_bound_reclaim(),
             },
         }
-        self.status.publish(&self.database);
     }
 
     /// Whether one page of the row expiry sweep appended, or `None` where it failed.
@@ -2638,24 +2674,14 @@ impl WriterDesk {
         let CutLifecycle { upload, waiting } = cuts;
         let monotonic = database.monotonic();
         // A successor cut would start before this one's drop and hold back a due roll without end.
-        let next = match plan_step::next_cut_schedule(database.log_roll_next(relief_schedule, monotonic.now())) {
-            plan_step::CutSchedule::Drain => Continuation::Drain,
-            plan_step::CutSchedule::IfDue => Continuation::IfDue,
-        };
+        let next = Continuation::of(plan_step::next_cut_schedule(database.log_roll_next(relief_schedule, monotonic.now())));
         *upload = Box::pin(finish_cut(database, status, uploaded, waiting, next)).await;
         if upload.is_none() {
             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
             let mut interleaved = false;
             for turn in waiting.release() {
-                if pending.is_none() { *pending = controls.try_recv().ok(); }
-                if takes_write(Gap {
-                    yields: turn.allows_writes(),
-                    pressed: database.flush_pressure(),
-                    control: pending.is_some(),
-                    barrier: barrier.is_some(),
-                    settled: database.settled_prefix().is_ok(),
-                    expiry: duty_step::is_due(database.row_expiry_delay().map(|delay| delay.as_nanos())),
-                }) {
+                hear_control(pending, controls);
+                if takes_write(gap_before(&turn, database, pending.is_some(), barrier.is_some())) {
                     match input.try_recv() {
                         Ok(Submission::Write(work)) if work.batchable() => {
                             Box::pin(burst(database, status, input, barrier,
@@ -2663,23 +2689,13 @@ impl WriterDesk {
                             interleaved = true;
                         }
                         Ok(other) => *barrier = Some(other),
-                        Err(_) => {}
+                        Err(mpsc::error::TryRecvError::Empty | mpsc::error::TryRecvError::Disconnected) => {}
                     }
                 }
-                if matches!(*pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..))) {
-                    turn.withdraw();
-                } else {
-                    Box::pin(turn.commit(database, status)).await;
-                }
+                close_turn(turn, asks_to_leave(pending.as_ref()), database, status).await;
             }
             let rolls = database.log_roll_next(relief_schedule, monotonic.now());
-            let due = database.settled_prefix().ok().map(|prefix| prefix.bytes_due());
-            if cuts_again(pending.is_some(), rolls, due.is_some(), interleaved, due == Some(true))
-                && let Some(slot) = IdleSlot::of(upload)
-            {
-                start_cut(database, slot).await;
-                status.publish(database);
-            }
+            cut_after_waiting(database, status, upload, pending.is_some(), rolls, interleaved).await;
         }
     }
 
@@ -2732,20 +2748,6 @@ impl Sources<Turns, WriterNews> for WriterDesk {
         let Self { database, input, controls, revocations, fence_enrollment, cuts, recovery_ship, seed_turn, dues, .. } = self;
         let database = &*database;
         let clock = database.monotonic();
-        let at = |due: Tick, upkeep: Upkeep| {
-            let clock = Arc::clone(&clock);
-            async move {
-                clock.sleep_until(due).await;
-                WriterNews::Upkeep(upkeep)
-            }.boxed()
-        };
-        let after = |delay: std::time::Duration, upkeep: Upkeep| {
-            let clock = Arc::clone(&clock);
-            async move {
-                clock.sleep(delay).await;
-                WriterNews::Upkeep(upkeep)
-            }.boxed()
-        };
         let mut sources: Vec<(WriterSource, BoxFuture<'_, WriterNews>)> = vec![
             (WriterSource::Revocations, async move {
                 let (epoch, observation) = revocations.next(database).await;
@@ -2754,7 +2756,7 @@ impl Sources<Turns, WriterNews> for WriterDesk {
             (WriterSource::Fences, async move {
                 WriterNews::Upkeep(Upkeep::Fences(fence_enrollment.next(database).await))
             }.boxed()),
-            (WriterSource::SeedTurn, at(*seed_turn, Upkeep::SeedTurn)),
+            (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Page(PageUpkeep::SeedTurn))),
             (WriterSource::Input, async move {
                 input.recv().await.map_or(WriterNews::Closed, WriterNews::Submission)
             }.boxed()),
@@ -2769,19 +2771,89 @@ impl Sources<Turns, WriterNews> for WriterDesk {
         if let Some(shipping) = recovery_ship {
             sources.push((WriterSource::Shipped, async move {
                 let (id, result) = shipping.await;
-                WriterNews::Upkeep(Upkeep::Shipped(id, result))
+                WriterNews::Upkeep(Upkeep::Shipment(Shipment::Ended(id, result)))
             }.boxed()));
         } else if let Some(owed) = &dues.ship {
-            sources.push((WriterSource::Ship, at(owed.due, Upkeep::Ship)));
+            sources.push((WriterSource::Ship, wake_at(&clock, owed.due, Upkeep::Shipment(Shipment::Due))));
         }
-        sources.extend(dues.idle_cut.map(|due| (WriterSource::IdleCut, at(due, Upkeep::IdleCut))));
-        sources.extend(dues.relief.map(|(mark, due)| (WriterSource::Relief, at(due, Upkeep::Relief(mark)))));
-        sources.extend(dues.recovery.map(|due| (WriterSource::Recovery, at(due, Upkeep::Recovery))));
-        sources.extend(dues.hold.as_ref().map(|(_, due)| (WriterSource::HoldLease, at(*due, Upkeep::HoldLease))));
-        sources.extend(dues.expiry.map(|delay| (WriterSource::Expiry, after(delay, Upkeep::Expiry))));
-        sources.extend(dues.seeding.map(|delay| (WriterSource::Seeding, after(delay, Upkeep::Seeding))));
-        sources.extend(dues.reclaim.map(|delay| (WriterSource::Reclaim, after(delay, Upkeep::Reclaim))));
+        sources.extend(planned_sources(&clock, dues));
         sources
+    }
+}
+
+fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
+    let clock = Arc::clone(clock);
+    async move {
+        clock.sleep_until(due).await;
+        WriterNews::Upkeep(upkeep)
+    }.boxed()
+}
+
+fn wake_after(
+    clock: &Arc<dyn bijection_effects::Monotonic>, delay: std::time::Duration, page: PageUpkeep,
+) -> BoxFuture<'static, WriterNews> {
+    let clock = Arc::clone(clock);
+    async move {
+        clock.sleep(delay).await;
+        WriterNews::Upkeep(Upkeep::Page(page))
+    }.boxed()
+}
+
+/// The upkeep that the plan of this turn gave a time to.
+fn planned_sources(
+    clock: &Arc<dyn bijection_effects::Monotonic>, dues: &Dues,
+) -> impl Iterator<Item = (WriterSource, BoxFuture<'static, WriterNews>)> {
+    [
+        dues.idle_cut.map(|due| (WriterSource::IdleCut, wake_at(clock, due, Upkeep::IdleCut))),
+        dues.relief.map(|(mark, due)| (WriterSource::Relief, wake_at(clock, due, Upkeep::Relief(mark)))),
+        dues.recovery.map(|due| (WriterSource::Recovery, wake_at(clock, due, Upkeep::Recovery))),
+        dues.hold.as_ref().map(|(_, due)| (WriterSource::HoldLease, wake_at(clock, *due, Upkeep::HoldLease))),
+        dues.expiry.map(|delay| (WriterSource::Expiry, wake_after(clock, delay, PageUpkeep::Expiry))),
+        dues.seeding.map(|delay| (WriterSource::Seeding, wake_after(clock, delay, PageUpkeep::Seeding))),
+        dues.reclaim.map(|delay| (WriterSource::Reclaim, wake_after(clock, delay, PageUpkeep::Reclaim))),
+    ].into_iter().flatten()
+}
+
+fn hear_control(pending: &mut Option<Control>, controls: &mut mpsc::Receiver<Control>) {
+    if pending.is_none() { *pending = controls.try_recv().ok(); }
+}
+
+/// What stands before `turn` when a foreground write could go first.
+fn gap_before(turn: &PublicationTurn<PreparedPublication>, database: &WriterCore, control: bool, barrier: bool) -> Gap {
+    Gap {
+        yields: turn.allows_writes(),
+        pressed: database.flush_pressure(),
+        control,
+        barrier,
+        settled: database.settled_prefix().is_ok(),
+        expiry: duty_step::is_due(database.row_expiry_delay().map(|delay| delay.as_nanos())),
+    }
+}
+
+fn asks_to_leave(pending: Option<&Control>) -> bool {
+    matches!(pending, Some(Control::Shutdown(..) | Control::End(..) | Control::FenceForMove(..)))
+}
+
+/// Commits the publication, or withdraws it where the writer is asked to leave.
+async fn close_turn(
+    turn: PublicationTurn<PreparedPublication>, leaves: bool, database: &mut WriterCore, status: &Observations,
+) {
+    if leaves {
+        turn.withdraw();
+    } else {
+        Box::pin(turn.commit(database, status)).await;
+    }
+}
+
+async fn cut_after_waiting(
+    database: &mut WriterCore, status: &Observations, upload: &mut Option<CutTask>, leaves: bool, rolls: bool, wrote: bool,
+) {
+    let due = database.settled_prefix().ok().map(|prefix| prefix.bytes_due());
+    if cuts_again(leaves, rolls, due.is_some(), wrote, due == Some(true))
+        && let Some(slot) = IdleSlot::of(upload)
+    {
+        start_cut(database, slot).await;
+        status.publish(database);
     }
 }
 
@@ -2798,7 +2870,7 @@ impl Desk<Turns, WriterNews> for WriterDesk {
             }
             WriterNews::Upkeep(upkeep) => {
                 // The shipment has ended, so its future is not polled again.
-                if matches!(upkeep, Upkeep::Shipped(..)) { self.recovery_ship = None; }
+                if matches!(upkeep, Upkeep::Shipment(Shipment::Ended(..))) { self.recovery_ship = None; }
                 self.upkeep = Some(upkeep);
                 WriterEvent::Upkeep
             }
@@ -2831,6 +2903,22 @@ impl Desk<Turns, WriterNews> for WriterDesk {
 enum Continuation {
     IfDue,
     Drain,
+}
+
+impl Continuation {
+    fn of(schedule: plan_step::CutSchedule) -> Self {
+        match schedule {
+            plan_step::CutSchedule::Drain => Self::Drain,
+            plan_step::CutSchedule::IfDue => Self::IfDue,
+        }
+    }
+
+    fn schedule(self) -> plan_step::CutSchedule {
+        match self {
+            Self::Drain => plan_step::CutSchedule::Drain,
+            Self::IfDue => plan_step::CutSchedule::IfDue,
+        }
+    }
 }
 
 type CutTask = cut_slot::CutTask<AppendAuthority, AbortOnDropHandle<Result<UploadedCut>>, AbortOnDropHandle<Result<CutReady>>>;
@@ -2916,32 +3004,73 @@ async fn start_cut(database: &mut WriterCore, slot: IdleSlot<'_>) {
     start_cut_for(database, slot, super::flush::Trigger::Policy).await;
 }
 
+/// The retry key of a router's order, and the table that its place is of. An erase of models serves no place.
+fn router_order(kernel: &Request) -> Result<(TxKey, Option<TableRef>)> {
+    match kernel {
+        Request::Router(request) => Ok((request.retry()?, request.scope().map(|scope| scope.table.clone()))),
+        Request::RouterCalibration(request) => Ok((request.retry()?, Some(request.id.scope.table.clone()))),
+        _ => Err(order_error("A router submission carries another request")),
+    }
+}
+
+fn admit_router(view: &WriteView<'_>, kernel: &Request, erases: bool) -> Result<Admission> {
+    if erases { return view.admit_resolution(); }
+    view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)
+}
+
+/// `head` with the table of the router's place resident, asking the erases that the caller looked up.
+async fn resident_router_head(head: &HeadState, table: Option<&TableRef>, looked_up: Option<&Arc<OwnAnswers>>) -> Result<HeadState> {
+    let missing = head.unresident(table);
+    let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+    Ok(match looked_up {
+        Some(own) => resident.asking(own),
+        None => resident,
+    })
+}
+
 /// Runs one step of the log's relief path at a settled prefix; an upload it begins goes to `slot`.
 async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief) {
     let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
     // Beside every step, so a step that keeps failing cannot hide that collection made room.
-    if database.evidence_unmeasured() { database.measure_evidence(); }
+    measure_owed_evidence(database);
     if let Some(act) = act_of(step) { database.begin_space(act); }
     let done = match step {
-        // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
-        Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
-            Ok(None) => {
-                database.note_space(SpaceAct::Publish, None);
-                return Box::pin(start_cut(database, slot)).await;
-            }
-            published => published.map(drop),
-        },
+        Relief::Publish => return Box::pin(relieve_by_publishing(database, slot, epoch)).await,
         // The policy's thresholds do not apply: the roll that follows needs these rows in a root.
         Relief::Cut => return Box::pin(start_cut_for(database, slot, super::flush::Trigger::Park)).await,
-        Relief::Roll => Box::pin(database.seat_lifecycle().roll_for_space()).await.map(|rolled| {
-            // The seat holds no capability to append with. Vacating it wakes residency, which opens the next writer. A
-            // fenced segment keeps its writer: residency reseals with it.
-            if rolled == super::Roll::Lost { database.writes().withdraw_writer(); }
-        }),
+        Relief::Roll => roll_writer_for_space(database).await,
         Relief::Drop => Box::pin(database.flush_writer().cover_rolled(epoch)).await,
         Relief::Measure => Ok(()),
         Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,
     };
+    end_relief(database, step, done).await;
+}
+
+fn measure_owed_evidence(database: &mut WriterCore) {
+    if database.evidence_unmeasured() { database.measure_evidence(); }
+}
+
+/// A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
+async fn relieve_by_publishing(database: &mut WriterCore, slot: IdleSlot<'_>, epoch: AppendAuthority) {
+    match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
+        Ok(None) => {
+            database.note_space(SpaceAct::Publish, None);
+            Box::pin(start_cut(database, slot)).await;
+        }
+        published => end_relief(database, Relief::Publish, published.map(drop)).await,
+    }
+}
+
+/// The seat holds no capability to append with once its segment is lost. Vacating it wakes residency, which opens the next writer. A
+/// fenced segment keeps its writer: residency reseals with it.
+async fn roll_writer_for_space(database: &mut WriterCore) -> Result<()> {
+    let rolled = Box::pin(database.seat_lifecycle().roll_for_space()).await?;
+    if rolled == super::Roll::Lost { database.writes().withdraw_writer(); }
+    Ok(())
+}
+
+/// Says how the act of `step` ended. A writer whose act failed recovers, and tries again later.
+async fn end_relief(database: &mut WriterCore, step: Relief, done: Result<()>) {
     if let Some(act) = act_of(step) { database.note_space(act, done.as_ref().err()); }
     if let Err(error) = done {
         tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
@@ -3030,23 +3159,8 @@ async fn finish_cut(
     let clock = database.monotonic();
     let started = clock.now();
     if database.settled_prefix().is_ok() { waiting.hold_publication_pages(database); }
-    let prior = ready.as_ref().ok().map(|(_, step)| step.phase());
-    let phase = match &ready {
-        Ok((_, CutReady::Files(_))) => "files",
-        Ok((_, CutReady::Tables(_))) => "tables",
-        Ok((_, CutReady::Image(..))) => "image",
-        Ok((_, CutReady::Checkpoint(..))) => "checkpoint",
-        Ok((_, CutReady::Segments(..))) => "segments",
-        Err(_) => "failed",
-    };
-    let requested = match continuation {
-        Continuation::Drain => plan_step::CutSchedule::Drain,
-        Continuation::IfDue => plan_step::CutSchedule::IfDue,
-    };
-    let schedule = match plan_step::step_cut_schedule(waiting.line.entries.is_empty(), requested) {
-        plan_step::CutSchedule::Drain => Continuation::Drain,
-        plan_step::CutSchedule::IfDue => Continuation::IfDue,
-    };
+    let (prior, phase) = cut_told(&ready);
+    let schedule = Continuation::of(plan_step::step_cut_schedule(waiting.line.entries.is_empty(), continuation.schedule()));
     let stepped = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
     let (finished, event) = match stepped {
@@ -3069,6 +3183,27 @@ async fn finish_cut(
     // A step before the last one says nothing yet: the next one can still be refused.
     if event != CutEvent::Advance { database.note_space(SpaceAct::Cut, finished.as_ref().err()); }
     if let Ok(Some(_)) = &finished { database.begin_space(SpaceAct::Cut); }
+    settle_cut_step(database, status, finished, effects, started).await
+}
+
+/// The phase of the cut whose step ended, and the name that the flow records it under. A step that failed has none.
+fn cut_told(ready: &Result<(AppendAuthority, CutReady)>) -> (Option<CutPhase>, &'static str) {
+    let Ok((_, step)) = ready else { return (None, "failed") };
+    let name = match step {
+        CutReady::Files(_) => "files",
+        CutReady::Tables(_) => "tables",
+        CutReady::Image(..) => "image",
+        CutReady::Checkpoint(..) => "checkpoint",
+        CutReady::Segments(..) => "segments",
+    };
+    (Some(step.phase()), name)
+}
+
+/// Hands back the step that the cut goes on with. A cut that ended or failed has none, and its writer recovers from what is left.
+async fn settle_cut_step(
+    database: &mut WriterCore, status: &Observations, finished: Result<Option<CutTask>>, effects: plan_step::CutEffects, started: Tick,
+) -> Option<CutTask> {
+    let clock = database.monotonic();
     if effects.keep_task && let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",
@@ -3625,16 +3760,10 @@ impl Writes<'_> {
         let view = self.database.write_view();
         let erases = matches!(&kernel, Request::Router(RouterCommit { change: RouterChange::Taint { .. }, .. }));
         if !erases { view.require_available_for_admission()?; }
-        let (key, scope_table) = match &kernel {
-            Request::Router(request) => (request.retry()?, request.scope().map(|scope| scope.table.clone())),
-            Request::RouterCalibration(request) => (request.retry()?, Some(request.id.scope.table.clone())),
-            _ => return Err(order_error("A router submission carries another request")),
-        };
+        let (key, scope_table) = router_order(&kernel)?;
         let family_mask_read = self.database.family_hold_mask_read()?;
         self.database.require_admitted(kernel.kind())?;
-        let admission = if erases { view.admit_resolution()? } else {
-            view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?
-        };
+        let admission = admit_router(&view, &kernel, erases)?;
         let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
@@ -3647,9 +3776,7 @@ impl Writes<'_> {
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
-        let missing = head.unresident(&scope_table);
-        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
-        let resident = looked_up.map_or_else(|| resident.clone(), |own| resident.asking(own));
+        let resident = resident_router_head(&head, scope_table.as_ref(), looked_up).await?;
         let (decision, admission) = resolve_prefetched(
             &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
             &kernel, context, Some(&resident),
@@ -3661,14 +3788,19 @@ impl Writes<'_> {
         };
         let position = write.at;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
+        self.require_router_not_overtaken(erases, planned).await?;
+        let receipts = self.commit_one(authority, write).await?;
+        submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
+    }
+
+    /// Refuses a router whose plan an erase has overtaken since. A later erase makes no model worth keeping.
+    async fn require_router_not_overtaken(&self, erases: bool, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<()> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
-        // A later erase makes no model worth keeping.
         let overtaken = if erases { false } else { self.database.ledger_overtaken(descent, planned).await? };
         if plan_step::router_overtaken_refused(erases, overtaken) {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
-        let receipts = self.commit_one(authority, write).await?;
-        submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
+        Ok(())
     }
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.

@@ -7,6 +7,9 @@ use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids};
 use rtdb_value::coord::Version;
 use super::file_choice::{reaches, wanted_may_need};
 use super::reader_step;
+#[path = "reader_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reader_w29_step;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -1154,16 +1157,7 @@ impl<'a> Reader<'a> {
         let history_query = zone_map
             .map(rtdb_format::zone_map::ZoneMapQuery::for_history_resolution)
             .filter(|q| !q.is_unrestricted());
-        let extra: Vec<_> = unit_mask_columns(erased, table)
-            .iter()
-            .copied()
-            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
-            .collect();
-        let with_units = put_columns.filter(|_| !extra.is_empty()).map(|columns| {
-            let mut columns = columns.to_vec();
-            columns.extend(extra.iter().map(|column| (*column).to_owned()));
-            columns
-        });
+        let with_units = with_mask_columns(erased, table, put_columns);
         let source_columns = with_units.as_deref().or(put_columns);
 
         let cold_tries = self.resolve_cold_files(table, None).await?;
@@ -1191,7 +1185,7 @@ impl<'a> Reader<'a> {
         ).await?;
         let work = OrderedWork {
             pages: decoded.len() as u64,
-            versions: decoded.values().copied().fold(live_versions, u64::saturating_add),
+            versions: decoded.values().copied().fold(live_versions, reader_w29_step::add_versions),
         };
         Ok((histories, work))
     }
@@ -1875,6 +1869,18 @@ impl<'a> Reader<'a> {
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
         Ok(time_cell(cells.get("t")).map(|time| (event.iid, time)))
     }
+}
+
+/// The columns that a projection reads when a mask needs some that it does not name. `None` where it names them all, or where the
+/// read takes every column.
+fn with_mask_columns(
+    erased: &rtdb_fold_core::erasure::LineageErasures, table: &TableRef, put_columns: Option<&[String]>,
+) -> Option<Vec<String>> {
+    let named = put_columns?;
+    let extra: Vec<String> = unit_mask_columns(erased, table).iter().copied().filter_map(|column| {
+        reader_step::extra_mask_column(Some(named.iter().any(|name| name.as_str() == column)), column)
+    }).map(str::to_owned).collect();
+    (!extra.is_empty()).then(|| [named, extra.as_slice()].concat())
 }
 
 pub(super) fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {

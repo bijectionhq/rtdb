@@ -12,10 +12,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
-use bijection_effects::Monotonic;
+use bijection_effects::{Monotonic, Tick};
 use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, PageCache, roots::FollowedSuccessors};
 use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep, Successors};
 use rtdb_fold_persisted::derived_kinds::DerivedKinds;
 use rtdb_catalog::derived::DerivedPublisher;
@@ -46,6 +46,8 @@ use super::{ColdOffloadRecord, JobBuilder, JobKind, JobReply, JobRequest, JobRoo
 mod cold_erasure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_w29_step;
 mod index_planning;
 pub use cold_erasure::ErasureCoverage;
 use domain_step::{
@@ -56,6 +58,7 @@ use domain_step::{
     pick_cold_offload_stop, root_is_registered, root_missing_is_collected,
     section_failure_already_recorded, should_read_owed_before_judging,
 };
+use domain_w29_step::{Marker, failure_marker, is_settled_history, judges_rate};
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
@@ -201,6 +204,61 @@ fn failing_row(derivation: &dyn SectionDerivation, key: &SectionKey, rows: &Sect
         .find_map(|row| Some((row.first()?.iid, derivation.derive(key, row, &rows.histories).err()?)))
 }
 
+/// What ended a derivation early: the step that failed, the one row to blame if there is one, and the reason.
+type SectionFault = (Step, Option<Iid>, Anomaly);
+
+/// Derives `key`'s entries of the rows of `input` into `runs`, and answers what ended that early. A run is stored as soon as the
+/// held entries pass their limit.
+#[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
+async fn derive_section(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
+    input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, runs: &mut SectionRuns,
+    cancellation: &CancellationToken,
+) -> Result<Option<SectionFault>> {
+    let groups = file_row_groups(snapshot, storage, repair.memory, &key.table, input, cancellation);
+    futures::pin_mut!(groups);
+    loop {
+        let rows = match groups.try_next().await {
+            Ok(Some(rows)) => rows,
+            Ok(None) if cancellation.is_cancelled() => return Ok(Some((Step::Reading, None, crate::closed()))),
+            Ok(None) => return Ok(None),
+            Err(error) => return Ok(Some((Step::Reading, None, error))),
+        };
+        match repair.derivation.derive(key, &rows.events, &rows.histories) {
+            Ok(section) => runs.extend(key.clone(), section)?,
+            Err(error) => return Ok(Some(match failing_row(repair.derivation, key, &rows) {
+                Some((row, error)) => (Step::Row, Some(row), error),
+                None => (Step::Rows, None, error),
+            })),
+        }
+        drop(rows);
+        store_past_limit(&mut [&mut *runs], repair.memory, store).await?;
+    }
+}
+
+/// The failure marker that `fault` leaves on `input`, or `None` where the run already records the failure, or a final one.
+/// A failure that leaves no marker is given back as the error.
+async fn section_failure(
+    input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &ObjectAllocator,
+    cold: bool, stopped: bool, fault: SectionFault,
+) -> Result<Option<publication::index_backfill::Outcome>> {
+    let (step, row, error) = fault;
+    let found = verdict(stopped, step, error.category());
+    let row = match failure_marker(found == Verdict::Final, found == Verdict::Waits, cold) {
+        Marker::Row => row,
+        Marker::Reason => None,
+        Marker::Nothing => return Err(error),
+    };
+    tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
+        "Building an index section failed");
+    let held = input.index_sections().failure(key);
+    if section_failure_already_recorded(held.is_some(), held.is_some_and(|h| h.row.is_some()), row.is_some()) { return Ok(None); }
+    let Ok(marker) = put_section_object(store, names, Section::default()).await else { return Err(error) };
+    Ok(Some(publication::index_backfill::Outcome::Failure(publication::IndexBuildFailure {
+        marker: Some(marker), error_code: Some(error.code.name.to_owned()), row: row.map(|row| row.0.to_vec()),
+    })))
+}
+
 /// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
 /// or a failure marker ([`super::section_step`]), which names the row that no derivation takes or else says why the section waits.
 /// A coverage answer tells of the marker of a hot run only, so with `cold` a failure that can pass is given back as the error.
@@ -212,49 +270,45 @@ async fn section_outcome(
     input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &ObjectAllocator,
     cold: bool, cancellation: &CancellationToken,
 ) -> Result<Option<publication::index_backfill::Outcome>> {
-    use publication::index_backfill::Outcome;
     let mut runs = SectionRuns::derived(repair.memory);
     runs.extend(key.clone(), Section::default())?;
-    let groups = file_row_groups(snapshot, storage, repair.memory, &key.table, input, cancellation);
-    futures::pin_mut!(groups);
-    let failed = loop {
-        let rows = match groups.try_next().await {
-            Ok(Some(rows)) => rows,
-            Ok(None) if cancellation.is_cancelled() => break Some((Step::Reading, None, crate::closed())),
-            Ok(None) => break None,
-            Err(error) => break Some((Step::Reading, None, error)),
-        };
-        match repair.derivation.derive(key, &rows.events, &rows.histories) {
-            Ok(section) => runs.extend(key.clone(), section)?,
-            Err(error) => break Some(match failing_row(repair.derivation, key, &rows) {
-                Some((row, error)) => (Step::Row, Some(row), error),
-                None => (Step::Rows, None, error),
-            }),
-        }
-        drop(rows);
-        store_past_limit(&mut [&mut runs], repair.memory, store).await?;
-    };
-    match failed {
-        None => {
-            let objects = runs.finish(store, names).await?.into_iter().filter_map(|run| run.object).collect();
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            Ok(Some(Outcome::Runs(publication::IndexRuns { objects })))
-        }
-        Some((step, row, error)) => {
-            let row = match verdict(cancellation.is_cancelled(), step, error.category()) {
-                Verdict::Final => row,
-                Verdict::Waits if !cold => None,
-                Verdict::Waits | Verdict::Again => return Err(error),
-            };
-            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
-                "Building an index section failed");
-            let held = input.index_sections().failure(key);
-            if section_failure_already_recorded(held.is_some(), held.is_some_and(|h| h.row.is_some()), row.is_some()) { return Ok(None); }
-            let Ok(marker) = put_section_object(store, names, Section::default()).await else { return Err(error) };
-            Ok(Some(Outcome::Failure(publication::IndexBuildFailure {
-                marker: Some(marker), error_code: Some(error.code.name.to_owned()), row: row.map(|row| row.0.to_vec()),
-            })))
-        }
+    if let Some(fault) = derive_section(snapshot, storage, repair, input, key, store, &mut runs, cancellation).await? {
+        return section_failure(input, key, store, names, cold, cancellation.is_cancelled(), fault).await;
+    }
+    let objects = runs.finish(store, names).await?.into_iter().filter_map(|run| run.object).collect();
+    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    Ok(Some(publication::index_backfill::Outcome::Runs(publication::IndexRuns { objects })))
+}
+
+type SectionBackfill = (rtdb_format::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey);
+
+/// `key`'s section of each run of `manifest` that owes it. A run that already records its failure is left out.
+#[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the manifest and key, and the output store")]
+async fn cold_backfills(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
+    manifest: &rtdb_catalog::ColdManifest, key: &SectionKey, planned: publication::PlannedMark, store: &Arc<UnitStore>,
+    names: &ObjectAllocator, cancellation: &CancellationToken,
+) -> Result<Vec<SectionBackfill>> {
+    let mut runs = Vec::new();
+    for run in &manifest.entries {
+        let trie = cold_run_trie(snapshot, &key.table, run).await?;
+        if !matches!(file_section(&trie, key), FileSection::Missing) { continue; }
+        let Some(outcome) = section_outcome(snapshot, storage, repair, &trie, key, store, names, true, cancellation).await?
+            else { continue };
+        runs.push((run.trie_key.clone(), publication::IndexBackfill {
+            identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
+            planned: Some(planned.clone()),
+        }, trie.metadata_key()));
+    }
+    Ok(runs)
+}
+
+/// `ledger` as a publication records it.
+fn planned_mark(ledger: &LedgerMark) -> publication::PlannedMark {
+    publication::PlannedMark {
+        ledgers: ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
+            issuer: Some(issuer.to_vec()), newest: *newest,
+        }).collect(),
     }
 }
 
@@ -319,6 +373,7 @@ impl DerivedPublisher for Planned<'_> {
 }
 
 /// Runs that leave for the archive together.
+#[derive(Default)]
 struct Picked {
     runs: Vec<rtdb_catalog::ColdRunEntry>,
     inputs: Vec<rtdb_value::object::ObjectName>,
@@ -326,6 +381,169 @@ struct Picked {
     oldest: Option<rtdb_value::coord::Version>,
     /// The proof that every erase since `oldest` was asked about the inputs.
     asked: Option<rtdb_catalog::ColdEraseSettlement>,
+}
+
+impl Picked {
+    fn take(&mut self, file: &CatalogFile, run: rtdb_catalog::ColdRunEntry) {
+        self.oldest = cold_offload_oldest_admitted(self.oldest.is_some(), self.oldest.map_or(0, |v| v.0), file.admitted.0, file.tainted)
+            .map(rtdb_value::coord::Version);
+        self.inputs.push(file.meta.object.name);
+        self.runs.push(run);
+    }
+
+    /// The picked runs, or `None` where nothing leaves. A failure counts only then.
+    fn finish(self, failed: Option<Anomaly>) -> Result<Option<Self>> {
+        if self.runs.is_empty() { return failed.map_or(Ok(None), Err); }
+        Ok(Some(self))
+    }
+}
+
+/// What decides for each file of one table whether it may leave for the archive.
+struct OffloadView<'a> {
+    head: &'a HeadState,
+    table: &'a TableRef,
+    hits: &'a UnitHits,
+    answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
+    erase_settled_through: rtdb_value::coord::Version,
+    hidden: Option<rtdb_value::coord::Version>,
+    /// The time below which the database was told to keep no history.
+    raised: Option<rtdb_value::timestamp::Timestamp>,
+    /// The runs that still owe a section.
+    owing: BTreeSet<String>,
+}
+
+impl<'a> OffloadView<'a> {
+    fn of(
+        head: &'a HeadState, table: &'a TableRef, hits: &'a UnitHits,
+        answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
+        last_erase: Option<rtdb_value::coord::Version>, owing: BTreeSet<String>,
+    ) -> Self {
+        let erase_settled_through = last_erase.unwrap_or(rtdb_value::coord::Version(0));
+        // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
+        let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
+        // An archived run keeps the versions that ended before a raised floor, and then the raise is never certified.
+        let raised = head.meta.raised_floor().map(|raised| raised.time);
+        Self { head, table, hits, answered, erase_settled_through, hidden, raised, owing }
+    }
+
+    /// Whether every erase of the table since `file` was admitted was asked about it.
+    fn is_asked(&self, file: &CatalogFile) -> bool {
+        self.answered.is_some_and(|(after, through)| {
+            answers_for(file.admitted.0, after.0, through.0, self.erase_settled_through.0)
+        })
+    }
+
+    /// Whether `file` can hold a version that ended before the raised floor.
+    fn is_below_floor(&self, file: &CatalogFile) -> bool {
+        let starts = file.descriptor.summary.as_ref().and_then(|summary| summary.metadata.as_ref())
+            .and_then(|metadata| metadata.temporal_metadata.as_ref()).and_then(|temporal| temporal.min_system_from);
+        self.raised.is_some_and(|raised| !starts.is_some_and(|start| rtdb_catalog::holds_none_below(start, raised.0)))
+    }
+
+    fn run(&self, file: &CatalogFile) -> Run {
+        let hidden = self.hidden;
+        Run {
+            historical: is_settled_history(file.meta.class == rtdb_format::trie::FileClass::Historical, file.meta.level),
+            // Warm Arrow IPC outputs keep their run index until they graduate.
+            warm: file.descriptor.run_index.is_some(),
+            tainted: file.tainted,
+            patched: file.is_patched(),
+            asked: self.is_asked(file),
+            closed_unit: self.hits.get(&file.meta.object.name).is_some(),
+            dropped: hidden.is_some_and(|below| file.first < below),
+            masked: offload_run_masked(
+                self.head.meta.inherited_file_cap(self.table, file.capped_at).is_some(),
+                self.head.meta.fork_edge().is_some(),
+                file.admitted.0,
+            ),
+            below_floor: self.is_below_floor(file),
+            lapsing: super::file_horizon(file).is_some(),
+            owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| self.owing.contains(trie)),
+        }
+    }
+}
+
+/// What the runs of one manifest are chosen by, and the room that is left in it.
+struct ColdPacking {
+    policy: ColdTierPolicy,
+    now: rtdb_value::timestamp::Timestamp,
+    erase_settled_through: rtdb_value::coord::Version,
+    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_value::unit_digest::UnitDigest>,
+    room: rtdb_value::budget::ByteBudget,
+}
+
+/// The file of a section job, for its report. Other jobs name none.
+fn section_file_of(job: &JobKind) -> Option<&str> {
+    match job {
+        JobKind::Sections { trie: file, .. } | JobKind::ColdSections { manifest: file, .. } => Some(file.as_str()),
+        JobKind::Compaction { .. } | JobKind::Artefact { .. } | JobKind::ColdOffload { .. } | JobKind::ColdErasure { .. } => None,
+    }
+}
+
+fn refusal_action(job: &JobKind, error: &Anomaly) -> RefusalAction {
+    classify_job_refusal(
+        matches!(job, JobKind::Compaction { .. }),
+        error.code == crate::errors::UNUSABLE_REPLY,
+        error.is_memory_exhausted(),
+        error.code == crate::errors::JOB_LATE,
+        section_file_of(job).is_some(),
+        error.category() == AnomalyCategory::Interrupted,
+        crate::RefusedGraduation::refused_by(error),
+    )
+}
+
+/// Tells the log that the removal of `database` got better.
+fn log_removal_step(database: Uuid, step: Option<ErasureStep>) {
+    match step {
+        Some(ErasureStep::Recovered) => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
+        Some(ErasureStep::Eased) => tracing::info!(database = %database,
+            "What could be read of the physical removal is inside its deadlines again, so only unread tables refuse writes"),
+        Some(ErasureStep::Held(_) | ErasureStep::Alerted | ErasureStep::Throttled) | None => {}
+    }
+}
+
+/// A file that owes a removal, by the deadline and the bytes of its rewrite.
+type OwedFile = (rtdb_value::timestamp::Timestamp, u64, TableRef, ObjectName);
+
+/// The files of `owed` among `unread`, the most urgent first, as many as one pass reads.
+async fn owed_files(catalog: &BoundedCatalog, owed: &UnitHits, unread: &BTreeSet<ObjectName>) -> Vec<OwedFile> {
+    let mut files = Vec::new();
+    for table in catalog.tables() {
+        // The scan tells of a table whose files cannot be listed.
+        let Ok(listed) = catalog.tries(table).await else { continue };
+        for file in listed.files() {
+            let name = file.meta.object.name;
+            if unread.contains(&name) && let Some(hit) = owed.get(&name) { files.push((hit.erase_by, hit.bytes, table.clone(), name)); }
+        }
+    }
+    files.sort();
+    let mut bytes = 0u64;
+    let within = files.iter().take_while(|(_, size, ..)| {
+        let (keep, next) = owed_read_within_budget(bytes, *size, OWED_READ_BYTES);
+        bytes = next;
+        keep
+    }).count();
+    files.truncate(within);
+    files
+}
+
+fn removal_stage_kind(stage: ErasureStage) -> RemovalStageKind {
+    match stage {
+        ErasureStage::OnTrack => RemovalStageKind::OnTrack,
+        ErasureStage::Reprioritized => RemovalStageKind::Reprioritized,
+        ErasureStage::Throttled => RemovalStageKind::Throttled,
+    }
+}
+
+fn removal_state(kind: RemovalReportKind, measured: Option<u64>) -> Option<RemovalState> {
+    match kind {
+        RemovalReportKind::WritesRefused => Some(RemovalState::WritesRefused),
+        RemovalReportKind::TablesRefused => Some(RemovalState::TablesRefused),
+        RemovalReportKind::Unread => Some(RemovalState::Unread),
+        RemovalReportKind::Late => Some(RemovalState::Late),
+        RemovalReportKind::Slow => measured.map(|measured| RemovalState::Slow { measured }),
+        RemovalReportKind::None => None,
+    }
 }
 
 impl DomainJobs {
@@ -356,40 +574,33 @@ impl DomainJobs {
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
-        let section_file = match &request.job {
-            JobKind::Sections { trie: file, .. } | JobKind::ColdSections { manifest: file, .. } => Some(file.as_str()),
-            _ => None,
-        };
-        match classify_job_refusal(
-            matches!(request.job, JobKind::Compaction { .. }),
-            error.code == crate::errors::UNUSABLE_REPLY,
-            error.is_memory_exhausted(),
-            error.code == crate::errors::JOB_LATE,
-            section_file.is_some(),
-            error.category() == AnomalyCategory::Interrupted,
-            crate::RefusedGraduation::refused_by(error),
-        ) {
+        match refusal_action(&request.job, error) {
             RefusalAction::NoteJob => self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now())),
             RefusalAction::NoteStarved => self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now())),
             RefusalAction::NoteLate => self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now())),
-            RefusalAction::NoteUnbuilt => self.note_unbuilt(database, request.job.table(), section_file, error.code.name),
+            RefusalAction::NoteUnbuilt => self.note_unbuilt(database, request.job.table(), section_file_of(&request.job), error.code.name),
             RefusalAction::IgnoreInterrupted => {}
-            RefusalAction::NoteWarm => {
-                for file in &request.held.taken {
-                    let Ok(name) = file.name() else { continue };
-                    let refused = crate::RefusedGraduation {
-                        database, table: request.job.table().clone(), file: file.file.clone(), trie: file.trie.clone(),
-                    };
-                    self.observer.refused(&self.refusals.note_warm(name, refused, self.monotonic.now()));
-                }
-            }
-            RefusalAction::NoteFiles => {
-                let files = request.refused(error).into_iter().filter_map(|file| {
-                    Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
-                }).collect();
-                for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
-            }
+            RefusalAction::NoteWarm => self.note_warm_files(database, request),
+            RefusalAction::NoteFiles => self.note_refused_files(database, request, error),
         }
+    }
+
+    /// The runs that `request` takes stay warm, since the cold form cannot hold them.
+    fn note_warm_files(&self, database: Uuid, request: &JobRequest) {
+        for file in &request.held.taken {
+            let Ok(name) = file.name() else { continue };
+            let refused = crate::RefusedGraduation {
+                database, table: request.job.table().clone(), file: file.file.clone(), trie: file.trie.clone(),
+            };
+            self.observer.refused(&self.refusals.note_warm(name, refused, self.monotonic.now()));
+        }
+    }
+
+    fn note_refused_files(&self, database: Uuid, request: &JobRequest, error: &Anomaly) {
+        let files = request.refused(error).into_iter().filter_map(|file| {
+            Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
+        }).collect();
+        for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
     /// Remembers that index sections of `table` could not be built or planned, for the reason `code`, and reports it once that has
@@ -594,14 +805,9 @@ impl DomainJobs {
         }
         let unread: BTreeSet<TableRef> = scan.unread.iter().map(|(table, _)| table.clone()).collect();
         if evaluate {
-            match judge_standing(&behind, &owed, &unread, witnessed, self.removal.purge.policy()) {
-                Some(ErasureStep::Recovered) => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
-                Some(ErasureStep::Eased) => tracing::info!(database = %database,
-                    "What could be read of the physical removal is inside its deadlines again, so only unread tables refuse writes"),
-                Some(ErasureStep::Held(_) | ErasureStep::Alerted | ErasureStep::Throttled) | None => {}
-            }
+            log_removal_step(database, judge_standing(&behind, &owed, &unread, witnessed, self.removal.purge.policy()));
+            self.report_removal(database, &behind, &owed, &scan, witnessed);
         }
-        if evaluate { self.report_removal(database, &behind, &owed, &scan, witnessed); }
         (scan.hits, behind.reprioritized())
     }
 
@@ -611,57 +817,62 @@ impl DomainJobs {
         let names: BTreeSet<ObjectName> = owed.iter().map(|(name, _)| *name).collect();
         let unread = self.refusals.unread(database, &names);
         if unread.is_empty() { return Ok(()); }
-        let mut files = Vec::new();
-        for table in catalog.tables() {
-            // The scan tells of a table whose files cannot be listed.
-            let Ok(listed) = catalog.tries(table).await else { continue };
-            for file in listed.files() {
-                let name = file.meta.object.name;
-                if unread.contains(&name) && let Some(hit) = owed.get(&name) { files.push((hit.erase_by, hit.bytes, table.clone(), name)); }
-            }
-        }
-        files.sort();
-        let mut bytes = 0u64;
-        let within = files.iter().take_while(|(_, size, ..)| {
-            let (keep, next) = owed_read_within_budget(bytes, *size, OWED_READ_BYTES);
-            bytes = next;
-            keep
-        }).count();
-        files.truncate(within);
+        let files = owed_files(catalog, owed, &unread).await;
         let tables: Vec<_> = files.iter().map(|(_, _, table, _)| table.clone()).collect::<BTreeSet<_>>().into_iter().collect();
         let head = head_of(catalog, self.head_codec, Some(&tables), self.lineage_keys(database).await?, Arc::clone(erased)).await?;
         let storage = self.section_storage();
-        for table in &tables {
-            let Some(entry) = head.snapshot().table_entry(table) else { continue };
-            let indexed = !self.maintained(&head, &storage, table).await?.keys.is_empty();
-            // The latest that any merge of the table takes.
-            let dropped_below = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
-            for trie in head.snapshot().trie_entries(table)? {
-                let name = trie.data.name;
-                if !files.iter().any(|(_, _, _, file)| *file == name) { continue; }
-                let found = match rtdb_fold_persisted::persisted::first_refused_row(
-                    &storage, &self.memory, &entry.slug, trie, table, erased, indexed, dropped_below,
-                ).await {
-                    Ok(found) => found,
-                    Err(error) => {
-                        tracing::warn!(database = %database, file = ?name, code = %error.code.name, "A file that owes a removal could not be read");
-                        continue;
-                    }
-                };
-                let Some((page, iid, column)) = found else {
-                    self.refusals.note_sound(database, name);
-                    continue;
-                };
-                let refusal = crate::UnaccountedFile::unjudged(name, &trie.key, None, crate::failure::UnjudgedRow::new(page, iid, column));
-                for file in crate::UnaccountedFile::refused_by(&refusal) {
-                    let refused = crate::RefusedFile { database, table: table.clone(), file };
-                    for refused in self.refusals.note(database, catalog.at().0, vec![(name, refused)], self.monotonic.now()) {
-                        self.observer.refused(&refused);
-                    }
+        for table in &tables { self.read_owed_table(database, &head, &storage, table, erased, &files).await?; }
+        Ok(())
+    }
+
+    /// Reads the files of `table` among `files`, and refuses each that no merge takes.
+    async fn read_owed_table(
+        &self, database: Uuid, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, erased: &Arc<LineageErasures>,
+        files: &[OwedFile],
+    ) -> Result<()> {
+        let Some(entry) = head.snapshot().table_entry(table) else { return Ok(()) };
+        let indexed = !self.maintained(head, storage, table).await?.keys.is_empty();
+        // The latest that any merge of the table takes.
+        let dropped_below = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
+        for trie in head.snapshot().trie_entries(table)? {
+            let name = trie.data.name;
+            if !files.iter().any(|(_, _, _, file)| *file == name) { continue; }
+            match rtdb_fold_persisted::persisted::first_refused_row(
+                storage, &self.memory, &entry.slug, trie, table, erased, indexed, dropped_below,
+            ).await {
+                Ok(Some((page, iid, column))) => {
+                    let row = crate::failure::UnjudgedRow::new(page, iid, column);
+                    let refusal = crate::UnaccountedFile::unjudged(name, &trie.key, None, row);
+                    self.note_owed_refusal(database, head.catalog().at().0, table, name, &refusal);
+                }
+                Ok(None) => self.refusals.note_sound(database, name),
+                Err(error) => {
+                    tracing::warn!(database = %database, file = ?name, code = %error.code.name, "A file that owes a removal could not be read");
                 }
             }
         }
         Ok(())
+    }
+
+    fn note_owed_refusal(&self, database: Uuid, root: u64, table: &TableRef, name: ObjectName, refusal: &Anomaly) {
+        for file in crate::UnaccountedFile::refused_by(refusal) {
+            let refused = crate::RefusedFile { database, table: table.clone(), file };
+            for refused in self.refusals.note(database, root, vec![(name, refused)], self.monotonic.now()) {
+                self.observer.refused(&refused);
+            }
+        }
+    }
+
+    /// The rate that was measured, where the removal is late at it and in time at the configured one.
+    fn slow_rate(
+        &self, database: Uuid, hits: &UnitHits, scan: &Scan, witnessed: Option<rtdb_value::timestamp::Timestamp>, now: Tick,
+    ) -> Option<u64> {
+        if !judges_rate(witnessed.is_some(), scan.unread.len()) { return None; }
+        let (time, policy) = (witnessed?, self.removal.purge.policy());
+        self.removal.paces.note(database, hits, now).filter(|rate| {
+            let finishes = hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy });
+            measured_rate_is_slow(*rate, policy.rewrite_throughput, finishes)
+        })
     }
 
     /// Tells the operator of a removal that is behind, by its standing, of one that is behind only at the measured rate, and of
@@ -671,35 +882,15 @@ impl DomainJobs {
     ) {
         let now = self.monotonic.now();
         let policy = self.removal.purge.policy();
-        // Without a witnessed time the scan names every closed unit, also those that are not due. A file of an unread table is
-        // missing from it without having been removed.
-        let measured = witnessed.filter(|_| scan.unread.is_empty()).and_then(|time| {
-            self.removal.paces.note(database, hits, now).filter(|rate| {
-                let finishes = hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy });
-                measured_rate_is_slow(*rate, policy.rewrite_throughput, finishes)
-            })
-        });
+        let measured = self.slow_rate(database, hits, scan, witnessed, now);
         let refusing = behind.refused_alone();
-        let stage_kind = match behind.stage() {
-            ErasureStage::OnTrack => RemovalStageKind::OnTrack,
-            ErasureStage::Reprioritized => RemovalStageKind::Reprioritized,
-            ErasureStage::Throttled => RemovalStageKind::Throttled,
-        };
-        let witnessed_finishes = witnessed.is_some_and(|time| hits.finish_within(time, policy));
-        let state = match classify_removal_report(
-            stage_kind,
+        let state = removal_state(classify_removal_report(
+            removal_stage_kind(behind.stage()),
             !refusing.is_empty(),
             !scan.unread.is_empty(),
-            witnessed_finishes,
+            witnessed.is_some_and(|time| hits.finish_within(time, policy)),
             measured.is_some(),
-        ) {
-            RemovalReportKind::WritesRefused => Some(RemovalState::WritesRefused),
-            RemovalReportKind::TablesRefused => Some(RemovalState::TablesRefused),
-            RemovalReportKind::Unread => Some(RemovalState::Unread),
-            RemovalReportKind::Late => Some(RemovalState::Late),
-            RemovalReportKind::Slow => measured.map(|measured| RemovalState::Slow { measured }),
-            RemovalReportKind::None => None,
-        };
+        ), measured);
         if !self.removal.paces.tells(database, state, now) { return; }
         let Some(state) = state else { return };
         self.observer.removal_behind(&RemovalBehind {
@@ -756,9 +947,7 @@ impl DomainJobs {
         }
         // The worker selects over every closed unit, whether or not it is due. So does the plan, or it offers a job that the worker
         // finds nothing for, at each pass.
-        if self.removal.standing.as_ref().is_some_and(|(registry, _)| registry.of(db_id).reprioritized()) {
-            return Ok(JobPlan::default());
-        }
+        if self.removal_runs_first(db_id) { return Ok(JobPlan::default()); }
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(JobPlan::default()); };
         let meta = self.open_head(&catalog)?;
         let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(JobPlan::default()); };
@@ -778,6 +967,11 @@ impl DomainJobs {
             let selected = self.select_table_cold_offload(db_id, &resident, table, policy, now, &hits, root.turn).await?;
             Ok(selected.map(|_| JobRequest::cold_offload(*db_id.as_bytes(), root, ledger.clone(), table.clone())))
         }).await))
+    }
+
+    /// Whether the removal of closed units of `db_id` runs ahead of its other jobs.
+    fn removal_runs_first(&self, db_id: Uuid) -> bool {
+        self.removal.standing.as_ref().is_some_and(|(registry, _)| registry.of(db_id).reprioritized())
     }
 
     /// The runs of `table` that leave for the archive ([`Self::pick_cold_offload`]), and the proof of the erases for the ones
@@ -806,6 +1000,41 @@ impl DomainJobs {
         self.pick_cold_offload(head, table, policy, now, hits, turn, None).await
     }
 
+    /// The runs of `table` that still owe a maintained key's section.
+    async fn runs_owing_sections(&self, head: &HeadState, table: &TableRef) -> Result<BTreeSet<String>> {
+        let storage = self.section_storage();
+        let keys = self.maintained(head, &storage, table).await?.keys;
+        Ok(keys.iter().filter(|key| key.table == *table)
+            .flat_map(|key| unsectioned(head.snapshot(), key)).map(|trie| trie.key.to_string()).collect())
+    }
+
+    /// The archive's entry for `file`, or `None` where it stays for now.
+    async fn cold_entry(
+        &self, head: &HeadState, file: &CatalogFile, packing: &mut ColdPacking,
+    ) -> Result<Option<rtdb_catalog::ColdRunEntry>> {
+        let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
+            .with_first(file.first);
+        if head.offload_awaits_settlement(trie.key.through()) { return Ok(None); }
+        if let Some(unit) = file.descriptor.cold_compartment()? {
+            let actual = self.store.seal_of(&trie.data_key()).await?;
+            if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {
+                return Err(crate::invalid("Cold data header disagrees with published seal"));
+            }
+            packing.units.insert(trie.key.clone(), unit);
+        }
+        let Some(mut run) = select_offloadable_cold_runs(
+            &[&trie], &packing.policy, packing.now, &packing.units, packing.erase_settled_through,
+        )?.pop() else { return Ok(None) };
+        run.source = Some(rtdb_catalog::ColdSource {
+            descriptor: file.descriptor.descriptor_body(),
+            source_catalog: file.source_catalog,
+            producer: file.producer,
+            admitted: file.admitted,
+            sections_view: None,
+        });
+        Ok(run.fits_offload(&mut packing.room)?.then_some(run))
+    }
+
     /// Selects aged compacted cold Parquet runs of `table` in `head` ready to offload out of the hot
     /// `CatalogTrie` into an immutable [`rtdb_catalog::ColdManifest`], returning the cold run entries
     /// and the exact catalog input object names retired from `BoundedCatalog`. Each erase in `answered`, after the first
@@ -823,87 +1052,32 @@ impl DomainJobs {
         // A run carries its sections into the archive on its descriptor, where every section read finds them (S1 in
         // `spec/index.allium`). A run that still owes a maintained key's section stays hot until its backfill lands, so
         // offload never turns a hot backfill into a cold one.
-        let storage = self.section_storage();
-        let keys = self.maintained(head, &storage, table).await?.keys;
-        let owing: std::collections::BTreeSet<String> = keys.iter().filter(|key| key.table == *table)
-            .flat_map(|key| unsectioned(head.snapshot(), key)).map(|trie| trie.key.to_string()).collect();
+        let owing = self.runs_owing_sections(head, table).await?;
         let tries = catalog.tries(table).await?;
-        // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
-        let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
-        // An archived run keeps the versions that ended before a raised floor, and then the raise is never certified.
-        let raised = head.meta.raised_floor();
-        let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
-        let mut compartment_units = std::collections::BTreeMap::new();
-        let mut manifest = rtdb_value::budget::ByteBudget::new(512 * 1024);
-        let mut runs = Vec::new();
-        let mut inputs = Vec::new();
-        let mut oldest: Option<rtdb_value::coord::Version> = None;
-        let mut failed = None;
+        let view = OffloadView::of(head, table, hits, answered, tries.last_erase(), owing);
+        let mut packing = ColdPacking {
+            policy, now, erase_settled_through: view.erase_settled_through, units: BTreeMap::new(),
+            room: rtdb_value::budget::ByteBudget::new(512 * 1024),
+        };
+        let (mut picked, mut failed) = (Picked::default(), None);
         for file in crate::job::planning_order(tries.files(), turn / 2) {
-            let starts = file.descriptor.summary.as_ref().and_then(|summary| summary.metadata.as_ref())
-                .and_then(|metadata| metadata.temporal_metadata.as_ref()).and_then(|temporal| temporal.min_system_from);
-            let run = Run {
-                historical: file.meta.class == rtdb_format::trie::FileClass::Historical && file.meta.level >= 1,
-                // Warm Arrow IPC outputs keep their run index until they graduate.
-                warm: file.descriptor.run_index.is_some(),
-                tainted: file.tainted,
-                patched: file.is_patched(),
-                asked: answered.is_some_and(|(after, through)| answers_for(file.admitted.0, after.0, through.0, erase_settled_through.0)),
-                closed_unit: hits.get(&file.meta.object.name).is_some(),
-                dropped: hidden.is_some_and(|below| file.first < below),
-                masked: offload_run_masked(
-                    head.meta.inherited_file_cap(table, file.capped_at).is_some(),
-                    head.meta.fork_edge().is_some(),
-                    file.admitted.0,
-                ),
-                below_floor: raised.is_some_and(|raised| !starts.is_some_and(|start| rtdb_catalog::holds_none_below(start, raised.time.0))),
-                lapsing: super::file_horizon(file).is_some(),
-                owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie)),
-            };
+            let run = view.run(file);
             if !may_leave(run) { continue; }
             // A file that cannot be read stays, and the others leave without it.
-            let selected: Result<Option<rtdb_catalog::ColdRunEntry>> = async {
-                let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor)?
-                    .with_first(file.first);
-                if head.offload_awaits_settlement(trie.key.through()) { return Ok(None); }
-                if let Some(unit) = file.descriptor.cold_compartment()? {
-                    let actual = self.store.seal_of(&trie.data_key()).await?;
-                    if file.descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|s| s.seal()) != Some(actual) {
-                        return Err(crate::invalid("Cold data header disagrees with published seal"));
-                    }
-                    compartment_units.insert(trie.key.clone(), unit);
-                }
-                let Some(mut run) = select_offloadable_cold_runs(
-                    &[&trie], &policy, now, &compartment_units, erase_settled_through,
-                )?.pop() else { return Ok(None) };
-                run.source = Some(rtdb_catalog::ColdSource {
-                    descriptor: file.descriptor.descriptor_body(),
-                    source_catalog: file.source_catalog,
-                    producer: file.producer,
-                    admitted: file.admitted,
-                    sections_view: None,
-                });
-                Ok(run.fits_offload(&mut manifest)?.then_some(run))
-            }.await;
-            let run = match selected {
-                Ok(Some(run)) => run,
+            match self.cold_entry(head, file, &mut packing).await {
+                Ok(Some(run)) => picked.take(file, run),
                 Ok(None) => continue,
                 Err(error) => {
                     tracing::warn!(%table, file = ?file.meta.object.name, code = %error.code.name, "A file cannot leave for the cold archive");
                     failed.get_or_insert(error);
                     continue;
                 }
-            };
-            oldest = cold_offload_oldest_admitted(oldest.is_some(), oldest.map_or(0, |v| v.0), file.admitted.0, file.tainted)
-                .map(rtdb_value::coord::Version);
-            inputs.push(file.meta.object.name);
-            runs.push(run);
+            }
             // Alternate packing with a single-run attempt so a bad companion cannot
             // make a healthy run depend on the same failed group on every retry.
-            if pick_cold_offload_stop(turn, runs.len(), rtdb_catalog::MAX_COLD_MANIFEST_RUNS) { break; }
+            if pick_cold_offload_stop(turn, picked.runs.len(), rtdb_catalog::MAX_COLD_MANIFEST_RUNS) { break; }
         }
-        if runs.is_empty() { return failed.map_or(Ok(None), Err); }
-        Ok(Some(Picked { runs, inputs, oldest, asked: None }))
+        picked.finish(failed)
     }
 
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
@@ -959,6 +1133,19 @@ impl DomainJobs {
         compactor.execute(&job, cancellation).await.map(Some)
     }
 
+    /// The policy and the witnessed time that an offload at `head` goes by, or `None` where the tier is off or no time is witnessed.
+    fn cold_offload_terms(
+        &self, head: &HeadState, cancelled: bool,
+    ) -> Result<Option<(ColdTierPolicy, rtdb_value::timestamp::Timestamp)>> {
+        let policy = self.merge_config.cold_tier;
+        let now = self.cold_promotion_now(Some(&head.meta));
+        match cold_offload_gate(cancelled, policy.is_some(), now.is_some()) {
+            ColdOffloadGate::Cancelled => Err(crate::closed()),
+            ColdOffloadGate::Disabled => Ok(None),
+            ColdOffloadGate::Proceed => Ok(policy.zip(now)),
+        }
+    }
+
     /// Builds an immutable sealed `ColdManifest` for aged cold runs of `table`, stores it in `store`
     /// via [`publish_cold_manifest_offload`], and binds the canonical result to the retiring publication.
     async fn build_cold_offload(
@@ -970,15 +1157,7 @@ impl DomainJobs {
         cancellation: &CancellationToken,
     ) -> Result<Option<ColdOffloadRecord>> {
         let table = request.job.table();
-        let policy = self.merge_config.cold_tier;
-        let now = self.cold_promotion_now(Some(&head.meta));
-        match cold_offload_gate(cancellation.is_cancelled(), policy.is_some(), now.is_some()) {
-            ColdOffloadGate::Cancelled => return Err(crate::closed()),
-            ColdOffloadGate::Disabled => return Ok(None),
-            ColdOffloadGate::Proceed => {}
-        }
-        let Some(policy) = policy else { return Ok(None); };
-        let Some(now) = now else { return Ok(None); };
+        let Some((policy, now)) = self.cold_offload_terms(head, cancellation.is_cancelled())? else { return Ok(None); };
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None); };
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await.whole()?;
@@ -999,15 +1178,10 @@ impl DomainJobs {
             manifest_key,
         ).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        use rtdb_catalog::proto::publication;
         let publication = PublishRecord::offload(entry.oid, rtdb_value::coord::Lsn(catalog.at().0), &inputs, ColdPlan {
             database: request.database_id, table, root: request.root.planned(),
             manifest_key: &outcome.summary.manifest_key, manifest: &outcome.manifest,
-        }, publication::PlannedMark {
-            ledgers: request.ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger {
-                issuer: Some(issuer.to_vec()), newest: *newest,
-            }).collect(),
-        }, asked.as_ref())?;
+        }, planned_mark(&request.ledger), asked.as_ref())?;
         Ok(Some(ColdOffloadRecord { publication }))
     }
 
@@ -1078,6 +1252,15 @@ impl DomainJobs {
         Ok(record)
     }
 
+    /// The cold manifest `manifest` of `key`'s table, while it owes `key`'s section.
+    fn owing_manifest<'a>(
+        head: &'a HeadState, key: &SectionKey, manifest: &str,
+    ) -> Option<&'a rtdb_catalog::ColdManifestSummary> {
+        let (archive, last_erase) = Self::cold_section_archive(head, &key.table)?;
+        archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest)
+            .filter(|summary| Self::owes_cold_section(summary, key, last_erase))
+    }
+
     /// Builds the successor of `key`'s table's cold manifest `manifest`: each of its runs that owes `key`'s section gets
     /// it, derived by the same [`section_outcome`] a hot file's backfill is, from the run as every reader views it and its
     /// rows' retained history, hot and cold. The successor manifest is stored before the publication that names it, so
@@ -1092,28 +1275,13 @@ impl DomainJobs {
         let storage = self.section_storage();
         let maintained = self.maintained(head, &storage, &key.table).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
-        let Some((archive, last_erase)) = Self::cold_section_archive(head, &key.table) else { return Ok(None) };
-        let Some(summary) = archive.manifests.iter().find(|summary| summary.manifest_key.as_str() == manifest)
-            .filter(|summary| Self::owes_cold_section(summary, key, last_erase))
-            else { return Ok(None) };
+        let Some(summary) = Self::owing_manifest(head, key, manifest) else { return Ok(None) };
         let loaded = self.cold_predecessor(summary).await?;
-        let snapshot = head.snapshot();
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
-        let planned = publication::PlannedMark {
-            ledgers: ledger.0.iter().map(|(issuer, newest)| publication::PlannedLedger { issuer: Some(issuer.to_vec()), newest: *newest }).collect(),
-        };
         let names = store.object_allocator()?;
-        let mut runs = Vec::new();
-        for run in &loaded.entries {
-            let trie = cold_run_trie(snapshot, &key.table, run).await?;
-            if !matches!(file_section(&trie, key), FileSection::Missing) { continue; }
-            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &names, true, cancellation).await?
-                else { continue };
-            runs.push((run.trie_key.clone(), publication::IndexBackfill {
-                identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
-                planned: Some(planned.clone()),
-            }, trie.metadata_key()));
-        }
+        let runs = cold_backfills(
+            head.snapshot(), &storage, repair, &loaded, key, planned_mark(ledger), store, &names, cancellation,
+        ).await?;
         if runs.is_empty() { return Ok(None); }
         let successor_key = rtdb_blob::key::ObjectKey::new(names.allocate()?.to_string()).map_err(crate::invalid)?;
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
@@ -1159,22 +1327,7 @@ impl DomainJobs {
         let publisher = Planned { writer: db_writer, root, planned: ledger };
         let (head, publisher) = (&head, &publisher);
         let walk = each(catalog.tables(), move |table| async move {
-            if cancellation.is_cancelled() { return Ok(true); }
-            let resident = head.make_resident(std::slice::from_ref(table)).await?;
-            let value = partition_at(&resident, root.frontier())?;
-            let mut names = uncovered_records(&value).remove(table).unwrap_or_default();
-            let detached = rtdb_fold_persisted::index::sql::detached_ordered(&resident.meta, table, resident.cut())?;
-            if !detached.is_empty() {
-                let tries = resident.catalog().tries(table).await?;
-                names.extend(tries.files().iter().flat_map(|file| file.descriptor.index_objects())
-                    .filter_map(|(identity, name)| detached.contains(&identity).then_some(rtdb_catalog::Retirement::File(name))));
-                names.sort_unstable();
-                names.dedup();
-            }
-            if names.is_empty() { return Ok(false); }
-            let entry = value.table_catalog().require_entry(table)?;
-            rtdb_catalog::io::retire_derived(publisher, entry, base, names).await?;
-            Ok(true)
+            retire_table(head, publisher, table, base, root.frontier(), cancellation).await
         }).await;
         for (table, error) in &walk.failed {
             tracing::warn!(%table, code = %error.code.name, "Could not retire the derived files of a table");
@@ -1213,27 +1366,35 @@ impl DomainJobs {
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
             .make_resident(std::slice::from_ref(job.table())).await?
             .with_lineage_erasures(Arc::clone(&erased));
-        let store = &publication.store;
-        let reply = match job {
-            JobKind::Compaction { table, output } => self.build_compaction(request, &head, erased, table, output, &request.held_files()?, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::Built),
-            JobKind::Artefact { .. } => self.build_artefact(partition_at(&head, root.frontier())?, job, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::Built),
-            JobKind::Sections { key, trie } => self.build_sections(&head, key, trie, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::Built),
-            JobKind::ColdOffload { .. } => self.build_cold_offload(&head, erased, request, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::ColdOffloaded),
-            JobKind::ColdSections { key, manifest } => self.build_cold_sections(db_id, root, &request.ledger, &head, key, manifest, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::Built),
-            JobKind::ColdErasure { table, manifest } => self.build_cold_erasure(db_id, root, &head, table, manifest, store, cancellation).await?
-                .map_or(JobReply::NotOffered, JobReply::Built),
-        };
-        match finalize_job_execution(cancellation.is_cancelled(), !matches!(reply, JobReply::NotOffered)) {
+        let built = self.build_offered(db_id, request, &head, erased, &publication.store, cancellation).await?;
+        match finalize_job_execution(cancellation.is_cancelled(), built.is_some()) {
             ExecuteFinalize::Cancelled => return Err(crate::closed()),
             ExecuteFinalize::Publish => publication.keys.publish().await?,
             ExecuteFinalize::Skip => {}
         }
-        Ok(reply)
+        Ok(built.unwrap_or(JobReply::NotOffered))
+    }
+
+    /// Builds what `request` asks for into `store`. `None` where the root no longer offers it.
+    async fn build_offered(
+        &self, db_id: Uuid, request: &JobRequest, head: &HeadState, erased: Arc<LineageErasures>, store: &Arc<UnitStore>,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<JobReply>> {
+        let root = request.root;
+        Ok(match &request.job {
+            JobKind::Compaction { table, output } => self.build_compaction(request, head, erased, table, output, &request.held_files()?, store, cancellation).await?
+                .map(JobReply::Built),
+            JobKind::Artefact { .. } => self.build_artefact(partition_at(head, root.frontier())?, &request.job, store, cancellation).await?
+                .map(JobReply::Built),
+            JobKind::Sections { key, trie } => self.build_sections(head, key, trie, store, cancellation).await?
+                .map(JobReply::Built),
+            JobKind::ColdOffload { .. } => self.build_cold_offload(head, erased, request, store, cancellation).await?
+                .map(JobReply::ColdOffloaded),
+            JobKind::ColdSections { key, manifest } => self.build_cold_sections(db_id, root, &request.ledger, head, key, manifest, store, cancellation).await?
+                .map(JobReply::Built),
+            JobKind::ColdErasure { table, manifest } => self.build_cold_erasure(db_id, root, head, table, manifest, store, cancellation).await?
+                .map(JobReply::Built),
+        })
     }
 }
 
@@ -1246,6 +1407,29 @@ pub struct Charged<T> {
 impl<T> std::ops::Deref for Charged<T> {
     type Target = T;
     fn deref(&self) -> &T { &self.value }
+}
+
+/// Retires what `table` of `head` no longer covers, and answers whether it retired something or was `cancelled` before it looked.
+async fn retire_table(
+    head: &HeadState, publisher: &Planned<'_>, table: &TableRef, base: rtdb_value::coord::Version, frontier: u64,
+    cancellation: &CancellationToken,
+) -> Result<bool> {
+    if cancellation.is_cancelled() { return Ok(true); }
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
+    let value = partition_at(&resident, frontier)?;
+    let mut names = uncovered_records(&value).remove(table).unwrap_or_default();
+    let detached = rtdb_fold_persisted::index::sql::detached_ordered(&resident.meta, table, resident.cut())?;
+    if !detached.is_empty() {
+        let tries = resident.catalog().tries(table).await?;
+        names.extend(tries.files().iter().flat_map(|file| file.descriptor.index_objects())
+            .filter_map(|(identity, name)| detached.contains(&identity).then_some(rtdb_catalog::Retirement::File(name))));
+        names.sort_unstable();
+        names.dedup();
+    }
+    if names.is_empty() { return Ok(false); }
+    let entry = value.table_catalog().require_entry(table)?;
+    rtdb_catalog::io::retire_derived(publisher, entry, base, names).await?;
+    Ok(true)
 }
 
 /// The partition `catalog`, exact at the version `frontier` its root covers, holds, with `tables` resident, or every

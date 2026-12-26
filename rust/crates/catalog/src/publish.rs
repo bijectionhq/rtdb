@@ -3,6 +3,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publish_w29_step;
 
 use std::sync::Arc;
 
@@ -85,6 +87,11 @@ pub struct Life {
 }
 
 impl Life {
+    /// Records that a publication at `at` took the file out. A file leaves once.
+    fn take(&mut self, at: Version) {
+        self.removed = Some(Version(publish_w29_step::taken_at(self.removed.map(|first| first.0), at.0)));
+    }
+
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
     pub fn admitted_in(&self, own: SpaceId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
@@ -292,7 +299,6 @@ impl TableCat {
     /// exactly, or one at or after the record's own position, is refused as invalid.
     fn decide_derived(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         let p = record.publication();
-        let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
         let mut tries = Vec::with_capacity(record.derivations().len());
         let mut names = std::collections::BTreeSet::new();
         for derivation in record.derivations() {
@@ -302,35 +308,24 @@ impl TableCat {
                 continue;
             };
             let before = names.len();
-            if let Some(((identity, generation), backfill)) = derivation.backfill() {
-                let held = live.descriptor.sections.iter().any(|section| {
-                    section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(*generation)
-                }) || live.descriptor.index_backfills.iter().any(|other| {
-                    other.same_section(backfill) && !other.yields_to(backfill)
-                });
-                if !held { names.extend(derivation.object_names()); }
-            } else {
-                for (name, file) in derivation.artefacts() {
-                    let slot = derived_slot(file);
-                    let held = live.descriptor.artefacts.iter().any(|artefact| {
-                        artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(*name)
-                            || (!retired(artefact) && slot.is_some() && derived_slot(artefact) == slot)
-                    });
-                    if !held { names.insert(*name); }
-                }
-            }
+            names.extend(added_by(&live.descriptor, record, derivation));
             // PublishRecord rejects repeated object names across all derivations.
-            tries.push(rule::Extended { name: trie, live: true, admitted: life.admitted_in(own), adds: names.len() != before });
+            tries.push(rule::Extended { name: trie, live: true, admitted: life.admitted_in(own), adds: publish_w29_step::adds(before, names.len()) });
         }
         let retiring = !record.retirements().is_empty() && self.live_files().any(|live| record.retirements().iter()
             .any(|retirement| retires(&live.descriptor, retirement)));
-        let reused = self.live_files().flat_map(|live| live.descriptor.object_names())
-            .filter(|name| names.contains(name))
-            .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
-            .min();
+        let reused = self.reused(&names);
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         let plan = rule::Plan { at, base: p.base_version(), witness: p.absorbs_erase };
         self.told(rule::judge_derived(&self.stands(), &plan, &tries, retiring, reused), plan.witness)
+    }
+
+    /// The first of `names` that this catalog holds or held already.
+    fn reused(&self, names: &std::collections::BTreeSet<ObjectName>) -> Option<ObjectName> {
+        self.live_files().flat_map(|live| live.descriptor.object_names())
+            .filter(|name| names.contains(name))
+            .chain(names.iter().copied().filter(|name| self.life_of(name).is_some()))
+            .min()
     }
 
     fn matches_cold_input(&self, name: ObjectName, own: SpaceId, cold: &crate::ColdReplacement) -> bool {
@@ -363,16 +358,20 @@ impl TableCat {
         let cold = record.cold_replacement();
         let inputs = self.named(own, p.inputs.iter().copied(), |name| cold.is_some_and(|cold| self.matches_cold_input(name, own, cold)));
         let outputs = self.named(own, p.outputs.iter().map(|output| output.name), |_| false);
-        let left = || self.live().filter(|file| !p.inputs.contains(&file.object.name));
-        let prunes = record.pruning_horizon().is_some();
-        let claim = rule::Claim {
-            complete: p.horizon.is_some(), tail: p.tail, cold: cold.map(|cold| cold.root.frontier), prunes,
-            left: if prunes { left().map(|file| file.object.name).min() } else { None },
-        };
-        let verdict = rule::judge_files(&self.stands(), &plan, &claim, &inputs, &outputs);
+        let verdict = rule::judge_files(&self.stands(), &plan, &self.claim(record), &inputs, &outputs);
         if verdict != Verdict::Applied { return self.told(verdict, witness); }
         if let Some(name) = self.taken_position(record) { return Decision::PositionTaken(name); }
         self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)
+    }
+
+    /// What `record` says of itself. A pruning one also names the first live file that it leaves.
+    fn claim(&self, record: &PublishRecord) -> rule::Claim<ObjectName> {
+        let p = record.publication();
+        let prunes = record.pruning_horizon().is_some();
+        rule::Claim {
+            complete: p.horizon.is_some(), tail: p.tail, cold: record.cold_replacement().map(|cold| cold.root.frontier), prunes,
+            left: if prunes { self.live().map(|file| file.object.name).filter(|name| !p.inputs.contains(name)).min() } else { None },
+        }
     }
 
     /// The file whose position an output of `record` would take while it is live: a file of the table that the record leaves live,
@@ -428,13 +427,13 @@ impl TableCat {
         for input in &p.inputs {
             next.leaves.edit(input, |leaf| {
                 leaf.live.remove(input);
-                if let Some(life) = leaf.life.get_mut(input) && life.removed.is_none() { life.removed = Some(at); }
+                if let Some(life) = leaf.life.get_mut(input) { life.take(at); }
             });
         }
         for file in record.files() {
             next.leaves.admit(file.clone(), Life { admitted: at, removed: None, first, producer: own, source_catalog });
         }
-        if let Some((_, hi)) = p.tail { next.flushed = hi; }
+        next.flushed = Version(publish_w29_step::flushed_through(p.tail.map(|(_, end)| end.0), next.flushed.0));
         Ok(next)
     }
 
@@ -496,6 +495,29 @@ impl TableCat {
         let (names, removed): (Vec<_>, Vec<_>) = self.life().map(|(name, life)| (*name, life.removed)).unzip();
         rule::ended_lives(&removed, covered, most).into_iter().filter_map(|at| names.get(at).copied()).collect()
     }
+}
+
+/// The objects that `derivation` adds to the live file described by `descriptor`: those that it does not hold yet.
+fn added_by(descriptor: &publication::File, record: &PublishRecord, derivation: &super::publish_record::Derivation) -> Vec<ObjectName> {
+    let Some(((identity, generation), backfill)) = derivation.backfill() else {
+        return derivation.artefacts().iter()
+            .filter(|(name, file)| !holds_artefact(descriptor, record, *name, file)).map(|(name, _)| *name).collect();
+    };
+    let built = descriptor.sections.iter().any(|section| {
+        section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(*generation)
+    });
+    let outranks = descriptor.index_backfills.iter().any(|other| other.same_section(backfill) && !other.yields_to(backfill));
+    if publish_w29_step::section_held(built, outranks) { Vec::new() } else { derivation.object_names().collect() }
+}
+
+/// Whether a derived file of `descriptor` stands for the new `file` under `name`, once the retirements of `record` are done.
+fn holds_artefact(descriptor: &publication::File, record: &PublishRecord, name: ObjectName, file: &publication::DerivedFile) -> bool {
+    let slot = derived_slot(file);
+    descriptor.artefacts.iter().any(|artefact| publish_w29_step::artefact_held(
+        artefact.object.as_ref().and_then(super::publish_record::object_name) == Some(name),
+        record.retirements().iter().any(|retirement| retirement.matches(artefact)),
+        slot.is_some(), derived_slot(artefact) == slot,
+    ))
 }
 
 fn append_derived(descriptor: &mut publication::File, name: ObjectName, artefact: &publication::DerivedFile) {

@@ -28,6 +28,10 @@ use rtdb_value::labels::ReaderScope;
 
 use super::{MemoryDatabase, Result, Shared, StampRefusal, ended_rows::EndedRows, retention_step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retention_w29_step;
+use retention_w29_step::CutWalk;
+
 /// The host selects a window and a work schedule. The database supplies both
 /// the retained cuts and the physical lower bound used to interpret it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,7 +84,7 @@ impl EvidenceRetention {
     /// Every retained position except genesis has a decision or a birth
     /// basis. A positional evidence directory must have no gaps or extras.
     pub fn frame_positions(self) -> impl Iterator<Item = Version> {
-        self.birth.positions(self.floor.0.max(1), self.head.0).map(Version)
+        self.birth.positions(retention_w29_step::first_frame(self.floor.0), self.head.0).map(Version)
     }
 
     /// Keep a cumulative annotation's last update strictly before the floor,
@@ -95,7 +99,8 @@ impl EvidenceRetention {
     pub fn keeps_receipt(self, at: Version, horizon: Option<Timestamp>) -> bool {
         let lower = self.witness.map(WitnessedLower::from_persisted_widened);
         let expired = horizon.is_some_and(|deadline| rtdb_value::lapse::lapsed(deadline, lower));
-        !self.birth.excludes(at.0) && super::family_step::receipt_evidence(self.inherits, self.birth.cut, self.head.0, at.0, expired)
+        let owed = super::family_step::receipt_evidence(self.inherits, self.birth.cut, self.head.0, at.0, expired);
+        retention_w29_step::receipt_stays(self.birth.excludes(at.0), owed)
     }
 }
 
@@ -927,13 +932,15 @@ impl MemoryDatabase {
         let floor = self.retained_floor();
         let RetentionPolicy::Window { micros, pace } = policy else { return floor };
         let Some(lower) = self.storage_witness() else { return floor };
-        let Some(start) = floor.0.checked_add(1) else { return floor };
+        let Some(start) = retention_w29_step::above_floor(floor.0) else { return floor };
+        let passed = |stamp: Timestamp| retention_step::window_elapsed(stamp.0, lower.0, micros);
         let mut target = floor;
         for (&at, entry) in self.history.range(start..) {
-            if self.undone_by(at).is_some() { continue; }
-            let Some(stamp) = entry.state.time else { break };
-            if !retention_step::window_elapsed(stamp.0, lower.0, micros) { break; }
-            target = Version(at);
+            match retention_w29_step::walk_cut(self.undone_by(at).is_some(), entry.state.time.map(passed)) {
+                CutWalk::Skips => continue,
+                CutWalk::Stops => break,
+                CutWalk::Takes => target = Version(at),
+            }
             if pace == CollectionPace::First { break; }
         }
         target
@@ -954,7 +961,7 @@ impl MemoryDatabase {
 
     pub(super) fn require_collection(&mut self, requested: Version) -> Result<()> {
         self.require_live()?;
-        if self.is_terminal() && requested.0 > self.retention.floor {
+        if retention_w29_step::raises_frozen_floor(self.is_terminal(), requested.0, self.retention.floor) {
             return Err(Anomaly::gone("A terminal image has a frozen floor"));
         }
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
@@ -1044,16 +1051,19 @@ impl Retention {
             ..Self::default()
         };
         for (name, pin) in holds {
-            if pin.after.is_some_and(|at| birth.excludes(at)) || pin.at.is_some_and(|at| birth.excludes(at))
-                || !retention_step::snapshot_pin_in_bounds(pin.after, pin.at, floor, head)
-            {
-                return Err(super::snapshot::invalid());
-            }
+            if !restores_pin(&pin, birth, floor, head) { return Err(super::snapshot::invalid()); }
             pins.install(name, pin);
         }
         pins.done = Shared(Arc::new(done));
         Ok(pins)
     }
+}
+
+fn restores_pin(pin: &HistoryPinState, birth: super::BirthLine, floor: u64, head: u64) -> bool {
+    retention_w29_step::pin_restores(
+        pin.after.is_some_and(|at| birth.excludes(at)), pin.at.is_some_and(|at| birth.excludes(at)),
+        retention_step::snapshot_pin_in_bounds(pin.after, pin.at, floor, head),
+    )
 }
 
 impl FrozenPins {

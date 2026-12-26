@@ -1,0 +1,551 @@
+{
+  "summary": "Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records.",
+  "caller_sources": [
+    "rust/crates/history/src/historical_cut.rs",
+    "rust/crates/geometry/src/encounters.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::historical_cut_step::frame_in_scope": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::stands_in_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::scope_binds": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::cut_is_formed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::genesis_stands": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::record_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::begins_past": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::loss_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::reads_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::is_birth_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::birth_is_placed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::names_other_parent": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::point_is_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::encounters_w29_step::is_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::reaches_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::spans_world": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::crosses_seam": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::cuts_motion": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::misses": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::reserved_bytes": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::encounters_w29_step::sorted_count": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+    "proof::cut_evidence_w29_step::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+    "proof::cut_evidence_w29_step::page_answers": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+    "proof::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+    "proof::fork_w29_step::owes_staging": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+    "proof::fork_w29_step::next_write": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+    "proof::disposal_evidence_w29_step::same_admission": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+    "proof::disposal_evidence_w29_step::retirement_agrees": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+    "proof::disposal_evidence_w29_step::is_placed": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+    "proof::laws::a_position_names_one_leaf": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::batches_do_not_overlap": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::the_genesis_cut_is_empty": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::a_stated_time_loses_nothing": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::an_empty_fork_point_has_no_time": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::the_ends_of_a_motion_are_not_cut_again": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::a_reservation_keeps_the_order": "verification/verus/w29_c07_steps/laws.rs",
+    "proof::laws::a_search_without_pairs_pays_for_its_marks": "verification/verus/w29_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c07_cut_frame_in_scope": {
+      "defect": "Opens a frame of another database under the same Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    same_cell && same_database\n",
+          "replace": "    same_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "frame_in_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_stands_in_batch": {
+      "defect": "Takes a frame that stands past the end of its batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "at - previous_end - 1 == index && at <= end\n",
+          "replace": "at - previous_end - 1 == index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "stands_in_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_scope_binds": {
+      "defect": "Binds a cut to a scope without a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    same_database && !unnamed && !no_cell && !no_pool\n",
+          "replace": "    same_database && !unnamed && !no_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "scope_binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_cut_is_formed": {
+      "defect": "Lets an empty cut state a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    if version == 0 { !timed } else { !genesis }\n}\n\n/// Whether a segment",
+          "replace": "    if version == 0 { true } else { !genesis }\n}\n\n/// Whether a segment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "cut_is_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_genesis_stands": {
+      "defect": "Takes a genesis under the chain of another segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    !unnamed && own_chain\n",
+          "replace": "    !unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "genesis_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_record_restores": {
+      "defect": "Restores from a record past the point that is restored.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    at <= through && same_digest && !empty_digest\n",
+          "replace": "    same_digest && !empty_digest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "record_restores",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_begins_past": {
+      "defect": "Counts a segment that begins right after the restored point as past it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    before_first > through\n",
+          "replace": "    before_first >= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "begins_past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_loss_restores": {
+      "defect": "Takes a birth past the restored point as evidence of a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "birth_position != 0 && birth_position <= through\n",
+          "replace": "birth_position != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "loss_restores",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_reads_cut": {
+      "defect": "Lets the head assert another time than the frame states.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "        (Some(time), Some(asserted)) => time == asserted,\n",
+          "replace": "        (Some(_), Some(_)) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "reads_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_is_birth_batch": {
+      "defect": "Takes a first batch with more than the birth record.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    begins && end == first\n",
+          "replace": "    begins\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "is_birth_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_birth_is_placed": {
+      "defect": "Takes an import in a segment that no database was created with.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "{ created && placed_import }",
+          "replace": "{ placed_import }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "birth_is_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_names_other_parent": {
+      "defect": "Lets a database be its own parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "    child_is_own && !unnamed_parent && !parent_is_own && !source_is_own\n",
+          "replace": "    child_is_own && !unnamed_parent && !source_is_own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "names_other_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_cut_point_is_cut": {
+      "defect": "Takes a point without a time for a cut that states the least one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "find": "=> time == asserted && time != i64::MIN,",
+          "replace": "=> time == asserted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "function": "point_is_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_is_pole": {
+      "defect": "Gives the south pole an east scale.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    latitude == 0x4056_8000_0000_0000 || latitude == 0xc056_8000_0000_0000\n",
+          "replace": "    latitude == 0x4056_8000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "is_pole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_reaches_pole": {
+      "defect": "Bounds the longitudes of a band that reaches a pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    at_most(90.0, outer)\n",
+          "replace": "    at_most(outer, 90.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "reaches_pole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_spans_world": {
+      "defect": "Takes a narrow cover for the whole world.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    at_most(360.0, width)\n",
+          "replace": "    at_most(width, 360.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "spans_world",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_crosses_seam": {
+      "defect": "Splits a cover that ends before the seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    is_above(east, 180.0)\n",
+          "replace": "    is_above(180.0, east)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "crosses_seam",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_cuts_motion": {
+      "defect": "Cuts a motion after its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    is_above(at, 0.0) && is_above(1.0, at)\n",
+          "replace": "    is_above(at, 0.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "cuts_motion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_misses": {
+      "defect": "Drops every contact within the radius.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    is_above(distance, within)\n",
+          "replace": "    is_above(within, distance)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "misses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_reserved_bytes": {
+      "defect": "Reserves nothing for the marks of the motions.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "else { held + marks }",
+          "replace": "else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "reserved_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_encounters_sorted_count": {
+      "defect": "Takes the logarithm of an empty count.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "find": "    if motions < 2 { 2 } else { motions }\n",
+          "replace": "    if motions < 2 { motions } else { motions }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
+          "function": "sorted_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_evidence_birth_at": {
+      "defect": "Looks for a birth record where a database began its own history.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "find": "    } else if succeeds_loss {\n",
+          "replace": "    } else if !succeeds_loss {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "function": "birth_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_evidence_page_answers": {
+      "defect": "Takes a page of another segment into a pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "find": "    records > 0 && same_segment && same_start\n",
+          "replace": "    records > 0 && same_start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "function": "page_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_evidence_is_unread": {
+      "defect": "Takes missing history for an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "find": "    unreachable || busy || incomplete\n",
+          "replace": "    unreachable || busy\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+          "function": "is_unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_fork_owes_staging": {
+      "defect": "Writes an unstaged birth where files are retired by window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+          "find": "    windowed && !staged\n",
+          "replace": "    windowed && staged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+          "function": "owes_staging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_fork_next_write": {
+      "defect": "Never counts a write, so an overtaken birth never stops.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+          "find": "{ Some(spent + 1) }",
+          "replace": "{ Some(spent) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/fork_w29_step.rs",
+          "function": "next_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_disposal_same_admission": {
+      "defect": "Takes two tombstones under different parents for one admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "find": "    same_ending && same_parent\n",
+          "replace": "    same_ending\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "function": "same_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_disposal_retirement_agrees": {
+      "defect": "Accepts a retirement of another ending.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "function": "retirement_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c07_disposal_is_placed": {
+      "defect": "Asks again about a relative that is known to live.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "find": "    ended || living\n",
+          "replace": "    ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_w29_step.rs",
+          "function": "is_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

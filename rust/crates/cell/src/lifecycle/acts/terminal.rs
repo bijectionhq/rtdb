@@ -27,6 +27,8 @@ use super::verbs::{over, quarantined_during};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_w29_step;
 
 /// The incident that a clearance ends, and the standing that marks it.
 struct Clearance {
@@ -677,17 +679,19 @@ impl LifecycleActs {
         Ok(order)
     }
 
+    /// Whether the loss of `lost` that `successor` continues is accepted and its records can still be completed.
+    async fn owes_loss_finish(&self, lost: Db, successor: Db, seals_at: Option<u64>) -> Result<bool> {
+        let accepted = self.heads.loss_successor_status(lost, successor, seals_at).await? == super::LossSuccessorStatus::Accepted;
+        let recorded = accepted && self.records.named(&self.cell, lost).await?.is_some();
+        Ok(terminal_w29_step::owes_loss_finish(accepted, recorded))
+    }
+
     /// Completes the loss that `successor` was born to continue, once its seal stands. The successor's own unbound timer
     /// comes here, so a loss whose caller never returns is finished without one.
     async fn finish_loss_into(&self, successor: Db) -> Result<()> {
         let Some(named) = self.records.named(&self.cell, successor).await? else { return Ok(()) };
         let Some(lost) = named.value.succeeds else { return Ok(()) };
-        // The disposal of the lost database deletes its birth record, long after its loss was finished.
-        let accepted = self.heads.loss_successor_status(lost, successor, named.value.succeeds_at).await?
-            == super::LossSuccessorStatus::Accepted;
-        if !accepted || self.records.named(&self.cell, lost).await?.is_none() {
-            return Ok(());
-        }
+        if !self.owes_loss_finish(lost, successor, named.value.succeeds_at).await? { return Ok(()); }
         let Some(view) = self.heads.head_view(lost).await? else { return Ok(()) };
         if let Standing::Ended(TerminalDecision::Lost { end_position, .. }) = view.standing {
             match self.finish_sealed_loss(lost, view.version, end_position).await {
@@ -970,34 +974,49 @@ impl LifecycleActs {
         Ok(match act {
             Act::Take => self.write_expiry(db, None).await?,
             Act::TakeFrom(claim) => self.write_expiry(db, Some(&claim)).await?,
-            Act::Look => Told::Found(match self.records.fork_disposition(&self.pool, db).await? {
-                None => Found::Missing,
-                Some(prior) => match &prior.value {
-                    ForkDisposition::Claimed { .. } => Found::Claimed(prior),
-                    ForkDisposition::Attaching { .. } => Found::Attaching,
-                    ForkDisposition::Expired => Found::Expired,
-                    ForkDisposition::Discarding { order, target } => Found::Discarding((*order, target.clone())),
-                    ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => Found::Over,
-                },
-            }),
-            Act::End => match self.end_unbound(db).await? {
-                UnboundEnd::Ended => Told::Ended,
-                // The timer stays, and ends the record of the fork once the import gave way.
-                UnboundEnd::Held => return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
-                )),
-                UnboundEnd::Settled | UnboundEnd::Awaited { .. } => Told::Left,
-            },
+            Act::Look => Told::Found(self.records.fork_disposition(&self.pool, db).await?.map_or(Found::Missing, Self::found_disposition)),
+            Act::End => {
+                let end = self.end_unbound(db).await?;
+                Self::told_timer(db, end == UnboundEnd::Ended, end == UnboundEnd::Held)?
+            }
             Act::EndUnplaced => {
                 let tenancy = self.residency.tenancy(db);
                 let _turn = tenancy.lock_turn().await;
-                if self.end_unplaceable_fork_locked(db, &tenancy).await? { Told::Ended } else { Told::Left }
+                Self::told_timer(db, self.end_unplaceable_fork_locked(db, &tenancy).await?, false)?
             }
             Act::Discard((order, target)) => {
                 self.discard_fork(db, order, target).await?;
                 Told::Ended
             }
         })
+    }
+
+    fn found_disposition(
+        prior: Tagged<ForkDisposition>,
+    ) -> expire_run::Found<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)> {
+        use expire_run::Found;
+        match &prior.value {
+            ForkDisposition::Claimed { .. } => Found::Claimed(prior),
+            ForkDisposition::Attaching { .. } => Found::Attaching,
+            ForkDisposition::Expired => Found::Expired,
+            ForkDisposition::Discarding { order, target } => Found::Discarding((*order, target.clone())),
+            ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => Found::Over,
+        }
+    }
+
+    /// What the timer of the fork `db` tells of its try to end it. Where an import holds the id, the timer stays, and ends the
+    /// record of the fork once the import gave way.
+    fn told_timer(
+        db: Db, ended: bool, held: bool,
+    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
+        use terminal_w29_step::TimerEnd;
+        match terminal_w29_step::timer_end(ended, held) {
+            TimerEnd::Ended => Ok(expire_run::Told::Ended),
+            TimerEnd::Stays => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("An import from a lost region holds {db}; retry"),
+            )),
+            TimerEnd::Left => Ok(expire_run::Told::Left),
+        }
     }
 
     async fn write_expiry(

@@ -17,7 +17,11 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scalar_list_step;
+#[path = "scalar_list_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scalar_list_w29_step;
 use scalar_list_step::{JudgedRows, Leaf, Observed, day_number, judged_rows, judges_row, leaf_storage, lends_cell, observed, plain_mixture, row_end, takes_storage};
+use scalar_list_w29_step::{Precision, TimeArray, time_array};
 
 #[derive(Clone, Debug)]
 pub struct ScalarList {
@@ -211,11 +215,27 @@ fn clock_ticks(array: &dyn Array, index: usize) -> Option<i64> {
     match array.data_type() {
         DataType::Date32 => Some(ticks::<Date32Type>(array, index)),
         DataType::Date64 => Some(ticks::<Date64Type>(array, index)),
-        DataType::Time32(Unit::Second) => Some(ticks::<Time32SecondType>(array, index)),
-        DataType::Time32(Unit::Millisecond) => Some(ticks::<Time32MillisecondType>(array, index)),
-        DataType::Time64(Unit::Microsecond) => Some(ticks::<Time64MicrosecondType>(array, index)),
-        DataType::Time64(Unit::Nanosecond) => Some(ticks::<Time64NanosecondType>(array, index)),
+        DataType::Time32(unit) => time_array(false, precision(unit)).map(|stored| time_ticks(array, index, stored)),
+        DataType::Time64(unit) => time_array(true, precision(unit)).map(|stored| time_ticks(array, index, stored)),
         _ => None,
+    }
+}
+
+fn precision(unit: &Unit) -> Precision {
+    match unit {
+        Unit::Second => Precision::Second,
+        Unit::Millisecond => Precision::Millisecond,
+        Unit::Microsecond => Precision::Microsecond,
+        Unit::Nanosecond => Precision::Nanosecond,
+    }
+}
+
+fn time_ticks(array: &dyn Array, index: usize, stored: TimeArray) -> i64 {
+    match stored {
+        TimeArray::Seconds32 => ticks::<Time32SecondType>(array, index),
+        TimeArray::Millis32 => ticks::<Time32MillisecondType>(array, index),
+        TimeArray::Micros64 => ticks::<Time64MicrosecondType>(array, index),
+        TimeArray::Nanos64 => ticks::<Time64NanosecondType>(array, index),
     }
 }
 
@@ -296,6 +316,19 @@ mod tests {
         assert_eq!(reader(DataType::Utf8, "unknown"), None);
         assert_eq!(ScalarList::supported_type(&Field::new("element", DataType::Int32, false)), None);
         assert_eq!(ScalarList::supported_type(&Field::new("element", DataType::Utf8, false)), Some(ScalarType::Utf8));
+    }
+
+    #[test]
+    fn a_time_of_day_is_read_from_the_array_of_its_width_and_unit() {
+        use arrow_array::{Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray};
+
+        let read = |array: &dyn Array| ScalarList::temporal_raw(array, 1);
+        assert_eq!(read(&Time32SecondArray::from(vec![1, 2])), Some(2));
+        assert_eq!(read(&Time32MillisecondArray::from(vec![1, 3])), Some(3));
+        assert_eq!(read(&Time64MicrosecondArray::from(vec![1, 4])), Some(4));
+        assert_eq!(read(&Time64NanosecondArray::from(vec![1, 5])), Some(5));
+        assert!(time_array(false, Precision::Nanosecond).is_none());
+        assert!(time_array(true, Precision::Second).is_none());
     }
 
     #[test]

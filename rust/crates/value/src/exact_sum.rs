@@ -24,6 +24,8 @@ mod coefficients;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod digits;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod exact_sum_w29_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod magnitude;
@@ -47,6 +49,7 @@ pub use state::{Tally, a_state_counts_its_rows};
 use answer::Chosen;
 use magnitude::negated;
 use state::{LIMBS, UNIT};
+use exact_sum_w29_step as digit_step;
 use sum_step::SpecialText;
 
 use std::borrow::Cow;
@@ -90,9 +93,8 @@ impl ExactSum {
         let (negative, size) = magnitude::magnitude(self.limbs);
         let Some((digits, low)) = digits::odd_part(&size) else { return "0@0".to_owned(); };
         let mut text = if negative { "-".to_owned() } else { String::new() };
-        if let Some((first, rest)) = digits.split_first() {
-            text.push_str(&format!("{first:x}"));
-            for digit in rest { text.push_str(&format!("{digit:016x}")); }
+        for (at, digit) in digits.iter().enumerate() {
+            text.push_str(&format!("{digit:0width$x}", width = digit_step::digit_width(at)));
         }
         text.push_str(&format!("@{}", sum_step::exponent_of(low, UNIT)));
         text
@@ -193,13 +195,10 @@ impl DecimalSum {
     pub fn add_decimal(&mut self, unscaled: i128, scale: u8) {
         debug_assert!(scale <= DEC_SCALE);
         self.contributors = sum_step::contributors_of(self.contributors, 1);
-        if unscaled == 0 { return; }
+        let Some(negative) = digit_step::addend_sign(unscaled) else { return; };
         let factor = 10_u128.pow(sum_step::scale_gap(scale));
-        let prod = product::product(unscaled.unsigned_abs(), factor);
-        let mut addend = [prod[0], prod[1], prod[2], prod[3], 0, 0];
-        if unscaled < 0 {
-            addend = negated(addend);
-        }
+        let size = digit_step::widened(product::product(unscaled.unsigned_abs(), factor));
+        let addend = if negative { negated(size) } else { size };
         state::add_limbs(&mut self.limbs, &addend);
     }
 
@@ -227,10 +226,10 @@ impl DecimalSum {
         };
         let frac = frac.trim_end_matches('0');
         let sign = if negative { "-" } else { "" };
-        if frac.is_empty() {
-            Some(format!("d:{sign}{whole}"))
-        } else {
+        if digit_step::shows_point(frac.len()) {
             Some(format!("d:{sign}{whole}.{frac}"))
+        } else {
+            Some(format!("d:{sign}{whole}"))
         }
     }
 
@@ -241,7 +240,7 @@ impl DecimalSum {
         if self.is_empty() { return None; }
         let Some((negative, size)) = signed_size(self.limbs) else { return Some((0, 0)); };
         let digits = ratio::of_limbs(&size).to_str_radix(10);
-        let trailing = digits.len() - digits.trim_end_matches('0').len();
+        let trailing = digit_step::zeros_after(digits.len(), digits.trim_end_matches('0').len());
         let (kept, scale) = sum_step::narrowed_digits(digits.len(), trailing)?;
         let size = digits.get(..kept)?.parse::<u128>().ok()?;
         Some((sum_step::signed_number(negative, size)?, scale))
@@ -252,7 +251,7 @@ impl DecimalSum {
 fn signed_size(limbs: [u64; DEC_LIMBS]) -> Option<(bool, [u64; DEC_LIMBS])> {
     let negative = sum_step::is_negative(limbs[DEC_LIMBS - 1]);
     let size = if negative { negated(limbs) } else { limbs };
-    (!sum_step::is_zero(&size)).then_some((negative, size))
+    digit_step::signed_or_zero(negative, sum_step::is_zero(&size), size)
 }
 
 /// The mean of `count` decimals whose exact sum is the two's-complement integer `sum` in units of `10^-scale`,

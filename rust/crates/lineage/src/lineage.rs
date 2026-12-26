@@ -37,6 +37,8 @@ pub mod hold_fence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership;
 mod stored;
 pub mod lost_holds;
@@ -57,6 +59,7 @@ use lineage_step::{
     live_child_matches, lost_record_confirmed, lost_record_probe, pin_edge_gate,
     recorded_fork_underway_visible, recorded_forks_incomplete, register_loss_detected,
 };
+use lineage_w29_step::ChangeEnd;
 use super::lineage_secrets::Origin;
 use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spending};
 
@@ -453,7 +456,7 @@ async fn settle_birth(store: &UnitStore, parent: Uuid, child: Uuid, over: bool) 
     let rooted = has_root(store, child).await?;
     if !rooted && !over { return Ok(None); }
     // A founder's birth record refuses every attempt of another family, and its register may not even exist.
-    if rooted && recorded.born_of.is_none() && is_founder(store, child).await? {
+    if founds_family(store, child, rooted, &recorded).await? {
         return Ok(Some(SettledBirth { parent, child }));
     }
     let mut decided = false;
@@ -466,6 +469,11 @@ async fn settle_birth(store: &UnitStore, parent: Uuid, child: Uuid, over: bool) 
         Ok(true)
     }).await?;
     Ok(decided.then_some(SettledBirth { parent, child }))
+}
+
+/// Whether `child`, whose register is `recorded`, begins a family of its own.
+async fn founds_family(store: &UnitStore, child: Uuid, rooted: bool, recorded: &Lineage) -> Result<bool> {
+    Ok(lineage_w29_step::asks_founder(rooted, recorded.born_of.is_some()) && is_founder(store, child).await?)
 }
 
 /// Records that `child` is born, once its root object is stored. While its fate was open its fork edge stood, and the object
@@ -1631,58 +1639,116 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
     let mut backoff = store.cas_backoff();
     loop {
         backoff.wait().await;
-        let observed = register.read(store).await?;
-        let mut current = decode(observed.bytes.as_ref())?;
-        if current.membership().ended() {
-            return match ended_parent_outcome(matches!(change, ChildChange::Link(_))) {
-                EndedParentOutcome::RejectUnlinked => Err(unlinked()),
-                EndedParentOutcome::AlreadyUnlinked => Ok(true),
-            };
-        }
-        if let Some(pending) = current.child_edit {
-            finish_child_edit(store, parent, pending).await?;
-            continue;
-        }
-        let present = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
-        let recorded = lineage(store, child).await?;
-        let started = match change {
-            ChildChange::Link(born) => {
-                if born.database != parent || !recorded.joins(born) { return Err(unlinked()); }
-                if present { None } else {
-                    // The swap below tests this read, so the edge is open when the link starts.
-                    if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }
-                    let started = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
-                    // Register before promising a helpable link. A refused cut must
-                    // never leave an edit that every future helper would have to refuse.
-                    custody::admit(store, parent, child, born.source_through).await?;
-                    Some(started)
-                }
-            }
-            ChildChange::Unlink if recorded.unlinked || recorded.parent() != Some(parent) => None,
-            // The child may still promise the link it recorded. The unlink counts it first, so that both take turns on this
-            // manifest. A spent parent takes no such promise and counts no child.
-            ChildChange::Unlink => match begin_child_edit(store, &mut current, child, change, present)? {
-                Some(started) => Some(started),
-                None => return spend_unheld(store, child, None).await,
-            },
-        };
-        let Some(pending) = started else {
-            // The index can reflect a newer, still pending edit than the manifest read above.
-            if !register.is_current(store, &observed).await? { continue; }
-            if change == ChildChange::Unlink && present {
-                delete_child_entries(store, parent, child).await?;
-            }
-            return Ok(true);
-        };
-        if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? {
-            match (finish_child_edit(store, parent, pending).await?, change) {
-                (Finished::Applied, _) => return Ok(true),
-                (Finished::Withdrawn, ChildChange::Link(_)) => return Err(unlinked()),
-                (Finished::Withdrawn, ChildChange::Unlink) => return Ok(false),
-                (Finished::Elsewhere, _) => {}
-            }
-        }
+        if let Some(answer) = try_child_change(store, &register, child, change).await? { return Ok(answer); }
     }
+}
+
+/// What a change of one child found on the register of its parent.
+enum ChildStart {
+    /// The register to swap in, which promises the edit.
+    Started(Box<Lineage>, ChildEdit),
+    /// Nothing is left to count. `listed` is whether the parent's index names the child.
+    Settled { listed: bool },
+    /// The parent is spent, so it counts no child.
+    ParentSpent,
+}
+
+/// One attempt at [`change_child`]. `None` where the register of the parent has to be read again.
+async fn try_child_change(store: &UnitStore, register: &Manifest, child: Uuid, change: ChildChange) -> Result<Option<bool>> {
+    let observed = register.read(store).await?;
+    let current = decode(observed.bytes.as_ref())?;
+    if current.membership().ended() { return answer_ended_parent(change).map(Some); }
+    if let Some(pending) = current.child_edit {
+        finish_child_edit(store, register.database, pending).await?;
+        return Ok(None);
+    }
+    let started = match change {
+        ChildChange::Link(born) => {
+            start_child_link(store, current, register.database, child, born).await?
+        }
+        ChildChange::Unlink => start_child_unlink(store, current, register.database, child).await?,
+    };
+    match started {
+        ChildStart::Started(next, pending) => promise_child_edit(store, register, observed, *next, pending).await,
+        ChildStart::Settled { listed } => settle_child_change(store, register, observed, child, change, listed).await,
+        ChildStart::ParentSpent => spend_unheld(store, child, None).await.map(Some),
+    }
+}
+
+fn answer_ended_parent(change: ChildChange) -> Result<bool> {
+    match ended_parent_outcome(matches!(change, ChildChange::Link(_))) {
+        EndedParentOutcome::RejectUnlinked => Err(unlinked()),
+        EndedParentOutcome::AlreadyUnlinked => Ok(true),
+    }
+}
+
+async fn start_child_link(store: &UnitStore, mut current: Lineage, parent: Uuid, child: Uuid, born: Parent) -> Result<ChildStart> {
+    let change = ChildChange::Link(born);
+    let present = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
+    let recorded = lineage(store, child).await?;
+    if !lineage_w29_step::may_link(born.database == parent, recorded.joins(born)) { return Err(unlinked()); }
+    let started = if present { None } else {
+        // The swap that promises the edit tests this read, so the edge is open when the link starts.
+        if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }
+        let started = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
+        // Register before promising a helpable link. A refused cut must
+        // never leave an edit that every future helper would have to refuse.
+        custody::admit(store, parent, child, born.source_through).await?;
+        Some(started)
+    };
+    Ok(match started {
+        Some(pending) => ChildStart::Started(Box::new(current), pending),
+        None => ChildStart::Settled { listed: present },
+    })
+}
+
+/// The child may still promise the link it recorded. The unlink counts it first, so that both take turns on the manifest of
+/// the parent. A spent parent takes no such promise and counts no child.
+async fn start_child_unlink(store: &UnitStore, mut current: Lineage, parent: Uuid, child: Uuid) -> Result<ChildStart> {
+    let listed = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
+    let recorded = lineage(store, child).await?;
+    if lineage_w29_step::is_moot_unlink(recorded.unlinked, recorded.parent() == Some(parent)) {
+        return Ok(ChildStart::Settled { listed });
+    }
+    Ok(match begin_child_edit(store, &mut current, child, ChildChange::Unlink, listed)? {
+        Some(pending) => ChildStart::Started(Box::new(current), pending),
+        None => ChildStart::ParentSpent,
+    })
+}
+
+/// Swaps in the register that promises `pending`, and finishes it.
+async fn promise_child_edit(
+    store: &UnitStore, register: &Manifest, observed: Observed, current: Lineage, pending: ChildEdit,
+) -> Result<Option<bool>> {
+    if !register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? { return Ok(None); }
+    let finished = finish_child_edit(store, register.database, pending).await?;
+    answer_child_change(matches!(pending.change, ChildChange::Link(_)), finished)
+}
+
+fn answer_child_change(link: bool, finished: Finished) -> Result<Option<bool>> {
+    let (applied, withdrawn) = match finished {
+        Finished::Applied => (true, false),
+        Finished::Withdrawn => (false, true),
+        Finished::Elsewhere => (false, false),
+    };
+    match lineage_w29_step::change_end(link, applied, withdrawn) {
+        ChangeEnd::Applied => Ok(Some(true)),
+        ChangeEnd::Refused => Err(unlinked()),
+        ChangeEnd::Held => Ok(Some(false)),
+        ChangeEnd::Again => Ok(None),
+    }
+}
+
+/// Ends a change that has nothing to count, if the register of the parent still is what `observed` read.
+async fn settle_child_change(
+    store: &UnitStore, register: &Manifest, observed: Observed, child: Uuid, change: ChildChange, listed: bool,
+) -> Result<Option<bool>> {
+    // The index can reflect a newer, still pending edit than the manifest that was read before it.
+    if !register.is_current(store, &observed).await? { return Ok(None); }
+    if lineage_w29_step::takes_entries(matches!(change, ChildChange::Link(_)), listed) {
+        delete_child_entries(store, register.database, child).await?;
+    }
+    Ok(Some(true))
 }
 
 /// Starts `change` of `child` on the parent read as `current`, which counts the child already if it was `counted`.
@@ -1743,12 +1809,42 @@ async fn child_edit_act(
 ) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
     use child_edit_run::{Act, Told};
     let child = pending.child;
-    Ok(match (act, pending.change) {
-        (Act::Read, _) => {
-            let observed = manifest(parent).read(store).await?;
-            let current = decode(observed.bytes.as_ref())?;
-            if current.child_edit == Some(pending) { Told::Pending((observed, current)) } else { Told::Elsewhere }
+    Ok(match act {
+        Act::Read => read_child_edit(store, parent, pending).await?,
+        Act::Joins | Act::Enter | Act::JoinsStill => child_link_act(store, parent, pending, act).await?,
+        Act::Spend => Told::Spent(spend_unheld(store, child, Some(pending.id)).await?),
+        Act::Listed => Told::Listed(contains(store, &child_entry(parent, CHILDREN, child)?).await?),
+        Act::Unlist => {
+            delete_child_entries(store, parent, child).await?;
+            Told::Unlisted
         }
+        Act::Store((observed, mut current), how) => {
+            let next = current.membership().finish(how).ok_or_else(malformed)?;
+            current.decide(next);
+            Told::Stored(manifest(parent).swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await?)
+        }
+    })
+}
+
+async fn read_child_edit(
+    store: &UnitStore, parent: Uuid, pending: ChildEdit,
+) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
+    let observed = manifest(parent).read(store).await?;
+    let current = decode(observed.bytes.as_ref())?;
+    Ok(if current.child_edit == Some(pending) {
+        child_edit_run::Told::Pending((observed, current))
+    } else {
+        child_edit_run::Told::Elsewhere
+    })
+}
+
+/// The acts that only a link has.
+async fn child_link_act(
+    store: &UnitStore, parent: Uuid, pending: ChildEdit, act: child_edit_run::Act<(Observed, Lineage)>,
+) -> Result<child_edit_run::Told<(Observed, Lineage), Anomaly>> {
+    use child_edit_run::{Act, Told};
+    let child = pending.child;
+    Ok(match (act, pending.change) {
         (Act::Joins | Act::JoinsStill, ChildChange::Link(born)) =>
             Told::Joins(born.database == parent && lineage(store, child).await?.joins(born)),
         (Act::Enter, ChildChange::Link(born)) => {
@@ -1759,18 +1855,8 @@ async fn child_edit_act(
             child_entry(parent, CHILDREN, child)?.write(store, framed(FORMAT, b"")).await?;
             Told::Entered
         }
-        (Act::Joins | Act::Enter | Act::JoinsStill, ChildChange::Unlink) => return Err(malformed()),
-        (Act::Spend, _) => Told::Spent(spend_unheld(store, child, Some(pending.id)).await?),
-        (Act::Listed, _) => Told::Listed(contains(store, &child_entry(parent, CHILDREN, child)?).await?),
-        (Act::Unlist, _) => {
-            delete_child_entries(store, parent, child).await?;
-            Told::Unlisted
-        }
-        (Act::Store((observed, mut current), how), _) => {
-            let next = current.membership().finish(how).ok_or_else(malformed)?;
-            current.decide(next);
-            Told::Stored(manifest(parent).swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await?)
-        }
+        (Act::Joins | Act::Enter | Act::JoinsStill, ChildChange::Unlink)
+        | (Act::Read | Act::Spend | Act::Listed | Act::Unlist | Act::Store(..), _) => return Err(malformed()),
     })
 }
 
@@ -1917,6 +2003,11 @@ impl Descent {
     async fn require(&self, store: &UnitStore, database: Uuid, own: &Lineage) -> Result<()> {
         let recorded = own.born_of.is_some() || own.unlinked;
         if recorded || matches!(self.word, Word::Fold { succeeds: false } if self.ancestors.is_empty()) { return Ok(()); }
+        self.require_birth_record(store, database, recorded).await
+    }
+
+    /// Asks the birth record of `database`, whose manifest says for certain neither that it was born nor that it was not.
+    async fn require_birth_record(&self, store: &UnitStore, database: Uuid, recorded: bool) -> Result<()> {
         let origin = super::lineage_secrets::origin(store, database).await?;
         let (ancestors, abroad) = (!self.ancestors.is_empty(), origin == Some(Origin::Abroad));
         let born = match self.word {
@@ -1986,35 +2077,51 @@ async fn walk_losses(
             if chain::is_missing(needed, present) { return Err(unrecorded()); }
             continue;
         }
-        let observed = manifest(from).read(store).await?;
-        let present = observed.bytes.is_some();
+        let (present, own) = written_register(store, from).await?;
         if chain::is_missing(needed, present) { return Err(unrecorded()); }
         seen.insert(from, present);
-        let own = decode(observed.bytes.as_ref())?;
         match told.get(&from) {
             Some(descent) => descent.require(store, from, &own).await?,
             None if needed => Descent::above(Vec::new()).require(store, from, &own).await?,
             None => {}
         }
-        let lost = own.born_of.filter(|born| born.birth == Birth::DeclaredLoss).map(|born| born.database);
-        if let (Loss::Joins, Some(lost)) = (chain::loss(false, own.unlinked, lost.is_some()), lost) {
-            links.insert((lost, from));
-            pending.push((lost, true));
-        }
-        for child in indexed(store, from, LOSSES).await? {
-            let successor = lineage(store, child).await?;
-            let recorded = successor.born_of.is_some_and(|born| born.database == from && born.birth == Birth::DeclaredLoss);
-            match chain::loss(true, successor.unlinked, recorded) {
-                Loss::Joins => {
-                    links.insert((from, child));
-                    pending.push((child, true));
-                }
-                Loss::None => {}
-                Loss::Broken => return Err(unrecorded()),
-            }
-        }
+        join_lost(from, &own, &mut links, &mut pending);
+        join_successors(store, from, &mut links, &mut pending).await?;
     }
     Ok(links)
+}
+
+/// Whether the register of `database` was ever written, and what it says. One that was not says nothing.
+async fn written_register(store: &UnitStore, database: Uuid) -> Result<(bool, Lineage)> {
+    let observed = manifest(database).read(store).await?;
+    Ok((observed.bytes.is_some(), decode(observed.bytes.as_ref())?))
+}
+
+/// Follows the declared loss that `from` succeeds, by its own register.
+fn join_lost(from: Uuid, own: &Lineage, links: &mut LossLinks, pending: &mut Vec<(Uuid, bool)>) {
+    let lost = own.born_of.filter(|born| born.birth == Birth::DeclaredLoss).map(|born| born.database);
+    if let (Loss::Joins, Some(lost)) = (chain::loss(false, own.unlinked, lost.is_some()), lost) {
+        links.insert((lost, from));
+        pending.push((lost, true));
+    }
+}
+
+/// Follows the successors that the index of `from` lists, each by its own register.
+async fn join_successors(store: &UnitStore, from: Uuid, links: &mut LossLinks, pending: &mut Vec<(Uuid, bool)>) -> Result<()> {
+    for child in indexed(store, from, LOSSES).await? {
+        let successor = lineage(store, child).await?;
+        let recorded = successor.born_of
+            .is_some_and(|born| lineage_w29_step::records_loss(born.database == from, born.birth == Birth::DeclaredLoss));
+        match chain::loss(true, successor.unlinked, recorded) {
+            Loss::Joins => {
+                links.insert((from, child));
+                pending.push((child, true));
+            }
+            Loss::None => {}
+            Loss::Broken => return Err(unrecorded()),
+        }
+    }
+    Ok(())
 }
 
 /// Whether another database reads the erases of `successor` without being its descendant: one that was forked from a

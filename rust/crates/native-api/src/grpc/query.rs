@@ -9,7 +9,7 @@ use futures::TryStreamExt as _;
 use prost::Message;
 use rtdb_auth::{AnswerRelease, Right};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
+use rtdb_database::{delivery::cleared::Cleared, held_read::HeldRead, read_progress::InflightBasis, read_tokens::{ReadTokenIssuer, ReadTokens}};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
@@ -46,6 +46,9 @@ use page_cut::{PageCut, page_cut};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_step;
 use query_step::{ClaimSource, PageRows};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_w29_step;
+use query_w29_step::RankRefusal;
 mod sent_rows;
 use sent_rows::SentRows;
 
@@ -347,45 +350,11 @@ impl NativeService {
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, Status> {
         let reader_scope = self.admit_exact_replica(call, &replica)?.reader_scope().clone();
-        let source = request
-            .source
-            .as_ref()
-            .ok_or_else(|| status::incorrect("Query requires a Source"))?;
-        let layer = proto::Layer::try_from(source.layer)
-            .map_err(|_| status::incorrect("Unknown source layer"))?;
-        require_main_source(layer)?;
-        let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
-        if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
-            return Err(status::incorrect("Empty At selector"));
-        }
-        if !query_step::serves_exact_read(
-            matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_))),
-            request.track, request.scoped_hold.is_some(), request.observe_applied_position,
-            checks.clear_input || checks.artefacts || request.ranked_ivf.is_some(),
-        ) {
-            return Err(status::unsupported("query.exact-read"));
-        }
-        let authority = if request.page.is_some() {
-            Some(replica.read.read_tokens())
-        } else {
-            None
-        };
+        let selection = replica_selection(&request, checks)?;
         let request_hash = fingerprint(&request);
         let (limit, after) = page_window(request.page.as_ref())?;
-        let (continuation, issuer) = match authority {
-            Some(authority) if query_step::resumes(after.len()) => {
-                let (page, issuer) = authority
-                    .resume_page_in(after, None, self.node().now())
-                    .await
-                    .map_err(rtdb_wire::grpc::anomaly)?;
-                if page.request != request_hash {
-                    return Err(status::incorrect("Continuation belongs to a different query"));
-                }
-                (Some(page), Some(issuer))
-            }
-            Some(authority) => (None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)),
-            None => (None, None),
-        };
+        let authority = request.page.is_some().then(|| replica.read.read_tokens());
+        let (continuation, issuer) = self.continued_page(authority, after, None, request_hash).await?;
         let now = self.node().now();
         let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
@@ -396,6 +365,44 @@ impl NativeService {
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
         let held = HeldJudgement::new(self.node().monotonic());
+        let cursor = self.open_replica_statement(call, request, &replica, read, reader_scope, clock).await?;
+        let page = PageToken {
+            basis: read_cut.basis,
+            clock,
+            offset,
+            request: request_hash,
+            erasure,
+            sent: continued_rows(continuation.as_ref()),
+        };
+        let trailer = proto::QueryTrailer {
+            basis: Some(page.basis.into()),
+            system_time_micros: cut.0,
+            order_time_micros: read_cut.order_time().map(|time| time.as_micros()),
+            ..Default::default()
+        };
+        Ok(OpenedQuery {
+            cursor,
+            target: QueryTarget::ExactReplica(replica),
+            issuer,
+            labels: None,
+            page,
+            limit,
+            trailer,
+            inflight,
+            held,
+        })
+    }
+
+    /// Runs the statement of `request` over `read`, which the replica admitted for `reader_scope`.
+    async fn open_replica_statement(
+        &self,
+        call: &NativeCall,
+        request: proto::QueryRequest,
+        replica: &ExactReplicaAttachment,
+        read: HeldRead,
+        reader_scope: ReaderScope,
+        clock: Timestamp,
+    ) -> Result<ResultCursor, Status> {
         let context = self.node().admit_cell_statement(
             &call.database,
             &replica.storage,
@@ -426,31 +433,29 @@ impl NativeService {
             .execute_query(&prepared, parameters.as_ref(), false)
             .await
             .map_err(rtdb_wire::grpc::anomaly)?;
-        let page = PageToken {
-            basis: read_cut.basis,
-            clock,
-            offset,
-            request: request_hash,
-            erasure,
-            sent: continued_rows(continuation.as_ref()),
-        };
-        let trailer = proto::QueryTrailer {
-            basis: Some(page.basis.into()),
-            system_time_micros: cut.0,
-            order_time_micros: read_cut.order_time().map(|time| time.as_micros()),
-            ..Default::default()
-        };
-        Ok(OpenedQuery {
-            cursor,
-            target: QueryTarget::ExactReplica(replica),
-            issuer,
-            labels: None,
-            page,
-            limit,
-            trailer,
-            inflight,
-            held,
-        })
+        Ok(cursor)
+    }
+
+    /// The page that a query goes on from, and who seals the next one. A query without a page has neither.
+    async fn continued_page(
+        &self,
+        authority: Option<ReadTokens>,
+        after: &[u8],
+        labels: Option<&LabelScope>,
+        request: [u8; 32],
+    ) -> Result<(Option<PageToken>, Option<ReadTokenIssuer>), Status> {
+        let Some(authority) = authority else { return Ok((None, None)) };
+        if !query_step::resumes(after.len()) {
+            return Ok((None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)));
+        }
+        let (page, issuer) = authority
+            .resume_page_in(after, labels, self.node().now())
+            .await
+            .map_err(rtdb_wire::grpc::anomaly)?;
+        if page.request != request {
+            return Err(status::incorrect("Continuation belongs to a different query"));
+        }
+        Ok((Some(page), Some(issuer)))
     }
 
     async fn open_v1_query(
@@ -465,17 +470,7 @@ impl NativeService {
         {
             return self.open_exact_replica_query(call, request, checks, replica).await;
         }
-        let source = request
-            .source
-            .as_ref()
-            .ok_or_else(|| status::incorrect("Query requires a Source"))?;
-        let layer = proto::Layer::try_from(source.layer)
-            .map_err(|_| status::incorrect("Unknown source layer"))?;
-        require_main_source(layer)?;
-        let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
-        if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
-            return Err(status::incorrect("Empty At selector"));
-        }
+        let (layer, selection) = stated_selection(&request)?;
         if request.scoped_hold.is_some() {
             return Err(status::unsupported("row-visibility.exact-hold"));
         }
@@ -487,17 +482,10 @@ impl NativeService {
         {
             return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
         }
-        if query_step::lacks_clear_input(
+        let lacks_input = query_step::lacks_clear_input(
             checks.clear_input, request.track, matches!(selection, Some(Selection::Exactly(_))), admitted.scope().is_some(),
-        ) {
-            return Err(status::unsupported(CLEAR_RANK_INPUT));
-        }
-        if checks.artefacts {
-            return Err(status::unsupported(RANKED_ARTEFACT_READINESS));
-        }
-        if request.ranked_ivf.is_some() {
-            return Err(status::unsupported(RANKED_IVF));
-        }
+        );
+        require_rank_proof(query_w29_step::rank_refusal(lacks_input, checks.artefacts, request.ranked_ivf.is_some()))?;
         let authority = if query_step::needs_tokens(request.track, request.page.is_some()) {
             Some(database.read_tokens())
         } else {
@@ -509,24 +497,8 @@ impl NativeService {
         });
         let request_hash = fingerprint(&request);
         let (limit, after) = page_window(request.page.as_ref())?;
-        let (continuation, issuer) = match authority {
-            Some(authority) if query_step::resumes(after.len()) => {
-                let (page, issuer) = authority
-                    .resume_page_in(
-                        after,
-                        admitted.scope().map(|scope| &scope.labels),
-                        self.node().now(),
-                    )
-                    .await
-                    .map_err(rtdb_wire::grpc::anomaly)?;
-                if page.request != request_hash {
-                    return Err(status::incorrect("Continuation belongs to a different query"));
-                }
-                (Some(page), Some(issuer))
-            }
-            Some(authority) => (None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)),
-            None => (None, None),
-        };
+        let labels = admitted.scope().map(|scope| &scope.labels);
+        let (continuation, issuer) = self.continued_page(authority, after, labels, request_hash).await?;
         let now = self.node().now();
         let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selection::Exactly(_))));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
@@ -638,6 +610,41 @@ impl NativeService {
             inflight,
             held,
         })
+    }
+}
+
+/// What a query over the main layer selects, with that layer.
+fn stated_selection(request: &proto::QueryRequest) -> Result<(proto::Layer, Option<&Selection>), Status> {
+    let source = request.source.as_ref().ok_or_else(|| status::incorrect("Query requires a Source"))?;
+    let layer = proto::Layer::try_from(source.layer).map_err(|_| status::incorrect("Unknown source layer"))?;
+    require_main_source(layer)?;
+    let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
+    if query_step::is_empty_at(source.at.is_some(), selection.is_some()) {
+        return Err(status::incorrect("Empty At selector"));
+    }
+    Ok((layer, selection))
+}
+
+/// What a query selects on an exact replica. Refused where it asks for more than a read at a stated basis.
+fn replica_selection(request: &proto::QueryRequest, checks: RankChecks) -> Result<Option<&Selection>, Status> {
+    let (_, selection) = stated_selection(request)?;
+    if !query_step::serves_exact_read(
+        matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_))),
+        request.track, request.scoped_hold.is_some(), request.observe_applied_position,
+        query_w29_step::asks_rank_proof(checks.clear_input, checks.artefacts, request.ranked_ivf.is_some()),
+    ) {
+        return Err(status::unsupported("query.exact-read"));
+    }
+    Ok(selection)
+}
+
+/// Names the capability that a refused proof of a ranked read lacks.
+fn require_rank_proof(refused: Option<RankRefusal>) -> Result<(), Status> {
+    match refused {
+        None => Ok(()),
+        Some(RankRefusal::ClearInput) => Err(status::unsupported(CLEAR_RANK_INPUT)),
+        Some(RankRefusal::Artefacts) => Err(status::unsupported(RANKED_ARTEFACT_READINESS)),
+        Some(RankRefusal::Ivf) => Err(status::unsupported(RANKED_IVF)),
     }
 }
 

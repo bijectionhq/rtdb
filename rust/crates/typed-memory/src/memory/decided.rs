@@ -9,9 +9,14 @@ use super::{*, ancestry::{Ancestry, Step}, decided_step};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decided_w29_step;
+
 const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v6\0\0\0";
 /// What the names of all its forms begin with.
 const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
+
+type Window = (Option<Timestamp>, Option<Timestamp>);
 
 /// What a submission's fingerprint is taken over. No field holds the content of a part.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,7 +133,7 @@ impl DecidedSubmit {
     /// though it publishes no data dependency. The host need only retain
     /// this residual alongside its own lifecycle records.
     pub fn receipt_only_cover(&self) -> Option<u64> {
-        if self.branch().is_some() && !self.stamps_state() { self.cover } else { None }
+        decided_w29_step::residual_cover(self.branch().is_some(), self.stamps_state(), self.cover)
     }
 
     fn stamps_state(&self) -> bool {
@@ -159,6 +164,22 @@ impl DecidedSubmit {
 
     pub(super) fn erases(&self) -> bool { matches!(&self.recorded, Recorded::Applied { erasures, .. } if !erasures.is_empty()) }
 
+    /// The erases that it applied, if there are any.
+    fn own_erasures(&self) -> Option<&[[u8; 16]]> {
+        match &self.recorded {
+            Recorded::Applied { erasures, .. } if !erasures.is_empty() => Some(erasures.as_slice()),
+            _ => None,
+        }
+    }
+
+    /// The units that its receipt depends on, without those that it closed itself.
+    fn receipt_units(&self, own_closed: &BTreeSet<UnitDigest>) -> BTreeSet<UnitDigest> {
+        let mut units = self.units.clone();
+        units.extend(self.applied_writes().iter().filter_map(written_units).flatten());
+        units.retain(|unit| !own_closed.contains(unit));
+        units
+    }
+
     /// What an applied arm wrote, without the bounds a refusal reclaimed.
     pub(super) fn applied_writes(&self) -> &[Write] { if self.branch().is_some() { &self.writes } else { &[] } }
 
@@ -188,16 +209,12 @@ impl DecidedSubmit {
             return Err(super::snapshot::other_format("another form of a decided submission", "form v6 of a decided submission"));
         }
         let input = &mut input;
-        type Window = (Option<Timestamp>, Option<Timestamp>);
         let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
             (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Option<u64>, Digest) = snapshot_read!(input);
         let (recorded, writes, arm, units, tables, any, withheld):
             (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<UnitDigest>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
         if !input.is_empty() { return Err(invalid()); }
-        let within = match window {
-            None => None,
-            Some((not_before, before)) => Some(HistoryWindow::from_bounds(not_before, before).ok().flatten().ok_or_else(invalid)?),
-        };
+        let within = window.map(window_of).transpose()?;
         let decided = Self {
             predecessor: Ancestry(predecessor), principal,
             request: Identity { database_id, retry_key: RetryIdentity::decode_ledger_bytes(&retry_key)?, within, fence_lineage, parts },
@@ -240,9 +257,9 @@ impl MemoryDatabase {
         if self.receipts.contains_key(&decided.receipt_key()) { return Err(Refusal::KeyConflict); }
         self.check_pin_fence(&decided.principal, &decided.request.retry_key, decided.request.within)?;
         // An erase this member owes takes its own position first, as it did before the decision.
-        if head.cut.through.0 <= self.head || self.state.time.is_some_and(|last| time <= last) { return Err(regressed(self)); }
+        if decided_w29_step::is_behind(head.cut.through.0, self.head, time.0, self.state.time.map(|last| last.0)) { return Err(regressed(self)); }
         self.resolve_before_write(time).map_err(unavailable)?;
-        if self.head.checked_add(1) != Some(head.cut.through.0) || self.state.time.is_some_and(|last| time <= last)
+        if self.head.checked_add(1) != Some(head.cut.through.0) || decided_w29_step::is_not_later(time.0, self.state.time.map(|last| last.0))
             || decided.predecessor != self.state.ancestry
         {
             return Err(regressed(self));
@@ -304,6 +321,46 @@ impl MemoryDatabase {
         Ok((state, effects))
     }
 
+    /// Decides the reactions of `state` over the writes of `decided` and over the samples that its erase takes.
+    fn react(
+        &self, decided: &DecidedSubmit, state: &mut State, effects: &mut Effects, erased: &BTreeSet<UnitDigest>,
+    ) -> Result<(), Refusal> {
+        let position = decided.head().cut.through;
+        let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
+        let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
+        // The samples that this submit's erase takes, which no write of it names.
+        let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
+        let lost = if closed.is_empty() { BTreeSet::new() } else {
+            self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
+        };
+        state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
+                &ErasedAddresses::default(), &lost)
+                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        Ok(())
+    }
+
+    /// Records the erase of `decided` in the ledger of the family. Answers the units that it closed.
+    fn record_erase(
+        &mut self, decided: &DecidedSubmit, state: &State, effects: &mut Effects, family: &mut purge::Family, erasures: &[[u8; 16]],
+    ) -> Result<BTreeSet<UnitDigest>, Refusal> {
+        let position = decided.head().cut.through;
+        self.reflect_history(family).map_err(|_| Refusal::EvidenceUnavailable)?;
+        effects.closed.extend(decided.arm.closed.iter().copied());
+        self.masked_armings.extend(self.state.erased_armings(&effects.closed));
+        let own_closed = std::mem::take(&mut effects.closed);
+        let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
+            .map(|(name, _)| name.clone()).collect();
+        for entry in self.history.values() {
+            effects.erased.record_series(entry, &own_closed);
+            add_fed_series(&mut reached, entry, &own_closed);
+            add_held_series(&mut reached, entry, &own_closed);
+        }
+        family.record(self.timed_cut(position.0, state), decided.arm.erase_requested, erasures, own_closed.clone(), reached, effects.held,
+            std::mem::take(&mut effects.kept_totals), decided.arm.raised().purged(),
+            decided.cover).map_err(|_| Refusal::EvidenceUnavailable)?;
+        Ok(own_closed)
+    }
+
     /// Publishes a staged decision with its receipt. Only the reaction edits can still refuse, before anything changes.
     pub(super) fn commit(
         &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
@@ -312,71 +369,24 @@ impl MemoryDatabase {
         let head = decided.head();
         let position = head.cut.through;
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
-        let raised = decided.arm.raised();
-        state.generation_floors.join(&raised);
+        state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
         if decided_step::should_apply_reactions(
             decided.branch().is_some(), decided.arm.reactions.is_empty(), state.reactions.is_empty(),
         ) {
-            let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
-            let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
-            // The samples that this submit's erase takes, which no write of it names.
-            let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
-            let lost = if closed.is_empty() { BTreeSet::new() } else {
-                self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
-            };
-            state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
-                &ErasedAddresses::default(), &lost)
-                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+            self.react(decided, &mut state, &mut effects, erased)?;
         }
-        let mut own_closed = BTreeSet::new();
-        let erasures = match &decided.recorded {
-            Recorded::Applied { erasures, .. } if !erasures.is_empty() => Some(erasures),
-            _ => None,
+        let erasures = decided.own_erasures();
+        let own_closed = match erasures {
+            Some(erasures) => self.record_erase(decided, &state, &mut effects, family, erasures)?,
+            None => BTreeSet::new(),
         };
-        if let Some(erasures) = erasures {
-            self.reflect_history(family).map_err(|_| Refusal::EvidenceUnavailable)?;
-            effects.closed.extend(decided.arm.closed.iter().copied());
-            self.masked_armings.extend(self.state.erased_armings(&effects.closed));
-            own_closed = std::mem::take(&mut effects.closed);
-            let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
-                .map(|(name, _)| name.clone()).collect();
-            for entry in self.history.values() {
-                effects.erased.record_series(entry, &own_closed);
-                for event in entry.feed.iter() {
-                    if let ChangeAction::InstantSeries(edit) = &event.change.action
-                        && let rtdb_typed::instant::Op::Put(sample) = &edit.op
-                        && sample.is_erased(|unit| own_closed.contains(unit))
-                    {
-                        reached.insert(edit.table.clone());
-                    }
-                }
-                for ((name, _, _), series) in &entry.state.instant_series {
-                    if series.values().any(|(_, sample)| sample.is_erased(|unit| own_closed.contains(unit))) {
-                        reached.insert(name.clone());
-                    }
-                }
-            }
-            family.record(self.timed_cut(position.0, &state), decided.arm.erase_requested, erasures, own_closed.clone(), reached, effects.held,
-                std::mem::take(&mut effects.kept_totals), raised.purged(),
-                decided.cover).map_err(|_| Refusal::EvidenceUnavailable)?;
-        }
         let receipt = if decided.withheld {
             MemoryReceipt::Redacted { position }
         } else {
-            let mut units = decided.units.clone();
-            units.extend(decided.applied_writes().iter().filter_map(|write| match write {
-                Write::Put { row, .. } => Some(row.units.iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
-                Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
-                Write::InstantSeries(edit) => match &edit.op {
-                    rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
-                    _ => None,
-                },
-                _ => None,
-            }).flatten());
-            units.retain(|unit| !own_closed.contains(unit));
             MemoryReceipt::Comparable {
-                fingerprint: decided.fingerprint, recorded: decided.recorded.clone(), units, folded: decided.folded.clone(),
+                fingerprint: decided.fingerprint, recorded: decided.recorded.clone(), units: decided.receipt_units(&own_closed),
+                folded: decided.folded.clone(),
                 since: family.erase_epoch(),
             }
         };
@@ -387,6 +397,45 @@ impl MemoryDatabase {
         if erasures.is_some() { self.settle_issued(family, position, time); }
         Ok(())
     }
+}
+
+/// The units of the row or the sample that `write` stores or removes.
+fn written_units(write: &Write) -> Option<Vec<UnitDigest>> {
+    match write {
+        Write::Put { row, .. } => Some(row.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+        Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+        Write::InstantSeries(edit) => match &edit.op {
+            rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Adds each table whose feed in `entry` holds a sample that `closed` erases.
+fn add_fed_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<UnitDigest>) {
+    for event in entry.feed.iter() {
+        if let ChangeAction::InstantSeries(edit) = &event.change.action
+            && let rtdb_typed::instant::Op::Put(sample) = &edit.op
+            && sample.is_erased(|unit| closed.contains(unit))
+        {
+            reached.insert(edit.table.clone());
+        }
+    }
+}
+
+/// Adds each table whose series in the state of `entry` holds a sample that `closed` erases.
+fn add_held_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<UnitDigest>) {
+    for ((name, _, _), series) in &entry.state.instant_series {
+        if series.values().any(|(_, sample)| sample.is_erased(|unit| closed.contains(unit))) {
+            reached.insert(name.clone());
+        }
+    }
+}
+
+/// The history window that a record names by its two bounds. Bounds that no request can name are refused.
+fn window_of((not_before, before): Window) -> Result<HistoryWindow> {
+    HistoryWindow::from_bounds(not_before, before).ok().flatten().ok_or_else(invalid)
 }
 
 /// A record that ends a firing which this engine never made comes from the journal of an older build. That build woke no lane

@@ -7,6 +7,9 @@ use rtdb_value::codec::{CanonicalCodec, image, read_image};
 #[path = "durable/checkpoint/checkpoint_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_step;
+#[path = "durable_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod durable_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,7 +52,7 @@ fn crc(seed: u32, bytes: &[u8]) -> u32 {
             let mut c = i as u32;
             let mut bit = 0;
             while bit < 8 {
-                c = (c >> 1) ^ if c & 1 == 1 { 0xedb88320 } else { 0 };
+                c = durable_w29_step::divide_bit(c);
                 bit += 1;
             }
             table[i] = c;
@@ -59,7 +62,7 @@ fn crc(seed: u32, bytes: &[u8]) -> u32 {
     };
     !bytes
         .iter()
-        .fold(!seed, |c, b| (c >> 8) ^ TABLE[((c as u8) ^ b) as usize])
+        .fold(!seed, |c, b| durable_w29_step::divide_byte(c, TABLE[durable_w29_step::table_slot(c, *b)]))
 }
 
 /// What stands before `body` in the frame of the decision `sequence`.
@@ -87,7 +90,7 @@ pub struct Stamp {
 
 impl<F: wal::Medium> wal::Log<F> {
     pub fn decide(&mut self, stamp: Stamp, body: &[u8]) -> Result<(), wal::Stop<F::Error>> {
-        let header = head(self.next().unwrap_or(u64::MAX), stamp.position, stamp.digest, body);
+        let header = head(durable_w29_step::stated_sequence(self.next()), stamp.position, stamp.digest, body);
         self.record(&header, body)
     }
 }
@@ -95,6 +98,94 @@ impl<F: wal::Medium> wal::Log<F> {
 pub struct Recovered {
     pub live: std::ops::Range<u64>,
     pub sequence: u64,
+}
+
+/// What a replay reads of a payload. Only the body of an uncovered decision is kept.
+struct Payload {
+    body: Vec<u8>,
+    scratch: [u8; 8192],
+}
+
+impl Payload {
+    /// Reads the whole payload of `frame` and answers the sequence that it states.
+    fn take_frame(&mut self, wal: &mut impl Read, frame: &stored::FrameHeader, checkpoint: u64) -> io::Result<u64> {
+        let size = u64::from_le_bytes(frame.size);
+        let mut sequence = [0; 8];
+        let width = wal::read_width(size, 8);
+        let read = sequence.get_mut(..width as usize).ok_or_else(|| invalid("a WAL sequence has eight bytes"))?;
+        wal.read_exact(read)?;
+        let checksum = crc(0, read);
+        let number = u64::from_le_bytes(sequence);
+        let remaining = durable_w29_step::behind_sequence(size, width);
+        self.body.clear();
+        let checksum = if wal::covered(number, checkpoint) {
+            self.skim(wal, remaining, checksum)?
+        } else {
+            self.keep(wal, remaining, checksum)?
+        };
+        require!(checksum.to_le_bytes() == frame.payload_crc, "invalid WAL payload CRC");
+        require!(width == 8, "missing WAL sequence");
+        Ok(number)
+    }
+
+    /// Even covered frames must pass the full payload CRC. They need neither
+    /// a decision-sized allocation nor JSON decoding.
+    fn skim(&mut self, wal: &mut impl Read, mut remaining: u64, mut checksum: u32) -> io::Result<u32> {
+        while remaining > 0 {
+            let count = wal::read_width(remaining, self.scratch.len() as u64);
+            let read = self.scratch.get_mut(..count as usize).ok_or_else(|| invalid("a WAL read exceeds its buffer"))?;
+            wal.read_exact(read)?;
+            checksum = crc(checksum, read);
+            remaining -= count;
+        }
+        Ok(checksum)
+    }
+
+    fn keep(&mut self, wal: &mut impl Read, remaining: u64, checksum: u32) -> io::Result<u32> {
+        let count = usize::try_from(remaining).map_err(|_| invalid("WAL frame too large"))?;
+        self.body.try_reserve(count).map_err(io::Error::other)?;
+        self.body.resize(count, 0);
+        wal.read_exact(&mut self.body)?;
+        Ok(crc(checksum, &self.body))
+    }
+}
+
+/// The header of the frame that starts at `at` and the end of that frame, or none if the final write is torn there.
+fn next_frame(wal: &mut impl Read, at: u64, length: u64) -> io::Result<Option<(stored::FrameHeader, u64)>> {
+    let mut header = [0; HEADER];
+    let available = wal::read_width(length - at, HEADER as u64) as usize;
+    wal.read_exact(header.get_mut(..available).ok_or_else(|| invalid("a WAL header has a fixed length"))?)?;
+    if available < HEADER {
+        return Ok(None);
+    }
+    require!(crc(0, &header[..52]).to_le_bytes() == header[52..], "invalid WAL header CRC");
+    let frame: stored::FrameHeader = read_image(&header[..52]).map_err(|_| invalid("invalid length"))?;
+    let payload = at + HEADER as u64;
+    if let Some(end) = wal::frame_end(payload, u64::from_le_bytes(frame.size), length) {
+        return Ok(Some((frame, end)));
+    }
+    // A torn tail is discardable only if the existing bytes
+    // can be read. Do not repair through a device error.
+    let tail = length - payload;
+    let read = io::copy(&mut wal.take(tail), &mut io::sink())?;
+    require!(read == tail, "short WAL tail read");
+    Ok(None)
+}
+
+fn require_chained(previous: Option<u64>, number: u64, checkpoint: u64) -> io::Result<()> {
+    match wal::chain(previous, number, checkpoint) {
+        wal::Chain::Continuous => Ok(()),
+        wal::Chain::Noncontiguous => Err(invalid("noncontiguous WAL")),
+        wal::Chain::MissingPrefix => Err(invalid("missing WAL decisions")),
+    }
+}
+
+fn require_stamped(stamp: Stamp, frame: &stored::FrameHeader) -> io::Result<()> {
+    require!(
+        wal::stamp_matches(stamp.position, stamp.digest, u64::from_le_bytes(frame.position), frame.digest),
+        "divergent durable decision"
+    );
+    Ok(())
 }
 
 /// Decode only uncovered decisions. The callback computes the observed stamp
@@ -107,79 +198,19 @@ pub fn replay<E: From<io::Error>>(
 ) -> Result<Recovered, E> {
     let mut live = 0..0;
     let mut previous: Option<u64> = None;
-    let mut body = Vec::new();
-    let mut header = [0; HEADER];
-    let mut scratch = [0; 8192];
+    let mut payload = Payload { body: Vec::new(), scratch: [0; 8192] };
     // Under the directory lock the file length is fixed. Only a fragment
     // at that boundary is torn. An earlier short read is an I/O failure.
     while live.end < length {
-        let available = wal::read_width(length - live.end, HEADER as u64) as usize;
-        wal.read_exact(header.get_mut(..available).ok_or_else(|| invalid("a WAL header has a fixed length"))?)?;
-        if available < HEADER {
-            break;
-        }
-        require!(
-            crc(0, &header[..52]).to_le_bytes() == header[52..],
-            "invalid WAL header CRC"
-        );
-        let frame: stored::FrameHeader = read_image(&header[..52]).map_err(|_| invalid("invalid length"))?;
-        let size = u64::from_le_bytes(frame.size);
-        let payload = live.end + HEADER as u64;
-        let Some(end) = wal::frame_end(payload, size, length) else {
-            // A torn tail is discardable only if the existing bytes
-            // can be read. Do not repair through a device error.
-            let tail = length - payload;
-            let read = std::io::copy(&mut wal.take(tail), &mut std::io::sink())?;
-            require!(read == tail, "short WAL tail read");
-            break;
-        };
-        let mut sequence = [0; 8];
-        let width = wal::read_width(size, 8) as usize;
-        let read = sequence.get_mut(..width).ok_or_else(|| invalid("a WAL sequence has eight bytes"))?;
-        wal.read_exact(read)?;
-        let mut checksum = crc(0, read);
-        let number = u64::from_le_bytes(sequence);
-        let mut remaining = size - width as u64;
-        body.clear();
-        let covered = wal::covered(number, checkpoint);
-        if covered {
-            // Even covered frames must pass the full payload CRC. They
-            // need neither a decision-sized allocation nor JSON decoding.
-            while remaining > 0 {
-                let count = wal::read_width(remaining, scratch.len() as u64) as usize;
-                let read = scratch.get_mut(..count).ok_or_else(|| invalid("a WAL read exceeds its buffer"))?;
-                wal.read_exact(read)?;
-                checksum = crc(checksum, read);
-                remaining -= count as u64;
-            }
-        } else {
-            let count = usize::try_from(remaining).map_err(|_| invalid("WAL frame too large"))?;
-            body.try_reserve(count).map_err(io::Error::other)?;
-            body.resize(count, 0);
-            wal.read_exact(&mut body)?;
-            checksum = crc(checksum, &body);
-        }
-        require!(
-            checksum.to_le_bytes() == frame.payload_crc,
-            "invalid WAL payload CRC"
-        );
-        require!(width == 8, "missing WAL sequence");
-        match wal::chain(previous, number, checkpoint) {
-            wal::Chain::Continuous => (),
-            wal::Chain::Noncontiguous => return Err(invalid("noncontiguous WAL").into()),
-            wal::Chain::MissingPrefix => return Err(invalid("missing WAL decisions").into()),
-        }
+        let Some((frame, end)) = next_frame(&mut wal, live.end, length)? else { break };
+        let number = payload.take_frame(&mut wal, &frame, checkpoint)?;
+        require_chained(previous, number, checkpoint)?;
         previous = Some(number);
-        live.end = end;
-        if covered {
-            live.start = live.end;
-            continue;
+        let covered = wal::covered(number, checkpoint);
+        live = durable_w29_step::live_start(covered, live.start, end)..end;
+        if !covered {
+            require_stamped(apply(&payload.body)?, &frame)?;
         }
-        let stamp = apply(&body)?;
-        require!(
-            wal::stamp_matches(stamp.position, stamp.digest, u64::from_le_bytes(frame.position), frame.digest),
-            "divergent durable decision"
-        );
     }
     Ok(Recovered { live, sequence: wal::recovered_sequence(previous, checkpoint) })
 }

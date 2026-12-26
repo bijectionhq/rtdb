@@ -1,0 +1,532 @@
+{
+  "summary": "Pure decisions for route feed pages, fork and restore receipts, keyed wakes, retention walks and index-only answers.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/routes.rs",
+    "rust/crates/cell/src/lifecycle/desk/admission.rs",
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+    "rust/crates/typed-memory/src/memory/retention.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::routes_w29_step::names_database": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::routes_w29_step::resumes_listing": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::routes_w29_step::replaces": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::routes_w29_step::pool_mark_of": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::routes_w29_step::told_by_destination": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::routes_w29_step::answers_order": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+    "proof::admission_w29_step::receipt_says": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+    "proof::admission_w29_step::left_unborn": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+    "proof::admission_w29_step::same_fork": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+    "proof::row_deadlines_w29_step::is_keyed_wake": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+    "proof::row_deadlines_w29_step::event_over": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+    "proof::row_deadlines_w29_step::head_stands": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+    "proof::row_deadlines_w29_step::listing_void": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+    "proof::retention_w29_step::walk_cut": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::retention_w29_step::above_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::retention_w29_step::first_frame": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::retention_w29_step::receipt_stays": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::retention_w29_step::raises_frozen_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::retention_w29_step::pin_restores": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+    "proof::adapter_read_w29_step::is_nearest": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::splits_places": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::keeps_primary_walk": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::leaves_id_order": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::asks_presence": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::needs_evaluator": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::obliges_entries": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::named_position": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::answers_columns": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::laws::no_page_marks_its_pool_twice": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::a_later_page_marks_nothing": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::a_listing_goes_on_where_it_began": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::each_end_tells_its_own_steps": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::a_receipt_of_another_request_tells_only_a_conflict": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::a_told_outcome_was_recorded": "verification/verus/w29_c05_steps/laws.rs",
+    "proof::laws::an_undone_cut_decides_nothing": "verification/verus/w29_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c05_routes_names_database": {
+      "defect": "Takes the nil id for a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "    id != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "names_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_routes_resumes_listing": {
+      "defect": "Goes on with a listing of another position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "        Some((start, empty)) => start == position && !empty,\n    }\n}\n\n/// Whether a page may",
+          "replace": "        Some((_, empty)) => !empty,\n    }\n}\n\n/// Whether a page may"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "resumes_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_routes_replaces": {
+      "defect": "Replaces the routes of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "    named && same_pool && whole && resumed\n}\n",
+          "replace": "    named && whole && resumed\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_routes_pool_mark_of": {
+      "defect": "Takes a mark on a later page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "    } else if !first {\n        None\n",
+          "replace": "    } else if !first {\n        Some(PoolMark::Closed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "pool_mark_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_routes_told_by_destination": {
+      "defect": "Lets the source tell that a move was dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "        MoveStep::Moved | MoveStep::Admitted | MoveStep::Aborted => true,\n        MoveStep::Reserved | MoveStep::Cancelled => false,\n",
+          "replace": "        MoveStep::Moved | MoveStep::Admitted => true,\n        MoveStep::Reserved | MoveStep::Cancelled | MoveStep::Aborted => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "told_by_destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_routes_answers_order": {
+      "defect": "Takes a drain for an answer to an order that asked to retire.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "        Told::Draining => draining && own,\n",
+          "replace": "        Told::Draining => own,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "function": "answers_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_admission_receipt_says": {
+      "defect": "Tells the outcome of another request as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "find": "        Some((false, _, _)) => ReceiptSays::Conflicts,\n",
+          "replace": "        Some((false, _, _)) => ReceiptSays::Absent,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "function": "receipt_says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_admission_left_unborn": {
+      "defect": "Takes a prepared record for one that no preparation wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "find": "    !(stated || prepared || accessed) && same_pool\n",
+          "replace": "    !(stated || accessed) && same_pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "function": "left_unborn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_admission_same_fork": {
+      "defect": "Takes the discard of another reservation for this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "find": "    parent && cut && filter && feed && reservation\n}",
+          "replace": "    parent && cut && filter && feed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
+          "function": "same_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_row_deadlines_is_keyed_wake": {
+      "defect": "Converts a wake that belongs to an extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "find": "    reaction && home\n",
+          "replace": "    reaction\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "function": "is_keyed_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_row_deadlines_event_over": {
+      "defect": "Fires an event that has no slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "function": "event_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_row_deadlines_head_stands": {
+      "defect": "Takes any earlier head for the one that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "find": "    read == standing\n",
+          "replace": "    read <= standing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "function": "head_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_row_deadlines_listing_void": {
+      "defect": "Keeps a listing over the end of its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "find": "    !same_pool || listed_ended != ended\n",
+          "replace": "    !same_pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
+          "function": "listing_void",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_walk_cut": {
+      "defect": "Raises the floor to a cut without a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "            Some(true) => CutWalk::Takes,\n            Some(false) | None => CutWalk::Stops,\n",
+          "replace": "            Some(true) | None => CutWalk::Takes,\n            Some(false) => CutWalk::Stops,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "walk_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_above_floor": {
+      "defect": "Starts at the floor itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "Some(floor + 1)",
+          "replace": "Some(floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "above_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_first_frame": {
+      "defect": "Asks genesis for a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "    if floor == 0 { 1 } else { floor }\n",
+          "replace": "    floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "first_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_receipt_stays": {
+      "defect": "Keeps every receipt of this history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "    !excluded && owed\n",
+          "replace": "    !excluded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "receipt_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_raises_frozen_floor": {
+      "defect": "Lets a terminal image collect.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "    terminal && requested > floor\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "raises_frozen_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_retention_pin_restores": {
+      "defect": "Takes back a pin that was opened in the gap of a birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "find": "    !(after_excluded || at_excluded) && bounded\n",
+          "replace": "    !after_excluded && bounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
+          "function": "pin_restores",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_is_nearest": {
+      "defect": "Never takes the first place.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "is_nearest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_splits_places": {
+      "defect": "Splits the count of a reader who sees all.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    !whole && !rows && places != 1\n",
+          "replace": "    !rows && places != 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "splits_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_keeps_primary_walk": {
+      "defect": "Gives a recorded page to a secondary index.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    primary && (recorded || resumed)\n",
+          "replace": "    primary && resumed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "keeps_primary_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_leaves_id_order": {
+      "defect": "Takes any index for one in the order of ids.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    primary && !single_run\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "leaves_id_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_asks_presence": {
+      "defect": "Answers a page of many rows as one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    !ancestry && limit == 1 && bare && !resumed\n",
+          "replace": "    !ancestry && bare && !resumed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "asks_presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_needs_evaluator": {
+      "defect": "Counts a recorded answer without its inputs.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    !in_ranges && (capped || (recorded && complete))\n",
+          "replace": "    !in_ranges && capped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "needs_evaluator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_obliges_entries": {
+      "defect": "Takes the entries of a legal hold for its obligation.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    recorded && !(labelled || hold || ancestry)\n",
+          "replace": "    recorded && !(labelled || ancestry)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "obliges_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_named_position": {
+      "defect": "Takes zero for a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    if version == 0 { None } else { Some(version) }\n",
+          "replace": "    Some(version)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "named_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c05_adapter_read_answers_columns": {
+      "defect": "Drops the cursor of a page that stops inside its section.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "find": "    preferred && !inside\n",
+          "replace": "    preferred\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "function": "answers_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

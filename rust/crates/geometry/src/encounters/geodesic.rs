@@ -6,10 +6,14 @@
 #[path = "geodesic_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod geodesic_step;
+#[path = "geodesic_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod geodesic_w29_step;
 
 use super::{Encounter, pieces::{append, instant, throughout}};
 use geodesic_step::Crossing;
 use crate::{
+    float::{at_most, is_above},
     predicates::point_distance,
     trajectory::position_at,
     GeometryRefusal,
@@ -78,12 +82,12 @@ fn derivative_waves(left: [Pos; 2], right: [Pos; 2]) -> Vec<Wave> {
 
 /// Adds a term to the wave of its frequency. A term that does not vary is none.
 fn combine(waves: &mut Vec<Wave>, frequency: f64, cosine: f64, sine: f64) {
-    if frequency == 0.0 {
+    if geodesic_w29_step::is_same(frequency, 0.0) {
         return;
     }
     let sine = sine * frequency.signum();
     let frequency = frequency.abs();
-    if let Some(wave) = waves.iter_mut().find(|wave| wave.frequency == frequency) {
+    if let Some(wave) = waves.iter_mut().find(|wave| geodesic_w29_step::is_same(wave.frequency, frequency)) {
         wave.cosine += cosine;
         wave.sine += sine;
     } else {
@@ -111,7 +115,7 @@ fn slope(waves: &[Wave], fraction: f64) -> (f64, f64) {
 fn note_root(roots: &mut Vec<(f64, f64)>, from: f64, to: f64, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
     if let Some(previous) = roots
         .last_mut()
-        .filter(|previous| to - previous.0 <= FRACTION_PRECISION)
+        .filter(|previous| geodesic_w29_step::joins_root(previous.0, to, FRACTION_PRECISION))
     {
         previous.1 = to;
     } else {
@@ -126,7 +130,7 @@ fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, 
         .iter()
         .map(|wave| libm::hypot(wave.cosine, wave.sine) * crate::square(wave.frequency))
         .sum();
-    if second_bound == 0.0 {
+    if geodesic_w29_step::is_same(second_bound, 0.0) {
         return Ok(Vec::new());
     }
     work.allocate(4096)?;
@@ -134,28 +138,31 @@ fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, 
     let mut roots: Vec<(f64, f64)> = Vec::new();
     while let Some((from, to, depth)) = pending.pop() {
         work.charge(geodesic_step::evaluation_steps(waves.len()))?;
-        let middle = (from + to) * 0.5;
+        let middle = geodesic_w29_step::middle_of(from, to);
         let (derivative, size) = slope(waves, middle);
         // Mean-value bound of the derivative over the whole interval, and an
         // allowance for the rounding of these terms. An allowance for the
         // waves' whole amplitude would be far above the terms of a short path,
         // where thousands of neighbouring instants would pass for critical.
         let error = second_bound * (to - from) * 0.5 + size * 16.0 * f64::EPSILON;
-        if derivative.abs() > error {
+        if is_above(derivative.abs(), error) {
             continue;
         }
-        let Some(halves) = geodesic_step::split_depth(depth, CRITICAL_DEPTH, middle == from || middle == to) else {
+        let shortest = geodesic_w29_step::is_shortest(from, middle, to);
+        let Some(halves) = geodesic_step::split_depth(depth, CRITICAL_DEPTH, shortest) else {
             note_root(&mut roots, from, to, work)?;
             continue;
         };
         // LIFO visits intervals in ascending order; stack depth is at
         // most 51. Resource exhaustion propagates without a prefix.
-        pending.push((middle, to, halves));
-        pending.push((from, middle, halves));
+        for upper in [true, false] {
+            let (from, to) = geodesic_w29_step::half((from, to), middle, upper);
+            pending.push((from, to, halves));
+        }
     }
     Ok(roots
         .into_iter()
-        .map(|(from, to)| (from + to) * 0.5)
+        .map(|(from, to)| geodesic_w29_step::middle_of(from, to))
         .collect())
 }
 
@@ -178,7 +185,7 @@ fn zero_contacts(
     candidates.extend(critical_points(waves, work)?);
     Ok(candidates
         .into_iter()
-        .filter(|at| distance(left, right, *at) <= DISTANCE_PRECISION)
+        .filter(|at| at_most(distance(left, right, *at), DISTANCE_PRECISION))
         .collect())
 }
 
@@ -210,12 +217,17 @@ pub fn intervals(
     let waves = derivative_waves(left, right);
     if waves.is_empty() {
         let value = distance(left, right, 0.0);
-        return Ok(if value <= within_m + DISTANCE_PRECISION { vec![throughout(value)] } else { Vec::new() });
+        let within = geodesic_w29_step::reaches(value, within_m, DISTANCE_PRECISION);
+        return Ok(if within { vec![throughout(value)] } else { Vec::new() });
     }
-    if within_m == 0.0 {
+    if geodesic_w29_step::is_same(within_m, 0.0) {
         return contacts(left, right, &waves, work);
     }
-    let profile = Profile::of(left, right, within_m, &waves, work)?;
+    within_radius(&Profile::of(left, right, within_m, &waves, work)?, work)
+}
+
+/// The encounters within a radius above zero, in ascending order and joined where they touch.
+fn within_radius(profile: &Profile, work: &mut GeometryWork) -> Result<Vec<Encounter>, GeometryRefusal> {
     let mut pieces = profile.crossings(work)?;
     profile.lone_contacts(&mut pieces);
     work.charge(geodesic_step::sort_steps(
@@ -365,17 +377,14 @@ impl Profile {
         work: &mut GeometryWork,
     ) -> Result<f64, GeometryRefusal> {
         let (mut low, mut high) = (from, to);
-        while high - low > FRACTION_PRECISION {
+        while geodesic_w29_step::is_unresolved(low, high, FRACTION_PRECISION) {
             work.charge(32)?;
-            let middle = (low + high) * 0.5;
-            let inside = distance(self.left, self.right, middle) <= self.within_m;
-            if geodesic_step::is_above_middle(inside, starts_inside) {
-                low = middle;
-            } else {
-                high = middle;
-            }
+            let middle = geodesic_w29_step::middle_of(low, high);
+            let inside = at_most(distance(self.left, self.right, middle), self.within_m);
+            let upper = geodesic_step::is_above_middle(inside, starts_inside);
+            (low, high) = geodesic_w29_step::half((low, high), middle, upper);
         }
-        Ok((low + high) * 0.5)
+        Ok(geodesic_w29_step::middle_of(low, high))
     }
 
     /// Adds the cuts that are encounters of their own.

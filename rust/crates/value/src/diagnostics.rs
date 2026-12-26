@@ -2,6 +2,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod diagnostics_step;
 use diagnostics_step as step;
+#[path = "diagnostics_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod diagnostics_w29_step;
+use diagnostics_w29_step::{self as shape, Shown, TypeToken};
 
 use std::{collections::BTreeMap, fmt};
 
@@ -52,12 +56,12 @@ impl Serialize for JsonValue<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let depth = step::child_depth(self.depth)
             .ok_or_else(|| <S::Error as serde::ser::Error>::custom("Diagnostic context nesting exceeds its limit"))?;
-        match projected(self.value) {
-            Some(Wrapped::Keyword(value) | Wrapped::Symbol(value)) => value.serialize(serializer),
-            Some(Wrapped::Set(value)) => JsonValue { value, depth }.serialize(serializer),
-            Some(Wrapped::VectorType(value)) => serializer.collect_str(&VectorTypeDisplay(value)),
-            Some(Wrapped::Map(entries)) => serialize_entries(entries, depth, serializer),
-            None => serialize_plain(self.value, depth, serializer),
+        match shape::shown(projected(self.value)) {
+            Shown::Text(value) => value.serialize(serializer),
+            Shown::Inner(value) => JsonValue { value, depth }.serialize(serializer),
+            Shown::Type(value) => serializer.collect_str(&VectorTypeDisplay(value)),
+            Shown::Entries(entries) => serialize_entries(entries, depth, serializer),
+            Shown::Itself => serialize_plain(self.value, depth, serializer),
         }
     }
 }
@@ -107,31 +111,19 @@ fn serialize_plain<S: Serializer>(value: &Value, depth: usize, serializer: S) ->
     }
 }
 
-enum Wrapped<'a> {
-    Keyword(&'a str),
-    Symbol(&'a str),
-    Set(&'a Value),
-    VectorType(&'a Value),
-    Map(&'a [Value]),
-}
+type Wrapped<'a> = shape::Wrapped<&'a str, &'a Value, &'a [Value]>;
 
 fn wrapped(value: &Value) -> Option<Wrapped<'_>> {
     let fields = value.as_object()?;
     let representation = fields.get("value")?;
     let kind = fields.get("$transit/type")?.as_str()?;
     if !step::wrapper_size(fields.len(), kind == "tagged") { return None; }
-    match kind {
-        "keyword" => Some(Wrapped::Keyword(representation.as_str()?)),
-        "symbol" => Some(Wrapped::Symbol(representation.as_str()?)),
-        "map" => Some(Wrapped::Map(representation.as_array()?)),
-        "tagged" => match fields.get("tag")?.as_str()? {
-            "set" => Some(Wrapped::Set(representation)),
-            "rtdb/type" => Some(Wrapped::VectorType(representation)),
-            _ => None,
-        },
-        _ => None,
-    }
+    let tag = if kind == "tagged" { tag_wrapper(fields.get("tag")?.as_str()?) } else { None };
+    let wrapper = shape::wrapper_of(kind == "keyword", kind == "symbol", kind == "map", tag)?;
+    shape::wrapped_as(wrapper, representation.as_str(), representation.as_array().map(Vec::as_slice), representation)
 }
+
+fn tag_wrapper(tag: &str) -> Option<shape::Wrapper> { shape::tagged_as(tag == "set", tag == "rtdb/type") }
 
 fn map_entry(value: &Value) -> Option<(&Value, &Value)> {
     let pair = value.as_array()?;
@@ -139,12 +131,7 @@ fn map_entry(value: &Value) -> Option<(&Value, &Value)> {
     Some((pair.first()?, pair.last()?))
 }
 
-fn map_key(value: &Value) -> Option<&str> {
-    match wrapped(value) {
-        Some(Wrapped::Keyword(key) | Wrapped::Symbol(key)) => Some(key),
-        _ => value.as_str(),
-    }
-}
+fn map_key(value: &Value) -> Option<&str> { shape::key_text(wrapped(value), value.as_str()) }
 
 struct Discard;
 impl fmt::Write for Discard { fn write_str(&mut self, _: &str) -> fmt::Result { Ok(()) } }
@@ -168,12 +155,11 @@ fn write_type(value: &Value, output: &mut impl fmt::Write, depth: usize) -> fmt:
 }
 
 fn write_plain_type(value: &Value, output: &mut impl fmt::Write, child: usize) -> fmt::Result {
-    match value {
-        Value::String(text) => write!(output, "{}", TypeForm::Text(text)),
-        Value::Number(number) if number.is_i64() => write!(output, "{number}"),
-        Value::Bool(boolean) => write!(output, "{boolean}"),
-        Value::Array(values) => write_type_sequence(values, "[", "]", output, child),
-        _ => Err(fmt::Error),
+    match shape::type_token(value.as_str(), value.as_i64(), value.as_bool(), value.as_array()).ok_or(fmt::Error)? {
+        TypeToken::Text(text) => write!(output, "{}", TypeForm::Text(text)),
+        TypeToken::Integer(number) => write!(output, "{number}"),
+        TypeToken::Boolean(boolean) => write!(output, "{boolean}"),
+        TypeToken::Items(values) => write_type_sequence(values, "[", "]", output, child),
     }
 }
 

@@ -1,0 +1,236 @@
+{
+  "summary": "The key of a family snapshot, reserved positions and open valid times, space refusals of geometry operations and the parts of a decimal spelling.",
+  "caller_sources": [
+    "rust/crates/crypto/src/row_iid.rs",
+    "rust/crates/resolve/src/resolver.rs",
+    "rust/crates/geometry/src/operations.rs",
+    "rust/crates/value/src/decimal_text.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
+    "proof::resolver_w29_step::next_position": "rust/crates/resolve/src/resolver_w29_step.rs",
+    "proof::resolver_w29_step::holds_no_instant": "rust/crates/resolve/src/resolver_w29_step.rs",
+    "proof::resolver_w29_step::valid_bounds": "rust/crates/resolve/src/resolver_w29_step.rs",
+    "proof::resolver_w29_step::nearest_span": "rust/crates/resolve/src/resolver_w29_step.rs",
+    "proof::operations_w29_step::space_refusal": "rust/crates/geometry/src/operations_w29_step.rs",
+    "proof::decimal_text_w29_step::digit_among": "rust/crates/value/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::ascii_digit": "rust/crates/value/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::sign_width": "rust/crates/value/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::exponent_at": "rust/crates/value/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::significant_digits": "rust/crates/value/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::fraction_digits": "rust/crates/value/src/decimal_text_w29_step.rs"
+  },
+  "controls": {
+    "w29_c08_row_iid_is_whole_key": {
+      "defect": "Takes a snapshot that opens to a shorter key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/row_iid_step.rs",
+          "find": "    opened == 32\n",
+          "replace": "    opened <= 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/row_iid_step.rs",
+          "function": "is_whole_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_resolver_next_position": {
+      "defect": "Gives the first batch of a log position one.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "find": "        None => Some(0),\n",
+          "replace": "        None => Some(1),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "function": "next_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_resolver_holds_no_instant": {
+      "defect": "Takes an interval that ends where it starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "find": "    from >= to\n",
+          "replace": "    from > to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "function": "holds_no_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_resolver_valid_bounds": {
+      "defect": "Starts at the transaction although the operation names a start.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "find": "match from { Some(at) => at, None => transaction }",
+          "replace": "match from { Some(_) => transaction, None => transaction }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "function": "valid_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_resolver_nearest_span": {
+      "defect": "Leaves the work of an operation without a span under none.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "find": "        None => around,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver_w29_step.rs",
+          "function": "nearest_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_operations_space_refusal": {
+      "defect": "Names the frame where a height operation lacks its heights.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/operations_w29_step.rs",
+          "find": "        Some(SpaceRefusal::Height)\n",
+          "replace": "        Some(SpaceRefusal::Affine)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/operations_w29_step.rs",
+          "function": "space_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_digit_among": {
+      "defect": "Knows no digit of any block.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "            return found;\n",
+          "replace": "            return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "digit_among",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_ascii_digit": {
+      "defect": "Writes the value and not its digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "    48 + value\n",
+          "replace": "    value\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "ascii_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_sign_width": {
+      "defect": "Leaves a minus in front of the digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "(text[0] == 43 || text[0] == 45)",
+          "replace": "(text[0] == 43)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "sign_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_exponent_at": {
+      "defect": "Finds no exponent marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "{ return at; }",
+          "replace": "{ return text.len(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "exponent_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_significant_digits": {
+      "defect": "Counts a leading zero with the digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "{ return digits.len() - at; }",
+          "replace": "{ return digits.len(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "significant_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c08_decimal_text_fraction_digits": {
+      "defect": "Takes a coefficient without a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "find": "    if state.digits { Some(state.fraction) } else { None }\n}\n",
+          "replace": "    Some(state.fraction)\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "function": "fraction_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

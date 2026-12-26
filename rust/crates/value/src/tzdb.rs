@@ -6,6 +6,11 @@
 mod tzdb_step;
 use tzdb_step as step;
 
+#[path = "tzdb_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tzdb_w29_step;
+use tzdb_w29_step as form;
+
 use std::collections::BTreeMap;
 
 use crate::byte_reader::{Misread, Reader};
@@ -55,20 +60,22 @@ fn counted(reader: &mut Reader<'_>, maximum: usize) -> Result<usize, String> {
 
 fn text(reader: &mut Reader<'_>) -> Result<String, String> {
     let bytes = reader.prefixed16_be(255).map_err(refused)?;
-    if bytes.is_empty() || !bytes.iter().all(|byte| step::graphic(*byte)) { return Err("TZDB identifiers must be nonempty printable ASCII".into()); }
+    let graphic = bytes.iter().all(|byte| step::graphic(*byte));
+    if !form::is_identifier(bytes.len(), graphic) { return Err("TZDB identifiers must be nonempty printable ASCII".into()); }
     Ok(std::str::from_utf8(bytes).map_err(|error| error.to_string())?.into())
 }
 
 fn epoch_second(reader: &mut Reader<'_>) -> Result<i64, String> {
     let first = byte(reader)?;
-    if first == 255 { return long(reader); }
+    if form::epoch_follows(first) { return long(reader); }
     Ok(step::compact_epoch(first, byte(reader)?, byte(reader)?))
 }
 
 fn offset(reader: &mut Reader<'_>) -> Result<i32, String> {
-    let byte = byte(reader)? as i8;
-    let offset = if byte == 127 { int(reader)? } else { step::quarter_hours(byte) };
-    checked_offset(offset)
+    checked_offset(match form::short_offset(byte(reader)?) {
+        Some(quarters) => step::quarter_hours(quarters),
+        None => int(reader)?,
+    })
 }
 
 /// The offset before the first transition, then each transition with the offset after it.
@@ -83,28 +90,20 @@ fn transitions(reader: &mut Reader<'_>) -> Result<(i32, Vec<(i64, i32)>), String
 }
 
 fn rule(reader: &mut Reader<'_>) -> Result<Rule, String> {
-    let bits = int(reader)? as u32;
-    let month = (bits >> 28) as u8;
-    let day = ((bits >> 22) & 63) as i8 - 32;
-    let weekday = ((bits >> 19) & 7) as u8;
-    let time = ((bits >> 14) & 31) as u8;
-    let definition = ((bits >> 12) & 3) as u8;
-    let standard = ((bits >> 4) & 255) as u8;
-    let before = ((bits >> 2) & 3) as u8;
-    let after = (bits & 3) as u8;
+    let form::RuleFields { month, day, weekday, time, definition, standard, before, after } = form::rule_fields(int(reader)? as u32);
     if !step::calendar_rule(month, day) || !step::clock_rule(time, definition) {
         return Err("Invalid TZDB recurring rule".into());
     }
     let second = transition_clock(reader, time)?;
-    let standard = checked_offset(if standard == 255 { int(reader)? } else { step::standard_offset(standard) })?;
+    let standard = checked_offset(if form::standard_is_word(standard) { int(reader)? } else { step::standard_offset(standard) })?;
     let before = wall_offset(reader, standard, before)?;
     let after = wall_offset(reader, standard, after)?;
-    if before == after { return Err("TZDB transition must change offset".into()); }
-    Ok(Rule { month, day, weekday, second, end_of_day: time == 24, definition, standard, before, after })
+    if !form::changes_offset(before, after) { return Err("TZDB transition must change offset".into()); }
+    Ok(Rule { month, day, weekday, second, end_of_day: form::ends_day(time), definition, standard, before, after })
 }
 
 fn transition_clock(reader: &mut Reader<'_>, time: u8) -> Result<u32, String> {
-    let second = if time == 31 {
+    let second = if form::clock_is_word(time) {
         u32::try_from(int(reader)?).map_err(|_| "Negative transition clock")?
     } else {
         step::hour_second(time)
@@ -114,11 +113,11 @@ fn transition_clock(reader: &mut Reader<'_>, time: u8) -> Result<u32, String> {
 }
 
 fn wall_offset(reader: &mut Reader<'_>, standard: i32, code: u8) -> Result<i32, String> {
-    checked_offset(if code == 3 { int(reader)? } else { step::wall_offset(standard, code) })
+    checked_offset(if form::wall_is_word(code) { int(reader)? } else { step::wall_offset(standard, code) })
 }
 
 fn decode_rules(reader: &mut Reader<'_>) -> Result<Rules, String> {
-    if byte(reader)? != 1 { return Err("TZDB rule is not a ZoneRules record".into()); }
+    if !form::opens_record(byte(reader)?) { return Err("TZDB rule is not a ZoneRules record".into()); }
     let (standard_initial, standards) = transitions(reader)?;
     let (initial, transitions) = transitions(reader)?;
     let mut before = initial;
@@ -128,7 +127,7 @@ fn decode_rules(reader: &mut Reader<'_>) -> Result<Rules, String> {
         before = after;
     }
     let count = byte(reader)?;
-    if count > 16 { return Err("Too many recurring TZDB rules".into()); }
+    if !form::recurring_fit(count) { return Err("Too many recurring TZDB rules".into()); }
     let recurring: Vec<_> = (0..count).map(|_| rule(reader)).collect::<Result<_, _>>()?;
     if reader.finish().is_err() { return Err("Trailing ZoneRules bytes".into()); }
     let fixed = step::fixed(standards.len(), transitions.len(), recurring.len(), standard_initial, initial);
@@ -151,11 +150,11 @@ fn checked_local_transition(second: i64, offset: i32) -> Result<(), String> {
 /// Malformed lengths, identifiers, offsets and transition encodings return a diagnostic string.
 /// Both local endpoints of each wall transition must fit Java LocalDateTime's calendar range.
 pub fn decode(bytes: &[u8]) -> Result<Database, String> {
-    if bytes.len() > MAX_BYTES { return Err("TZDB input exceeds one MiB".into()); }
+    if step::exceeds(bytes.len(), MAX_BYTES) { return Err("TZDB input exceeds one MiB".into()); }
     let reader = &mut Reader::new(bytes);
-    if byte(reader)? != 1 || text(reader)? != "TZDB" { return Err("Unsupported TZDB file format".into()); }
+    if !form::opens_record(byte(reader)?) || text(reader)? != "TZDB" { return Err("Unsupported TZDB file format".into()); }
     let versions = counted(reader, 16)?;
-    if versions == 0 { return Err("TZDB file has no versions".into()); }
+    if !form::holds_one(versions) { return Err("TZDB file has no versions".into()); }
     let mut version = String::new();
     for _ in 0..versions { version = text(reader)?; }
     let count = counted(reader, 4096)?;
@@ -183,7 +182,7 @@ fn read_zones(reader: &mut Reader<'_>, versions: usize, regions: &[String], rule
             if !step::mapping_valid(rule, rules) || zones.insert(region, rule).is_some() { return Err("Invalid or duplicate TZDB region mapping".into()); }
         }
     }
-    if zones.is_empty() { return Err("TZDB version contains no zones".into()); }
+    if !form::holds_one(zones.len()) { return Err("TZDB version contains no zones".into()); }
     Ok(zones.into_iter().map(|(name, rules)| Zone { name, rules }).collect())
 }
 

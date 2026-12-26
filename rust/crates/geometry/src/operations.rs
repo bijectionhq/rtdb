@@ -12,6 +12,11 @@ use operation_space_step::SpaceRule;
 mod operations_step;
 use operations_step::PureKernel;
 
+#[path = "operations_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operations_w29_step;
+use operations_w29_step::SpaceRefusal;
+
 use serde::{
     Deserialize,
     Deserializer,
@@ -98,11 +103,21 @@ pub struct CoordinateMap {
 
 impl CoordinateMap {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_pipeline()?;
+        self.validate_resources()?;
+        self.validate_extents()
+    }
+
+    fn validate_pipeline(&self) -> Result<(), String> {
         if !operations_step::pipeline_length(self.pipeline.len(), self.pipeline.trim().is_empty())
             || self.pipeline.chars().any(char::is_control)
         {
             return Err("A coordinate map requires a bounded explicit operation".into());
         }
+        Ok(())
+    }
+
+    fn validate_resources(&self) -> Result<(), String> {
         if !operations_step::resource_count(self.resources.len())
             || self.resources.iter().any(|(name, digest)| {
                 !admission_step::resource_name(name.as_bytes())
@@ -111,6 +126,10 @@ impl CoordinateMap {
         {
             return Err("Coordinate map resources require names and exact SHA-256 content".into());
         }
+        Ok(())
+    }
+
+    fn validate_extents(&self) -> Result<(), String> {
         for extent in [&self.source_extent, &self.target_extent]
             .into_iter()
             .flatten()
@@ -234,61 +253,73 @@ geometry_operations! {
     Destination { bearing_degrees: Finite, distance_m: Finite } => ("destination", [Point], Point, Wgs84Xy, Some(PureKernel::Destination)),
 }
 
+fn told(refusal: SpaceRefusal) -> &'static str {
+    match refusal {
+        SpaceRefusal::Ground => "Planar and surface operations require explicit ground projection",
+        SpaceRefusal::Sphere => "A spherical destination requires a WGS84 frame",
+        SpaceRefusal::Height => "Height operations require declared XYZ geometry",
+        SpaceRefusal::Affine => "Affine geometry requires a Cartesian frame",
+    }
+}
+
+/// The declared target of a transformation out of `space`.
+fn mapped_space(space: &GeometrySpace, target: &GeometrySpace, mapping: &CoordinateMap) -> Result<GeometrySpace, String> {
+    mapping.validate()?;
+    target.validate()?;
+    if space.dimensions != target.dimensions {
+        return Err(
+            "Coordinate transformation preserves dimensions; ground projection and \
+             vertical conversion are explicit"
+                .into(),
+        );
+    }
+    Ok(target.clone())
+}
+
+fn no_kernel() -> crate::GeometryRefusal {
+    crate::invalid("No pure kernel for the declared geometry operation")
+}
+
 impl GeometryOperation {
     /// Mathematical parameter and coordinate-space validation is independent
     /// of the implementation selected to execute this operation.
     pub fn output_space(&self, space: &GeometrySpace) -> Result<GeometrySpace, String> {
         space.validate()?;
-        let rule = self.space_rule();
-        if operation_space_step::requires_ground(rule) && !space.is_ground() {
-            return Err(
-                "Planar and surface operations require explicit ground projection".into(),
-            );
-        }
-        if !operation_space_step::spherical_frame(rule, space.frame == CoordinateFrame::Wgs84) {
-            return Err("A spherical destination requires a WGS84 frame".into());
-        }
-        if !operation_space_step::height_dimension(rule, matches!(space.dimensions, Dimensions::Xyz { .. })) {
-            return Err("Height operations require declared XYZ geometry".into());
-        }
-        if !operation_space_step::affine_frame(rule, matches!(space.frame, CoordinateFrame::Cartesian { .. })) {
-            return Err("Affine geometry requires a Cartesian frame".into());
-        }
-        if let Self::Destination { distance_m, .. } = self
-            && !operations_step::destination_distance(
-                distance_m.get() < 0.0,
-                distance_m.get() > crate::predicates::MAX_POINT_DISTANCE_METRES,
-            )
-        {
-            return Err("Destination distance is zero to half a meridian".into());
-        }
-        if let Self::Buffer {
-            quadrant_segments, ..
-        } = self
-            && !operations_step::quadrants(*quadrant_segments)
-        {
-            return Err("Buffer quadrants require between one and 64 segments".into());
-        }
+        self.admit_space(space)?;
+        self.validate_parameters()?;
         if let Self::Transform { target, mapping } = self {
-            mapping.validate()?;
-            target.validate()?;
-            if space.dimensions != target.dimensions {
-                return Err(
-                    "Coordinate transformation preserves dimensions; ground projection and \
-                     vertical conversion are explicit"
-                        .into(),
-                );
-            }
-            return Ok(target.clone());
+            return mapped_space(space, target, mapping);
         }
-        Ok(if matches!(self, Self::GroundProjection) {
-            GeometrySpace {
-                dimensions: Dimensions::Xy,
-                ..space.clone()
+        let mut output = space.clone();
+        if matches!(self, Self::GroundProjection) {
+            output.dimensions = Dimensions::Xy;
+        }
+        Ok(output)
+    }
+
+    fn admit_space(&self, space: &GeometrySpace) -> Result<(), String> {
+        let refusal = operations_w29_step::space_refusal(
+            self.space_rule(),
+            space.is_ground(),
+            space.frame == CoordinateFrame::Wgs84,
+            matches!(space.dimensions, Dimensions::Xyz { .. }),
+            matches!(space.frame, CoordinateFrame::Cartesian { .. }),
+        );
+        refusal.map_or(Ok(()), |refusal| Err(told(refusal).into()))
+    }
+
+    fn validate_parameters(&self) -> Result<(), String> {
+        match self {
+            Self::Destination { distance_m, .. }
+                if !operations_step::destination_distance(
+                    distance_m.get() < 0.0,
+                    distance_m.get() > crate::predicates::MAX_POINT_DISTANCE_METRES,
+                ) => Err("Destination distance is zero to half a meridian".into()),
+            Self::Buffer { quadrant_segments, .. } if !operations_step::quadrants(*quadrant_segments) => {
+                Err("Buffer quadrants require between one and 64 segments".into())
             }
-        } else {
-            space.clone()
-        })
+            _ => Ok(()),
+        }
     }
 
     pub fn supports_pure_kernel(&self, space: &GeometrySpace) -> bool {
@@ -305,54 +336,34 @@ impl GeometryOperation {
         self.output_space(&value.space)
             .map_err(crate::unsupported_space)?;
         if !self.supports_pure_kernel(&value.space) {
-            return Err(crate::invalid(
-                "No pure kernel for the declared geometry operation",
-            ));
+            return Err(no_kernel());
         }
-        match self.pure_kernel() {
-            Some(PureKernel::Measure(measurement)) => Ok(KernelResult::Number(
-                crate::measure::measure(&value, measurement, work)?,
-            )),
-            Some(PureKernel::GroundProjection) => {
-                Ok(KernelResult::Geometry(value.ground_projection(work)?))
-            },
-            Some(PureKernel::Centroid) => Ok(KernelResult::Geometry(crate::centroid::centroid(
-                &value, work,
-            )?)),
-            Some(PureKernel::Standardize) => Ok(KernelResult::Geometry(
-                crate::standardize::standardize(value, work)?,
-            )),
-            Some(PureKernel::Affine3d) => {
-                let Self::Affine3d { matrix } = self else {
-                    return Err(crate::invalid(
-                        "No pure kernel for the declared geometry operation",
-                    ));
-                };
-                Ok(KernelResult::Geometry(crate::affine::apply(
-                    value, matrix, work,
-                )?))
-            },
-            Some(PureKernel::Destination) => {
-                let Self::Destination {
-                    bearing_degrees,
-                    distance_m,
-                } = self
-                else {
-                    return Err(crate::invalid(
-                        "No pure kernel for the declared geometry operation",
-                    ));
-                };
-                Ok(KernelResult::Geometry(crate::construction::destination(
-                    value,
-                    bearing_degrees.get(),
-                    distance_m.get(),
-                    work,
-                )?))
-            },
-            None => Err(crate::invalid(
-                "No pure kernel for the declared geometry operation",
-            )),
-        }
+        self.run_kernel(value, work)
+    }
+
+    fn run_kernel(&self, value: crate::Geometry, work: &mut crate::GeometryWork) -> Result<KernelResult, crate::GeometryRefusal> {
+        let geometry = match self.pure_kernel() {
+            Some(PureKernel::Measure(measurement)) => {
+                return crate::measure::measure(&value, measurement, work).map(KernelResult::Number);
+            }
+            Some(PureKernel::GroundProjection) => value.ground_projection(work),
+            Some(PureKernel::Centroid) => crate::centroid::centroid(&value, work),
+            Some(PureKernel::Standardize) => crate::standardize::standardize(value, work),
+            Some(PureKernel::Affine3d) => self.run_affine(value, work),
+            Some(PureKernel::Destination) => self.run_destination(value, work),
+            None => Err(no_kernel()),
+        };
+        geometry.map(KernelResult::Geometry)
+    }
+
+    fn run_affine(&self, value: crate::Geometry, work: &mut crate::GeometryWork) -> Result<crate::Geometry, crate::GeometryRefusal> {
+        let Self::Affine3d { matrix } = self else { return Err(no_kernel()) };
+        crate::affine::apply(value, matrix, work)
+    }
+
+    fn run_destination(&self, value: crate::Geometry, work: &mut crate::GeometryWork) -> Result<crate::Geometry, crate::GeometryRefusal> {
+        let Self::Destination { bearing_degrees, distance_m } = self else { return Err(no_kernel()) };
+        crate::construction::destination(value, bearing_degrees.get(), distance_m.get(), work)
     }
 }
 

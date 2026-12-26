@@ -13,6 +13,9 @@ pub mod geodesic;
 mod encounter_step;
 use encounter_step::{Cover, MotionFault};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod encounters_w29_step;
+use encounters_w29_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pieces;
 pub use pieces::Encounter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -76,7 +79,7 @@ impl Metric {
                     .min(180.0);
                 let outer = bounds[1].abs().max(bounds[3].abs()) + latitude;
                 (
-                    if outer >= 90.0 {
+                    if step::reaches_pole(outer) {
                         360.0
                     } else {
                         (latitude / libm::cos(outer.to_radians())).min(360.0)
@@ -119,7 +122,7 @@ fn metric_scales(reference_latitude: f64, within_m: f64) -> Result<[f64; 2], Geo
     // Metres per degree on the ellipsoid at the reference latitude.
     let phi = reference_latitude.to_radians();
     let north = crate::geodesy::meridional_radius(phi).to_radians();
-    let east = if reference_latitude.abs() == 90.0 {
+    let east = if step::is_pole(reference_latitude.to_bits()) {
         0.0
     } else {
         (crate::geodesy::prime_vertical_radius(phi) * libm::cos(phi)).to_radians()
@@ -219,11 +222,11 @@ pub fn padded_boxes(
     let east = bounds[2] + longitude_padding + crate::TOLERANCE;
     let south = (bounds[1] - latitude_padding - crate::TOLERANCE).max(-90.0);
     let north = (bounds[3] + latitude_padding + crate::TOLERANCE).min(90.0);
-    let spans_world = east - west >= 360.0;
+    let spans_world = step::spans_world(east - west);
     let turns = ((west + 180.0) / 360.0).floor();
     let west = west - 360.0 * turns;
     let east = east - 360.0 * turns;
-    match encounter_step::cover_parts(spans_world, east > 180.0) {
+    match encounter_step::cover_parts(spans_world, step::crosses_seam(east)) {
         Cover::World => vec![[-180.0, south, 180.0, north]],
         Cover::Split => vec![
             [west, south, 180.0, north],
@@ -233,29 +236,29 @@ pub fn padded_boxes(
     }
 }
 
-/// Build one native packed spatial index, annotate its nodes with exact time
-/// hulls, and enumerate pairs for exact refinement. Covers can overselect; they
-/// never establish an encounter. Exhaustion refuses the entire candidate set.
-#[allow(clippy::indexing_slicing, reason = "An index names a motion, and the tree numbers the boxes that `owners` was built with.")]
-pub fn candidates(
-    motions: &[Motion],
-    metric: &Metric,
-    maximum: usize,
-    work: &mut GeometryWork,
-) -> Result<Vec<(usize, usize)>, GeometryRefusal> {
-    metric.validate()?;
-    work.allocate(motions.len().saturating_mul(256))?;
-    let possible = encounter_step::pair_count(motions.len());
-    let capacity = encounter_step::pair_room(possible, maximum);
-    let bytes = capacity.saturating_mul(std::mem::size_of::<(usize, usize)>())
-        .saturating_add(motions.len().saturating_mul(std::mem::size_of::<usize>()));
-    work.allocate(bytes)?;
-    let mut selected = Vec::with_capacity(capacity);
-    let mut seen_from = vec![usize::MAX; motions.len()];
+/// Pays for the pairs that a search can select, with one more for the first that is refused, and tells how many these are.
+fn reserve(motions: usize, maximum: usize, work: &mut GeometryWork) -> Result<usize, GeometryRefusal> {
+    work.allocate(motions.saturating_mul(256))?;
+    let capacity = encounter_step::pair_room(encounter_step::pair_count(motions), maximum);
+    let (pair, mark) = (std::mem::size_of::<(usize, usize)>(), std::mem::size_of::<usize>());
+    work.allocate(step::reserved_bytes(capacity, pair, motions, mark))?;
+    Ok(capacity)
+}
+
+/// The native boxes of the motions, each with the motion that owns it and the time that this one takes.
+struct Boxed {
+    boxes: Vec<[f64; 4]>,
+    owners: Vec<usize>,
+    times: Vec<[i64; 2]>,
+}
+
+/// The boxes of all motions in the order of their starts.
+#[allow(clippy::indexing_slicing, reason = "Each index numbers a motion.")]
+fn boxed(motions: &[Motion], work: &mut GeometryWork) -> Result<Boxed, GeometryRefusal> {
     work.charge(
         motions
             .len()
-            .saturating_mul(motions.len().max(2).ilog2() as usize + 1),
+            .saturating_mul(step::sorted_count(motions.len()).ilog2() as usize + 1),
     )?;
     let mut order: Vec<_> = (0..motions.len()).collect();
     order.sort_by_key(|&index| (motions[index].from, index));
@@ -272,6 +275,23 @@ pub fn candidates(
             times.push([motion.from, motion.to]);
         }
     }
+    Ok(Boxed { boxes, owners, times })
+}
+
+/// Build one native packed spatial index, annotate its nodes with exact time
+/// hulls, and enumerate pairs for exact refinement. Covers can overselect; they
+/// never establish an encounter. Exhaustion refuses the entire candidate set.
+#[allow(clippy::indexing_slicing, reason = "An index names a motion, and the tree numbers the boxes that `owners` was built with.")]
+pub fn candidates(
+    motions: &[Motion],
+    metric: &Metric,
+    maximum: usize,
+    work: &mut GeometryWork,
+) -> Result<Vec<(usize, usize)>, GeometryRefusal> {
+    metric.validate()?;
+    let mut selected = Vec::with_capacity(reserve(motions.len(), maximum, work)?);
+    let mut seen_from = vec![usize::MAX; motions.len()];
+    let Boxed { boxes, owners, times } = boxed(motions, work)?;
     let tree = crate::spatial_tree::PackedBoxes::new(&boxes, work)?;
     let hulls = tree.hulls(&times, work)?;
     let visit = |index: usize| {
@@ -305,6 +325,56 @@ pub fn candidates(
     Ok(selected)
 }
 
+/// The fractions between which the shortest relative longitude keeps one branch, with both ends of the motion.
+fn seam_cuts(longitude: f64, velocity: f64) -> Vec<f64> {
+    // The relative unwrapped longitude can change by up to 360 degrees.
+    // Its shortest representative changes slope branch at these meridians.
+    let mut cuts = vec![0.0, 1.0];
+    if velocity != 0.0 {
+        for branch in -3..=3 {
+            let at = (180.0 + 360.0 * f64::from(branch) - longitude) / velocity;
+            if step::cuts_motion(at) {
+                cuts.push(at);
+            }
+        }
+    }
+    cuts.sort_unstable_by(f64::total_cmp);
+    cuts.dedup();
+    cuts
+}
+
+/// When two motions of one branch are within the radius, counted from the start of the branch.
+enum Contact {
+    /// Their separation does not change.
+    Throughout { distance: f64 },
+    Within { start: f64, end: f64, at: f64, distance: f64 },
+}
+
+/// The contact of a separation that begins at `a` and changes by `v` for as long as `span`. `None` where it stays outside.
+fn contact(a: [f64; 2], v: [f64; 2], span: f64, within_m: f64) -> Option<Contact> {
+    let speed = libm::hypot(v[0], v[1]);
+    if speed == 0.0 {
+        let distance = libm::hypot(a[0], a[1]);
+        return (!step::misses(distance, within_m)).then_some(Contact::Throughout { distance });
+    }
+    let unit = [v[0] / speed, v[1] / speed];
+    let along = -(a[0] * unit[0] + a[1] * unit[1]);
+    let perpendicular = (a[0] * unit[1] - a[1] * unit[0]).abs();
+    if step::misses(perpendicular, within_m) {
+        return None;
+    }
+    // Product form avoids subtracting two nearly equal squares.
+    let half_width = ((within_m - perpendicular) * (within_m + perpendicular)).sqrt();
+    let start = ((along - half_width) / speed).max(0.0);
+    let end = ((along + half_width) / speed).min(span);
+    if crate::float::is_above(start, end) {
+        return None;
+    }
+    let at = (along / speed).clamp(start, end);
+    let distance = libm::hypot(a[0] + v[0] * at, a[1] + v[1] * at);
+    Some(Contact::Within { start, end, at, distance })
+}
+
 /// Maximal closed intervals within the radius. All input positions must be
 /// admitted WGS84 points. The metric uses the shortest relative longitude at
 /// each instant, including aliases at the seam. Tangencies are retained.
@@ -324,19 +394,7 @@ pub fn intervals(
         longitude_delta(right[0], right[1]) - longitude_delta(left[0], left[1]),
         (right[1][1] - right[0][1]) - (left[1][1] - left[0][1]),
     ];
-    // The relative unwrapped longitude can change by up to 360 degrees.
-    // Its shortest representative changes slope branch at these meridians.
-    let mut cuts = vec![0.0, 1.0];
-    if velocity[0] != 0.0 {
-        for branch in -3..=3 {
-            let at = (180.0 + 360.0 * f64::from(branch) - initial[0]) / velocity[0];
-            if at > 0.0 && at < 1.0 {
-                cuts.push(at);
-            }
-        }
-    }
-    cuts.sort_unstable_by(f64::total_cmp);
-    cuts.dedup();
+    let cuts = seam_cuts(initial[0], velocity[0]);
     let mut answer: Vec<Encounter> = Vec::new();
     for cut in cuts.windows(2) {
         let (from, to) = (cut[0], cut[1]);
@@ -347,30 +405,10 @@ pub fn intervals(
             (initial[1] + velocity[1] * from) * north,
         ];
         let v = [velocity[0] * east, velocity[1] * north];
-        let speed = libm::hypot(v[0], v[1]);
-        let (start, end, closest, distance_m) = if speed == 0.0 {
-            let distance = libm::hypot(a[0], a[1]);
-            if distance > within_m {
-                continue;
-            }
-            (from, to, from, distance)
-        } else {
-            let unit = [v[0] / speed, v[1] / speed];
-            let along = -(a[0] * unit[0] + a[1] * unit[1]);
-            let perpendicular = (a[0] * unit[1] - a[1] * unit[0]).abs();
-            if perpendicular > within_m {
-                continue;
-            }
-            // Product form avoids subtracting two nearly equal squares.
-            let half_width = ((within_m - perpendicular) * (within_m + perpendicular)).sqrt();
-            let start = ((along - half_width) / speed).max(0.0);
-            let end = ((along + half_width) / speed).min(to - from);
-            if start > end {
-                continue;
-            }
-            let at = (along / speed).clamp(start, end);
-            let distance = libm::hypot(a[0] + v[0] * at, a[1] + v[1] * at);
-            (from + start, from + end, from + at, distance)
+        let (start, end, closest, distance_m) = match contact(a, v, to - from, within_m) {
+            None => continue,
+            Some(Contact::Throughout { distance }) => (from, to, from, distance),
+            Some(Contact::Within { start, end, at, distance }) => (from + start, from + end, from + at, distance)
         };
         pieces::append(&mut answer, Encounter { from: start, to: end, closest, distance_m });
     }

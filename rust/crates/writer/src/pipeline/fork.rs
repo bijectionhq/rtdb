@@ -44,6 +44,8 @@ mod projection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_step;
 
 use fork_step::{self as step, CutRequest};
@@ -199,6 +201,43 @@ impl WriterCore {
     }
 }
 
+/// The instant series of `meta` that `filter` admits, under the masks of `head` and without a unit that an erase closed.
+fn filtered_series(
+    head: &rtdb_fold_persisted::head::HeadState, meta: &rtdb_fold_persisted::history::DbHead, filter: &ForkFilter,
+) -> Result<rtdb_fold_persisted::history::InstantSeriesManifest> {
+    let closed = head.snapshot().lineage_erasures().closed_units()
+        .map(rtdb_value::unit_digest::UnitDigest).collect();
+    let mut series = meta.instant_series().rewrite_excluding(&closed)?;
+    series.series.retain(|key, _| filter.admits(&key.table, &key.place, &key.series_id));
+    series.events.retain(|_, edits| {
+        edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
+        !edits.is_empty()
+    });
+    // A mark ends the feeds of its table that began before the erase. No reader followed the child before its birth.
+    series.erased.clear();
+    Ok(series)
+}
+
+/// The fold that a filtered child is born with: that of its parent, with the census and the series of the selected rows.
+fn filtered_meta(
+    meta: rtdb_fold_persisted::history::DbHead,
+    (census, birth_census): (rtdb_fold_persisted::census::CensusFold, rtdb_fold_persisted::census::FilteredBirthCensus),
+    series: rtdb_fold_persisted::history::InstantSeriesManifest, witnessed_floor: Option<Timestamp>,
+) -> rtdb_fold_persisted::history::DbHead {
+    // The child has the entries of its rows as far as the parent has them.
+    let whole = meta.index_rows_whole();
+    let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_index_rows(whole).with_instant_series(series);
+    match witnessed_floor {
+        Some(floor) => meta.witnessed(floor),
+        None => meta,
+    }
+}
+
+fn filter_overtaken() -> Anomaly {
+    Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+        "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later")
+}
+
 impl Forks<'_> {
     fn birth_uploads(&self, child: Uuid, staging: Option<&WritingForkStaging>) -> (LineageStore, UploadTag) {
         let parent_units = &self.database.options.units;
@@ -244,7 +283,8 @@ impl Forks<'_> {
         // before acquiring it. Uploads still check for a later closure.
         if let Some(attempt) = staging {
             attempt.ensure_open_for(child).await?;
-        } else if self.database.options.reclaim.erase_retirement_windows().is_some() {
+        }
+        if fork_w29_step::owes_staging(staging.is_some(), self.database.options.reclaim.erase_retirement_windows().is_some()) {
             return Err(rtdb_store::fork_upload::staging::staging_pending());
         }
         rtdb_lineage::lineage::acquire_filtered_copy(
@@ -265,38 +305,19 @@ impl Forks<'_> {
         let birth_version = fork.frontier;
         let (units, tag) = self.birth_uploads(child, staging);
         let own_through = step::materialized_through(head.meta.fork_caps().iter().map(|cap| cap.at).max(), birth_version.0);
-        let mut attempts = 0..super::flush::DROP_ATTEMPTS;
+        let mut written = 0;
         let root = loop {
-            if attempts.next().is_none() {
-                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
-                    "Erase ledger entries kept landing while the filtered fork was written; the fork runs again later"));
-            }
+            written = fork_w29_step::next_write(written, super::flush::DROP_ATTEMPTS).ok_or_else(filter_overtaken)?;
             let read = self.database.erasure_reader.require_reading()?;
             let head = self.database.erasure().masked(&head)?;
             let memory = &self.database.catalogs.memory;
             let meta = head.meta.materialized_through(own_through);
-            let closed = head.snapshot().lineage_erasures().closed_units()
-                .map(rtdb_value::unit_digest::UnitDigest).collect();
-            let mut series = meta.instant_series().rewrite_excluding(&closed)?;
-            series.series.retain(|key, _| filter.admits(&key.table, &key.place, &key.series_id));
-            series.events.retain(|_, edits| {
-                edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
-                !edits.is_empty()
-            });
-            // A mark ends the feeds of its table that began before the erase. No reader followed the child before its birth.
-            series.erased.clear();
+            let series = filtered_series(&head, &meta, filter)?;
             let labels = rtdb_fold_persisted::persisted::SelectedLabels::of_series(head.snapshot().lineage_keys(), &series, memory)?;
             let mut birth_census = census::MaterializedCensus::new(&meta, cut);
             let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
             let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
-            let (census, birth_census) = birth_census.finish(fork.birth_time)?;
-            // The child has the entries of its rows as far as the parent has them.
-            let whole = meta.index_rows_whole();
-            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_index_rows(whole).with_instant_series(series);
-            let meta = match fork.witnessed_floor {
-                Some(floor) => meta.witnessed(floor),
-                None => meta,
-            };
+            let meta = filtered_meta(meta, birth_census.finish(fork.birth_time)?, series, fork.witnessed_floor);
             let (root, _) = rebuilt.write(self.database.catalogs(), &meta, rtdb_value::coord::Lsn(fork.at), child).await?;
             // An overtaken attempt leaves birth claims for collection even after staging closes.
             if self.database.erasure_work().masking_current(read.mark()).await? { break root; }

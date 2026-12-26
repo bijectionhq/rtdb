@@ -19,12 +19,15 @@ mod group_budget;
 mod receipt_span;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_w29_step;
 use burst_stage::BurstStage;
 use group_budget::{GroupBudget, Intake, estimate_bytes};
 use burst_step::{Ended, holds_none, sends_again, write_state};
 #[cfg(test)]
 use burst_step::SendGate;
 use receipt_span::Examined;
+use submission_w29_step::{Seal, first_window, gives_way, spent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
 
@@ -941,18 +944,13 @@ async fn stage_ready(
     let mut budget = GroupBudget::open(database, staged);
     budget.admit(&first);
     let mut queued = vec![*first];
-    fill(input, barrier, &mut queued, decision_window(database, limit).max(1), side, &mut budget);
+    fill(input, barrier, &mut queued, first_window(decision_window(database, limit)), side, &mut budget);
     let mut admitted = queued.len();
     let seal = loop {
         stage_batch_boxed(database, staged, joined, queued, side).await;
-        if admitted == limit { break "resident_limit"; }
-        if budget.full() { break "cost_limit"; }
-        if barrier.is_some() { break "barrier"; }
+        if let Some(seal) = spent(admitted, limit, budget.full(), barrier.is_some()) { break seal_name(seal); }
         if !database.takes_group() { break "family_erase"; }
-        if side.has_priority() { break "refresh"; }
-        if input.is_empty() { break "idle"; }
-        if !controls.is_empty() { break "control"; }
-        if database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) { break "expiry"; }
+        if let Some(seal) = waiting_seal(database, input, controls, side) { break seal_name(seal); }
         let mut arrivals = Vec::new();
         let window = decision_window(database, limit - admitted);
         if window == 0 { break "unpublished_pressure"; }
@@ -964,6 +962,25 @@ async fn stage_ready(
     tracing::debug!(target: "rtdb::writer::commit", seal, ready_at_seal = input.len() as u64,
         staged_at_seal = staged.len() as u64);
     admitted
+}
+
+fn waiting_seal(
+    database: &WriterCore, input: &mpsc::Receiver<Submission>, controls: &mpsc::Receiver<Control>, side: &SideRefresh,
+) -> Option<Seal> {
+    let expiry = duty_step::is_due(database.row_expiry_delay().map(|delay| delay.as_nanos()));
+    gives_way(side.has_priority(), input.is_empty(), !controls.is_empty(), expiry)
+}
+
+fn seal_name(seal: Seal) -> &'static str {
+    match seal {
+        Seal::ResidentLimit => "resident_limit",
+        Seal::CostLimit => "cost_limit",
+        Seal::Barrier => "barrier",
+        Seal::Refresh => "refresh",
+        Seal::Idle => "idle",
+        Seal::Control => "control",
+        Seal::Expiry => "expiry",
+    }
 }
 
 fn fill(

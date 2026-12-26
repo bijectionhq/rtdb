@@ -1,6 +1,9 @@
 #[path = "decimal_text_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_text_step;
+#[path = "decimal_text_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_text_w29_step;
 
 use crate::logical::ScalarType;
 use serde::{Deserialize, Serialize};
@@ -36,8 +39,7 @@ pub fn decimal_digit(character: char) -> Option<u8> {
         0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0,
         0xa9f0, 0xaa50, 0xabf0, 0xff10,
     ];
-    let index = ZEROES.partition_point(|zero| *zero <= code).checked_sub(1)?;
-    decimal_text_step::digit_at(code, *ZEROES.get(index)?)
+    decimal_text_w29_step::digit_among(code, ZEROES)
 }
 
 /// Returns the Java hexadecimal digit value for a BMP character.
@@ -54,7 +56,7 @@ pub fn decimal_spelling(text: &str) -> Result<DecimalSpelling<'_>> {
         let mut normalized = String::with_capacity(text.len());
         for character in text.chars() {
             if character.is_ascii() { normalized.push(character); }
-            else { normalized.push(char::from(b'0' + decimal_digit(character).ok_or_else(invalid)?)); }
+            else { normalized.push(char::from(decimal_text_w29_step::ascii_digit(decimal_digit(character).ok_or_else(invalid)?))); }
         }
         Cow::Owned(normalized)
     };
@@ -68,21 +70,23 @@ pub fn decimal_text_scale(text: &str) -> Result<i32> { Ok(decimal_spelling(text)
 
 fn invalid() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_DECIMAL, "Invalid decimal text or scale") }
 
+/// The text behind its sign, if it has one.
+fn unsigned(text: &str) -> Result<&str> {
+    text.get(decimal_text_w29_step::sign_width(text.as_bytes())..).ok_or_else(invalid)
+}
+
 fn ascii_scale(text: &str) -> Result<i32> {
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).map_or((unsigned, None), |(mantissa, exponent)| (mantissa, Some(exponent)));
-    let mut state = decimal_text_step::Coefficient { point: false, digits: false, fraction: 0 };
-    for byte in mantissa.bytes() {
-        state = decimal_text_step::consume(state, byte).ok_or_else(invalid)?;
-    }
-    if !state.digits { return Err(invalid()); }
-    decimal_text_step::scale(state.fraction, signed_exponent(exponent)?).ok_or_else(invalid)
+    let unsigned = unsigned(text)?;
+    let at = decimal_text_w29_step::exponent_at(unsigned.as_bytes());
+    let (mantissa, marked) = unsigned.split_at_checked(at).ok_or_else(invalid)?;
+    let fraction = decimal_text_w29_step::fraction_digits(mantissa.as_bytes()).ok_or_else(invalid)?;
+    decimal_text_step::scale(fraction, signed_exponent(marked.get(1..))?).ok_or_else(invalid)
 }
 
 fn signed_exponent(exponent: Option<&str>) -> Result<i64> {
     let Some(exponent) = exponent else { return Ok(0) };
-    let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-    if !decimal_text_step::valid_exponent(digits.len(), decimal_text_step::numeric(digits.as_bytes()), digits.trim_start_matches('0').len()) {
+    let digits = unsigned(exponent)?.as_bytes();
+    if !decimal_text_step::valid_exponent(digits.len(), decimal_text_step::numeric(digits), decimal_text_w29_step::significant_digits(digits)) {
         return Err(invalid());
     }
     exponent.parse::<i64>().map_err(|_| invalid())

@@ -448,7 +448,7 @@ struct PlacePort<'a> {
 type PlaceTold = root_place::Told<Registered, (Stored<RootPublish>, bool), Anomaly>;
 
 impl PlacePort<'_> {
-    async fn answer(&self, ask: root_place::Ask<Box<Unplaced>, Registered>) -> Result<PlaceTold> {
+    async fn place_step(&self, ask: root_place::Ask<Box<Unplaced>, Registered>) -> Result<PlaceTold> {
         use root_place::{Ask, Told};
         Ok(match ask {
             Ask::Floor => Told::Floored(self.put_floor().await?),
@@ -479,7 +479,7 @@ impl PlacePort<'_> {
     async fn place(self, root: CertifiedRoot, pages: PreparedRoot) -> Result<Placed<Box<Unplaced>, (Stored<RootPublish>, bool)>> {
         let first = root_place::begin(Box::new(Unplaced { root, pages }));
         let Ok((end, _)) = drive(lent(first, self), |(ask, port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(root_place::Told::Failed);
+            let told = port.place_step(ask).await.unwrap_or_else(root_place::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end.map_err(|refusal| match refusal {

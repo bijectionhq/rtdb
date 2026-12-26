@@ -24,6 +24,8 @@ use crate::memory::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_w29_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
@@ -210,7 +212,7 @@ impl FamilyState<Standalone> {
     /// The transaction publishes removal and releases the parent pin together.
     pub fn expire_reservations(&mut self, lower: WitnessedLower, limit: usize) -> io::Result<Vec<Id>> {
         let mut retired = Vec::new();
-        while retired.len() < limit {
+        while family_w29_step::expiry_has_room(retired.len(), limit) {
             let Some((id, pending, _)) = self.families.due_reservation(LocalClock::External(lower), |_, _| None)
                 else { break };
             let claim = pending
@@ -346,44 +348,66 @@ impl Published {
     /// A retirement discards keys. A newly observed erase discards the old
     /// contents even while retention still prevents final settlement.
     fn follows(&self, before: &Self) -> io::Result<bool> {
-        require!(self.epoch >= before.epoch, "family intake went backwards");
+        require!(family_w29_step::intake_advances(before.epoch, self.epoch), "family intake went backwards");
+        let mut replace = self.retires_payload(before)?;
+        for (id, prior) in &before.live {
+            match self.live.get(id) {
+                Some(next) => replace |= next.succeeds(prior)?,
+                None => self.require_retirement(id, prior)?,
+            }
+        }
+        for (id, next) in &self.live { replace |= self.admits_member(before, id, next)?; }
+        Ok(replace)
+    }
+
+    /// Whether a member with a payload retired since `before`. No earlier retirement may be missing.
+    fn retires_payload(&self, before: &Self) -> io::Result<bool> {
         require!(before.retired.iter().all(|(id, root)| self.retired.get(id) == Some(root)),
             "family publication lost a retirement");
         // An unborn reservation has no payload or member key to retire.
-        let mut replace = self.retired.iter().any(|(id, entry)| entry.root().is_some() && !before.retired.contains_key(id));
-        for (id, prior) in &before.live {
-            if let Some(next) = self.live.get(id) {
-                require!(family_step::member_identity(
-                    next.key == prior.key && next.origin == prior.origin,
-                    next.birth, prior.birth, next.root == prior.root,
-                ), "family member changed identity");
-                require!(next.route == prior.route || (prior.route == MemberRoute::Reserved && next.route == MemberRoute::Attached),
-                    "family member changed its publication");
-                require!(match (prior.admission, next.admission) {
-                    (None, None) => true,
-                    (Some(old), Some(new)) => old.preparation == new.preparation
-                        && (old.attached_at.is_none() || old.attached_at == new.attached_at),
-                    _ => false,
-                }, "family publication rewrote a fork admission");
-                require!(family_step::member_motion(
-                    prior.cut.basis.position(), next.cut.basis.position(), next.cut == prior.cut,
-                ), "family member rewound its head");
-                replace |= next.outstanding > prior.outstanding;
-            } else {
-                let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
-                require!(entry.root() == Some(prior.root) && entry.birth() == Some(prior.origin)
-                    && entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
-                    "family retirement changed its birth or fork key");
-            }
-        }
-        for (id, next) in &self.live {
-            require!(!self.retired.contains_key(id), "retired family identity reopened");
-            if !before.live.contains_key(id) {
-                require!(next.birth > before.epoch, "family birth precedes prior publication");
-                replace |= next.outstanding.is_some();
-            }
-        }
-        Ok(replace)
+        Ok(self.retired.iter().any(|(id, entry)| {
+            family_w29_step::retirement_replaces(entry.root().is_some(), before.retired.contains_key(id))
+        }))
+    }
+
+    /// A live member goes only by a retirement of its own birth and fork key.
+    fn require_retirement(&self, id: &Id, prior: &Member) -> io::Result<()> {
+        let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
+        require!(family_w29_step::retirement_matches(
+            entry.root() == Some(prior.root), entry.birth() == Some(prior.origin),
+            entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
+        ), "family retirement changed its birth or fork key");
+        Ok(())
+    }
+
+    /// Whether a live member is new since `before` and already waits for an erase.
+    fn admits_member(&self, before: &Self, id: &Id, next: &Member) -> io::Result<bool> {
+        require!(!self.retired.contains_key(id), "retired family identity reopened");
+        if before.live.contains_key(id) { return Ok(false); }
+        require!(family_w29_step::birth_is_new(next.birth, before.epoch), "family birth precedes prior publication");
+        Ok(next.outstanding.is_some())
+    }
+}
+
+impl Member {
+    /// Whether this member waits for a newer erase than `prior`, the same member in the publication before.
+    fn succeeds(&self, prior: &Self) -> io::Result<bool> {
+        require!(family_step::member_identity(
+            self.key == prior.key && self.origin == prior.origin,
+            self.birth, prior.birth, self.root == prior.root,
+        ), "family member changed identity");
+        require!(family_w29_step::route_follows(
+            self.route == prior.route, prior.route == MemberRoute::Reserved, self.route == MemberRoute::Attached,
+        ), "family member changed its publication");
+        let admissions = prior.admission.zip(self.admission).map(|(old, new)| {
+            (old.preparation == new.preparation, old.attached_at.is_none(), old.attached_at == new.attached_at)
+        });
+        require!(family_w29_step::admission_follows(prior.admission.is_some(), self.admission.is_some(), admissions),
+            "family publication rewrote a fork admission");
+        require!(family_step::member_motion(
+            prior.cut.basis.position(), self.cut.basis.position(), self.cut == prior.cut,
+        ), "family member rewound its head");
+        Ok(family_w29_step::erase_is_newer(prior.outstanding.map(|at| at.0), self.outstanding.map(|at| at.0)))
     }
 }
 

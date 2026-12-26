@@ -5,6 +5,10 @@ use zeroize::Zeroizing;
 
 use crate::{keyed_message, symmetric::{Aes256Siv, HmacSha256, hkdf_sha256}};
 
+#[path = "row_iid_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_iid_step;
+
 /// The IID subkey shared by the databases of a lineage.
 pub struct RowIidKey {
     bytes: Zeroizing<[u8; 32]>,
@@ -35,7 +39,7 @@ impl RowIidKey {
     pub fn open_snapshot(token: &[u8; 32], root: &[u8; 16], sealed: &[u8]) -> Result<Self, Unspecified> {
         let opened = Self::snapshot_key(token)?.open(&[root], sealed)?;
         let mut bytes = Zeroizing::new([0; 32]);
-        if opened.len() != bytes.len() { return Err(Unspecified); }
+        if !row_iid_step::is_whole_key(opened.len()) { return Err(Unspecified); }
         bytes.copy_from_slice(&opened);
         let hmac = HmacSha256::new(bytes.as_ref());
         Ok(Self { bytes, hmac })

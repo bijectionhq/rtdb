@@ -1,0 +1,232 @@
+{
+  "summary": "Pure decisions for the canonical order of coordinates, the start of a ring, and the leaves that a union keeps and gives back.",
+  "caller_sources": [
+    "rust/crates/geometry/src/standardize.rs",
+    "rust/crates/geometry/src/union.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::standardize_w29_step::by_length": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::standardize_w29_step::lexicographic": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::standardize_w29_step::against_reverse": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::standardize_w29_step::empty_first": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::standardize_w29_step::own_positions": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::standardize_w29_step::first_least": "rust/crates/geometry/src/standardize_w29_step.rs",
+    "proof::union_w29_step::leaf_stage": "rust/crates/geometry/src/union_w29_step.rs",
+    "proof::union_w29_step::retraction": "rust/crates/geometry/src/union_w29_step.rs",
+    "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::retained_charge": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_levels": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_size": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_cost_step::admission_bytes": "rust/crates/geometry/src/union_cost_step.rs",
+    "proof::union_cost_step::array_bytes": "rust/crates/geometry/src/union_cost_step.rs",
+    "proof::union_cost_step::stage_component": "rust/crates/geometry/src/union_cost_step.rs",
+    "proof::laws::a_length_order_turns_with_its_sides": "verification/verus/w29_c09_steps/laws.rs",
+    "proof::laws::a_length_order_carries_over": "verification/verus/w29_c09_steps/laws.rs",
+    "proof::laws::a_ring_has_one_start": "verification/verus/w29_c09_steps/laws.rs",
+    "proof::laws::a_lone_row_takes_its_leaf_away": "verification/verus/w29_c09_steps/laws.rs",
+    "proof::laws::a_shared_leaf_outlives_one_row": "verification/verus/w29_c09_steps/laws.rs",
+    "proof::laws::a_repeated_leaf_is_never_refused": "verification/verus/w29_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c09_order_by_length": {
+      "defect": "Puts the shorter of two runs last.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "    if left < right {\n        Ordering::Less\n",
+          "replace": "    if left < right {\n        Ordering::Greater\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "by_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_order_lexicographic": {
+      "defect": "Calls two runs equal at their first difference.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "            return said;\n",
+          "replace": "            return Ordering::Equal;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "lexicographic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_order_against_reverse": {
+      "defect": "Says that a line reads the same both ways where it does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "            return told;\n",
+          "replace": "            return Ordering::Equal;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "against_reverse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_order_empty_first": {
+      "defect": "Puts an empty member after one that has coordinates.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "        (None, Some(_)) => Ordering::Less,\n        (Some(_), None) => Ordering::Greater,\n    }\n}\n",
+          "replace": "        (None, Some(_)) => Ordering::Greater,\n        (Some(_), None) => Ordering::Greater,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "empty_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_order_own_positions": {
+      "defect": "Counts the closing position of a ring as its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "    if positions == 0 { None } else { Some(positions - 1) }\n",
+          "replace": "    if positions == 0 { None } else { Some(positions) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "own_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_order_first_least": {
+      "defect": "Starts every ring where its input did.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "find": "    Some(held)\n",
+          "replace": "    Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/standardize_w29_step.rs",
+          "function": "first_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_union_leaf_stage": {
+      "defect": "Admits a leaf that the union has no room for.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_w29_step.rs",
+          "find": "    } else if union_step::leaf_fits(retained, limit) {\n        LeafStage::Fresh\n    } else {\n        LeafStage::Refused\n",
+          "replace": "    } else if union_step::leaf_fits(retained, limit) {\n        LeafStage::Fresh\n    } else {\n        LeafStage::Fresh\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_w29_step.rs",
+          "function": "leaf_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_union_retraction": {
+      "defect": "Refuses to take back the last contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_w29_step.rs",
+          "find": "            None => Retraction::Last,\n",
+          "replace": "            None => Retraction::Missing,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_w29_step.rs",
+          "function": "retraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_law_lone_row": {
+      "defect": "Forgets the contribution that was just installed.",
+      "mutate": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "find": "ComponentChange::Insert(total) => retraction(Some(total)),",
+          "replace": "ComponentChange::Insert(_) => retraction(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "function": "a_lone_row_takes_its_leaf_away",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_law_shared_leaf": {
+      "defect": "Retracts as if the row were the only contributor.",
+      "mutate": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "find": "ComponentChange::Increment(total) => retraction(Some(total)),",
+          "replace": "ComponentChange::Increment(_) => retraction(Some(Contributions::one())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "function": "a_shared_leaf_outlives_one_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c09_law_repeated_leaf": {
+      "defect": "Asks for room for a leaf that is held.",
+      "mutate": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "find": "leaf_stage(true, retained, limit)",
+          "replace": "leaf_stage(false, retained, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w29_c09_steps/laws.rs",
+          "function": "a_repeated_leaf_is_never_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

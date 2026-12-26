@@ -13,6 +13,9 @@ pub(crate) mod held_copies;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decide_w29_step;
+use decide_w29_step::{self as guard_step, Expected};
 
 pub(crate) enum Decision<'v> {
     Answer(Receipt),
@@ -183,13 +186,13 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
     }
-    if !request.requires.is_empty() && !features.contains(&TRANSACT_REQUIRES) {
+    if guard_step::lacks_feature(!request.requires.is_empty(), features.contains(&TRANSACT_REQUIRES)) {
         return Err(feature_required(TRANSACT_REQUIRES));
     }
     let ranked_index = crate::transaction_api::RANKED_INDEX_DECLARATIONS;
-    if !features.contains(&ranked_index) && request.then.catalog.iter().chain(&request.otherwise.catalog)
-        .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }))
-    {
+    let declares_index = request.then.catalog.iter().chain(&request.otherwise.catalog)
+        .any(|effect| matches!(effect, CatalogEffect::Declare { change: Declaration::SideIndex(_), .. }));
+    if guard_step::lacks_feature(declares_index, features.contains(&ranked_index)) {
         return Err(feature_required(ranked_index));
     }
     let Window { not_before, before, .. } = request.window;
@@ -269,9 +272,12 @@ impl Guard {
                     require_version(visibility, rows.meta(), table, version)?;
                 }
                 Ok(match expect {
-                    Version::Absent => row.is_none(),
-                    Version::Present => row.is_some(),
-                    Version::Written(basis) => row.is_some_and(|version| version.written() == Some(*basis)),
+                    Version::Absent => guard_step::version_stands(Expected::Absent, row.is_some(), false),
+                    Version::Present => guard_step::version_stands(Expected::Present, row.is_some(), false),
+                    Version::Written(basis) => {
+                        let written = row.as_ref().and_then(|version| version.written());
+                        guard_step::version_stands(Expected::Written, row.is_some(), written == Some(*basis))
+                    }
                 })
             }
             Self::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),

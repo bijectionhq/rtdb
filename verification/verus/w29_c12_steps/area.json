@@ -1,0 +1,111 @@
+{
+  "summary": "Pure decisions for packed list columns: which values keep their packed children, what a row gives to the child column, and what its padding costs.",
+  "caller_sources": [
+    "rust/crates/columnar/src/values_funded.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::values_funded_w29_step::takes_packed": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+    "proof::values_funded_w29_step::needs_cells": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+    "proof::values_funded_w29_step::packed_cell": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+    "proof::values_funded_w29_step::keeps_layout": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+    "proof::values_funded_w29_step::padding_bound": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+    "proof::laws::a_packed_value_never_needs_the_cell_writer": "verification/verus/w29_c12_steps/laws.rs",
+    "proof::laws::a_missing_row_is_padded_to_the_counted_width": "verification/verus/w29_c12_steps/laws.rs",
+    "proof::laws::a_taken_row_fills_the_fixed_width": "verification/verus/w29_c12_steps/laws.rs",
+    "proof::laws::an_empty_list_does_not_shift_a_fixed_layout": "verification/verus/w29_c12_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c12_packed_lists_takes_packed": {
+      "defect": "Packs an array of numbers that the item type does not store.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "        View::Numbers => numeric,\n",
+          "replace": "        View::Numbers => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "function": "takes_packed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c12_packed_lists_needs_cells": {
+      "defect": "Leaves computed bins to the packed layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "        View::Bins => true,\n",
+          "replace": "        View::Bins => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "function": "needs_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c12_packed_lists_packed_cell": {
+      "defect": "An empty list sends the whole column to the cell writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "            } else if children == 0 {\n                Plan::Nothing\n",
+          "replace": "            } else if children == 0 {\n                Plan::Unpacked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "function": "packed_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c12_packed_lists_keeps_layout": {
+      "defect": "Takes a nested array without a look at its parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "    same_type && same_metadata && !nested\n",
+          "replace": "    same_type && same_metadata\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "function": "keeps_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c12_packed_lists_padding_bound": {
+      "defect": "Leaves the fixed part out of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "        Some(bytes) => bytes.checked_add(4096),\n",
+          "replace": "        Some(bytes) => Some(bytes),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "function": "padding_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

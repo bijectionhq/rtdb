@@ -55,49 +55,99 @@ impl Location {
 mod selection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_read_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_read_w29_step;
 use spatial_read_step::{self as step, ArgumentFault, DistanceKind};
+use spatial_read_w29_step::{classified, tested_when_empty, unscored};
 pub use selection::Predicate;
 
 pub use crate::predicates::Classification;
+
+const TOPOLOGIES: [(&str, TopologyPredicate); 10] = [
+    ("intersects", TopologyPredicate::Intersects),
+    ("disjoint", TopologyPredicate::Disjoint),
+    ("equals", TopologyPredicate::Equals),
+    ("covers", TopologyPredicate::Covers),
+    ("covered_by", TopologyPredicate::CoveredBy),
+    ("contains", TopologyPredicate::Contains),
+    ("within", TopologyPredicate::Within),
+    ("touches", TopologyPredicate::Touches),
+    ("crosses", TopologyPredicate::Crosses),
+    ("overlaps", TopologyPredicate::Overlaps),
+];
+
+fn topology_named(name: &str) -> Option<TopologyPredicate> {
+    TOPOLOGIES.iter().find(|(known, _)| *known == name).map(|(_, predicate)| *predicate)
+}
+
+fn distance_kind(name: &str) -> DistanceKind {
+    match name {
+        "nearest" => DistanceKind::Nearest,
+        "within_distance" => DistanceKind::Within,
+        _ => DistanceKind::Other,
+    }
+}
+
+fn unfit_argument(fault: ArgumentFault) -> Anomaly {
+    invalid(match fault {
+        ArgumentFault::UnexpectedCenter => "Reported-center ordering requires nearest",
+        ArgumentFault::UnexpectedRadius => "This predicate does not take a radius",
+        ArgumentFault::MissingRadius => "Distance requires a radius",
+    })
+}
+
+/// The distance of `value` from the region if it is finite and no more than `radius_m`.
+fn distance_within(
+    value: &Location, region: &Geometry, prepared: Option<&PreparedGeometry>, work: &mut GeometryWork, radius_m: Option<f64>,
+) -> std::result::Result<Option<f64>, crate::GeometryRefusal> {
+    let measured = match prepared {
+        Some(prepared) => prepared.exact_distance_from(&value.geometry, work),
+        None => predicates::distance(&value.geometry, region, work),
+    }?;
+    Ok(selection::within_radius(measured.is_finite().then_some(measured), radius_m))
+}
+
+fn topology_holds(
+    value: &Location, region: &Geometry, prepared: Option<&PreparedGeometry>, operation: TopologyPredicate, work: &mut GeometryWork,
+) -> std::result::Result<bool, crate::GeometryRefusal> {
+    match prepared {
+        Some(prepared) => prepared.topology_from(&value.geometry, operation, work),
+        None => predicates::topology(&value.geometry, region, operation, work),
+    }
+}
+
+/// The class of an observed position. Another geometry has none.
+fn classification_of(
+    value: &Location, region: &Geometry, prepared: Option<&PreparedGeometry>, work: &mut GeometryWork,
+) -> std::result::Result<Option<Classification>, crate::GeometryRefusal> {
+    let (Coords::Point(point), Some(accuracy)) = (&value.geometry.coords, value.position_accuracy) else {
+        return Ok(None);
+    };
+    match prepared {
+        Some(prepared) => prepared.classify_exact(*point, accuracy, work),
+        None => predicates::classify(*point, accuracy, region, work),
+    }
+    .map(Some)
+}
 
 impl Predicate {
     pub fn parse(name: &str, radius_m: Option<f64>, reported_center: bool) -> Result<Self> {
         if radius_m.is_some_and(|radius| !predicates::valid_measure(radius.to_bits())) {
             return Err(invalid("Radius must be finite and nonnegative"));
         }
-        let kind = match name {
-            "nearest" => DistanceKind::Nearest,
-            "within_distance" => DistanceKind::Within,
-            _ => DistanceKind::Other,
-        };
-        let metric = step::distance_request(kind, radius_m, reported_center).map_err(|fault| {
-            invalid(match fault {
-                ArgumentFault::UnexpectedCenter => "Reported-center ordering requires nearest",
-                ArgumentFault::UnexpectedRadius => "This predicate does not take a radius",
-                ArgumentFault::MissingRadius => "Distance requires a radius",
-            })
-        })?;
+        let metric = step::distance_request(distance_kind(name), radius_m, reported_center).map_err(unfit_argument)?;
         if let Some(predicate) = metric {
             return Ok(predicate);
         }
-        Ok(Self::Topology(match name {
-            "all" => return Ok(Self::All),
-            "intersects" => TopologyPredicate::Intersects,
-            "disjoint" => TopologyPredicate::Disjoint,
-            "equals" => TopologyPredicate::Equals,
-            "covers" => TopologyPredicate::Covers,
-            "covered_by" => TopologyPredicate::CoveredBy,
-            "contains" => TopologyPredicate::Contains,
-            "within" => TopologyPredicate::Within,
-            "touches" => TopologyPredicate::Touches,
-            "crosses" => TopologyPredicate::Crosses,
-            "overlaps" => TopologyPredicate::Overlaps,
-            _ => {
-                return Classification::of_name(name)
-                    .map(Self::Classification)
-                    .ok_or_else(|| invalid("Unknown spatial predicate"));
-            }
-        }))
+        if name == "all" {
+            return Ok(Self::All);
+        }
+        if let Some(operation) = topology_named(name) {
+            return Ok(Self::Topology(operation));
+        }
+        Classification::of_name(name)
+            .map(Self::Classification)
+            .ok_or_else(|| invalid("Unknown spatial predicate"))
     }
 
     pub fn prepare_geometry(
@@ -138,8 +188,7 @@ impl Predicate {
         let Some(predicate) = self.cover_predicate() else { return Ok(None); };
         // Disjoint already took the whole place. For the other topology
         // predicates only an empty operand can match an empty region.
-        if let Self::Topology(operation) = self
-            && region.is_empty()
+        if let Some(operation) = tested_when_empty(self, region.is_empty())
             && !region.topology_from(region, operation, work).map_err(geometry_error)?
         {
             return Ok(Some(Vec::new()));
@@ -154,31 +203,16 @@ impl Predicate {
         prepared: Option<&PreparedGeometry>,
         work: &mut GeometryWork,
     ) -> Result<Option<Option<f64>>> {
-        let distance = |work: &mut GeometryWork, radius_m| {
-            let measured = match prepared {
-                Some(prepared) => prepared.exact_distance_from(&value.geometry, work),
-                None => predicates::distance(&value.geometry, region, work),
-            }?;
-            Ok(selection::within_radius(measured.is_finite().then_some(measured), radius_m))
-        };
+        let distance = |work: &mut GeometryWork, radius_m| distance_within(value, region, prepared, work, radius_m);
         let exact = match self {
-            Self::All => return Ok(Some(None)),
-            Self::Topology(predicate) => match prepared {
-                Some(prepared) => prepared.topology_from(&value.geometry, predicate, work),
-                None => predicates::topology(&value.geometry, region, predicate, work),
-            },
+            Self::All => return Ok(unscored(true)),
+            Self::Topology(operation) => topology_holds(value, region, prepared, operation, work),
             Self::WithinDistance(radius_m) => {
                 distance(work, Some(radius_m)).map(|score| score.is_some())
             }
             Self::Classification(expected) => {
-                match (&value.geometry.coords, value.position_accuracy) {
-                    (Coords::Point(point), Some(accuracy)) => match prepared {
-                        Some(prepared) => prepared.classify_exact(*point, accuracy, work),
-                        None => predicates::classify(*point, accuracy, region, work),
-                    }
-                    .map(|actual| actual == expected),
-                    _ => return Ok(None),
-                }
+                let actual = classification_of(value, region, prepared, work).map_err(geometry_error)?;
+                return Ok(classified(actual, expected));
             }
             Self::Nearest {
                 radius_m,
@@ -190,7 +224,7 @@ impl Predicate {
                 return Ok(distance(work, radius_m).map_err(geometry_error)?.map(Some));
             }
         };
-        Ok(exact.map_err(geometry_error)?.then_some(None))
+        exact.map(unscored).map_err(geometry_error)
     }
 
     pub fn validate_region(self, region: &Location) -> Result<()> {

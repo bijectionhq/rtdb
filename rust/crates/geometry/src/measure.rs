@@ -5,6 +5,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod measure_step;
 use measure_step as step;
+#[path = "measure_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod measure_w29_step;
+use measure_w29_step::{direct_sum, open_vertices, piece_area, DirectSum, PieceArea};
 
 use serde::{
     Deserialize,
@@ -244,7 +248,7 @@ fn geographic_area(frame: &CoordinateFrame, ring: &[Pos], work: &mut GeometryWor
         turned += turn_degrees;
     }
     if step::closed_ring(ring.len(), ring.first() == ring.last()) {
-        let open = &ring[..ring.len() - 1];
+        let open = &ring[..open_vertices(ring.len())];
         let n = open.len();
         for (i, vertex) in open.iter().enumerate() {
             let (before, after) = (open[step::previous(i, n)], open[step::following(i, n)]);
@@ -321,19 +325,18 @@ fn add_boundary_piece(
     geometry: &Geometry, work: &mut GeometryWork, piece: crate::topology::BoundaryPiece,
     exact_area: &mut num_rational::BigRational, sum: &mut f64,
 ) -> Result<(), GeometryRefusal> {
-    match &geometry.space.frame {
-        CoordinateFrame::Cartesian { .. } => crate::topology::add_area(
+    match piece_area(matches!(geometry.space.frame, CoordinateFrame::Cartesian { .. }), piece.along_meridians) {
+        PieceArea::Exact => crate::topology::add_area(
             exact_area,
             &piece.twice_area,
             piece.interior_left,
             work,
         )?,
-        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-            // An edge along meridians turns at a pole alone, and the poles are added below.
-            if !piece.along_meridians {
-                let value = ring_area(&[piece.start, piece.end], geometry, work)?;
-                *sum += if piece.interior_left { value } else { -value };
-            }
+        // An edge along meridians turns at a pole alone, and the poles are added below.
+        PieceArea::Nothing => {},
+        PieceArea::Arc => {
+            let value = ring_area(&[piece.start, piece.end], geometry, work)?;
+            *sum += if piece.interior_left { value } else { -value };
         },
     }
     Ok(())
@@ -361,14 +364,13 @@ fn boundary_area(
 fn direct_measure(geometry: &Geometry, measurement: Measurement, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
     work.allocate(step::scratch_bytes(geometry.position_count(), geometry.component_count()))?;
     let mut sum = 0.0;
-    match (measurement, &geometry.space.frame) {
-        (Measurement::Area, CoordinateFrame::Cartesian { unit, .. }) => {
+    let cartesian = matches!(geometry.space.frame, CoordinateFrame::Cartesian { .. });
+    match direct_sum(measurement == Measurement::Area, cartesian) {
+        DirectSum::ExactArea => {
             let exact = crate::topology::polygon_area(geometry, work)?;
-            sum = crate::topology::area(&exact, work)?
-                * unit.metres_per_unit.get()
-                * unit.metres_per_unit.get();
+            sum = boundary_area(geometry, work, &exact, sum)?;
         },
-        (Measurement::Area, _) => {
+        DirectSum::RingAreas => {
             // Outer rings run counterclockwise and holes clockwise, so the
             // signed areas add up to the region's, modulo the ellipsoid.
             let geographic = geometry.space.frame.is_geographic();
@@ -380,7 +382,7 @@ fn direct_measure(geometry: &Geometry, measurement: Measurement, work: &mut Geom
                 sum += area.rem_euclid(surface_area(&geometry.space.frame));
             }
         },
-        (Measurement::Length | Measurement::Perimeter, _) => {
+        DirectSum::Lines => {
             sum = line_measure(geometry, measurement, work)?;
         },
     }

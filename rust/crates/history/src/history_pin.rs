@@ -24,6 +24,9 @@ mod history_pin_rule_step;
 #[path = "history_pin_follow_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_follow_step;
+#[path = "history_pin_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_w29_step;
 use history_pin_rule_step::Window;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
@@ -1323,20 +1326,18 @@ impl PinExpiry {
         refused: impl FnOnce(&[u8; 32]) -> Option<&'a mut Timestamp>,
     ) -> bool {
         match self {
-            Self::Closed { name, expires } => {
-                let Some(end) = closed.0.get_mut(&name) else { return false };
-                if !closed_pin_holds(*end, lo) || end.is_some_and(|known| expires <= known) { return false; }
-                *end = Some(expires);
-                if rtdb_value::lapse::lapsed(expires, lo) { closed.0.remove(&name); }
-            }
-            Self::Refused { request, expires } => {
-                let Some(end) = refused(&request) else { return false };
-                if rtdb_value::lapse::lapsed(*end, lo) || expires <= *end { return false; }
-                *end = expires;
-            }
+            Self::Closed { name, expires } => closed.extend_tombstone(&name, expires, lo),
+            Self::Refused { request, expires } => refused(&request).is_some_and(|end| extend_refusal(end, expires, lo)),
         }
-        true
     }
+}
+
+/// Moves the end of the fence of a refused request, and answers whether it did.
+fn extend_refusal(end: &mut Timestamp, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
+    let holds = !rtdb_value::lapse::lapsed(*end, lo);
+    if !history_pin_w29_step::extends_fence(holds, Some(end.0), expires.0) { return false; }
+    *end = expires;
+    true
 }
 
 /// The conflict can be answered only after its evidence is durable.
@@ -1373,25 +1374,19 @@ impl ClosedPins {
     ) -> Result<Option<PinRejection>> {
         check_arm(settling, lo)?;
         if let Some(&known) = self.0.get(name).filter(|known| closed_pin_holds(**known, lo)) {
-            return Ok(Some(PinRejection {
-                answer: closed_refusal(name),
-                record: known.is_none_or(|end| expires > end)
-                    .then(|| PinExpiry::Closed { name: name.to_owned(), expires }),
-                before: known.into_iter().chain(settling.map(|arm| arm.fence)).min(),
-            }));
+            return Ok(Some(closed_rejection(name, known, expires, settling)));
         }
-        if let Some(arm) = settling
-            && let Some(end) = refused(&arm.request).filter(|end| history_pin_rule_step::pin_feed_refused_check(
-                arm.on == SettlesOn::Refusal, !rtdb_value::lapse::lapsed(*end, lo),
-            ))
-        {
-            return Ok(Some(PinRejection {
-                answer: refused_request_refusal(name),
-                record: (expires > end).then_some(PinExpiry::Refused { request: arm.request, expires }),
-                before: Some(end.min(arm.fence)),
-            }));
-        }
-        Ok(None)
+        Ok(settling.and_then(|arm| refused_rejection(name, arm, refused(&arm.request), expires, lo)))
+    }
+
+    /// Moves the end of the tombstone of `name`, and answers whether it did. An end that the witness has passed takes it out.
+    fn extend_tombstone(&mut self, name: &str, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
+        let Some(end) = self.0.get_mut(name) else { return false };
+        let known = end.map(|known| known.0);
+        if !history_pin_w29_step::extends_fence(closed_pin_holds(*end, lo), known, expires.0) { return false; }
+        *end = Some(expires);
+        if rtdb_value::lapse::lapsed(expires, lo) { self.0.remove(name); }
+        true
     }
 
     pub fn prune(&mut self, lo: Option<WitnessedLower>) {
@@ -1430,6 +1425,31 @@ impl ClosedPins {
         };
         self.0.insert(name.to_owned(), until);
     }
+}
+
+/// The rejection of a placement of a closed name. `known` is the end of its tombstone, if it has one.
+fn closed_rejection(name: &str, known: Option<Timestamp>, expires: Timestamp, settling: Option<PinSettling>) -> PinRejection {
+    let known = known.map(|end| end.0);
+    PinRejection {
+        answer: closed_refusal(name),
+        record: history_pin_w29_step::outlasts(known, expires.0).then(|| PinExpiry::Closed { name: name.to_owned(), expires }),
+        before: history_pin_w29_step::earliest_end(known, settling.map(|arm| arm.fence.0)).map(Timestamp),
+    }
+}
+
+/// The rejection of a placement whose own request was refused, while the fence of that refusal holds.
+fn refused_rejection(
+    name: &str, arm: PinSettling, end: Option<Timestamp>, expires: Timestamp, lo: Option<WitnessedLower>,
+) -> Option<PinRejection> {
+    let end = end.filter(|end| history_pin_rule_step::pin_feed_refused_check(
+        arm.on == SettlesOn::Refusal, !rtdb_value::lapse::lapsed(*end, lo),
+    ))?;
+    Some(PinRejection {
+        answer: refused_request_refusal(name),
+        record: history_pin_w29_step::outlasts(Some(end.0), expires.0)
+            .then_some(PinExpiry::Refused { request: arm.request, expires }),
+        before: history_pin_w29_step::earliest_end(Some(end.0), Some(arm.fence.0)).map(Timestamp),
+    })
 }
 
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.

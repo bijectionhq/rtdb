@@ -38,12 +38,15 @@ mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
 use guard_order::{Part as GuardPart, part_of};
 use label_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
+use submit_w29_step::{BindingTables, binding_tables};
 pub use branch::Branch;
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::{SubmissionOrdinals, SubmittedSlots};
@@ -1060,38 +1063,100 @@ pub fn row_addresses<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
 ) -> BTreeSet<(TableName, Vec<u8>)> {
     let mut rows: BTreeSet<_> = condition_adds.iter().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
-    for op in ops {
-        match op {
-            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
-                rows.insert((table.clone(), row_key(&row.place, &row.id)));
-            }
-            Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
-                rows.insert((table.clone(), row_key(place, id)));
-            }
-            Mutation::InstantSeries(edit) => { rows.insert((edit.table.clone(), row_key(&edit.place, &edit.series_id))); }
-            Mutation::RowDeadline(edit) => {
-                if let Some(table) = edit.address.key.typed_table() {
-                    rows.insert((table, edit.address.key.bytes.to_vec()));
-                }
-            }
-            Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-            // Each row is deleted only under the end of its generation.
-            Mutation::ReclaimBounds(nominated) => for LedgerRow { table, key } in nominated {
-                rows.insert((table.clone(), key.clone()));
-                rows.extend(crate::bound::end_key(table, key).map(|end| (crate::bound::bound_ends_table().table, end)));
-            },
-            Mutation::SeedBound(page) => {
-                rows.insert((crate::bound::bound_seeds_table().table, crate::bound::seed_key(&page.table, &page.index, page.generation)));
-                rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
-            }
-            Mutation::Delta(d) => { rows.insert((d.table.clone(), row_key(&d.place, &d.id))); }
-            Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
-        }
-    }
+    for op in ops { add_rows(op, &mut rows); }
     rows
+}
+
+/// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
+fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
+    match op {
+        Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table.clone(), row_key(&row.place, &row.id))),
+        Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
+        Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
+        Mutation::RowDeadline(edit) => edit.address.key.typed_table().map(|table| (table, edit.address.key.bytes.to_vec())),
+        Mutation::Delta(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
+        Mutation::Add(add) => Some((add.table.clone(), row_key(&add.place, &add.id))),
+        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::Observe(_) => None,
+    }
+}
+
+fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
+    rows.extend(named_row(op));
+    match op {
+        Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
+        Mutation::ReclaimBounds(nominated) => add_reclaimed_rows(nominated, rows),
+        Mutation::SeedBound(page) => {
+            rows.insert((crate::bound::bound_seeds_table().table, crate::bound::seed_key(&page.table, &page.index, page.generation)));
+            rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
+        }
+        Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
+        | Mutation::RowDeadline(_) | Mutation::Delta(_) | Mutation::Add(_)
+        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::Observe(_) => {}
+    }
+}
+
+/// Each row is deleted only under the end of its generation.
+fn add_reclaimed_rows(nominated: &[LedgerRow], rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
+    for row in nominated {
+        rows.insert((row.table.clone(), row.key.clone()));
+        rows.extend(crate::bound::end_key(&row.table, &row.key).map(|end| (crate::bound::bound_ends_table().table, end)));
+    }
+}
+
+/// The one table that `op` names. The operations that touch tables of the kernel beside it are in [`add_tables`].
+fn named_table(op: &Mutation) -> Option<&TableName> {
+    match op {
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
+        | Mutation::PrepareIndex { def, .. } => Some(&def.table),
+        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
+        | Mutation::Retract { table, .. } => Some(table),
+        Mutation::Delta(d) => Some(&d.table),
+        Mutation::InstantSeries(edit) => Some(&edit.table),
+        Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
+        Mutation::RequireUnique(condition) => Some(&condition.table),
+        Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => Some(&interest.table),
+        Mutation::Reaction(reaction::ReactionMutation::Withdraw { .. } | reaction::ReactionMutation::Advance { .. }
+            | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. })
+        | Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
+        | Mutation::SeedBound(_) | Mutation::RowDeadline(_) => None,
+    }
+}
+
+fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
+    tables.extend(named_table(op).cloned());
+    match op {
+        Mutation::PutBound { bindings, .. } => add_binding_tables(true, bindings, tables),
+        Mutation::Add(add) => add_binding_tables(!add.bindings.is_empty(), &add.bindings, tables),
+        Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
+        Mutation::ReclaimBounds(rows) => {
+            tables.insert(crate::bound::bound_ends_table().table);
+            tables.extend(rows.iter().map(|row| row.table.clone()));
+        }
+        Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
+        Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+        | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Delta(_)
+        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
+    }
+}
+
+fn add_binding_tables(binds: bool, bindings: &[crate::erase::binding::BindingRef], tables: &mut BTreeSet<TableName>) {
+    use crate::erase::binding::{attachment_table, table};
+    match binding_tables(binds, bindings.iter().any(|binding| binding.intent.descendant().is_some())) {
+        BindingTables::Neither => {}
+        BindingTables::Live => { tables.insert(table()); }
+        BindingTables::LiveAndAttachments => tables.extend([table(), attachment_table()]),
+    }
 }
 
 /// Units carried by new row bytes or by a removal in either arm, or by the primary condition's adds.
@@ -1105,19 +1170,24 @@ pub fn new_units<'a>(
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
             Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
-            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => {
-                units.insert(crate::erase::hold_unit(&hold.id));
-            }
-            // Without a hold it writes no row. `supplied_units` gives what it closes.
-            Mutation::Erase(EraseUnits { hold: None, .. }) => {}
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Reaction(_)
-            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
-            | Mutation::Observe(_) | Mutation::Delta(_) => {}
+            op => units.extend(held_unit(op)),
         }
     }
     units
+}
+
+/// The unit that an erase under a hold writes its copies for. Without a hold it writes no row, and `supplied_units` gives what it
+/// closes.
+fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
+    match op {
+        Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| crate::erase::hold_unit(&hold.id)),
+        Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
+        | Mutation::Add(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
+        | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::Delta(_) => None,
+    }
 }
 
 /// The units that `op` names for the rows it writes or removes, or that it closes.
@@ -1343,39 +1413,7 @@ impl Submit {
         tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
         tables.extend(self.scoped_unique().map(|condition| condition.table.clone()));
         tables.extend(self.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(|group| group.table.clone()));
-        for op in self.all_ops() {
-            match op {
-                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => { tables.insert(def.table.clone()); }
-                Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
-                | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
-                Mutation::PutBound { table, bindings, .. } => {
-                    tables.extend([table.clone(), crate::erase::binding::table()]);
-                    if bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
-                        tables.insert(crate::erase::binding::attachment_table());
-                    }
-                }
-                Mutation::Delta(d) => { tables.insert(d.table.clone()); }
-                Mutation::Add(add) if !add.bindings.is_empty() => {
-                    tables.insert(crate::erase::binding::table());
-                    if add.bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
-                        tables.insert(crate::erase::binding::attachment_table());
-                    }
-                }
-                Mutation::InstantSeries(edit) => { tables.insert(edit.table.clone()); }
-                Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
-                Mutation::ReclaimBounds(rows) => {
-                    tables.insert(crate::bound::bound_ends_table().table);
-                    tables.extend(rows.iter().map(|row| row.table.clone()));
-                }
-                Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
-                Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
-                Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
-                Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
-                Mutation::Reaction(reaction::ReactionMutation::Withdraw { .. } | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. }) => {}
-                Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
-            }
-        }
+        for op in self.all_ops() { add_tables(op, &mut tables); }
         tables
     }
 

@@ -1,6 +1,9 @@
 pub(crate) mod access_path;
 pub(crate) mod entity_history;
 pub(crate) mod gather;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod point_read_step;
+use point_read_step as step;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
@@ -114,49 +117,96 @@ pub(crate) enum PointOutcome {
 
 impl PointRead<'_> {
     pub(crate) async fn read(&self, bounds: TemporalBounds, iids: &BTreeSet<Iid>) -> Result<PointOutcome> {
+        if self.leaves_archive() { return Ok(PointOutcome::Declined); }
         let scan = self.gatherer.scan;
-        let execution = self.gatherer.execution;
-        if execution.context.options.bypass_temporal_pruning
-            && self.gatherer.partition.cold_archive(&scan.table.name.table).is_some_and(|archive| !archive.is_empty())
-        {
-            return Ok(PointOutcome::Declined);
-        }
+        let context = &self.gatherer.execution.context;
+        let visibility = rtdb_query_scan::RowVisibility::for_scan(self.gatherer.partition, scan, bounds, context.visibility());
+        let pages = step::keeps_pages(iids.len()).then(|| PointPages::new(visibility.put_columns(scan)));
+        let Some(rows) = self.resolve(bounds, iids, pages.as_ref()).await? else { return Ok(PointOutcome::Declined); };
+        if rows.is_empty() { return Ok(PointOutcome::Empty); }
+        let batch = self.select(self.gather(&rows, &visibility, pages.as_ref()).await?)?;
+        Ok(if batch.len == 0 { PointOutcome::Empty } else { PointOutcome::Batch(batch) })
+    }
+
+    fn leaves_archive(&self) -> bool {
+        let archive = self.gatherer.partition.cold_archive(&self.gatherer.scan.table.name.table);
+        step::leaves_archive(
+            self.gatherer.execution.context.options.bypass_temporal_pruning, archive.map(|archive| archive.is_empty()),
+        )
+    }
+
+    /// The visible rows of `iids`, or None where the scan has to read them. Then no page of the attempt is kept.
+    async fn resolve(
+        &self, bounds: TemporalBounds, iids: &BTreeSet<Iid>, pages: Option<&PointPages>,
+    ) -> Result<Option<Vec<ResolvedPointRow>>> {
+        let context = &self.gatherer.execution.context;
         let request = ScanRequest {
-            scan,
+            scan: self.gatherer.scan,
             snapshot: self.gatherer.partition,
             storage: self.gatherer.storage,
             bounds,
-            memory: &execution.context.memory,
-            cancellation: &execution.context.cancellation,
+            memory: &context.memory,
+            cancellation: &context.cancellation,
             basis: self.gatherer,
             read: self.database,
         };
-        let visibility = rtdb_query_scan::RowVisibility::for_scan(self.gatherer.partition, scan, bounds, execution.context.visibility());
-        let pages = (iids.len() == 1).then(|| PointPages::new(visibility.put_columns(scan)));
-        let resolved = entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
-        let Some(mut rows) = resolved else {
-            if let Some(pages) = &pages { pages.clear(); }
-            return Ok(PointOutcome::Declined);
+        let Some(mut rows) = entity_history::table_point_rows_with_pages(&request, iids, pages).await? else {
+            if let Some(pages) = pages { pages.clear(); }
+            return Ok(None);
         };
         // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.gatherer.erased(row));
-        if rows.is_empty() { return Ok(PointOutcome::Empty); }
-        let gathered = self.gatherer.gather_point_rows(scan, &rows, &visibility, pages.as_ref()).await;
-        let mut batch = match (gathered, &pages) {
-            (Err(error), Some(pages)) if error.is_memory_exhausted() => {
-                pages.clear();
-                self.gatherer.gather_point_rows(scan, &rows, &visibility, None).await?
-            }
-            (result, _) => result?,
-        };
-        if let Some(predicate) = rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) {
-            let schema = Schema::new(scan.columns.clone())?;
-            let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
-            batch = batch.select_predicate(&selection, &execution.context.memory)?;
-        }
-        Ok(if batch.len == 0 { PointOutcome::Empty } else { PointOutcome::Batch(batch) })
+        Ok(Some(rows))
     }
+
+    /// The batch of `rows`. Where memory runs out beside kept pages, those are dropped and the rows read once more.
+    async fn gather(
+        &self, rows: &[ResolvedPointRow], visibility: &rtdb_query_scan::RowVisibility, pages: Option<&PointPages>,
+    ) -> Result<ColumnBatch> {
+        let scan = self.gatherer.scan;
+        let error = match self.gatherer.gather_point_rows(scan, rows, visibility, pages).await {
+            Ok(batch) => return Ok(batch),
+            Err(error) => error,
+        };
+        if !step::gathers_again(error.is_memory_exhausted(), pages.is_some()) { return Err(error); }
+        if let Some(pages) = pages { pages.clear(); }
+        self.gatherer.gather_point_rows(scan, rows, visibility, None).await
+    }
+
+    /// The rows of `batch` that the scan's own predicates keep.
+    fn select(&self, batch: ColumnBatch) -> Result<ColumnBatch> {
+        let scan = self.gatherer.scan;
+        let execution = self.gatherer.execution;
+        let Some(predicate) = rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) else { return Ok(batch); };
+        let schema = Schema::new(scan.columns.clone())?;
+        let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
+        batch.select_predicate(&selection, &execution.context.memory)
+    }
+}
+
+/// What the origins of two events say of each other.
+fn origins<W>(left: &LocatedHistoryEvent<W>, right: &LocatedHistoryEvent<W>) -> step::Origins {
+    match (left.origin, right.origin) {
+        (Some(a), Some(b)) if a == b => step::Origins::Shared {
+            same_op: left.header.op == right.header.op,
+            overlap: left.header.valid_time.intersects(right.header.valid_time),
+        },
+        (Some(a), Some(b)) => step::Origins::Apart {
+            same_log: a.0[..16] == b.0[..16],
+            same_source: a.source() == b.source(),
+            same_ordinal: a.ordinal() == b.ordinal(),
+        },
+        _ => step::Origins::Unknown,
+    }
+}
+
+/// Whether two neighbours in the resolution order of one key contradict each other.
+fn is_ambiguous<W>(events: &[LocatedHistoryEvent<W>]) -> bool {
+    events.windows(2).any(|pair| {
+        let [left, right] = pair else { return true };
+        step::is_ambiguous(left.header.version() == right.header.version(), origins(left, right))
+    })
 }
 
 #[cfg(test)]
@@ -181,15 +231,7 @@ fn resolve_located_point_in<W: Copy>(
     let mut visible = Vec::new();
     for events in history.values_mut() {
         events.sort_unstable_by_key(|event| resolution_order(event.header));
-        if events.windows(2).any(|pair| {
-            let [left, right] = pair else { return true };
-            if left.header.version() != right.header.version() { return false; }
-            match (left.origin, right.origin) {
-                (Some(a), Some(b)) if a == b => left.header.op != right.header.op || left.header.valid_time.intersects(right.header.valid_time),
-                (Some(a), Some(b)) => a.0[..16] != b.0[..16] || a.source() != b.source() || a.ordinal() == b.ordinal(),
-                _ => true,
-            }
-        }) { return Ok(None); }
+        if is_ambiguous(events) { return Ok(None); }
         for event in events {
             let ControlFlow::Break(winner) = resolver.resolve(event.header)? else { continue; };
             if let Some(visibility) = winner {

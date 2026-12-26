@@ -1,0 +1,512 @@
+{
+  "summary": "Pure decisions of feed route probes, times of day in lists, erase receipts, journal replay and PostgreSQL output cells.",
+  "caller_sources": [
+    "rust/crates/history/src/feed_coverage.rs",
+    "rust/crates/pg-codec/src/output.rs",
+    "rust/crates/typed-memory/src/durable.rs",
+    "rust/crates/typed-memory/src/memory/purge.rs",
+    "rust/crates/value/src/scalar_list.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::feed_coverage_step::rereads": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::takes_turns": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::reply_fits": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::told": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::tenth": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::rotation_slot": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::feed_coverage_step::sweep_place": "rust/crates/history/src/feed_coverage_step.rs",
+    "proof::scalar_list_w29_step::time_array": "rust/crates/value/src/scalar_list_w29_step.rs",
+    "proof::purge_w29_step::member_agrees": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+    "proof::purge_w29_step::owes_receipt": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+    "proof::purge_w29_step::names_each_once": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+    "proof::purge_w29_step::is_new_entry": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+    "proof::durable_w29_step::divide_bit": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::durable_w29_step::table_slot": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::durable_w29_step::divide_byte": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::durable_w29_step::stated_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::durable_w29_step::behind_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::durable_w29_step::live_start": "rust/crates/typed-memory/src/durable_w29_step.rs",
+    "proof::output_w29_step::omits_dimension": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::owes_null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::null_cell": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::integer_cell": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::is_separated": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::is_escaped": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::boolean_byte": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::output_w29_step::member_depth": "rust/crates/pg-codec/src/output_w29_step.rs",
+    "proof::laws::no_share_asks_a_member_twice": "verification/verus/w29_c02_steps/laws.rs",
+    "proof::laws::a_whole_turn_reaches_every_member": "verification/verus/w29_c02_steps/laws.rs",
+    "proof::laws::no_two_time_arrays_share_a_layout": "verification/verus/w29_c02_steps/laws.rs",
+    "proof::laws::a_publication_names_no_position_twice": "verification/verus/w29_c02_steps/laws.rs",
+    "proof::laws::zero_bits_leave_no_remainder": "verification/verus/w29_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c02_feed_rereads": {
+      "defect": "Reads again a database that nobody wants any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "    owed && wanted\n",
+          "replace": "    owed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "rereads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_takes_turns": {
+      "defect": "Lets a database that nobody wants take a turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "    wanted && settled\n",
+          "replace": "    settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "takes_turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_reply_fits": {
+      "defect": "Reads a reply that is shorter than the question.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "    routes == databases\n",
+          "replace": "    routes <= databases\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "reply_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_told": {
+      "defect": "Takes silence for a departure.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "        Some(route) => route,\n        None => None,\n",
+          "replace": "        Some(route) => route,\n        None => Some(false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_tenth": {
+      "defect": "Rounds the share down, so ten of them can miss a member.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "{ count / 10 } else { count / 10 + 1 }",
+          "replace": "{ count / 10 } else { count / 10 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "tenth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_rotation_slot": {
+      "defect": "Never goes around to the first members.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "{ passed + step } else { step - ahead }",
+          "replace": "{ passed + step } else { step }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "rotation_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_feed_sweep_place": {
+      "defect": "Starts anew after a probe that swept nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "find": "        None => held,\n",
+          "replace": "        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage_step.rs",
+          "function": "sweep_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_list_time_array": {
+      "defect": "Reads 64 bits of microseconds as nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_list_w29_step.rs",
+          "find": "(true, Precision::Microsecond) => Some(TimeArray::Micros64)",
+          "replace": "(true, Precision::Microsecond) => Some(TimeArray::Nanos64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_list_w29_step.rs",
+          "function": "time_array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_purge_member_agrees": {
+      "defect": "Leaves a live member behind without a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "find": "    live == copied\n",
+          "replace": "    live || !copied\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "function": "member_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_purge_owes_receipt": {
+      "defect": "Publishes a receipt a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "find": "    own && !published\n",
+          "replace": "    own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "function": "owes_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_purge_names_each_once": {
+      "defect": "Takes a publication that names no position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "find": "    if positions.len() == 0 {\n        return false;\n",
+          "replace": "    if positions.len() == 0 {\n        return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "function": "names_each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_purge_is_new_entry": {
+      "defect": "Lets two erases share a place in the family order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "find": "    new_sequence && !replaced\n",
+          "replace": "    !replaced\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
+          "function": "is_new_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_divide_bit": {
+      "defect": "Drops the polynomial.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "const fn divide_bit(remainder: u32) -> u32 {\n    if remainder & 1u32 == 1u32 { (remainder >> 1u32) ^ 0xedb8_8320u32 }",
+          "replace": "const fn divide_bit(remainder: u32) -> u32 {\n    if remainder & 1u32 == 1u32 { remainder >> 1u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "divide_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_table_slot": {
+      "defect": "Selects an entry without the remainder.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "    low as usize\n",
+          "replace": "    byte as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "table_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_divide_byte": {
+      "defect": "Loses the remainder of the bytes before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "-> u32 {\n    (remainder >> 8u32) ^ entry\n",
+          "replace": "-> u32 {\n    entry\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "divide_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_stated_sequence": {
+      "defect": "States the first sequence where none is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "        None => u64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "stated_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_behind_sequence": {
+      "defect": "Counts the sequence as part of the body.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "    size - width\n",
+          "replace": "    size\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "behind_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_durable_live_start": {
+      "defect": "Keeps a covered frame live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "find": "    if covered { end } else { start }\n",
+          "replace": "    start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
+          "function": "live_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_omits_dimension": {
+      "defect": "Drops the dimension of an empty array of integers.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    floats && count == 0\n",
+          "replace": "    count == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "omits_dimension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_null_flag": {
+      "defect": "Sets the word of nulls for an array of text.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    if floats && has_nulls { 1 }",
+          "replace": "    if has_nulls { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "null_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_owes_null_flag": {
+      "defect": "Writes the word of nulls into a text payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    binary && saw_null && floats\n",
+          "replace": "    saw_null && floats\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "owes_null_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_null_cell": {
+      "defect": "Writes a null that an integer reader refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    } else {\n        NullCell::Refused\n",
+          "replace": "    } else {\n        NullCell::Length\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "null_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_integer_cell": {
+      "defect": "Writes eight bytes for an integer of four.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "        IntegerCell::Four\n",
+          "replace": "        IntegerCell::Eight\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "integer_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_is_separated": {
+      "defect": "Starts an array with a comma.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    !binary && index != 0\n",
+          "replace": "    !binary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "is_separated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_is_escaped": {
+      "defect": "Lets a backslash through bare.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    byte == b'\\\\' || byte == b'\"'\n",
+          "replace": "    byte == b'\"'\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "is_escaped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_boolean_byte": {
+      "defect": "Writes a false as a true.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "        (false, false) => b'f',",
+          "replace": "        (false, false) => b't',"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "boolean_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c02_output_member_depth": {
+      "defect": "Writes values one level too deep.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "    if depth <= 128 {",
+          "replace": "    if depth <= 129 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "function": "member_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

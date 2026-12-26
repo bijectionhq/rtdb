@@ -80,6 +80,8 @@ mod epochs;
 mod erase_turn;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_w29_step;
 mod place_census;
 mod purge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -104,6 +106,7 @@ pub use retention_step::StampRefusal;
 pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
+use memory_w29_step::GapTouch;
 use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
@@ -303,11 +306,11 @@ impl BirthLine {
     }
 
     fn excludes(self, version: u64) -> bool {
-        self.cut < version && version <= self.root
+        memory_w29_step::between_lines(self.cut, self.root, version)
     }
 
     fn positions(self, floor: u64, head: u64) -> impl Iterator<Item = u64> {
-        let inherited = (floor == self.cut && floor <= head).then_some(floor);
+        let inherited = memory_w29_step::inherited_position(self.cut, floor, head);
         inherited.into_iter().chain(self.first().into_iter().flat_map(move |first| first.max(floor)..=head))
     }
 
@@ -1460,7 +1463,7 @@ impl MemoryDatabase {
         self.require_live()?;
         let family = self.erasures.lock().expect("memory erase ledger");
         if let Some(seal) = family.seal_record(DatabaseId(self.id))
-            && (seal.retention().is_some() || self.head > seal.cut.basis.position())
+            && memory_w29_step::needs_retained_read(seal.retention().is_some(), seal.cut.basis.position(), self.head)
         {
             return Err(Anomaly::gone("A terminal image requires a retained read"));
         }
@@ -1546,31 +1549,36 @@ impl MemoryDatabase {
         self.fork_locked(id, at, token_key, share, retained, &mut family, None)
     }
 
-    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
-        retained: &Arc<State>, family: &mut purge::Family, now: Option<Timestamp>,
-    ) -> Result<Self> {
+    /// A sealed member passes on only what its seal covers, and only while its hold lasts.
+    fn admit_fork(&self, at: u64, family: &mut purge::Family, now: Option<Timestamp>) -> Result<()> {
         if !self.publication.may_link() {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Detach the single-writer snapshot before adding a family member"));
         }
-        if let Some(cut) = family.terminal(DatabaseId(self.id)) {
-            let access = now.and_then(|clock| family.observe_terminal(DatabaseId(self.id), clock));
-            if !access.is_some_and(|seal| seal.forkable()) { return Err(Anomaly::gone("The terminal hold has ended")); }
-            if at > cut.basis.position() { return Err(basis_ahead()); }
+        let id = DatabaseId(self.id);
+        let terminal = family.terminal(id).map(|cut| cut.basis.position());
+        let held = now.and_then(|clock| family.observe_terminal(id, clock)).is_some_and(|seal| seal.forkable());
+        match family_step::fork_access(at, terminal, held) {
+            family_step::ForkAccess::HoldEnded => Err(Anomaly::gone("The terminal hold has ended")),
+            family_step::ForkAccess::PastSeal => Err(basis_ahead()),
+            family_step::ForkAccess::Open => Ok(()),
         }
+    }
+
+    fn fork_locked(&self, id: [u8; 16], at: u64, token_key: [u8; 32], share: ForkShare<'_>,
+        retained: &Arc<State>, family: &mut purge::Family, now: Option<Timestamp>,
+    ) -> Result<Self> {
+        self.admit_fork(at, family, now)?;
         let mut state = self.inherited_state(family, retained, share)?;
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
-        let reported = match share {
-            ForkShare::Branch(Some(_)) => None,
-            ForkShare::Branch(None) | ForkShare::Continue => self.reported_through(at, self.head),
-        };
+        let inherits = memory_w29_step::inherits_restores(
+            matches!(share, ForkShare::Branch(_)), matches!(share, ForkShare::Branch(Some(_))),
+        );
+        let reported = if inherits { self.reported_through(at, self.head) } else { None };
         let birth = BirthLine { cut: at, root: self.head, reported };
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), birth, state, Arc::clone(&self.erasures), member);
-        child.inherited_restores = match share {
-            ForkShare::Branch(Some(_)) => None,
-            ForkShare::Branch(None) | ForkShare::Continue => Some(Shared(Arc::new(self.inherited_through(self.head)))),
-        };
+        child.inherited_restores = inherits.then(|| Shared(Arc::new(self.inherited_through(self.head))));
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
         #[cfg(any(test, feature = "test-support"))]
@@ -1578,13 +1586,17 @@ impl MemoryDatabase {
             child.fault_hook = self.fault_hook.clone();
         }
         child.purge_inherited(&family.closed_units(DatabaseId(id)));
-        // A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
+        self.pass_on_receipts(&mut child, at, share, family);
+        self.retention.fork(at, &mut child.retention);
+        Ok(child)
+    }
+
+    /// A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
+    fn pass_on_receipts(&self, child: &mut Self, at: u64, share: ForkShare<'_>, family: &purge::Family) {
         if engine_step::keeps_receipts(matches!(share, ForkShare::Branch(_)), !matches!(share, ForkShare::Branch(None))) {
             child.receipts = self.receipts_through(at);
             child.redact_receipts(family);
         }
-        self.retention.fork(at, &mut child.retention);
-        Ok(child)
     }
 
     /// The state that a child is born with, before the deadlines pass on.
@@ -1659,6 +1671,46 @@ impl MemoryDatabase {
         self.restore_member(cap, time, keep)
     }
 
+    /// Whether a restore to `selected` undoes anything, or the refusal of one that cannot be made.
+    fn rewinds(&self, selected: family::transition::FamilyCut) -> Result<bool> {
+        match self.restore_target(selected) {
+            family_step::RestoreTarget::Unchanged => Ok(false),
+            family_step::RestoreTarget::Rewind(_) => Ok(true),
+            family_step::RestoreTarget::Exhausted => Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(), "Restore position exhausted",
+            )),
+            family_step::RestoreTarget::Retired | family_step::RestoreTarget::Invalid => Err(basis_ahead()),
+        }
+    }
+
+    /// A restore to the head changes nothing, and still keeps the copy that it was asked for.
+    fn stay_restored(&self, keep: Option<family::KeptCopy>) -> Result<(TimedCut, Option<Self>)> {
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        self.require_open(&family)?;
+        let copy = self.kept_copy(keep, &mut family)?;
+        Ok((self.cut(), copy))
+    }
+
+    fn require_open(&self, family: &purge::Family) -> Result<()> {
+        if family.open(DatabaseId(self.id)) { Ok(()) } else { Err(Anomaly::gone("The memory database is sealed")) }
+    }
+
+    /// The branch that keeps the head a restore leaves.
+    fn kept_copy(&self, keep: Option<family::KeptCopy>, family: &mut purge::Family) -> Result<Option<Self>> {
+        keep.map(|child| self.fork_with_birth_locked(
+            child.id, self.head, child.token_key, ForkShare::Branch(None), family, None,
+        )).transpose()
+    }
+
+    /// The retained state with what a restore never takes back, before its deadlines are settled.
+    fn rewound_state(&self, retained: &State, family: &purge::Family) -> Result<State> {
+        let mut state = retained.clone();
+        state.keep_surviving(&self.state);
+        state.generation_floors = self.state.generation_floors.clone();
+        self.reflect_into(&mut state, family, retained)?;
+        Ok(state)
+    }
+
     fn restore_member(
         &mut self, cap: u64, time: Timestamp, keep: Option<family::KeptCopy>,
     ) -> Result<(TimedCut, Option<Self>)> {
@@ -1666,41 +1718,19 @@ impl MemoryDatabase {
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
         let selected = family::transition::FamilyCut { database: self.id, position: cap, time: retained.time };
-        match self.restore_target(selected) {
-            family_step::RestoreTarget::Unchanged => {
-                let mut family = self.erasures.lock().expect("memory erase ledger");
-                if !family.open(DatabaseId(self.id)) {
-                    return Err(Anomaly::gone("The memory database is sealed"));
-                }
-                let copy = keep.map(|child| self.fork_with_birth_locked(
-                    child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family, None,
-                )).transpose()?;
-                return Ok((self.cut(), copy));
-            }
-            family_step::RestoreTarget::Rewind(_) => {},
-            family_step::RestoreTarget::Exhausted => return Err(Anomaly::from_code(
-                Kind::Incorrect(IncorrectKind::Invalid).code(), "Restore position exhausted",
-            )),
-            family_step::RestoreTarget::Retired | family_step::RestoreTarget::Invalid => return Err(basis_ahead()),
-        }
+        if !self.rewinds(selected)? { return self.stay_restored(keep); }
         // A lane that is pending at the cap would have to tell again what lies below the floor.
         if let Some(after) = engine_step::lost_reaction(retained.reaction_history_after().map(|after| after.0), self.retention.floor) {
             self.retained(after)?;
         }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
-        let id = DatabaseId(self.id);
-        if !family.open(id) {
-            return Err(Anomaly::gone("The memory database is sealed"));
-        }
+        self.require_open(&family)?;
         let reading = retained.time;
         let cap_time = reading.unwrap_or(Timestamp::MIN);
-        let mut state = retained.clone();
-        state.keep_surviving(&self.state);
-        state.generation_floors = self.state.generation_floors.clone();
-        self.reflect_into(&mut state, &family, retained)?;
+        let mut state = self.rewound_state(retained, &family)?;
         let marker = self.next_cut(time)?;
-        let erased = family.closed_units(id);
+        let erased = family.closed_units(DatabaseId(self.id));
         self.restore_deadlines(&mut state, cap, marker, &erased)?;
         state.end_shown_erased(time, &erased);
         state.time = Some(time);
@@ -1710,9 +1740,7 @@ impl MemoryDatabase {
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
-        let copy = keep.map(|child| self.fork_with_birth_locked(
-            child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family, None,
-        )).transpose()?;
+        let copy = self.kept_copy(keep, &mut family)?;
         self.restores.push(RestoreLink { cap: Version(cap), marker: Version(marker), cap_time: reading, marker_commit: Some(time) });
         self.undo_after(cap, cap_time);
         self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
@@ -2074,16 +2102,36 @@ impl MemoryDatabase {
         rows: Option<&Selection>, scope: &ReaderScope,
     ) -> Result<FeedSpan<u64>> {
         self.check_fault("changes")?;
+        self.admit_opening(opening, through)?;
+        let after = cursor.version().0;
+        let upper = match self.feed_upper(cursor, through, window, scope)? {
+            FeedSpan::Covered(upper) => upper,
+            ended => return Ok(ended),
+        };
+        match feed_window(after, upper, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
+            FeedWindow::Restored(restore) if memory_w29_step::finishes_cap(restore.cap.0, after, cursor.ordinal().is_some()) =>
+                Ok(FeedSpan::Covered(restore.cap.0)),
+            FeedWindow::Restored(restore) => Ok(self.restored_span(*restore, opening, cursor, rows, scope)),
+            FeedWindow::Through(through) => Ok(FeedSpan::Covered(through)),
+        }
+    }
+
+    /// Whether the member serves feeds of this kind through the bound asked for.
+    fn admit_opening(&self, opening: FeedOpening, through: Option<u64>) -> Result<()> {
         match opening {
-            FeedOpening::Live { .. } => self.require_ordinary_history()?,
+            FeedOpening::Live { .. } => self.require_ordinary_history(),
             FeedOpening::Sealed(now) => {
                 self.require_live()?;
                 if !self.observe_terminal(now).is_some_and(|seal| seal.admits(through.unwrap_or(self.head))) {
                     return Err(Anomaly::gone("No retained terminal image"));
                 }
+                Ok(())
             }
         }
-        let opened = opening.empty_at();
+    }
+
+    /// The upper bound of the interval after `cursor`, before any restore cuts it, or the end of an expired feed.
+    fn feed_upper(&self, cursor: ChangeCursor, through: Option<u64>, window: u64, scope: &ReaderScope) -> Result<FeedSpan<u64>> {
         let after = cursor.version().0;
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = match memory_step::decide_feed_bounds(
@@ -2104,19 +2152,22 @@ impl MemoryDatabase {
         let upper = if self.birth.excludes(upper) {
             self.first_frame_position().ok_or_else(invalid)?
         } else { upper };
-        let through = match feed_window(after, upper, self.restores.iter().rev(), |link| (link.cap.0, link.marker.0)) {
-            FeedWindow::Restored(restore) if restore.cap.0 == after && cursor.ordinal().is_some() => restore.cap.0,
-            FeedWindow::Restored(&restore) => {
-                let starts_empty = after == 0 && cursor.ordinal().is_none();
-                let Some(past) = self.past_restore(after, (restore.cap.0, restore.marker.0), starts_empty, opened, rows, scope) else {
-                    return Ok(FeedSpan::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
-                };
-                let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };
-                return Ok(FeedSpan::Restored(LastRestore { cap: Version(past.cap()), at: Version(past.at()), cap_time }));
-            }
-            FeedWindow::Through(through) => through,
+        Ok(FeedSpan::Covered(upper))
+    }
+
+    /// Where a reader goes on past `restore`, or its end where the restore undid something erased since.
+    fn restored_span(
+        &self, restore: RestoreLink, opening: FeedOpening, cursor: ChangeCursor, rows: Option<&Selection>, scope: &ReaderScope,
+    ) -> FeedSpan<u64> {
+        let after = cursor.version().0;
+        let starts_empty = memory_w29_step::starts_empty(after, cursor.ordinal().is_some());
+        let Some(past) = self.past_restore(
+            after, (restore.cap.0, restore.marker.0), starts_empty, opening.empty_at(), rows, scope,
+        ) else {
+            return FeedSpan::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased));
         };
-        Ok(FeedSpan::Covered(through))
+        let cap_time = if past.cap() == restore.cap.0 { restore.cap_time } else { self.history.get(&past.cap()).and_then(|entry| entry.state.time) };
+        FeedSpan::Restored(LastRestore { cap: Version(past.cap()), at: Version(past.at()), cap_time })
     }
 
     /// A witness-only cursor and an all-table reader can depend on any
@@ -2144,20 +2195,33 @@ impl MemoryDatabase {
     ) -> Result<FeedSpan<Option<Version>>> {
         registration.0.evidence.check_context(self.id, self.state.incarnation, scope)?;
         if basis.0 < registration.0.evidence.cut().basis.position() { return Err(DerivedReadToken::invalid()); }
-        let span = |from| self.admit_feed_span(FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(from)), Some(cursor.0), u64::MAX, None, scope);
-        let boundary = match span(basis.0)? {
-            FeedSpan::Covered(cap) if cap < cursor.0 => span(cap)?,
-            other => other,
-        };
-        match boundary {
+        match self.gap_boundary(basis.0, cursor.0, scope)? {
             FeedSpan::Expired(ended) => Ok(FeedSpan::Expired(ended)),
             FeedSpan::Restored(marker) => Ok(FeedSpan::Restored(marker)),
-            FeedSpan::Covered(end) => {
-                if end != cursor.0 { return Err(DerivedReadToken::invalid()); }
-                let touch = self.witness_changes(registration, scope, now)?;
-                if touch.is_some_and(|at| at <= basis) { return Err(DerivedReadToken::invalid()); }
-                Ok(FeedSpan::Covered(touch.filter(|at| *at <= cursor)))
-            }
+            FeedSpan::Covered(end) if end == cursor.0 =>
+                Ok(FeedSpan::Covered(self.touched_in_gap(registration, basis, cursor, scope, now)?)),
+            FeedSpan::Covered(_) => Err(DerivedReadToken::invalid()),
+        }
+    }
+
+    /// The span of the registration gap, read on past a cap inside it.
+    fn gap_boundary(&self, basis: u64, cursor: u64, scope: &ReaderScope) -> Result<FeedSpan<u64>> {
+        let span = |from| self.admit_feed_span(FeedOpening::Live { empty_at: None }, ChangeCursor::Commit(Version(from)), Some(cursor), u64::MAX, None, scope);
+        match span(basis)? {
+            FeedSpan::Covered(cap) if cap < cursor => span(cap),
+            other => Ok(other),
+        }
+    }
+
+    /// The first touch of the witness in the certified gap `(basis, cursor]`.
+    fn touched_in_gap(
+        &self, registration: &RegisteredWitness, basis: Version, cursor: Version, scope: &ReaderScope, now: Timestamp,
+    ) -> Result<Option<Version>> {
+        let touch = self.witness_changes(registration, scope, now)?;
+        match memory_w29_step::gap_touch(touch.map(|at| at.0), basis.0, cursor.0) {
+            GapTouch::Stale => Err(DerivedReadToken::invalid()),
+            GapTouch::At(at) => Ok(Some(Version(at))),
+            GapTouch::Untouched => Ok(None),
         }
     }
 

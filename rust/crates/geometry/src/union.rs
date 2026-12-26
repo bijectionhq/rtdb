@@ -12,6 +12,10 @@ mod union_step;
 #[path = "union_cost_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod union_cost_step;
+#[path = "union_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod union_w29_step;
+use union_w29_step::{LeafStage, Retraction, leaf_stage, retraction};
 use union_cost_step::{ComponentChange, admission_bytes, array_bytes, stage_component};
 
 use crate::{
@@ -49,18 +53,28 @@ fn insert(
     if value.is_empty() {
         return Ok(());
     }
+    insert_leaf(value, members, work)
+}
+
+/// Keeps one leaf in its canonical form, unless the input brought it before.
+fn insert_leaf(
+    value: Geometry,
+    members: &mut BTreeMap<Vec<u8>, Geometry>,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
     let value = crate::standardize::standardize(value, work)?;
     let bytes = value.wkb_len();
     let log = union_step::search_size(members.len()).ilog2() as usize;
     work.charge(union_step::search_levels(bytes, log))?;
     work.allocate(bytes)?;
     let key = value.wkb();
-    if !members.contains_key(&key) {
-        if !union_step::leaf_fits(members.len(), LARGE.ring_coordinates) {
-            return Err(LARGE.over("union component bound".into(), TierBound::Components));
+    match leaf_stage(members.contains_key(&key), members.len(), LARGE.ring_coordinates) {
+        LeafStage::Held => {}
+        LeafStage::Refused => return Err(LARGE.over("union component bound".into(), TierBound::Components)),
+        LeafStage::Fresh => {
+            work.allocate_retained(union_step::retained_charge(0, value.retained_bytes()))?;
+            members.insert(key, value);
         }
-        work.allocate_retained(union_step::retained_charge(0, value.retained_bytes()))?;
-        members.insert(key, value);
     }
     Ok(())
 }
@@ -102,30 +116,41 @@ impl State {
         work.scoped(|work| {
             let mut leaves = BTreeMap::new();
             insert(value, &self.space, &mut leaves, work)?;
-            let log = union_step::search_size(self.members.len()).ilog2() as usize;
-            for key in leaves.keys() {
-                work.charge(union_step::search_levels(key.len(), log))?;
-                if !self.members.contains_key(key) {
-                    return Err(crate::invalid(
-                        "Union retraction has no retained contribution",
-                    ));
-                }
-            }
-            for key in leaves.into_keys() {
-                let Some((_, count)) = self.members.get_mut(&key) else {
-                    return Err(crate::invalid(
-                        "Union retraction has no retained contribution",
-                    ));
-                };
-                match count.retracted() {
-                    Some(rest) => *count = rest,
-                    None => {
-                        self.members.remove(&key);
-                    }
-                }
-            }
-            Ok(())
+            self.find_all(&leaves, work)?;
+            leaves.into_keys().try_for_each(|key| self.release(&key))
         })
+    }
+
+    /// Refuses a retraction of any leaf that is not retained, before one is released.
+    fn find_all(
+        &self,
+        leaves: &BTreeMap<Vec<u8>, Geometry>,
+        work: &mut GeometryWork,
+    ) -> Result<(), GeometryRefusal> {
+        let log = union_step::search_size(self.members.len()).ilog2() as usize;
+        for key in leaves.keys() {
+            work.charge(union_step::search_levels(key.len(), log))?;
+            if !self.members.contains_key(key) {
+                return Err(unretained());
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes one contribution to a leaf back.
+    fn release(&mut self, key: &[u8]) -> Result<(), GeometryRefusal> {
+        match retraction(self.members.get(key).map(|(_, count)| *count)) {
+            Retraction::Missing => return Err(unretained()),
+            Retraction::Last => {
+                self.members.remove(key);
+            }
+            Retraction::Rest(rest) => {
+                if let Some((_, count)) = self.members.get_mut(key) {
+                    *count = rest;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn merge(&mut self, other: Self, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
@@ -156,9 +181,25 @@ impl State {
                 (key, value, count)
             })
             .collect::<Vec<_>>();
+        self.stage(&mut members, work)?;
+        for (key, value, count) in members {
+            self.members
+                .entry(key)
+                .and_modify(|(_, retained)| *retained = count)
+                .or_insert((value, count));
+        }
+        Ok(())
+    }
+
+    /// Replaces each contribution by the total to install, and refuses the whole addition where one does not fit.
+    fn stage(
+        &self,
+        members: &mut [(Vec<u8>, Geometry, Contributions)],
+        work: &mut GeometryWork,
+    ) -> Result<(), GeometryRefusal> {
         let mut added = 0usize;
         let log = union_step::search_size(self.members.len()).ilog2() as usize;
-        for (key, value, count) in &mut members {
+        for (key, value, count) in members {
             work.charge(union_step::search_levels(key.len(), log))?;
             let retained = self.members.get(key.as_slice()).map(|(_, held)| *held);
             *count = match stage_component(retained, *count, &mut added) {
@@ -173,12 +214,6 @@ impl State {
         if !components_fit(self.members.len(), added, LARGE.ring_coordinates) {
             return Err(LARGE.over("union component bound".into(), TierBound::Components));
         }
-        for (key, value, count) in members {
-            self.members
-                .entry(key)
-                .and_modify(|(_, retained)| *retained = count)
-                .or_insert((value, count));
-        }
         Ok(())
     }
 
@@ -189,6 +224,10 @@ impl State {
             work,
         )
     }
+}
+
+fn unretained() -> GeometryRefusal {
+    crate::invalid("Union retraction has no retained contribution")
 }
 
 /// Missing/null handling belongs to the aggregate contract. This kernel takes
@@ -266,6 +305,17 @@ mod tests {
         let mut full = usize::MAX;
         assert!(matches!(stage_component(None, one, &mut full), ComponentChange::Insert(_)));
         assert!(!components_fit(0, full, usize::MAX));
+    }
+
+    #[test]
+    fn a_leaf_needs_room_once_and_leaves_with_its_last_contributor() {
+        assert!(matches!(leaf_stage(true, 9, 0), LeafStage::Held));
+        assert!(matches!(leaf_stage(false, 1, 3), LeafStage::Fresh));
+        assert!(matches!(leaf_stage(false, 2, 3), LeafStage::Refused));
+        let one = Contributions::one();
+        assert!(matches!(retraction(None), Retraction::Missing));
+        assert!(matches!(retraction(Some(one)), Retraction::Last));
+        assert!(matches!(retraction(one.combined(one)), Retraction::Rest(_)));
     }
 
     #[test]

@@ -24,6 +24,8 @@ mod ended_issuer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extent;
 mod fold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -85,6 +87,7 @@ use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
+use self::erasure_w29_step::Unreceipted;
 use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
@@ -255,18 +258,23 @@ impl LineageSuccessors {
         self.leased(object, found).await
     }
 
-    /// Each page of `object` the reading database reads from a patch, with the patch page it reads in its place:
-    /// the page its successor names, followed through every successor recorded on that patch page in turn.
-    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: ChainRead) -> Result<BTreeMap<u32, PatchPage>> {
+    /// The first successor the reading database follows on each page of `object` that has one.
+    async fn page_successors(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: ChainRead) -> Result<BTreeMap<u32, Successor>> {
         let lineage = self.lineage().await?;
-        let mut seals: BTreeMap<ObjectKey, UnitSeal> = BTreeMap::new();
-        let mut overlay = BTreeMap::new();
         let found = match read {
             ChainRead::Serving(read) => self.units.keys().page_successors(object, seal, pages, lineage, read).await,
             ChainRead::Primary => self.units.keys().primary_keyring(object, seal).await
                 .map(|keyring| keyring.page_successors(pages, lineage)),
         };
-        for (page, successor) in self.leased(object, found).await? {
+        self.leased(object, found).await
+    }
+
+    /// Each page of `object` the reading database reads from a patch, with the patch page it reads in its place:
+    /// the page its successor names, followed through every successor recorded on that patch page in turn.
+    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32, read: ChainRead) -> Result<BTreeMap<u32, PatchPage>> {
+        let mut seals: BTreeMap<ObjectKey, UnitSeal> = BTreeMap::new();
+        let mut overlay = BTreeMap::new();
+        for (page, successor) in self.page_successors(object, seal, pages, read).await? {
             let mut at = patch_page(&successor)?;
             for link in 0.. {
                 if erasure_step::successor_hop_exhausted(link, SUCCESSOR_CHAIN) {
@@ -1311,10 +1319,11 @@ impl Collector {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return false,
             Ok(None) | Err(_) => None,
         };
-        let paged = match erase_by {
-            Some(erase_by) => within_margin(&self.time, erase_by).await,
-            None => true,
+        let near = match erase_by {
+            Some(erase_by) => Some(within_margin(&self.time, erase_by).await),
+            None => None,
         };
+        let paged = erasure_w29_step::pages(near);
         if paged {
             ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: code.to_owned() }
                 .raise(self.storage.incidents());
@@ -1738,6 +1747,16 @@ impl Collector {
                 }
             }
         }
+        self.lost_staging(issuer, &member_ids, closed, staged).await
+    }
+
+    /// Adds to `staged` each lost predecessor whose staged payloads carry one of the erased units.
+    async fn lost_staging(
+        &self, issuer: Uuid, member_ids: &BTreeSet<Uuid>, closed: BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+        mut staged: BTreeSet<[u8; 16]>,
+    ) -> Result<BTreeSet<[u8; 16]>> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
         for lost in frames::lost_databases(store, issuer, member_ids.iter().copied()).await? {
             if member_ids.contains(&lost) { continue; }
             let mut walk = rtdb_blob::ListingWalk::begin();
@@ -1819,6 +1838,13 @@ impl Collector {
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
         let now = self.time.witness_scope().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
+        self.cleared_disposals(receipts, now).await
+    }
+
+    /// Clears what each ended member can still store and credits its disposal, or `None` while one is not clear.
+    async fn cleared_disposals(
+        &self, receipts: Vec<(Uuid, rtdb_reclaim_ledger::collection::DisposalSettled)>, now: rtdb_log::Witnessed,
+    ) -> Result<Option<BTreeMap<Uuid, u64>>> {
         let mut covered = BTreeMap::new();
         for (database, receipt) in &receipts {
             // A writer that the End cut off can still store a file, a staged payload or an index page that no head names. It loses
@@ -1865,6 +1891,14 @@ impl Collector {
             self.page_outstanding(issuer, position, crate::errors::ERASE_RECOVERY_BEHIND.name).await;
             return Ok(ArchiveVisit::Pending);
         }
+        self.publish_archive(marks, issuer, position, entry, turn).await
+    }
+
+    /// Publishes the receipt that `entry` awaits and settles what it leaves owed.
+    async fn publish_archive(
+        &self, marks: &erase_ledger::MaskingMarks, issuer: Uuid, position: u64, entry: erase_ledger::Entry, turn: u64,
+    ) -> Result<ArchiveVisit> {
+        let store = self.storage.store().as_ref();
         // The proposal may be older than a write or a failed audit of a pass. Then it is withdrawn, and a status proposes
         // again once an audit has passed. A failure recorded after this read withdraws the proposal itself.
         let published = async {
@@ -1877,9 +1911,10 @@ impl Collector {
             }
         }.await;
         let Some(receipt) = self.paging(issuer, position, published).await? else {
-            // The issuer ended and its disposal gave the receipt up. It stores that itself, so nothing is left to visit.
-            if marks.purge_archive(store).given_up(issuer, position).await? { return Ok(ArchiveVisit::Done); }
-            self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_FAILED.name).await;
+            match erasure_w29_step::unreceipted(marks.purge_archive(store).given_up(issuer, position).await?) {
+                Unreceipted::Done => return Ok(ArchiveVisit::Done),
+                Unreceipted::AuditOwed => self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_FAILED.name).await,
+            };
             return Ok(ArchiveVisit::Pending);
         };
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })

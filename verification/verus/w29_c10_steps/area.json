@@ -1,0 +1,385 @@
+{
+  "summary": "Pure decisions for the fields of a time zone rule and for the restores, positions and rows that a memory snapshot may name.",
+  "caller_sources": [
+    "rust/crates/value/src/tzdb.rs",
+    "rust/crates/typed-memory/src/memory/snapshot.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::tzdb_w29_step::rule_fields": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::short_offset": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::epoch_follows": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::clock_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::standard_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::wall_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::ends_day": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::changes_offset": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::opens_record": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::recurring_fit": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::holds_one": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::is_identifier": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::snapshot_w29_step::report_known": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::cut_stands": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::evidence_on_line": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::journal_admitted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::page_recorded": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::position_kept": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::image_fits": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::snapshot_w29_step::section_whole": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+    "proof::laws::a_rule_has_one_clock": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::every_word_has_a_stored_day": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::each_wall_code_is_of_two_bits": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::a_short_offset_has_one_byte": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::a_restore_reported_above_the_cut_ends_at_it": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::a_later_restore_keeps_the_report": "verification/verus/w29_c10_steps/laws.rs",
+    "proof::laws::a_lower_floor_keeps_as_much": "verification/verus/w29_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c10_tzdb_rule_fields": {
+      "defect": "Reads the time of a rule from four of its five bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "((bits / 16_384) % 32) as u8",
+          "replace": "((bits / 16_384) % 16) as u8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "rule_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_short_offset": {
+      "defect": "Takes the mark of a full offset for a short one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    if byte == 127 {\n        None\n",
+          "replace": "    if byte == 127 {\n        Some(127)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "short_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_epoch_follows": {
+      "defect": "Reads a compact second where the full one stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    first == 255\n",
+          "replace": "    first == 254\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "epoch_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_clock_is_word": {
+      "defect": "Reads a full clock behind the end of a day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    time == 31\n",
+          "replace": "    time >= 24\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "clock_is_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_standard_is_word": {
+      "defect": "Takes the mark of a full standard offset for a short one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    code == 255\n",
+          "replace": "    code == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "standard_is_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_wall_is_word": {
+      "defect": "Reads a full wall offset where the daylight one is meant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    code == 3\n}",
+          "replace": "    code >= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "wall_is_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_ends_day": {
+      "defect": "Leaves a rule at 24:00 on the start of its day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    time == 24\n",
+          "replace": "    time > 24\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "ends_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_changes_offset": {
+      "defect": "Takes a transition that changes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    before != after\n",
+          "replace": "    before <= after\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "changes_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_opens_record": {
+      "defect": "Takes a record of any format version from 1 on.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    tag == 1\n",
+          "replace": "    tag >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "opens_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_recurring_fit": {
+      "defect": "Takes one recurring rule more than the format holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    count <= 16\n",
+          "replace": "    count <= 17\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "recurring_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_holds_one": {
+      "defect": "Takes a file without a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count == 0 || count != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "holds_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_tzdb_is_identifier": {
+      "defect": "Takes an empty identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "find": "    length != 0 && graphic\n",
+          "replace": "    graphic\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "function": "is_identifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_report_known": {
+      "defect": "Does not find the restore that a birth reports.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "if end == marker && cap <= cut {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(reported_by(spans@[i as int], marker, cut)); }\n            return true;",
+          "replace": "if end == marker && cap <= cut {\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "report_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_cut_stands": {
+      "defect": "Continues from a cut that an inherited restore undid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "proof! { assert(undoes(spans@[i as int], cut)); }\n            return false;",
+          "replace": "proof! { assert(undoes(spans@[i as int], cut)); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "cut_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_evidence_on_line": {
+      "defect": "Takes a receipt of a version that the line passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "!answer_outside && !receipt_outside && !global_outside",
+          "replace": "!answer_outside && !global_outside"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "evidence_on_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_journal_admitted": {
+      "defect": "Takes an answer record with bytes left over.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "    trailing == 0 && answers != 0 && !outside\n",
+          "replace": "    answers != 0 && !outside\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "journal_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_page_recorded": {
+      "defect": "Writes a record that its reader refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "    answers != 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "page_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_position_kept": {
+      "defect": "Drops what stands at the floor itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "    floor <= position\n",
+          "replace": "    floor < position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "position_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_image_fits": {
+      "defect": "Takes the image of another valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "    same_key && same_valid\n",
+          "replace": "    same_key\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "image_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c10_snapshot_section_whole": {
+      "defect": "Takes a section whose postings cancelled.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "find": "    held == stored\n",
+          "replace": "    held <= stored\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
+          "function": "section_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

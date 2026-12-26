@@ -10,6 +10,9 @@ use crate::{cell::v1 as wire, operator::v1 as operator};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routes_w29_step;
+use routes_w29_step::{self as feed, MoveStep, PoolMark, Told};
 
 #[derive(Debug)]
 pub struct Route {
@@ -37,53 +40,69 @@ pub struct Snapshot {
 
 fn identity(raw: &[u8]) -> Result<[u8; 16]> {
     let database = <[u8; 16]>::try_from(raw).map_err(|_| Invalid::Identity.anomaly())?;
-    if database == [0; 16] { return Err(Invalid::Identity.anomaly()); }
+    if !feed::names_database(u128::from_be_bytes(database)) { return Err(Invalid::Identity.anomaly()); }
     Ok(database)
 }
 
 impl wire::RouteSnapshotPage {
     /// Require every entry readable. A partial-list consumer must instead
     /// retain unknown entries and cannot use this replacement operation.
-    pub fn replacement(self, pool: &str, cursor: Option<(u64, &[u8])>) -> Result<Snapshot> {
-        use wire::route_snapshot_page::Remainder;
+    pub fn replacement(mut self, pool: &str, cursor: Option<(u64, &[u8])>) -> Result<Snapshot> {
+        self.check_page(pool, cursor)?;
+        let next = following_page(self.remainder.take(), cursor.map(|(_, token)| token))?;
+        let standing = self.pool_standing(pool, cursor.is_none())?;
+        let routes = self.routes.into_iter().map(|route| listed_route(route, pool)).collect::<Result<_>>()?;
+        Ok(Snapshot { position: self.position, routes, next, standing })
+    }
+
+    fn check_page(&self, pool: &str, cursor: Option<(u64, &[u8])>) -> Result<()> {
         self.whole().map_err(|_| Invalid::Malformed.anomaly())?;
-        if !PoolName::accepts(pool) || self.pool != pool || !step::snapshot_whole(self.unread.len())
-            || cursor.is_some_and(|(start, token)| start != self.position || token.is_empty())
-        {
+        let resumed = feed::resumes_listing(cursor.map(|(start, token)| (start, token.is_empty())), self.position);
+        if !feed::replaces(PoolName::accepts(pool), self.pool == pool, step::snapshot_whole(self.unread.len()), resumed) {
             return Err(Invalid::ScanWindow.anomaly());
         }
-        let next = match self.remainder.ok_or_else(|| Invalid::Malformed.anomaly())? {
-            Remainder::Complete(_) => None,
-            Remainder::Continuation(next) => {
-                let repeated = cursor.is_some_and(|(_, token)| token == next.as_ref());
-                if !step::continuation_moves(next.is_empty(), repeated) {
-                    return Err(Invalid::ScanWindow.anomaly());
-                }
-                Some(next)
-            }
-        };
-        let mark = |mark: &wire::ClosedRoutePool| {
+        Ok(())
+    }
+
+    fn pool_standing(&self, pool: &str, first: bool) -> Result<Option<Standing>> {
+        let marked = |mark: &wire::ClosedRoutePool| {
             if !step::pool_mark(mark.pool == pool, mark.position, self.position) {
                 return Err(Invalid::ScanWindow.anomaly());
             }
             Ok(mark.position)
         };
-        let standing = match (self.closed_pools.as_slice(), self.draining_pools.as_slice()) {
-            ([], []) => None,
-            ([closed], []) if cursor.is_none() => Some(Standing::Closed(mark(closed)?)),
-            ([], [drain]) if cursor.is_none() => Some(Standing::Draining(mark(drain)?)),
-            _ => return Err(Invalid::ScanWindow.anomaly()),
-        };
-        let routes = self.routes.into_iter().map(|route| {
-            if !step::route_listed(route.pool == pool, route.position, route.route_generation) {
-                return Err(Invalid::Identity.anomaly());
-            }
-            Ok(Route {
-                database: identity(&route.database_id)?, generation: route.route_generation, position: route.position,
-            })
-        }).collect::<Result<_>>()?;
-        Ok(Snapshot { position: self.position, routes, next, standing })
+        match feed::pool_mark_of(self.closed_pools.len(), self.draining_pools.len(), first) {
+            Some(PoolMark::Unmarked) => Ok(None),
+            Some(PoolMark::Closed) => Ok(self.closed_pools.first().map(marked).transpose()?.map(Standing::Closed)),
+            Some(PoolMark::Draining) => Ok(self.draining_pools.first().map(marked).transpose()?.map(Standing::Draining)),
+            None => Err(Invalid::ScanWindow.anomaly()),
+        }
     }
+}
+
+/// The token of the page after this one, or none at the end of the listing. `asked` is the token that this page answers.
+fn following_page(
+    remainder: Option<wire::route_snapshot_page::Remainder>, asked: Option<&[u8]>,
+) -> Result<Option<bytes::Bytes>> {
+    use wire::route_snapshot_page::Remainder;
+    match remainder.ok_or_else(|| Invalid::Malformed.anomaly())? {
+        Remainder::Complete(_) => Ok(None),
+        Remainder::Continuation(next) => {
+            if !step::continuation_moves(next.is_empty(), asked == Some(next.as_ref())) {
+                return Err(Invalid::ScanWindow.anomaly());
+            }
+            Ok(Some(next))
+        }
+    }
+}
+
+fn listed_route(route: wire::RoutedDatabase, pool: &str) -> Result<Route> {
+    if !step::route_listed(route.pool == pool, route.position, route.route_generation) {
+        return Err(Invalid::Identity.anomaly());
+    }
+    Ok(Route {
+        database: identity(&route.database_id)?, generation: route.route_generation, position: route.position,
+    })
 }
 
 /// Each variant fixes which side of a movement may report it.
@@ -109,10 +128,8 @@ pub struct Move {
     pub to: String,
 }
 
-enum Side { Source, Destination }
-
-fn movement(database: [u8; 16], generation: u64, from: String, to: String, pool: &str, side: Side) -> Result<Move> {
-    let here = step::journal_side(matches!(side, Side::Destination), to == pool, from == pool);
+fn movement(database: [u8; 16], generation: u64, from: String, to: String, pool: &str, told: MoveStep) -> Result<Move> {
+    let here = step::journal_side(feed::told_by_destination(told), to == pool, from == pool);
     if !step::movement_valid(from != to, PoolName::accepts(&from), PoolName::accepts(&to), here) {
         return Err(Invalid::Identity.anomaly());
     }
@@ -148,12 +165,12 @@ impl wire::RouteChange {
             }
             Change::Moved(m) => {
                 if !step::move_generation(generation) { return Err(Invalid::Malformed.anomaly()); }
-                movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Moved)
+                movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Moved).map(Event::Moved)
             }
-            Change::MoveReserved(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Source).map(Event::Reserved),
-            Change::MoveAdmitted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Admitted),
-            Change::MoveCancelled(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Source).map(Event::Cancelled),
-            Change::MoveAborted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, Side::Destination).map(Event::Aborted),
+            Change::MoveReserved(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Reserved).map(Event::Reserved),
+            Change::MoveAdmitted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Admitted).map(Event::Admitted),
+            Change::MoveCancelled(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Cancelled).map(Event::Cancelled),
+            Change::MoveAborted(m) => movement(database()?, generation, m.from_pool, m.to_pool, pool, MoveStep::Aborted).map(Event::Aborted),
         }
     }
 }
@@ -196,12 +213,12 @@ impl operator::RetirePoolReply {
             return Err(Invalid::Identity.anomaly());
         }
         let outcome = self.outcome.ok_or_else(|| Invalid::Malformed.anomaly())?;
-        let valid = match &outcome {
-            Outcome::Refusal(_) => true,
-            Outcome::Retired(m) => step::receipt_valid(m.pool == pool, m.position),
-            Outcome::Draining(m) => mode == PoolRetirementMode::BeginDrain && step::receipt_valid(m.pool == pool, m.position),
+        let (told, own) = match &outcome {
+            Outcome::Refusal(_) => (Told::Refusal, false),
+            Outcome::Retired(m) => (Told::Retired, step::receipt_valid(m.pool == pool, m.position)),
+            Outcome::Draining(m) => (Told::Draining, step::receipt_valid(m.pool == pool, m.position)),
         };
-        if !valid { return Err(Invalid::Identity.anomaly()); }
+        if !feed::answers_order(told, mode == PoolRetirementMode::BeginDrain, own) { return Err(Invalid::Identity.anomaly()); }
         Ok(outcome)
     }
 }

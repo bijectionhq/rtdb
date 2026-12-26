@@ -23,7 +23,11 @@ mod ranked_seed_step;
 mod ranked_state_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ranked_state_w29_step;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_change_step;
+use ranked_state_w29_step::Binding;
 use ranked_change_step::{Cell, Domain, FusedRow, KeyRead, PartnerSeed};
 
 use crate::{
@@ -2280,7 +2284,7 @@ impl RankedInner {
                         Told::Put(after, prior) => {
                             let key = (after.row.id.clone(), after.row.place.clone());
                             // A held row contradicts the event that says no row was there.
-                            if prior == Prior::Absent && operator.contains_key(&key) {
+                            if ranked_state_w29_step::contradicts_absence(prior == Prior::Absent, operator.contains_key(&key)) {
                                 return Err(RefillReason::MissingPriorImage);
                             }
                             if prior == Prior::Moved {
@@ -2348,9 +2352,7 @@ impl RankedInner {
                                 &leg.predicate, events, |row| eval_vector_row(leg, query_f32, row),
                                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
                             )?;
-                            if !batch.is_empty() {
-                                any_non_empty = true;
-                            }
+                            any_non_empty = ranked_state_w29_step::any_change(any_non_empty, batch.len());
                             leg_batches.push(FusedLegChange::Vector(batch));
                         }
                         FusedLegRuntime::Text { leg, query, terms, retained_projection } => {
@@ -2358,9 +2360,7 @@ impl RankedInner {
                                 &leg.predicate, events, |row| Ok(eval_text_row(leg, query, terms, row)),
                                 |ordinal, after, _| shared.entry(&leg.predicate.table, ordinal, retained_projection, after),
                             )?;
-                            if !batch.is_empty() {
-                                any_non_empty = true;
-                            }
+                            any_non_empty = ranked_state_w29_step::any_change(any_non_empty, batch.len());
                             leg_batches.push(FusedLegChange::Text(batch));
                         }
                     }
@@ -2396,7 +2396,7 @@ impl RankedInner {
 
                 // Retire unused buckets before applying this commit's additions.
                 // Only keys still referenced at the new cut consume partner slots.
-                let visible = if left_changed && join_state.is_partner_complete() {
+                let visible = if ranked_state_w29_step::reads_visible_keys(left_changed, join_state.is_partner_complete()) {
                     if !ranked_seed_step::left_covered(left.is_complete(), left.truncated()) {
                         return Err(RefillReason::PartnerMutation);
                     }
@@ -2425,7 +2425,7 @@ impl RankedInner {
                     JoinedStep::Refill => return Err(RefillReason::PartnerMutation),
                     JoinedStep::Quiet => return Ok(false),
                     JoinedStep::Guard => {
-                        let left_complete = left.is_complete() && !left.truncated();
+                        let left_complete = ranked_seed_step::left_covered(left.is_complete(), left.truncated());
                         let left_keys = left.collect_resident_join_keys(partner)?;
                         join_state.update_guard_left_keys(left_complete, left_keys);
                         false
@@ -2435,7 +2435,7 @@ impl RankedInner {
                             Some(keys) => keys,
                             None => left.left_visible_join_keys(partner)?,
                         };
-                        join_state.recompute_output(&keys)? || left_changed
+                        ranked_state_w29_step::output_changed(join_state.recompute_output(&keys)?, left_changed)
                     }
                 };
                 let total = left.checked_retained_bytes().and_then(|left| {
@@ -2910,7 +2910,7 @@ fn ingest_partner_rows_inner(
             return Err(RefillReason::MemoryBound);
         }
         previous = demand.previous;
-        if !partner.predicate.admits_place(&row.place) || !partner.predicate.matches(&row) {
+        if !ranked_state_w29_step::partner_row_is_selected(partner.predicate.admits_place(&row.place), partner.predicate.matches(&row)) {
             return Err(RefillReason::InvalidSeed);
         }
         let join_key = partner.right_key(&row)?.ok_or(RefillReason::InvalidSeed)?;
@@ -2953,11 +2953,11 @@ fn ingest_partner_rows_inner(
             ));
         }
         // A reused bucket drops its temporary lookup key on insertion.
-        let mut added = sum_bytes(&[demand.index, demand.payload])?;
-        if current_fanout != 0 {
-            added = added.checked_sub(demand.bucket).ok_or(RefillReason::MemoryBound)?;
-            index_bytes = index_bytes.checked_sub(demand.bucket).ok_or(RefillReason::MemoryBound)?;
-        }
+        let added = ranked_state_w29_step::without_reused_bucket(
+            sum_bytes(&[demand.index, demand.payload])?, demand.bucket, current_fanout,
+        ).ok_or(RefillReason::MemoryBound)?;
+        index_bytes = ranked_state_w29_step::without_reused_bucket(index_bytes, demand.bucket, current_fanout)
+            .ok_or(RefillReason::MemoryBound)?;
         let Ok(next_retained) = admit_bytes(retained, added, max_bytes) else {
             return Ok(degrade(
                 after,
@@ -3053,7 +3053,7 @@ fn ingest_ranked_page_inner(
             done,
             ..
         } => {
-            if meta.index_version.router_generation.is_some() || meta.text_served.is_some() {
+            if ranked_state_w29_step::page_is_foreign(meta.index_version.router_generation.is_some(), meta.text_served.is_some()) {
                 return Err(RefillReason::InvalidSeed);
             }
             if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
@@ -3153,10 +3153,10 @@ fn ingest_ranked_page_inner(
             }
             *pages_fetched += 1;
             check_or_bind_version(version, &meta.index_version)?;
-            match served {
-                Some(prev) if *prev != vec_served => return Err(RefillReason::IndexVersionChanged),
-                Some(_) => {}
-                None => *served = Some(vec_served),
+            match ranked_state_w29_step::served_binding(served.as_ref().map(|prev| *prev == vec_served)) {
+                Binding::Changed => return Err(RefillReason::IndexVersionChanged),
+                Binding::Keep => {}
+                Binding::Bind => *served = Some(vec_served),
             }
             let (target, _) = ranked_window(*limit, *lookahead).ok_or(RefillReason::MemoryBound)?;
             let mut prev_rk = items
@@ -3203,10 +3203,10 @@ fn ingest_ranked_page_inner(
                 items.push((key, page_score, arc));
                 prev_rk = Some(rk);
             }
-            if !*done {
-                if let Some(cursor) = resume {
-                    *after = Some(cursor);
-                } else {
+            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
+                ranked_state_step::SeedContinuation::AlreadyDone => {}
+                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
+                ranked_state_step::SeedContinuation::Exhausted => {
                     *exhausted = true;
                     *done = true;
                 }
@@ -3239,19 +3239,17 @@ fn ingest_ranked_page_inner(
             if meta.index_version.router_generation.is_some() {
                 return Err(RefillReason::InvalidSeed);
             }
-            if *pages_fetched >= MAX_SEED_PAGES {
+            if !ranked_state_step::admits_seed_page(*pages_fetched, MAX_SEED_PAGES) {
                 return Err(RefillReason::LookaheadExhausted);
             }
             *pages_fetched += 1;
             check_or_bind_version(version, &meta.index_version)?;
-            match (&mode, &statistics) {
-                (Some(prev_mode), Some(prev_stats))
-                    if *prev_mode != text_served.mode || *prev_stats != text_served.statistics =>
-                {
-                    return Err(RefillReason::IndexVersionChanged);
-                }
-                (Some(_), Some(_)) => {}
-                _ => {
+            let same = mode.as_ref().zip(statistics.as_ref())
+                .map(|(prev_mode, prev_stats)| *prev_mode == text_served.mode && *prev_stats == text_served.statistics);
+            match ranked_state_w29_step::served_binding(same) {
+                Binding::Changed => return Err(RefillReason::IndexVersionChanged),
+                Binding::Keep => {}
+                Binding::Bind => {
                     *mode = Some(text_served.mode);
                     *statistics = Some(text_served.statistics.clone());
                 }
@@ -3307,10 +3305,10 @@ fn ingest_ranked_page_inner(
                 items.push((key, candidate, arc));
                 prev_rk = Some(rk);
             }
-            if !*done {
-                if let Some(cursor) = resume {
-                    *after = Some(cursor);
-                } else {
+            match ranked_state_step::seed_continuation(*done, resume.is_some()) {
+                ranked_state_step::SeedContinuation::AlreadyDone => {}
+                ranked_state_step::SeedContinuation::FetchNext => *after = resume,
+                ranked_state_step::SeedContinuation::Exhausted => {
                     *exhausted = true;
                     *done = true;
                 }
@@ -3468,9 +3466,8 @@ fn build_seed_legs(
             let page_limit = page_limit_for(RANKED_PAGE_LIMIT, *lookahead, RANKED_PAGE_LIMIT)?;
             for leg in legs {
                 let columns = ranked(leg.predicate())?;
-                let shared = shares_partner(leg.predicate()) || legs.iter()
-                    .filter(|other| other.predicate().table == leg.predicate().table)
-                    .nth(1).is_some();
+                let same_table = legs.iter().filter(|other| other.predicate().table == leg.predicate().table).count();
+                let shared = ranked_state_w29_step::row_is_shared(shares_partner(leg.predicate()), same_table);
                 let fetch_projection = columns.fetch.clone();
                 let retained_projection = columns.retained.clone();
                 match &leg.kind {
@@ -3920,7 +3917,7 @@ fn build_inner_from_seed(
                         by_row,
                     )?
                 } else {
-                    let left_complete = left_inner.is_complete() && !left_inner.truncated();
+                    let left_complete = ranked_seed_step::left_covered(left_inner.is_complete(), left_inner.truncated());
                     let left_keys = left_inner.collect_resident_join_keys(&partner)?;
                     MaintainedRankedJoinState::new_guard_only(
                         partner.predicate.table.clone(),
@@ -3934,7 +3931,7 @@ fn build_inner_from_seed(
                     )
                 }
             } else {
-                let left_complete = left_inner.is_complete() && !left_inner.truncated();
+                let left_complete = ranked_seed_step::left_covered(left_inner.is_complete(), left_inner.truncated());
                 let left_keys = left_inner.collect_resident_join_keys(&partner)?;
                 MaintainedRankedJoinState::new_guard_only(
                     partner.predicate.table.clone(),

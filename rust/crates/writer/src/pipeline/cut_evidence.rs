@@ -25,6 +25,8 @@ mod birth_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod births_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_evidence_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
@@ -63,6 +65,7 @@ pub(super) use packs::PACK_RECORDS;
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
 use link_step::{Link, Shown, shown_by};
 use shown_run::{By, Found};
+use cut_evidence_w29_step::{self as step, BirthAt};
 use holder_step::{Behind, Named};
 use own_birth::{Before, BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
@@ -82,10 +85,10 @@ enum VoteLinks {
 
 fn links_unavailable(error: &Anomaly) -> bool {
     use rtdb_value::error::{BusyKind, Kind, NotFoundKind, UnavailableKind};
-    matches!(error.kind,
-        Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::PeerIo | UnavailableKind::LogUnavailable)
-        | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted)
-        | Kind::NotFound(NotFoundKind::IncompleteHistory | NotFoundKind::MissingObject)
+    step::is_unread(
+        matches!(error.kind, Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::PeerIo | UnavailableKind::LogUnavailable)),
+        matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted)),
+        matches!(error.kind, Kind::NotFound(NotFoundKind::IncompleteHistory | NotFoundKind::MissingObject)),
     )
 }
 
@@ -189,6 +192,41 @@ impl WriteView<'_> {
         self.cut_evidence(at, lookup).await?.map(SealedBirth::from_frame).transpose()
     }
 
+    /// The birth record of the most distant ancestor that this cell lists, and what its absence says of whoever stands behind.
+    async fn oldest_birth(&self, oldest: Uuid) -> Result<(Option<SealedBirth>, Behind)> {
+        let mut behind = Behind::Nobody;
+        let birth = self.ancestor_birth(oldest).await?;
+        if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() { behind = Behind::Unknown; }
+        Ok((birth, behind))
+    }
+
+    /// This database's own birth record, for a reader that can't answer about `position` without it.
+    async fn succeeding_birth(&self, meta: &rtdb_fold_persisted::history::DbHead, position: u64) -> Result<SealedBirth> {
+        let first = birth_position(meta.birth_edge())?;
+        self.own_birth(first, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
+            Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The seal of the birth record is pending")
+                .with_context("position", position.into()))
+    }
+
+    /// What stands behind the listed ancestors, with the database that an imported birth names as its source.
+    async fn behind_ancestors(
+        &self, meta: &rtdb_fold_persisted::history::DbHead, position: u64,
+    ) -> Result<(Option<DatabaseId>, Behind)> {
+        let listed = meta.ancestors();
+        let (birth, behind) = match step::birth_at(listed.len(), meta.succeeds_loss().is_some()) {
+            BirthAt::Listed(at) =>
+                self.oldest_birth(Uuid::from_bytes(listed.get(at).ok_or_else(invalid_evidence)?.database_id)).await?,
+            BirthAt::Own => (Some(self.succeeding_birth(meta, position).await?), Behind::Nobody),
+            BirthAt::Nowhere => (None, Behind::Nobody),
+        };
+        let point = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
+            .filter(|birth| birth.import_cut().is_some()).and_then(rtdb_history::lineage::ForkedBirth::point);
+        Ok(match point {
+            Some(point) => (Some(DatabaseId(point.cut.basis.database_id())), Behind::Source { through: point.cut.basis.position() }),
+            None => (None, behind),
+        })
+    }
+
     /// Whose line held `position`, which this database's history covers ([`Ancestor::holder`]). A chain of births names the
     /// database that wrote the position and not the direct parent. The head of a regional replacement names nobody before
     /// it, because the source lies in another cell. Its birth record does. What the source itself inherited is not known here,
@@ -197,31 +235,11 @@ impl WriteView<'_> {
         let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
         let listed = meta.ancestors();
         let found = Ancestor::holder(listed, position);
-        let mut source = None;
-        let mut behind = Behind::Nobody;
-        if holder_step::looks_behind(found, listed.len()) {
-            let birth = match listed.last() {
-                Some(oldest) => {
-                    let oldest = Uuid::from_bytes(oldest.database_id);
-                    let birth = self.ancestor_birth(oldest).await?;
-                    if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() { behind = Behind::Unknown; }
-                    birth
-                }
-                None if meta.succeeds_loss().is_some() => {
-                    let first = birth_position(meta.birth_edge())?;
-                    Some(self.own_birth(first, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
-                        Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The seal of the birth record is pending")
-                            .with_context("position", position.into()))?)
-                }
-                None => None,
-            };
-            if let Some(point) = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
-                .filter(|birth| birth.import_cut().is_some()).and_then(rtdb_history::lineage::ForkedBirth::point)
-            {
-                source = Some(DatabaseId(point.cut.basis.database_id()));
-                behind = Behind::Source { through: point.cut.basis.position() };
-            }
-        }
+        let (source, behind) = if holder_step::looks_behind(found, listed.len()) {
+            self.behind_ancestors(&meta, position).await?
+        } else {
+            (None, Behind::Nobody)
+        };
         Ok(match holder_step::names(found, listed.len(), behind, position) {
             Named::Own => PositionHolder::Own,
             Named::Listed(at) => PositionHolder::Ancestor(Some(DatabaseId(listed.get(at).ok_or_else(invalid_evidence)?.database_id))),
@@ -1376,20 +1394,16 @@ impl PacksPort<'_> {
     }
 }
 
-/// The bytes of the pack that begins at `first`, with its last record. `birth` says that the segment's first record is the
-/// database's birth frame.
-async fn sealed_pack(
-    log: &DatabaseLog, segment: &SegmentRef, first: Lsn, through: Lsn, birth: bool,
-) -> Result<(Lsn, bytes::Bytes)> {
-    let target = pack_end(First(first.0), PACK_RECORDS, Through(through.0));
-    let seals = pack_seals(log, segment, First(first.0), target, Through(through.0)).await?;
-    let last = seals.last().ok_or_else(invalid_evidence)?.last;
+/// The openings of the records from `first` through `last`, each under the commitment that its record states.
+async fn pack_openings(
+    log: &DatabaseLog, segment: &SegmentRef, first: Lsn, last: Lsn,
+) -> Result<Vec<rtdb_history::frame_header::FrameOpening>> {
     let mut walk = SpanWalk::over(first.0, last.0);
     let mut openings = Vec::new();
     while let Some(at) = walk.asks().map(Lsn) {
         let max = evidence_step::sealed_pack_read_window(at.0, last.0, ARCHIVE_PAGE as u64) as usize;
         let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
-        if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
+        if !step::page_answers(page.records.len(), page.segment == segment.id, page.from == at) { return Err(invalid_evidence()); }
         for (found, record) in &page.records {
             if walk.asks().is_none() { break; }
             walk.take(found.0, found.0).map_err(|_| invalid_evidence())?;
@@ -1398,6 +1412,18 @@ async fn sealed_pack(
             openings.push(opening);
         }
     }
+    Ok(openings)
+}
+
+/// The bytes of the pack that begins at `first`, with its last record. `birth` says that the segment's first record is the
+/// database's birth frame.
+async fn sealed_pack(
+    log: &DatabaseLog, segment: &SegmentRef, first: Lsn, through: Lsn, birth: bool,
+) -> Result<(Lsn, bytes::Bytes)> {
+    let target = pack_end(First(first.0), PACK_RECORDS, Through(through.0));
+    let seals = pack_seals(log, segment, First(first.0), target, Through(through.0)).await?;
+    let last = seals.last().ok_or_else(invalid_evidence)?.last;
+    let openings = pack_openings(log, segment, first, last).await?;
     let born = first == segment.genesis.base && birth;
     if born != openings.first().is_some_and(|frame| frame.header.is_genesis()) { return Err(invalid_evidence()); }
     Ok((last, seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?))

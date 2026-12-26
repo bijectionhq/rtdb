@@ -20,6 +20,10 @@
 #[path = "offset_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offset_step;
+#[path = "offset_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod offset_w29_step;
+use offset_w29_step as bounds;
 
 use serde_json::{
     json,
@@ -125,7 +129,7 @@ fn measure(space: &GeometrySpace, ring: &[Pos], piece: (Pos, Pos), work: &mut Ge
         let (mut x1, mut x2) = (hi - R * (hi - lo), lo + R * (hi - lo));
         let (mut f1, mut f2) = (at(x1, work)?, at(x2, work)?);
         for _ in 0..36 {
-            if f1 <= f2 {
+            if bounds::lies_before(f1, f2) {
                 hi = x2;
                 x2 = x1;
                 f2 = f1;
@@ -152,7 +156,7 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
     let mut ring = Vec::new();
     if overlay::key(&space.frame, a) == overlay::key(&space.frame, b) {
         work.charge(turn)?;
-        work.allocate(turn.saturating_mul(16))?;
+        work.allocate(bounds::ring_bytes(turn))?;
         for j in 0..turn {
             ring.push(offset(space, a, -(j as f64) * step, radius));
         }
@@ -242,7 +246,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     if !space.is_ground() {
         return Err(crate::unsupported_space("a buffer is defined on XY positions"));
     }
-    if budget <= 0.0 {
+    if bounds::allows_none(budget) {
         return Err(bound_refusal("a buffer of a positive distance is curved; it needs a positive deviation bound"));
     }
     let sampling = Sampling::new(space, metres, budget, side)?;
@@ -263,11 +267,11 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
 }
 
 fn buffer_turn(sag: f64, metres: f64, budget: f64) -> Result<usize, GeometryRefusal> {
-    let turn = if sag >= metres {
+    let turn = if bounds::spans_distance(sag, metres) {
         8
     } else {
         let needed = core::f64::consts::PI / libm::acos(1.0 - sag / metres);
-        if !(needed.is_finite() && needed <= MAX_TURN as f64) {
+        if !bounds::turn_fits(needed.is_finite(), needed, MAX_TURN as f64) {
             return Err(bound_refusal(format!("a buffer of {metres} m within {budget} m needs more than {MAX_TURN} vertices a turn")));
         }
         offset_step::turn_size(needed.ceil() as usize)
@@ -289,10 +293,10 @@ struct Sampling {
 impl Sampling {
     fn new(space: &GeometrySpace, metres: f64, budget: f64, side: Side) -> Result<Self, GeometryRefusal> {
         // Half the bound to the chords' sag; the rest to measurement.
-        let sag = (budget / 2.0).min(metres);
+        let sag = bounds::chord_sag(budget, metres);
         let turn = buffer_turn(sag, metres, budget)?;
         // The side holds by more than any crossing's rounding.
-        let margin = (1e-6_f64).min(metres * 1e-3).min(budget / 4.0);
+        let margin = bounds::side_margin(metres, budget);
         let base = match side {
             Side::Inner => metres - margin,
             Side::Nearest => metres,
@@ -312,14 +316,14 @@ impl Sampling {
             let ring = stadium(space, piece, radius, turn, stations, work)?;
             let (least, most) = measure(space, &ring, piece, work)?;
             let off = self.deviation(least, most);
-            if off > budget {
+            if bounds::exceeds(off, budget) {
                 let Some(next) = offset_step::refine(stations) else { break };
                 stations = next;
                 continue;
             }
             let Some(adjusted) = self.adjust(radius, least, most) else { return Ok((ring, off)) };
             radius = adjusted;
-            if radius <= 0.0 {
+            if bounds::is_used_up(radius) {
                 break;
             }
         }
@@ -330,16 +334,16 @@ impl Sampling {
         match self.side {
             Side::Outer => most - self.metres,
             Side::Inner => self.metres - least,
-            Side::Nearest => (most - self.metres).max(self.metres - least),
+            Side::Nearest => bounds::strays(least, most, self.metres),
         }
     }
 
     fn adjust(&self, radius: f64, least: f64, most: f64) -> Option<f64> {
         let Self { side, metres, margin, .. } = *self;
         match side {
-            Side::Outer if least < metres + margin / 2.0 => Some(radius + (metres + margin - least)),
-            Side::Inner if most > metres - margin / 2.0 => Some(radius - (most - metres + margin)),
-            _ => None,
+            Side::Outer => bounds::pushed_out(radius, least, metres, margin),
+            Side::Inner => bounds::pulled_in(radius, most, metres, margin),
+            Side::Nearest => None,
         }
     }
 }
@@ -372,7 +376,7 @@ fn dissolve(
     // A dissolve that rounds a piece away stays within the stadia's chords.
     let mut collapsed = false;
     let rings = overlay::rings(&space.frame, found, &mut rounding, &mut collapsed, work)?;
-    if offset_step::rounding_refused(side == Side::Nearest, rounding > margin / 2.0) {
+    if offset_step::rounding_refused(side == Side::Nearest, bounds::passes_half(rounding, margin)) {
         return Err(bound_refusal("the buffer's crossings round past its side's margin"));
     }
     let polygons = overlay::polygons(space, rings, &mut collapsed, work)?;
@@ -408,7 +412,7 @@ pub(crate) fn reexpress(
     let mut deviation = 0.0_f64;
     let value = walk(source, target, &json, map, budget, &mut deviation, work)?;
     let deviation = deviation + numeric_m;
-    if deviation > budget {
+    if bounds::exceeds(deviation, budget) {
         return Err(bound_refusal(format!("the re-expressed value is within {deviation} m, beyond the bound of {budget} m")));
     }
     Ok((overlay::construct(target, value, work)?, deviation))
@@ -524,7 +528,7 @@ fn mapped_edge(
             }
             worst = worst.max(crate::predicates::space_segment_distance(target, (image, image), (p0, p1), f64::INFINITY, work)?);
         }
-        if let Some(next) = offset_step::next_depth(worst > budget / 2.0, depth) {
+        if let Some(next) = offset_step::next_depth(bounds::passes_half(worst, budget), depth) {
             let tm = (t0 + t1) / 2.0;
             // Later half first on the stack, so the earlier pops first.
             stack.push((tm, middle, t1, p1, next));

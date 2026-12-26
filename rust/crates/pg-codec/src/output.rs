@@ -16,6 +16,10 @@ use crate::{
     },
 };
 
+#[path = "output_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod output_w29_step;
+use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
 pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
 
@@ -68,50 +72,141 @@ pub fn encode(ty: PgType, format: Format, value: &Value, environment: &SessionEn
 pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: &SessionEnvironment) -> Result<Vec<u8>> {
     if value.has_calendar_object() { return Err(invalid("PostgreSQL output requires admitted calendar values")); }
     if ty == PgType::Default { ty = environment.fallback(); }
-    let binary = format == Format::Binary;
-    let bytes = match ty {
-        PgType::Int2 | PgType::Int4 | PgType::Int8 => {
-            let integer = rtdb_value::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?;
-            integer_bytes(ty, format, integer)?
-        }
-        PgType::Float4 => {
-            let number = match value {
-                Value::F32(number) => *number,
-                value => rtdb_value::numeric::real(value).ok_or_else(|| incompatible(ty, value))?,
-            };
-            if binary { number.to_be_bytes().to_vec() }
-            else { rtdb_value::float_text::java_f32_text(number).into_bytes() }
-        }
-        PgType::Float8 => {
-            let number = rtdb_value::numeric::number(value).ok_or_else(|| incompatible(ty, value))?;
-            if binary { number.to_be_bytes().to_vec() }
-            else { rtdb_value::float_text::java_f64_text(number).into_bytes() }
-        }
-        PgType::Bool => { let Value::Bool(value) = value else { return Err(incompatible(ty, value)); }; if binary { vec![u8::from(*value)] } else { if *value { b"t" } else { b"f" }.to_vec() } }
-        PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => match value { Value::Utf8(value) => value.as_bytes().to_vec(), Value::Keyword(value) => value.as_str().as_bytes().to_vec(), _ => return Err(incompatible(ty, value)) },
-        PgType::Numeric => { let Value::Decimal(decimal) = value else { return Err(incompatible(ty, value)); }; if binary { crate::binary::numeric_write(&decimal.unscaled, decimal.scale)? } else { decimal_text(decimal).into_bytes() } }
-        PgType::Timestamp | PgType::TimestampTz => {
-            let Value::Timestamp { value, unit, timezone, .. } = value else { return Err(incompatible(ty, value)); };
-            encode_timestamp(format, *value, *unit, timezone.as_deref(), ty == PgType::TimestampTz, environment)?
-        }
-        PgType::Date => {
-            let days = value.date_days().ok_or_else(|| incompatible(ty, value))?;
-            if binary {
-                date_binary(days)?.to_vec()
-            } else { date_text(days)?.into_bytes() }
-        }
-        PgType::Time => { let Value::Time { value, unit, .. } = value else { return Err(incompatible(ty, value)); }; let value = nanos(*value, *unit); if binary { time_binary(value)?.to_vec() } else { time_text(value, true)?.into_bytes() } }
-        PgType::Interval => { let (months, days, nanos) = interval_parts(value)?; interval_text(months, days, nanos / 1000 * 1000).into_bytes() }
-        PgType::Duration => { if binary { return Err(unsupported(ty, "binary writer")); } let Value::Duration { value, unit } = value else { return Err(incompatible(ty, value)); }; duration_text(nanos(*value, *unit)).into_bytes() }
-        PgType::TsTzRange => { let Value::TimestampTzRange(period) = value else { return Err(incompatible(ty, value)); }; let mut output = Vec::new(); write_range(*period, &mut output)?; output }
-        PgType::Bytes => { let bytes = match value { Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => bytes, _ => return Err(incompatible(ty, value)) }; if binary { bytes.clone() } else { let mut output = String::from("\\x"); for byte in bytes { use std::fmt::Write; write!(&mut output, "{byte:02x}").map_err(invalid)?; } output.into_bytes() } }
-        PgType::Uuid => { let Value::Uuid(bytes) = value else { return Err(incompatible(ty, value)); }; if binary { bytes.to_vec() } else { uuid::Uuid::from_bytes(*bytes).to_string().into_bytes() } }
-        PgType::Oid | PgType::RegClass | PgType::RegProc => { let number = match value { Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) | Value::I32(value) => *value as u32, _ => return Err(incompatible(ty, value)) }; number.to_string().into_bytes() }
-        PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value, environment)?,
-        PgType::Json | PgType::JsonLd => { let mut output = String::new(); json(value, ty == PgType::JsonLd, &mut output, 0)?; output.into_bytes() }
-        PgType::Transit | PgType::Jsonb | PgType::Default => return Err(unsupported(ty, "writer")),
+    match ty {
+        PgType::Int2 | PgType::Int4 | PgType::Int8 | PgType::Float4 | PgType::Float8 | PgType::Numeric
+        | PgType::Oid | PgType::RegClass | PgType::RegProc => number_payload(ty, format, value),
+        PgType::Timestamp | PgType::TimestampTz | PgType::Date | PgType::Time | PgType::Interval | PgType::Duration
+        | PgType::TsTzRange => temporal_payload(ty, format, value, environment),
+        PgType::Bool | PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword | PgType::Bytes | PgType::Uuid =>
+            plain_payload(ty, format, value),
+        PgType::Int4s | PgType::Int8s | PgType::Texts | PgType::Float4s | PgType::Float8s => array_write(ty, format, value, environment),
+        PgType::Json | PgType::JsonLd => { let mut output = String::new(); json(value, ty == PgType::JsonLd, &mut output, 0)?; Ok(output.into_bytes()) }
+        PgType::Transit | PgType::Jsonb | PgType::Default => Err(unsupported(ty, "writer")),
+    }
+}
+
+fn number_payload(ty: PgType, format: Format, value: &Value) -> Result<Vec<u8>> {
+    match ty {
+        PgType::Float4 => float4_payload(format, value),
+        PgType::Float8 => float8_payload(format, value),
+        PgType::Numeric => numeric_payload(format, value),
+        PgType::Oid | PgType::RegClass | PgType::RegProc => object_payload(ty, value),
+        _ => integer_bytes(ty, format, rtdb_value::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?),
+    }
+}
+
+fn float4_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let number = match value {
+        Value::F32(number) => *number,
+        value => rtdb_value::numeric::real(value).ok_or_else(|| incompatible(PgType::Float4, value))?,
     };
-    Ok(bytes)
+    Ok(match format {
+        Format::Binary => number.to_be_bytes().to_vec(),
+        Format::Text => rtdb_value::float_text::java_f32_text(number).into_bytes(),
+    })
+}
+
+fn float8_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let number = rtdb_value::numeric::number(value).ok_or_else(|| incompatible(PgType::Float8, value))?;
+    Ok(match format {
+        Format::Binary => number.to_be_bytes().to_vec(),
+        Format::Text => rtdb_value::float_text::java_f64_text(number).into_bytes(),
+    })
+}
+
+fn numeric_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let Value::Decimal(decimal) = value else { return Err(incompatible(PgType::Numeric, value)); };
+    match format {
+        Format::Binary => crate::binary::numeric_write(&decimal.unscaled, decimal.scale),
+        Format::Text => Ok(decimal_text(decimal).into_bytes()),
+    }
+}
+
+fn object_payload(ty: PgType, value: &Value) -> Result<Vec<u8>> {
+    match value {
+        Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) | Value::I32(value) => Ok((*value as u32).to_string().into_bytes()),
+        _ => Err(incompatible(ty, value)),
+    }
+}
+
+fn temporal_payload(ty: PgType, format: Format, value: &Value, environment: &SessionEnvironment) -> Result<Vec<u8>> {
+    match ty {
+        PgType::Date => date_payload(format, value),
+        PgType::Time => time_payload(format, value),
+        PgType::Interval => { let (months, days, nanos) = interval_parts(value)?; Ok(interval_text(months, days, nanos / 1000 * 1000).into_bytes()) }
+        PgType::Duration => duration_payload(format, value),
+        PgType::TsTzRange => range_payload(value),
+        _ => {
+            let Value::Timestamp { value, unit, timezone, .. } = value else { return Err(incompatible(ty, value)); };
+            encode_timestamp(format, *value, *unit, timezone.as_deref(), ty == PgType::TimestampTz, environment)
+        }
+    }
+}
+
+fn date_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let days = value.date_days().ok_or_else(|| incompatible(PgType::Date, value))?;
+    Ok(match format {
+        Format::Binary => date_binary(days)?.to_vec(),
+        Format::Text => date_text(days)?.into_bytes(),
+    })
+}
+
+fn time_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let Value::Time { value, unit, .. } = value else { return Err(incompatible(PgType::Time, value)); };
+    let value = nanos(*value, *unit);
+    Ok(match format {
+        Format::Binary => time_binary(value)?.to_vec(),
+        Format::Text => time_text(value, true)?.into_bytes(),
+    })
+}
+
+fn duration_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    if format == Format::Binary { return Err(unsupported(PgType::Duration, "binary writer")); }
+    let Value::Duration { value, unit } = value else { return Err(incompatible(PgType::Duration, value)); };
+    Ok(duration_text(nanos(*value, *unit)).into_bytes())
+}
+
+fn range_payload(value: &Value) -> Result<Vec<u8>> {
+    let Value::TimestampTzRange(period) = value else { return Err(incompatible(PgType::TsTzRange, value)); };
+    let mut output = Vec::new();
+    write_range(*period, &mut output)?;
+    Ok(output)
+}
+
+fn plain_payload(ty: PgType, format: Format, value: &Value) -> Result<Vec<u8>> {
+    match ty {
+        PgType::Bool => {
+            let Value::Bool(value) = value else { return Err(incompatible(ty, value)); };
+            Ok(vec![output_w29_step::boolean_byte(format == Format::Binary, *value)])
+        }
+        PgType::Bytes => bytes_payload(format, value),
+        PgType::Uuid => uuid_payload(format, value),
+        _ => text_payload(ty, value),
+    }
+}
+
+fn text_payload(ty: PgType, value: &Value) -> Result<Vec<u8>> {
+    match value {
+        Value::Utf8(value) => Ok(value.as_bytes().to_vec()),
+        Value::Keyword(value) => Ok(value.as_str().as_bytes().to_vec()),
+        _ => Err(incompatible(ty, value)),
+    }
+}
+
+fn bytes_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let (Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) = value else { return Err(incompatible(PgType::Bytes, value)); };
+    if format == Format::Binary { return Ok(bytes.clone()); }
+    let mut output = String::from("\\x");
+    for byte in bytes { use std::fmt::Write; write!(&mut output, "{byte:02x}").map_err(invalid)?; }
+    Ok(output.into_bytes())
+}
+
+fn uuid_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
+    let Value::Uuid(bytes) = value else { return Err(incompatible(PgType::Uuid, value)); };
+    Ok(match format {
+        Format::Binary => bytes.to_vec(),
+        Format::Text => uuid::Uuid::from_bytes(*bytes).to_string().into_bytes(),
+    })
 }
 
 pub fn encode_timestamp(format: Format, value: i64, unit: TimeUnit, timezone: Option<&str>, zoned: bool, environment: &SessionEnvironment) -> Result<Vec<u8>> {
@@ -222,6 +317,8 @@ fn array_element_type(ty: PgType) -> Result<PgType> {
     ty.descriptor().element_oid.and_then(PgType::from_oid).ok_or_else(|| unsupported(ty, "array element type"))
 }
 
+fn holds_floats(ty: PgType) -> bool { matches!(ty, PgType::Float4s | PgType::Float8s) }
+
 fn array_payload<'a, T>(
     ty: PgType,
     format: Format,
@@ -230,7 +327,7 @@ fn array_payload<'a, T>(
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let has_nulls = write_array_payload(ty, format, cells, false, encode, &mut output)?;
-    if format == Format::Binary && has_nulls && matches!(ty, PgType::Float4s | PgType::Float8s) {
+    if output_w29_step::owes_null_flag(format == Format::Binary, has_nulls, holds_floats(ty)) {
         let flags = output.get_mut(4..).and_then(|header| header.first_chunk_mut()).ok_or_else(size_error)?;
         *flags = 1i32.to_be_bytes();
     }
@@ -246,81 +343,79 @@ fn write_array_payload<'a, T>(
     output: &mut impl Write,
 ) -> Result<bool> {
     let element = array_element_type(ty)?;
-    let floats = matches!(ty, PgType::Float4s | PgType::Float8s);
     let binary = format == Format::Binary;
-    if binary {
-        if floats && cells.len() == 0 {
-            for field in [0, 0, element.descriptor().oid] {
-                write_bytes(output, &field.to_be_bytes())?;
-            }
-            return Ok(false);
-        }
-        let len = i32::try_from(cells.len()).map_err(invalid)?;
-        for field in [1, i32::from(floats && has_nulls), element.descriptor().oid, len, 1] {
-            write_bytes(output, &field.to_be_bytes())?;
-        }
-    } else {
-        write_bytes(output, b"{")?;
-    }
-
+    if binary { write_array_header(ty, element, cells.len(), has_nulls, output)?; } else { write_bytes(output, b"{")?; }
     let mut saw_null = false;
-    let mut float_scratch = String::new();
+    let mut scratch = String::new();
     for (index, cell) in cells.enumerate() {
-        if !binary && index != 0 {
-            write_bytes(output, b",")?;
-        }
-        match (format, encode(element, cell)?) {
-            (Format::Binary, ArrayElement::Null) => {
-                if !floats && ty != PgType::Texts {
-                    return Err(invalid("Integer binary arrays do not support null elements"));
-                }
-                saw_null = true;
-                write_bytes(output, &(-1i32).to_be_bytes())?;
-            }
-            (Format::Text, ArrayElement::Null) => write_bytes(output, b"NULL")?,
-            (format, ArrayElement::Integer(value)) => {
-                integer_in_range(element, value)?;
-                match format {
-                    Format::Binary if element == PgType::Int4 => write_binary_array_element(output, &(value as i32).to_be_bytes())?,
-                    Format::Binary => write_binary_array_element(output, &(value as i64).to_be_bytes())?,
-                    Format::Text => write!(output, "{value}").map_err(write_error)?,
-                }
-            }
-            (Format::Binary, ArrayElement::Float4(value)) => {
-                write_binary_array_element(output, &value.to_be_bytes())?;
-            }
-            (Format::Binary, ArrayElement::Float8(value)) => {
-                write_binary_array_element(output, &value.to_be_bytes())?;
-            }
-            (Format::Text, ArrayElement::Float4(value)) => {
-                float_scratch.clear();
-                rtdb_value::float_text::write_java_float(&mut float_scratch, f64::from(value), Some(value));
-                write_bytes(output, float_scratch.as_bytes())?;
-            }
-            (Format::Text, ArrayElement::Float8(value)) => {
-                float_scratch.clear();
-                rtdb_value::float_text::write_java_float(&mut float_scratch, value, None);
-                write_bytes(output, float_scratch.as_bytes())?;
-            }
-            (Format::Binary, ArrayElement::Text(text)) => {
-                write_binary_array_element(output, text.as_bytes())?;
-            }
-            (Format::Text, ArrayElement::Text(text)) => write_quoted_array_text(output, text)?,
-            (Format::Binary, ArrayElement::Encoded(bytes)) => write_binary_array_element(output, &bytes)?,
-            (Format::Text, ArrayElement::Encoded(bytes)) => {
-                let text = std::str::from_utf8(&bytes).map_err(invalid)?;
-                if ty == PgType::Texts {
-                    write_quoted_array_text(output, text)?;
-                } else {
-                    write_bytes(output, text.as_bytes())?;
-                }
-            }
-        }
+        if output_w29_step::is_separated(binary, index) { write_bytes(output, b",")?; }
+        let cell = encode(element, cell)?;
+        if binary { saw_null |= write_binary_cell(ty, element, cell, output)?; } else { write_text_cell(ty, element, cell, &mut scratch, output)?; }
     }
-    if !binary {
-        write_bytes(output, b"}")?;
-    }
+    if !binary { write_bytes(output, b"}")?; }
     Ok(saw_null)
+}
+
+fn write_array_header(ty: PgType, element: PgType, count: usize, has_nulls: bool, output: &mut impl Write) -> Result<()> {
+    let (floats, oid) = (holds_floats(ty), element.descriptor().oid);
+    if output_w29_step::omits_dimension(floats, count) { return write_words(output, &[0, 0, oid]); }
+    let count = i32::try_from(count).map_err(invalid)?;
+    write_words(output, &[1, output_w29_step::null_flag(floats, has_nulls), oid, count, 1])
+}
+
+fn write_words(output: &mut impl Write, words: &[i32]) -> Result<()> {
+    for word in words { write_bytes(output, &word.to_be_bytes())?; }
+    Ok(())
+}
+
+/// Writes one element of a binary array and answers whether it is null.
+fn write_binary_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, output: &mut impl Write) -> Result<bool> {
+    match cell {
+        ArrayElement::Null => { write_null_cell(ty, true, output)?; return Ok(true); }
+        ArrayElement::Integer(value) => write_integer_cell(element, true, value, output)?,
+        ArrayElement::Float4(value) => write_binary_array_element(output, &value.to_be_bytes())?,
+        ArrayElement::Float8(value) => write_binary_array_element(output, &value.to_be_bytes())?,
+        ArrayElement::Text(text) => write_binary_array_element(output, text.as_bytes())?,
+        ArrayElement::Encoded(bytes) => write_binary_array_element(output, &bytes)?,
+    }
+    Ok(false)
+}
+
+fn write_text_cell(ty: PgType, element: PgType, cell: ArrayElement<'_>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
+    match cell {
+        ArrayElement::Null => write_null_cell(ty, false, output),
+        ArrayElement::Integer(value) => write_integer_cell(element, false, value, output),
+        ArrayElement::Float4(value) => write_float_cell(f64::from(value), Some(value), scratch, output),
+        ArrayElement::Float8(value) => write_float_cell(value, None, scratch, output),
+        ArrayElement::Text(text) => write_quoted_array_text(output, text),
+        ArrayElement::Encoded(bytes) => {
+            let text = std::str::from_utf8(&bytes).map_err(invalid)?;
+            if ty == PgType::Texts { write_quoted_array_text(output, text) } else { write_bytes(output, text.as_bytes()) }
+        }
+    }
+}
+
+fn write_null_cell(ty: PgType, binary: bool, output: &mut impl Write) -> Result<()> {
+    match output_w29_step::null_cell(binary, holds_floats(ty), ty == PgType::Texts) {
+        NullCell::Refused => Err(invalid("Integer binary arrays do not support null elements")),
+        NullCell::Length => write_bytes(output, &(-1i32).to_be_bytes()),
+        NullCell::Word => write_bytes(output, b"NULL"),
+    }
+}
+
+fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut impl Write) -> Result<()> {
+    integer_in_range(element, value)?;
+    match output_w29_step::integer_cell(binary, element == PgType::Int4) {
+        IntegerCell::Four => write_binary_array_element(output, &(value as i32).to_be_bytes()),
+        IntegerCell::Eight => write_binary_array_element(output, &(value as i64).to_be_bytes()),
+        IntegerCell::Digits => write!(output, "{value}").map_err(write_error),
+    }
+}
+
+fn write_float_cell(value: f64, single: Option<f32>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
+    scratch.clear();
+    rtdb_value::float_text::write_java_float(scratch, value, single);
+    write_bytes(output, scratch.as_bytes())
 }
 
 fn write_binary_array_element(output: &mut impl Write, bytes: &[u8]) -> Result<()> {
@@ -330,7 +425,7 @@ fn write_binary_array_element(output: &mut impl Write, bytes: &[u8]) -> Result<(
 
 fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
     write_bytes(output, b"\"")?;
-    let special = |byte: &u8| matches!(byte, b'\\' | b'"');
+    let special = |byte: &u8| output_w29_step::is_escaped(*byte);
     for part in text.as_bytes().split_inclusive(special) {
         match part.split_last() {
             Some((last, plain)) if special(last) => {
@@ -354,25 +449,75 @@ fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::from_code(UNSU
 fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::from_code(INCOMPATIBLE_VALUE, format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
 
 fn json(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()> {
-    if depth > 128 { return Err(size_error()); }
+    let below = output_w29_step::member_depth(depth).ok_or_else(size_error)?;
     match value {
-        Value::Null | Value::Undefined => output.push_str("null"), Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-        Value::I8(value) => output.push_str(&value.to_string()), Value::I16(value) => output.push_str(&value.to_string()), Value::I32(value) => output.push_str(&value.to_string()), Value::I64(value) => output.push_str(&value.to_string()),
-        Value::U8(value) => output.push_str(&value.to_string()), Value::U16(value) => output.push_str(&value.to_string()), Value::U32(value) => output.push_str(&value.to_string()), Value::U64(value) => output.push_str(&value.to_string()),
-        Value::F32(value) => { if !value.is_finite() { return Err(invalid("JSON cannot encode a non-finite number")); } output.push_str(&float_text(f64::from(*value), Some(*value))); },
-        Value::F64(value) => { if !value.is_finite() { return Err(invalid("JSON cannot encode a non-finite number")); } output.push_str(&float_text(*value, None)); },
-        Value::Decimal(value) => { let text = decimal_text(value); if ld { tagged_json("xt:decimal", &text, output)?; } else { output.push_str(&text); } },
+        Value::Struct(fields) => json_fields(fields.iter(), ld, output, below),
+        Value::Map { entries, .. } => json_entries(entries, ld, output, below),
+        Value::List(_) | Value::FixedSizeList(_) => json_elements(value, ld, output, below),
+        Value::Set(_) => json_set(value, ld, output, below),
+        value => json_scalar(value, ld, output),
+    }
+}
+fn json_fields<'a>(fields: impl Iterator<Item = (&'a String, &'a Value)>, ld: bool, output: &mut String, depth: usize) -> Result<()> {
+    output.push('{');
+    for (index, (key, value)) in fields.filter(|(_, value)| !is_absent(value)).enumerate() { json_separator(index, output); json_member(key, value, ld, output, depth)?; }
+    output.push('}');
+    Ok(())
+}
+fn json_entries(entries: &[(Value, Value)], ld: bool, output: &mut String, depth: usize) -> Result<()> {
+    output.push('{');
+    for (index, (key, value)) in entries.iter().enumerate() { json_separator(index, output); json_member(&display_key(key)?, value, ld, output, depth)?; }
+    output.push('}');
+    Ok(())
+}
+fn json_set(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()> {
+    if !ld { return json_elements(value, ld, output, depth); }
+    output.push_str("{\"@type\":\"xt:set\",\"@value\":");
+    json_elements(value, ld, output, depth)?;
+    output.push('}');
+    Ok(())
+}
+fn json_separator(index: usize, output: &mut String) { if output_w29_step::is_separated(false, index) { output.push(','); } }
+fn json_member(key: &str, value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()> { json_string(key, output)?; output.push(':'); json(value, ld, output, depth) }
+fn json_elements(value: &Value, ld: bool, output: &mut String, depth: usize) -> Result<()> {
+    let values = value.list_view().ok_or_else(|| incompatible(PgType::Json, value))?;
+    output.push('[');
+    for (index, value) in values.iter().enumerate() { json_separator(index, output); json(value.as_ref(), ld, output, depth)?; }
+    output.push(']');
+    Ok(())
+}
+fn json_scalar(value: &Value, ld: bool, output: &mut String) -> Result<()> {
+    match value {
+        Value::Null | Value::Undefined => output.push_str("null"),
+        Value::Bool(value) => output.push_str(&value.to_string()),
+        Value::F32(value) => json_float(f64::from(*value), Some(*value), output)?,
+        Value::F64(value) => json_float(*value, None, output)?,
+        Value::Decimal(value) => json_tagged("xt:decimal", &decimal_text(value), ld, output)?,
         Value::Utf8(value) => json_string(value, output)?,
-        Value::Struct(fields) => {
-            output.push('{');
-            for (index, (key, value)) in fields.iter().filter(|(_, value)| !is_absent(value)).enumerate() { if index != 0 { output.push(','); } json_string(key, output)?; output.push(':'); json(value, ld, output, depth + 1)?; }
-            output.push('}');
-        },
-        Value::Map { entries, .. } => { output.push('{'); for (index, (key, value)) in entries.iter().enumerate() { if index != 0 { output.push(','); } json_string(&display_key(key)?, output)?; output.push(':'); json(value, ld, output, depth + 1)?; } output.push('}'); },
-        Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) => { let values = value.list_view().ok_or_else(|| incompatible(PgType::Json, value))?; let set = ld && matches!(value, Value::Set(_)); if set { output.push_str("{\"@type\":\"xt:set\",\"@value\":"); } output.push('['); for (index, value) in values.iter().enumerate() { if index != 0 { output.push(','); } json(value.as_ref(), ld, output, depth + 1)?; } output.push(']'); if set { output.push('}'); } },
-        value => { let (tag, text) = scalar_text(value)?; if ld { tagged_json(tag, &text, output)?; } else { let text = if matches!(value, Value::Timestamp { timezone: Some(_), .. }) { text.split('[').next().unwrap_or(&text) } else { &text }; json_string(text, output)?; } },
+        value => match integer_text(value) { Some(text) => output.push_str(&text), None => json_text(value, ld, output)? },
     }
     Ok(())
+}
+fn integer_text(value: &Value) -> Option<String> {
+    match value {
+        Value::I8(value) => Some(value.to_string()), Value::I16(value) => Some(value.to_string()), Value::I32(value) => Some(value.to_string()), Value::I64(value) => Some(value.to_string()),
+        Value::U8(value) => Some(value.to_string()), Value::U16(value) => Some(value.to_string()), Value::U32(value) => Some(value.to_string()), Value::U64(value) => Some(value.to_string()),
+        _ => None,
+    }
+}
+fn json_float(value: f64, single: Option<f32>, output: &mut String) -> Result<()> {
+    if !value.is_finite() { return Err(invalid("JSON cannot encode a non-finite number")); }
+    output.push_str(&float_text(value, single));
+    Ok(())
+}
+/// A number that JSON-LD names by its type, and that plain JSON writes without quotes.
+fn json_tagged(tag: &str, text: &str, ld: bool, output: &mut String) -> Result<()> { if ld { tagged_json(tag, text, output) } else { output.push_str(text); Ok(()) } }
+/// A scalar that JSON has no form for. Plain JSON leaves the zone name out of a zoned timestamp.
+fn json_text(value: &Value, ld: bool, output: &mut String) -> Result<()> {
+    let (tag, text) = scalar_text(value)?;
+    if ld { return tagged_json(tag, &text, output); }
+    let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. });
+    json_string(text.split_once('[').filter(|_| zoned).map_or(text.as_str(), |(instant, _)| instant), output)
 }
 fn json_string(value: &str, output: &mut String) -> Result<()> { output.push_str(&serde_json::to_string(value).map_err(invalid)?); Ok(()) }
 fn tagged_json(tag: &str, text: &str, output: &mut String) -> Result<()> { output.push_str("{\"@type\":"); json_string(tag, output)?; output.push_str(",\"@value\":"); json_string(text, output)?; output.push('}'); Ok(()) }
@@ -381,12 +526,13 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
         Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
-        Value::Timestamp { value, unit, timezone, .. } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
+        Value::Timestamp { value, unit, timezone, .. } => (timestamp_tag(timezone.is_some()), timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
         value @ (Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. }) => { let (months, days, nanos) = interval_parts(value)?; ("xt:interval", interval_text(months, days, nanos)) },
         _ => return Err(Anomaly::from_code(JSON_ENCODE, "Value has no pinned JSON representation")),
     })
 }
+fn timestamp_tag(zoned: bool) -> &'static str { if zoned { "xt:timestamptz" } else { "xt:timestamp" } }
 fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_value::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
 
 fn is_absent(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }

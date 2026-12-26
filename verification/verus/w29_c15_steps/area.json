@@ -1,0 +1,224 @@
+{
+  "summary": "Pure decisions for the ends of refused pin fences, the halving of geodesic motions and the count of versions read.",
+  "caller_sources": [
+    "rust/crates/history/src/history_pin.rs",
+    "rust/crates/geometry/src/encounters/geodesic.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::history_pin_w29_step::outlasts": "rust/crates/history/src/history_pin_w29_step.rs",
+    "proof::history_pin_w29_step::extends_fence": "rust/crates/history/src/history_pin_w29_step.rs",
+    "proof::history_pin_w29_step::earliest_end": "rust/crates/history/src/history_pin_w29_step.rs",
+    "proof::geodesic_w29_step::is_same": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::middle_of": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::is_shortest": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::is_unresolved": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::joins_root": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::reaches": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::geodesic_w29_step::half": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+    "proof::reader_w29_step::add_versions": "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs",
+    "proof::laws::a_repeated_end_is_no_evidence": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::a_fence_never_ends_sooner": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::a_rejection_is_recorded_before_both_ends": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::the_halves_cover_the_interval": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::a_half_stays_in_order": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::the_same_is_not_above": "verification/verus/w29_c15_steps/laws.rs",
+    "proof::laws::a_count_ignores_the_order_of_pages": "verification/verus/w29_c15_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c15_pin_outlasts": {
+      "defect": "Takes an equal end for a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "find": "        Some(end) => end < expires,\n        None => true,\n    }\n}\n\n/// Whether a record",
+          "replace": "        Some(end) => end <= expires,\n        None => true,\n    }\n}\n\n/// Whether a record"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "function": "outlasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_pin_extends_fence": {
+      "defect": "A late record brings a lapsed fence back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "find": "    holds && outlasts(known, expires)\n",
+          "replace": "    let _ = holds;\n    outlasts(known, expires)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "function": "extends_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_pin_earliest_end": {
+      "defect": "Gives the later of two ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "find": "if one <= other { Some(one) } else { Some(other) }",
+          "replace": "if one <= other { Some(other) } else { Some(one) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_w29_step.rs",
+          "function": "earliest_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_is_same": {
+      "defect": "Takes a lower number for the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    at_most(x, y) && at_most(y, x)\n",
+          "replace": "    at_most(x, y)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "is_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_middle_of": {
+      "defect": "Gives the start of the interval for its middle.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    times(sum, 0.5)\n",
+          "replace": "    let _ = sum;\n    from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "middle_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_is_shortest": {
+      "defect": "Halves an interval whose middle is its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    is_same(middle, from) || is_same(middle, to)\n",
+          "replace": "    let _ = to;\n    is_same(middle, from)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "is_shortest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_is_unresolved": {
+      "defect": "Stops while the interval is wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    is_above(width, precision)\n",
+          "replace": "    !is_above(width, precision)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "is_unresolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_joins_root": {
+      "defect": "Joins the critical points that lie far apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    at_most(width, precision)\n",
+          "replace": "    !at_most(width, precision)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "joins_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_reaches": {
+      "defect": "Takes a separation outside the radius for one within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "    at_most(separation, reach)\n",
+          "replace": "    !at_most(separation, reach)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_geodesic_half": {
+      "defect": "Searches the other half.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "find": "pub(super) fn half(bounds: (f64, f64), middle: f64, upper: bool) -> (f64, f64) {\n    if upper {",
+          "replace": "pub(super) fn half(bounds: (f64, f64), middle: f64, upper: bool) -> (f64, f64) {\n    if !upper {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_w29_step.rs",
+          "function": "half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c15_reader_add_versions": {
+      "defect": "A full count starts again from nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs",
+          "find": "{ total + page } else { u64::MAX }",
+          "replace": "{ total + page } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs",
+          "function": "add_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

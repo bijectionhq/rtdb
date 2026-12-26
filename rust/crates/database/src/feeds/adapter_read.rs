@@ -3,6 +3,8 @@
 mod strict_scan;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_page_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_read_w29_step;
 pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
@@ -953,7 +955,7 @@ async fn next_binding_place(
         let found = captured.seek_row_window(&table, &byte_range(range)?, false, wanted, &mut allowance, budget).await?;
         let Some((id, _)) = found.entries.into_iter().next() else { continue };
         let place = admitted_place(id, predicate)?;
-        if next.as_ref().is_none_or(|next| &place < next) {
+        if adapter_read_w29_step::is_nearest(next.as_ref().map(|next| &place < next)) {
             next = Some(place);
         }
     }
@@ -3349,9 +3351,8 @@ fn plan_typed_covering_query(
         return None;
     }
     // A count opens one enclosing interval. Let TypedPages split scoped reads.
-    if access != RowAccess::All && !matches!(query.shape, Shape::Rows { .. })
-        && query.predicate.places.len() != 1
-    {
+    let rows = matches!(query.shape, Shape::Rows { .. });
+    if adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.places.len()) {
         return None;
     }
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
@@ -3396,7 +3397,7 @@ fn plan_typed_covering_query(
             }
             Shape::Rows { project, order, limit, after } => {
                 let is_primary_order = read::primary_order(&query.predicate, order);
-                if is_primary_order && (record_answers || after.is_some()) {
+                if adapter_read_w29_step::keeps_primary_walk(is_primary_order, record_answers, after.is_some()) {
                     // Primary-ordered pagination uses physical storage-key cursors; preserve exact primary path.
                     return None;
                 }
@@ -3406,7 +3407,7 @@ fn plan_typed_covering_query(
                 else {
                     return None;
                 };
-                if is_primary_order && !page.has_single_id_run() {
+                if adapter_read_w29_step::leaves_id_order(is_primary_order, page.has_single_id_run()) {
                     // An unordered or id-ordered query whose index columns are not pinned to a single
                     // equality value would emit rows in secondary-index order instead of `_id` order.
                     return None;
@@ -3436,11 +3437,8 @@ fn plan_typed_covering_query(
                     Projection::Expiry => return None,
                 }
                 let eff_limit = rtdb_typed::query::effective_limit(*limit);
-                let shape = if !has_fork_ancestry
-                    && eff_limit == 1
-                    && matches!(project, Projection::Columns(cols) if cols.is_empty())
-                    && after.is_none()
-                {
+                let bare = matches!(project, Projection::Columns(cols) if cols.is_empty());
+                let shape = if adapter_read_w29_step::asks_presence(has_fork_ancestry, eff_limit, bare, after.is_some()) {
                     CoverageQueryShape::Exists
                 } else {
                     CoverageQueryShape::Project { requested_columns: requested }
@@ -3523,9 +3521,8 @@ fn plan_typed_covering_query(
 
     // Sparse counts need the prefix work cap and continuation. Recorded residual
     // counts also need the typed evaluator's covered inputs.
-    if !predicate_in_ranges
-        && (matches!(query.shape, Shape::Count) || record_answers && matches!(query.shape, Shape::CompleteCount))
-    {
+    let (capped, complete) = (matches!(query.shape, Shape::Count), matches!(query.shape, Shape::CompleteCount));
+    if adapter_read_w29_step::needs_evaluator(predicate_in_ranges, capped, record_answers, complete) {
         return None;
     }
 
@@ -3748,10 +3745,11 @@ async fn eval_index_only_count(
 
     // The erasure obligation covers every admitted valid version in each
     // selected place, including versions outside the predicate ranges.
-    let row_erasure = if can_record && planned.indexed_visibility_column.is_none()
-        && !defined.def.table.is_legal_hold()
-        && source.head.fold().meta.ancestors().is_empty() && source.head.fold().meta.fork_caps().is_empty()
-        && !table_has_any_units(source.head, &defined.def.table)
+    let meta = &source.head.fold().meta;
+    let ancestry = !meta.ancestors().is_empty() || !meta.fork_caps().is_empty();
+    let row_erasure = if adapter_read_w29_step::obliges_entries(
+        can_record, planned.indexed_visibility_column.is_some(), defined.def.table.is_legal_hold(), ancestry,
+    ) && !table_has_any_units(source.head, &defined.def.table)
     {
         let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
         for place in &query.predicate.places {
@@ -4075,10 +4073,9 @@ async fn eval_index_only_rows(
                         lookahead_here = Some((candidate.suffix, candidate.place));
                         break;
                     }
-                    let position = if version.version != 0 {
-                        version.version
-                    } else {
-                        source.range.written_at(Timestamp(version.system_from)).await?
+                    let position = match adapter_read_w29_step::named_position(version.version) {
+                        Some(position) => position,
+                        None => source.range.written_at(Timestamp(version.system_from)).await?,
                     };
                     let origin = AdapterOrigin::Committed { database: None, position };
                     page.push(row, position_of, |row| (if project_keeps_all_index_cols { row } else { project.apply(row) }, origin));
@@ -4102,7 +4099,7 @@ async fn eval_index_only_rows(
     let returned = rows.len() as u64;
     let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
-    let columnar = if prefer_columnar && !is_section_rows {
+    let columnar = if adapter_read_w29_step::answers_columns(prefer_columnar, is_section_rows) {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
         Some(read::ColumnarRows { batch, resume: resume_for_col })
     } else {
@@ -4546,7 +4543,7 @@ async fn eval_late_materialize_rows(
     let returned = rows.len() as u64;
     let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
     let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
-    let columnar = if prefer_columnar && !is_section_rows {
+    let columnar = if adapter_read_w29_step::answers_columns(prefer_columnar, is_section_rows) {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
         Some(read::ColumnarRows { batch, resume: resume_for_col })
     } else {

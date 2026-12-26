@@ -3,20 +3,20 @@ mod change_step;
 pub use change_step::ChangeImages;
 use change_step::DropNotice;
 
-use rtdb_value::labels::{ReaderScope, RowAccess};
+use rtdb_value::labels::{LabelScope, ReaderScope, RowAccess};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
-use crate::read_files::DatabaseFiles;
+use crate::read_files::{DatabaseFiles, StandingRows};
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Close, Span, close_plan, superseded};
 #[cfg(test)]
 use super::batch_order::closes;
-use super::page_end::{GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
+use super::page_end::{FeedStop, GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
 use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
@@ -189,47 +189,73 @@ pub fn append_change_rows(
     let row = |valid, kind, before, after| ChangeRow {
         table: table.clone(), id: id.clone(), valid, kind, erased_written_basis: None, before, after, written: (None, None),
     };
-    let live = |cells: &StructFields<Value>| -> Result<bool> {
-        Ok(rtdb_typed::model::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, written.system_from.0))
-    };
     let valid = written.valid_time;
-    let current = match &written.operation {
-        StoredOperation::Erase | StoredOperation::Redacted => {
-            output.push(row(Some(valid), ChangeKind::Erased, None, None));
-            return Ok(());
-        }
-        StoredOperation::Put(cells) if live(cells)? => Some(Arc::new(cells.clone())),
-        StoredOperation::Put(_) | StoredOperation::Delete(_) => None,
-    };
-    let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
-    for event in before.iter().chain(later.iter().copied()) {
-        boundaries.extend([event.valid_time.lower(), event.valid_time.upper()].into_iter()
-            .filter(|boundary| valid.contains(*boundary)));
+    if matches!(written.operation, StoredOperation::Erase | StoredOperation::Redacted) {
+        output.push(row(Some(valid), ChangeKind::Erased, None, None));
+        return Ok(());
     }
+    let current = opened_image(written)?;
+    let boundaries = slice_boundaries(valid, before, later);
     let later: Vec<_> = later.iter()
         .map(|event| Span { from: event.valid_time.lower().0, to: event.valid_time.upper().0 }).collect();
     let starts = boundaries.iter().copied();
     for (from, to) in starts.clone().zip(starts.skip(1)) {
         if superseded(&later, from.0) { continue; }
         let slice = Some(Interval::new(from, to)?);
-        let previous = image_at(before, from);
         let closed = |image, at| ChangeRow {
             written: (at, None), ..row(slice, ChangeKind::Closed, image, None)
         };
-        match close_plan(previous, current.is_some(), change_step::shows_before(images)) {
-            Close::Omit => {}
-            Close::Clear => output.push(closed(None, None)),
-            Close::CheckExpiry((cells, at)) => {
-                if live(&cells)? {
-                    output.push(closed(Some(cells), at));
-                } else {
-                    output.push(closed(None, None));
-                }
-            }
-        }
+        close_slice(output, image_at(before, from), &current, images, written.system_from, closed)?;
         if current.is_some() {
             let image = current.clone().filter(|_| change_step::shows_after(images));
             output.push(ChangeRow { written: (None, recorded_position(written)), ..row(slice, ChangeKind::Opened, None, image) });
+        }
+    }
+    Ok(())
+}
+
+/// Whether the lifetime of a stored row goes on at `at`.
+fn live_at(cells: &StructFields<Value>, at: Timestamp) -> Result<bool> {
+    Ok(rtdb_typed::model::expiry_live_at(rtdb_fold_persisted::persisted::stored_expiry(cells)?, at.0))
+}
+
+/// The image that `written` opens: that of a put whose lifetime goes on at its own batch.
+fn opened_image(written: &StoredEvent) -> Result<Option<Arc<StructFields<Value>>>> {
+    Ok(match &written.operation {
+        StoredOperation::Put(cells) if live_at(cells, written.system_from)? => Some(Arc::new(cells.clone())),
+        StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
+    })
+}
+
+/// Every instant of `valid` at which an earlier or a later event starts or ends, between the bounds of `valid`.
+fn slice_boundaries(valid: Interval, before: &[StoredEvent], later: &[&StoredEvent]) -> BTreeSet<Timestamp> {
+    let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
+    for event in before.iter().chain(later.iter().copied()) {
+        boundaries.extend([event.valid_time.lower(), event.valid_time.upper()].into_iter()
+            .filter(|boundary| valid.contains(*boundary)));
+    }
+    boundaries
+}
+
+/// Appends the close of one slice, whose row `closed` makes from the image that it may show and the position of that image.
+fn close_slice(
+    output: &mut Vec<ChangeRow>,
+    previous: Option<(Arc<StructFields<Value>>, Option<u64>)>,
+    current: &Option<Arc<StructFields<Value>>>,
+    images: ChangeImages,
+    batch_time: Timestamp,
+    closed: impl Fn(Option<Arc<StructFields<Value>>>, Option<u64>) -> ChangeRow,
+) -> Result<()> {
+    let live = |cells: &StructFields<Value>| live_at(cells, batch_time);
+    match close_plan(previous, current.is_some(), change_step::shows_before(images)) {
+        Close::Omit => {}
+        Close::Clear => output.push(closed(None, None)),
+        Close::CheckExpiry((cells, at)) => {
+            if live(&cells)? {
+                output.push(closed(Some(cells), at));
+            } else {
+                output.push(closed(None, None));
+            }
         }
     }
     Ok(())
@@ -430,49 +456,111 @@ impl ChangeSource<'_> {
             change_step::asked((!tables.is_empty()).then(|| tables.contains(table)))
         }, after.saturating_add(1)).await?;
         let head = &*head;
-        let order = &head.fold().meta;
-        let database_id = head.cut().basis.database_id();
-        let mut erases = BTreeMap::<u64, BTreeSet<(TableRef, bool, EraseLine)>>::new();
-        let mut unnamed: Option<u64> = None;
-        for table in every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA) {
-            let erasures = RangeErasures::new(head, order, table, after.saturating_add(1))?;
-            for (iid, at, line) in erasures.boundaries(Iid::MIN..=Iid::MAX) {
-                if within(at, after, upper, false) { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
-            }
-            // No change of the page can say which rows such an erase hides, because no record names them yet.
-            for at in erasures.closings(|at| within(at, after, upper, false)) {
-                let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(database_id, at));
-                let (reads, may_read) = reads_erased_sample(scope, visibility);
-                if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
-                    unnamed = Some(change_step::earliest(unnamed, at));
-                }
-            }
-        }
+        let listed = every_table.iter().chain(tables).filter(|table| table.schema != time_map::SCHEMA);
+        let (erases, unnamed) = erases_within(head, listed, scope, starts_empty, after, upper, shows)?;
         for (at, erased) in erases {
             if change_step::is_past(unnamed, at) { break; }
-            let mut named = None;
-            for (table, shown, line) in erased {
-                let visibility = crate::visibility::visibility_at_cut(head, &table, Basis::new(database_id, at));
-                let reader = erase_reader(scope, visibility.is_some());
-                let remains = match (reader, scope) {
-                    // No batch here recorded the labels of another database's erase.
-                    (Reader::Labels, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
-                        let names = match named {
-                            Some(names) => names,
-                            None => *named.insert(self.storage.batch_names(head, self.memory, labels, at).await?),
-                        };
-                        names.map_or(Remains::Unknown, Remains::Recorded)
-                    }
-                    _ => Remains::Unknown,
-                };
-                let (reads, may_read) = read_erased(reader, remains);
-                if erase_notice(ErasedRow { reads: shown, may_read: reads || may_read, starts_empty, named: shown }) == EraseNotice::End {
-                    return Ok(Some(at));
-                }
-            }
+            if self.erase_ends(head, scope, starts_empty, at, erased).await? { return Ok(Some(at)); }
         }
         Ok(unnamed)
     }
+
+    /// Whether the erase at `at` took a row that the reader may hold and that the page does not show as erased.
+    async fn erase_ends(&self, head: &CapturedHead, scope: &ReaderScope, starts_empty: bool, at: u64, erased: ErasedRows) -> Result<bool> {
+        let database_id = head.cut().basis.database_id();
+        let mut named = None;
+        for (table, shown, line) in erased {
+            let visibility = crate::visibility::visibility_at_cut(head, &table, Basis::new(database_id, at));
+            let reader = erase_reader(scope, visibility.is_some());
+            let remains = match (reader, scope) {
+                // No batch here recorded the labels of another database's erase.
+                (Reader::Labels, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
+                    self.recorded_labels(&mut named, head, labels, at).await?
+                }
+                _ => Remains::Unknown,
+            };
+            let (reads, may_read) = read_erased(reader, remains);
+            if erase_notice(ErasedRow { reads: shown, may_read: reads || may_read, starts_empty, named: shown }) == EraseNotice::End {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// What the batch at `at` recorded of the labels that its erase took. `named` keeps the answer for the other rows of the
+    /// erase, so the batch is read once.
+    async fn recorded_labels(
+        &self, named: &mut Option<Option<bool>>, head: &CapturedHead, labels: &LabelScope, at: u64,
+    ) -> Result<Remains> {
+        let names = match *named {
+            Some(names) => names,
+            None => *named.insert(self.storage.batch_names(head, self.memory, labels, at).await?),
+        };
+        Ok(names.map_or(Remains::Unknown, Remains::Recorded))
+    }
+
+    /// The erase that ends the page of `request`, where the page's own batches do not report it.
+    async fn page_erase(
+        &self, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
+    ) -> Result<Option<u64>> {
+        self.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
+            applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
+                .any(|write| change_step::reports_erase(
+                    write.table == *table, u128::from_be_bytes(write.event.iid.0), u128::from_be_bytes(iid.0),
+                    matches!(write.event.operation, StoredOperation::Erase),
+                ))
+        }).await
+    }
+
+    /// The drop that ends the page of `request`.
+    fn page_drop(
+        &self, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], starts_empty: bool, after: u64, upper: u64,
+    ) -> Option<(u64, TableRef)> {
+        let database_id = self.head.cut().basis.database_id();
+        self.drop_end(&request.tables, after, upper, |table, at| {
+            // A reader who sees no row of the table is not told of its drop.
+            let governed = crate::visibility::visibility_at_cut(self.head, table, Basis::new(database_id, at)).is_some();
+            // One that starts empty holds only what this page gives it before the drop.
+            match change_step::told_of_drop(scope.for_table(governed) == RowAccess::All, starts_empty) {
+                DropNotice::Hidden => false,
+                DropNotice::Tell => true,
+                DropNotice::CheckEarlierPuts => applied.iter()
+                    .filter(|batch| change_step::before_drop(batch.cut.basis.position(), at))
+                    .flat_map(|batch| &batch.writes)
+                    .any(|write| change_step::put_for_table(write.table == *table, matches!(write.event.operation, StoredOperation::Put(_)))),
+            }
+        })
+    }
+}
+
+/// The rows that an erase of a position took, each with its table, whether the page shows its erase, and the line of that erase.
+type ErasedRows = BTreeSet<(TableRef, bool, EraseLine)>;
+
+/// The erases of `(after, upper]` in `tables` by position, and the first one whose rows no record names yet and that ends the
+/// feed of a reader of `scope`.
+fn erases_within<'t>(
+    head: &CapturedHead, tables: impl Iterator<Item = &'t TableRef>, scope: &ReaderScope, starts_empty: bool,
+    after: u64, upper: u64, shows: impl Fn(u64, &TableRef, Iid) -> bool,
+) -> Result<(BTreeMap<u64, ErasedRows>, Option<u64>)> {
+    let order = &head.fold().meta;
+    let database_id = head.cut().basis.database_id();
+    let mut erases = BTreeMap::<u64, ErasedRows>::new();
+    let mut unnamed: Option<u64> = None;
+    for table in tables {
+        let erasures = RangeErasures::new(head, order, table, after.saturating_add(1))?;
+        for (iid, at, line) in erasures.boundaries(Iid::MIN..=Iid::MAX) {
+            if within(at, after, upper, false) { erases.entry(at).or_default().insert((table.clone(), shows(at, table, iid), line)); }
+        }
+        // No change of the page can say which rows such an erase hides, because no record names them yet.
+        for at in erasures.closings(|at| within(at, after, upper, false)) {
+            let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(database_id, at));
+            let (reads, may_read) = reads_erased_sample(scope, visibility);
+            if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
+                unnamed = Some(change_step::earliest(unnamed, at));
+            }
+        }
+    }
+    Ok((erases, unnamed))
 }
 
 /// The bytes one change group may prefetch for its before images.
@@ -496,46 +584,57 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     }
     let until = request.until.map(position).transpose()?;
     let head = source.through();
-    let through = match page_bound(after, until, head) {
-        PageBound::Inverted => return Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted")),
-        PageBound::Ahead => return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied")),
-        PageBound::Through(at) => at,
-    };
+    let through = page_through(after, until, head)?;
     let bound = FeedHistory::from_head(source.head).bound(after, through)?;
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let interval = FeedHistory::interval(after, until, head, upper, descending, &bound)?;
     let applied = source.batches(&request.tables, after, upper).await?;
     let starts_empty = change_step::starts_empty(cursor);
-    let ends = source.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
-        applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
-            .any(|write| change_step::reports_erase(
-                write.table == *table, u128::from_be_bytes(write.event.iid.0), u128::from_be_bytes(iid.0),
-                matches!(write.event.operation, StoredOperation::Erase),
-            ))
-    }).await?;
+    let ends = source.page_erase(request, scope, &applied, starts_empty, after, upper).await?;
     if change_step::has_ended(descending, ends) { return Err(cursor_expired()); }
     // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
-    let dropped = if descending { None } else {
-        source.drop_end(&request.tables, after, upper, |table, at| {
-            // A reader who sees no row of the table is not told of its drop.
-            let governed = crate::visibility::visibility_at_cut(source.head, table, Basis::new(database_id, at)).is_some();
-            // One that starts empty holds only what this page gives it before the drop.
-            match change_step::told_of_drop(scope.for_table(governed) == RowAccess::All, starts_empty) {
-                DropNotice::Hidden => false,
-                DropNotice::Tell => true,
-                DropNotice::CheckEarlierPuts => applied.iter()
-                    .filter(|batch| change_step::before_drop(batch.cut.basis.position(), at))
-                    .flat_map(|batch| &batch.writes)
-                    .any(|write| change_step::put_for_table(write.table == *table, matches!(write.event.operation, StoredOperation::Put(_)))),
-            }
-        })
-    };
+    let dropped = if descending { None } else { source.page_drop(request, scope, &applied, starts_empty, after, upper) };
     let stop = first_stop(ends, dropped.as_ref().map(|(at, _)| *at));
-    let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = if descending {
-        Box::new(applied.iter().rev())
-    } else {
-        Box::new(applied.iter())
+    let (mut page, next) = page_groups(&source, request, scope, &applied, stop).await?;
+    let more = page_goes_on(page_end(stop, next.is_some(), page.is_empty()), dropped.as_ref())?;
+    let last = page.last().map(|group| group.cut.basis.position());
+    let coverage = interval.page(change_step::resumes_at(descending, next, last, more));
+    source.show_backfills(&mut page, change_step::images_through(descending, upper, coverage.through())).await?;
+    Ok(ChangePage {
+        restored: bound.restored,
+        groups: page,
+
+        through: Basis::new(database_id, coverage.through()),
+        coverage,
+    })
+}
+
+/// The last position that a page of `(after, until]` can reach at the applied `head`.
+fn page_through(after: u64, until: Option<u64>, head: u64) -> Result<u64> {
+    match page_bound(after, until, head) {
+        PageBound::Inverted => Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted")),
+        PageBound::Ahead => Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied")),
+        PageBound::Through(at) => Ok(at),
+    }
+}
+
+/// Whether more follows the page, or the refusal that stands for it.
+fn page_goes_on(end: PageEnd, dropped: Option<&(u64, TableRef)>) -> Result<bool> {
+    match end {
+        PageEnd::Answers { more } => Ok(more),
+        PageEnd::Expired => Err(cursor_expired()),
+        PageEnd::Dropped => Err(dropped.map_or_else(cursor_expired, |(at, table)| table_dropped(Some(table), *at))),
+    }
+}
+
+/// The groups of the page in the order of `request`, and the position of the first group that found no room.
+async fn page_groups(
+    source: &ChangeSource<'_>, request: &Changes, scope: &ReaderScope, applied: &[AppliedBatch], stop: Option<FeedStop>,
+) -> Result<(Vec<ChangeGroup>, Option<u64>)> {
+    let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = match request.order {
+        ChangeOrder::Descending => Box::new(applied.iter().rev()),
+        ChangeOrder::Ascending => Box::new(applied.iter()),
     };
     let mut page = Vec::new();
     let mut next = None;
@@ -553,36 +652,28 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
             GroupStep::Emit => {}
         }
         let before = source.storage.standing_rows(
-            source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-            CHANGE_IMAGE_READ_BYTES, scope,
+            source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)), CHANGE_IMAGE_READ_BYTES, scope,
         ).await?;
-        let mut rows = Vec::new();
-        let order = BatchOrder::of(writes.iter().copied());
-        for write in writes {
-            let previous = before.of(&write.table, write.event.iid)?;
-            // The declaration of this commit judges the images that it replaces too, and it admitted the write.
-            let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous).cloned().collect();
-            let mut written = write.event.clone();
-            crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);
-            append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, request.images)?;
-        }
-        page.push(ChangeGroup { cut: batch.cut, rows });
+        page.push(ChangeGroup { cut: batch.cut, rows: group_rows(source.head, batch.cut, &writes, &before, scope, request.images)? });
     }
-    let more = match page_end(stop, next.is_some(), page.is_empty()) {
-        PageEnd::Answers { more } => more,
-        PageEnd::Expired => return Err(cursor_expired()),
-        PageEnd::Dropped => return Err(dropped.as_ref().map_or_else(cursor_expired, |(at, table)| table_dropped(Some(table), *at))),
-    };
-    let last = page.last().map(|group| group.cut.basis.position());
-    let coverage = interval.page(change_step::resumes_at(descending, next, last, more));
-    source.show_backfills(&mut page, change_step::images_through(descending, upper, coverage.through())).await?;
-    Ok(ChangePage {
-        restored: bound.restored,
-        groups: page,
+    Ok((page, next))
+}
 
-        through: Basis::new(database_id, coverage.through()),
-        coverage,
-    })
+/// The change rows of the `writes` of one batch at `cut`, against the rows that stood `before` it.
+fn group_rows(
+    head: &CapturedHead, cut: Cut, writes: &[&BatchWrite], before: &StandingRows, scope: &ReaderScope, images: ChangeImages,
+) -> Result<Vec<ChangeRow>> {
+    let mut rows = Vec::new();
+    let order = BatchOrder::of(writes.iter().copied());
+    for write in writes {
+        let previous = before.of(&write.table, write.event.iid)?;
+        // The declaration of this commit judges the images that it replaces too, and it admitted the write.
+        let previous: Vec<_> = table_images(head, &write.table, cut.basis, previous).cloned().collect();
+        let mut written = write.event.clone();
+        crate::visibility::project_event_at_cut(head, &write.table, cut.basis, &mut written, scope);
+        append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, images)?;
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]

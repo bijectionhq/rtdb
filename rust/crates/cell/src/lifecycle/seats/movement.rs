@@ -4,6 +4,9 @@
 #[path = "movement_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod movement_step;
+#[path = "movement_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod movement_w29_step;
 
 use std::convert::Infallible;
 
@@ -73,6 +76,36 @@ async fn selected_control(
     Ok(Some(movement_step::same_digest(&control.selected_digest(&adopted.head)?, &fence.selected_digest(&old.head)?)))
 }
 
+/// What an ended adoption tells the caller of the destination.
+fn adoption_answer(db: Db, end: std::result::Result<Arc<HeadObservation>, Unfinished<Anomaly>>) -> Result<SealOutcome> {
+    match end {
+        Ok(adopted) => Ok(SealOutcome::Sealed {
+            version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch.0,
+        }),
+        Err(Unfinished::Lost) => Err(head_moved(db, "this move's destination seal did not land")),
+        Err(Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+        Err(Unfinished::Failed(error)) => Err(error),
+    }
+}
+
+/// Why the source of a move fenced nothing, or could not say.
+fn leave_refusal(db: Db, unfinished: leave_run::Unfinished<Anomaly>) -> Anomaly {
+    match unfinished {
+        leave_run::Unfinished::Failed(error) => error,
+        leave_run::Unfinished::Odd => log_error(Refusal::Busy),
+        leave_run::Unfinished::Refused(why) => match why {
+            Why::Ended => Anomaly::ended(),
+            Why::Elsewhere => head_moved(db, "the source does not own the keeper head"),
+            Why::Quarantined => rtdb_cell_records::standing::quarantined(db),
+            Why::Retired => Anomaly::from_code(
+                rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
+            ),
+            Why::Resuming => log_error(Refusal::Busy),
+            Why::NoRoom => log_error(Refusal::Exhausted),
+        },
+    }
+}
+
 impl Seats {
     /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
     /// and releases the seat when the segment is closed or may be, and a failure says so. One before any fence was sent leaves both.
@@ -89,22 +122,7 @@ impl Seats {
                 let Some(serving) = self.held(db) else { return Ok(None) };
                 serving
             }
-            Some((writer_epoch, segment)) => {
-                let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
-                    return Err(head_moved(db, "the writer this move is for is no longer held"));
-                };
-                let observed = self.observe(db).await?.ok_or_else(no_head)?;
-                let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
-                let current = observed.head.value.segment()
-                    .map(|current| Decision { epoch: observed.writer_epoch.0, basis: Basis::Segment(current.id.0) });
-                if seated.writer_epoch() != writer_epoch
-                    || !current.is_some_and(|current| tenure::authorizes(decided, current))
-                    || self.names_tenure(&observed, &seated.seat, writer_epoch).is_none()
-                {
-                    return Err(head_moved(db, "the head moved before this move's cutover"));
-                }
-                seated.seat
-            }
+            Some((writer_epoch, segment)) => self.serving_tenure(db, writer_epoch, segment).await?,
         };
         let fenced = match serving.fence_for_move(target.basis()).await {
             Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),
@@ -116,13 +134,30 @@ impl Seats {
         Ok(Some(Handed { version: cut.version().0, last_writer: cut.writer() }))
     }
 
+    /// The held seat, if it and the head read now are still of the tenure `writer_epoch` over `segment` that a move names.
+    async fn serving_tenure(&self, db: Db, writer_epoch: u64, segment: logkeeper_contract::SegmentId) -> Result<Arc<Seat>> {
+        let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
+            return Err(head_moved(db, "the writer this move is for is no longer held"));
+        };
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
+        let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
+        let authorized = observed.head.value.segment()
+            .map(|current| Decision { epoch: observed.writer_epoch.0, basis: Basis::Segment(current.id.0) })
+            .map(|current| tenure::authorizes(decided, current));
+        let named = self.names_tenure(&observed, &seated.seat, writer_epoch).is_some();
+        if !movement_w29_step::tenure_stands(seated.writer_epoch() == writer_epoch, authorized, named) {
+            return Err(head_moved(db, "the head moved before this move's cutover"));
+        }
+        Ok(seated.seat)
+    }
+
     /// Pulls a parked source head, and then arms in this pool what the head owes. A retry arms the rest.
     pub async fn adopt(
         &self, db: Db, expected_version: u64, from: &Pool, authority: &MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
     ) -> Result<SealOutcome> {
         let from_log = pools.of(from).await?.database(db.0);
         let log = self.log(db);
-        if !from_log.db.same_database(&log.db) || from_log.db.pool == log.db.pool {
+        if !movement_w29_step::moves_between(from_log.db.same_database(&log.db), from_log.db.pool == log.db.pool) {
             return Err(log_error(Refusal::InvalidBasis));
         }
         let old = from_log.observe_head().await.map_err(log_error)?;
@@ -143,14 +178,7 @@ impl Seats {
         let adoption = &MoveAdoption { from_log: &from_log, log: &log, old: &old, fence: &fence, guard: &guard };
         let port = |act| async move { Ok::<_, Infallible>(self.adopt_act(adoption, act).await.unwrap_or_else(Told::Failed)) };
         let Ok(end) = drive(adopt_run::begin(expected_version, step, Arc::clone(&old)), port).await;
-        match end {
-            Ok(adopted) => Ok(SealOutcome::Sealed {
-                version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch.0,
-            }),
-            Err(Unfinished::Lost) => Err(head_moved(db, "this move's destination seal did not land")),
-            Err(Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
-            Err(Unfinished::Failed(error)) => Err(error),
-        }
+        adoption_answer(db, end)
     }
 
     /// Carries out one act of an adoption. An error of the seal is a definite refusal that took no effect.
@@ -319,20 +347,7 @@ impl Seats {
             Ok::<_, Infallible>(self.leave_act(guard, log, id, act).await.unwrap_or_else(leave_run::Told::Failed))
         };
         let Ok(end) = drive(leave_run::begin(), port).await;
-        end.map_err(|unfinished| match unfinished {
-            leave_run::Unfinished::Failed(error) => error,
-            leave_run::Unfinished::Odd => log_error(Refusal::Busy),
-            leave_run::Unfinished::Refused(why) => match why {
-                Why::Ended => Anomaly::ended(),
-                Why::Elsewhere => head_moved(db, "the source does not own the keeper head"),
-                Why::Quarantined => rtdb_cell_records::standing::quarantined(db),
-                Why::Retired => Anomaly::from_code(
-                    rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
-                ),
-                Why::Resuming => log_error(Refusal::Busy),
-                Why::NoRoom => log_error(Refusal::Exhausted),
-            },
-        })
+        end.map_err(|unfinished| leave_refusal(db, unfinished))
     }
 
     /// Carries out one act by which the database leaves this pool for the move `id`.

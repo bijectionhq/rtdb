@@ -25,6 +25,8 @@ mod timeout_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settings_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settings_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod zone_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock;
@@ -94,36 +96,32 @@ impl SessionSettings {
     /// `timezone`, `search_path`, `application_name`, `statement_timeout` and `default_transaction_read_only` are typed; any other name is a user GUC,
     /// which a reset returns to its value in `initial`, or removes. The case of a name has no bearing, as in PostgreSQL.
     pub fn set(self, name: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
-        match (name.to_ascii_lowercase().as_str(), value) {
-            ("timezone", Some(value)) => self.with_timezone(value),
-            ("timezone", None) => self.with_timezone(&initial.timezone),
-            ("search_path", Some(value)) => Ok(Self { search_path: parse_search_path(value)?, ..self }),
-            ("search_path", None) => Ok(Self { search_path: initial.search_path.clone(), ..self }),
-            ("application_name", value) => Ok(self.with_application_name(value.map(str::to_owned).or_else(|| initial.application_name.clone()))),
-            ("statement_timeout", Some(value)) => Ok(self.with_statement_timeout(parse_statement_timeout(value)?)),
-            ("statement_timeout", None) => Ok(self.with_statement_timeout(initial.statement_timeout)),
-            // `off` leaves the access of a transaction to its first statement, which may write.
-            (known::READ_ONLY, Some(value)) => match known::boolean(value) {
-                Some(read_only) => Ok(self.with_default_access(read_only.then_some(AccessMode::ReadOnly))),
-                None => Err(Anomaly::from_code(INVALID_SETTING, format!("parameter \"{name}\" requires a Boolean value"))),
-            },
-            (known::READ_ONLY, None) => Ok(self.with_default_access(initial.default_access)),
-            (name, Some(value)) => {
-                refuse_identity(name, value)?;
-                known::refuse_unobeyed(name, value)?;
-                let mut next = self;
-                next.user_gucs.insert(name.to_owned(), value.to_owned());
-                Ok(next)
-            }
-            (name, None) => {
-                let mut next = self;
-                match initial.user_gucs.get(name) {
-                    Some(opened) => { next.user_gucs.insert(name.to_owned(), opened.clone()); }
-                    None => { next.user_gucs.remove(name); }
-                }
-                Ok(next)
-            }
+        match name.to_ascii_lowercase().as_str() {
+            "timezone" => self.with_timezone(settings_w29_step::stated(value, initial.timezone.as_str())),
+            "search_path" => Ok(Self {
+                search_path: settings_w29_step::stated(value.map(parse_search_path).transpose()?, initial.search_path.clone()), ..self
+            }),
+            "application_name" =>
+                Ok(self.with_application_name(settings_w29_step::stated_or(value.map(str::to_owned), initial.application_name.clone()))),
+            "statement_timeout" => Ok(self.with_statement_timeout(
+                settings_w29_step::stated(value.map(parse_statement_timeout).transpose()?, initial.statement_timeout))),
+            known::READ_ONLY => Ok(self.with_default_access(
+                settings_w29_step::stated(value.map(|value| parse_read_only(name, value)).transpose()?, initial.default_access))),
+            name => self.with_guc(name, value, initial),
         }
+    }
+
+    /// Sets the user GUC `name`, or returns it to its value in `initial`, where one that has none there is removed.
+    fn with_guc(mut self, name: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
+        if let Some(value) = value {
+            refuse_identity(name, value)?;
+            known::refuse_unobeyed(name, value)?;
+        }
+        match settings_w29_step::stated_or(value.map(str::to_owned), initial.user_gucs.get(name).cloned()) {
+            Some(value) => { self.user_gucs.insert(name.to_owned(), value); }
+            None => { self.user_gucs.remove(name); }
+        }
+        Ok(self)
     }
 
     /// Whether `name` says something of the server or of the connection, which no client sets.
@@ -199,20 +197,13 @@ impl SessionSettings {
     /// case, and so is a name that comes in two.
     pub fn applying_wire(&self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<Self> {
         let mut next = self.clone();
-        if let Some(database) = database {
-            next.database = database;
-        }
+        next.database = settings_w29_step::stated(database, next.database);
         if let Some(timezone) = wire.timezone {
             next = next.with_timezone(&timezone)?;
         }
-        match settings_step::path_given(wire.search_path.len(), wire.search_path.iter().any(String::is_empty)) {
-            Path::Unchanged => {}
-            Path::Unnamed => return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name")),
-            Path::Replace => next.search_path = wire.search_path,
-        }
-        if let Some(read_only) = wire.default_read_only {
-            next.default_access = Some(if read_only { AccessMode::ReadOnly } else { AccessMode::ReadWrite });
-        }
+        next = next.with_wire_path(wire.search_path)?;
+        let access = |read_only| settings_w29_step::wire_access(read_only, AccessMode::ReadOnly, AccessMode::ReadWrite);
+        next.default_access = settings_w29_step::stated_or(wire.default_read_only.map(access), next.default_access);
         if let Some(timeout) = wire.statement_timeout {
             next.statement_timeout = match settings_step::wire_duration(timeout.seconds, timeout.nanos) {
                 WireDuration::Invalid => return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration")),
@@ -225,24 +216,19 @@ impl SessionSettings {
                 .map_err(|_| Anomaly::from_code(INVALID_SETTING, "Invalid pinned clock timestamp"))?;
             next.clock = SessionClock::Fixed(at.into());
         }
-        if let Some(name) = wire.application_name {
-            next.application_name = Some(name);
-        }
-        let mut given = BTreeMap::new();
-        for (name, value) in wire.user_gucs {
-            let name = name.to_ascii_lowercase();
-            if TYPED.contains(&name.as_str()) {
-                return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
-            }
-            refuse_identity(&name, &value)?;
-            known::refuse_unobeyed(&name, &value)?;
-            if given.contains_key(&name) {
-                return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
-            }
-            given.insert(name, value);
-        }
-        next.user_gucs.extend(given);
+        next.application_name = settings_w29_step::stated_or(wire.application_name, next.application_name);
+        next.user_gucs.extend(wire_gucs(wire.user_gucs)?);
         Ok(next)
+    }
+
+    /// Replaces the search path by one that a typed message carries. An empty one carries none.
+    fn with_wire_path(mut self, path: Vec<String>) -> Result<Self> {
+        match settings_step::path_given(path.len(), path.iter().any(String::is_empty)) {
+            Path::Unchanged => {}
+            Path::Unnamed => return Err(Anomaly::from_code(INVALID_SETTING, "A schema of the search_path has no name")),
+            Path::Replace => self.search_path = path,
+        }
+        Ok(self)
     }
 
     /// The bytes a held copy of these settings retains, charged to the session's memory budget.
@@ -287,6 +273,24 @@ impl ToldSettings {
 #[derive(Clone)]
 pub struct SessionSettingsHandle(pub(crate) Weak<HeldSettings>);
 
+/// The user GUCs that a typed message carries, by their names in lower case.
+fn wire_gucs(gucs: impl IntoIterator<Item = (String, String)>) -> Result<BTreeMap<String, String>> {
+    let mut given = BTreeMap::new();
+    for (name, value) in gucs {
+        let name = name.to_ascii_lowercase();
+        if TYPED.contains(&name.as_str()) {
+            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
+        }
+        refuse_identity(&name, &value)?;
+        known::refuse_unobeyed(&name, &value)?;
+        if given.contains_key(&name) {
+            return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
+        }
+        given.insert(name, value);
+    }
+    Ok(given)
+}
+
 /// Whether a setting names whose rights the session has.
 pub(crate) fn is_identity(name: &str) -> bool {
     ["role", "session_authorization"].iter().any(|setting| name.eq_ignore_ascii_case(setting))
@@ -301,6 +305,13 @@ fn refuse_identity(name: &str, value: &str) -> Result<()> {
     }
     Err(Anomaly::from_code(crate::errors::IDENTITY_SETTING, format!(
         "\"{name}\" cannot change the rights of a session: connect as the principal that has the rights you want")))
+}
+
+/// Parses the value of `default_transaction_read_only`, which the client named `name`. `off` leaves the access of a
+/// transaction to its first statement, which may write.
+fn parse_read_only(name: &str, value: &str) -> Result<Option<AccessMode>> {
+    settings_w29_step::read_only_default(known::boolean(value), AccessMode::ReadOnly)
+        .ok_or_else(|| Anomaly::from_code(INVALID_SETTING, format!("parameter \"{name}\" requires a Boolean value")))
 }
 
 /// Parses a `search_path` value: comma-separated schema names, each trimmed and unquoted.
@@ -322,21 +333,26 @@ fn parse_search_path(value: &str) -> Result<Vec<String>> {
 /// units `us`, `ms`, `s`, `min`, `h`, `d`; zero disables the timeout.
 pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
     let value = value.trim();
-    let split = value.find(|character: char| !character.is_ascii_digit()).unwrap_or(value.len());
+    let split = settings_w29_step::stated(value.find(|character: char| !character.is_ascii_digit()), value.len());
     let (number, unit) = value.split_at(split);
     let invalid = || Anomaly::from_code(INVALID_SETTING, format!("invalid value for parameter \"statement_timeout\": \"{value}\""));
     let number: u64 = number.parse().map_err(|_| invalid())?;
-    let unit = match unit.trim() {
-        "us" => Unit::Micros,
-        "" | "ms" => Unit::Millis,
-        "s" => Unit::Seconds,
-        "min" => Unit::Minutes,
-        "h" => Unit::Hours,
-        "d" => Unit::Days,
-        _ => return Err(invalid()),
-    };
+    let unit = timeout_unit(unit.trim()).ok_or_else(invalid)?;
     let micros = settings_step::timeout_micros(number, unit).ok_or_else(invalid)?;
     Ok(settings_step::enabled_micros(micros).map(Duration::from_micros))
+}
+
+/// The unit that PostgreSQL gives this name. A number without one counts milliseconds.
+fn timeout_unit(name: &str) -> Option<Unit> {
+    match name {
+        "us" => Some(Unit::Micros),
+        "" | "ms" => Some(Unit::Millis),
+        "s" => Some(Unit::Seconds),
+        "min" => Some(Unit::Minutes),
+        "h" => Some(Unit::Hours),
+        "d" => Some(Unit::Days),
+        _ => None,
+    }
 }
 
 /// Renders a statement timeout as PostgreSQL's `SHOW statement_timeout` does: `0` when disabled, else the largest unit

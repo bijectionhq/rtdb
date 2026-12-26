@@ -8,6 +8,9 @@ use super::{
     wal::{self, Log, Medium},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint_w29_step;
+
 /// Full history uses an external key. An installation supplies its own private directory and retains the key in it.
 pub(super) enum Opening {
     Independent { id: [u8; 16], key: [u8; 32] },
@@ -182,7 +185,7 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
     /// A retained key alone cannot be released by another identical copy.
     pub fn checkpoint_due(&self, wal_limit: NonZeroU64) -> io::Result<bool> {
         require!(!self.stopped(), "cannot inspect a stopped writer");
-        Ok(self.since_checkpoint() >= wal_limit.get() || self.erase_checkpoint_due())
+        Ok(checkpoint_w29_step::rotation_due(self.since_checkpoint(), wal_limit.get(), self.erase_checkpoint_due()))
     }
 
     /// Probe the offered clock on a detached root. A blocked maintenance
@@ -196,8 +199,8 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
         if let Some(lower) = lower { candidate.witness_time(lower.as_timestamp()); }
         let target = candidate.retention_target(policy);
         let raised = candidate.reclaim(target).map_err(io::Error::other)?;
-        let advances = raised.floor.basis.version() > self.database.retained_floor();
-        if advances || candidate.ready_for_publication() != self.database.ready_for_publication() {
+        let frees_keys = candidate.ready_for_publication() != self.database.ready_for_publication();
+        if checkpoint_w29_step::retention_moves(raised.floor.basis.version().0, self.database.retained_floor().0, frees_keys) {
             drop(candidate);
             if let Some(lower) = lower { self.witness(lower)?; }
             self.collect(target)?.map_err(io::Error::other)?;

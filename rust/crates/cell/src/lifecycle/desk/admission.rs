@@ -11,8 +11,11 @@ use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEf
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_w29_step;
 
 use admission_step as step;
+use admission_w29_step::{self as told, ReceiptSays};
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
@@ -70,6 +73,73 @@ pub(in crate::lifecycle) fn another_reservation(
         record.fork_source == Some(ForkSource { parent: target.parent, cut: target.cut }),
         record.preparation.map(|prepared| (prepared.reservation == order.reservation, prepared.filtered == target.filtered)),
     )
+}
+
+/// What a prepared fork asked for. A discard of the fork repeats it.
+struct AskedFork<'a> {
+    pool: &'a Pool,
+    parent: Db,
+    child: Db,
+    cut: TerminalCut,
+    filtered: bool,
+    feed_key: &'a [u8],
+    reservation: [u8; 32],
+}
+
+impl<'a> AskedFork<'a> {
+    fn of(request: &'a LifecycleRequest) -> Option<Self> {
+        let LifecycleRequest::PrepareFork { pool, parent_db, child, cut, filter, feed_key, reservation, .. } = request
+            else { return None };
+        Some(Self {
+            pool, parent: *parent_db, child: *child, cut: *cut, filtered: filter.is_some(), feed_key, reservation: *reservation,
+        })
+    }
+
+    /// Whether `named` is what a discard of this fork writes when no preparation came before it.
+    fn left_unborn(&self, named: &rtdb_cell_records::records::NamedRecord, order: ForkDiscard, target: &ForkDiscardTarget) -> bool {
+        let effective = rtdb_value::birth::feed_key(self.feed_key, self.child.0.as_bytes());
+        told::left_unborn(
+            named.statement.is_some(), named.preparation.is_some(), named.birth_access.is_some(),
+            named.fork_reservation_pool.as_ref() == Some(self.pool),
+        ) && !another_reservation(named, order, target, effective)
+    }
+
+    fn is_target(&self, order: ForkDiscard, target: &ForkDiscardTarget) -> bool {
+        told::same_fork(
+            target.parent == self.parent, target.cut == self.cut, target.filtered == self.filtered,
+            target.feed_key == self.feed_key, order.reservation == self.reservation,
+        )
+    }
+
+    /// Whether the fence that retired the unborn fork is one that this fork's own discard admits.
+    fn admits_fence(
+        &self, cell: &Cell, retry: rtdb_cell_records::records::ForkRetryKey, order: ForkDiscard, retired: &[u8],
+    ) -> bool {
+        use rtdb_history::fence_evidence::{Digests, DiscardFence, DiscardOrder, ForkSource};
+        let requested = DiscardOrder {
+            cell: cell.as_str(), pool: self.pool.as_str(), child: *self.child.0.as_bytes(), feed_key: self.feed_key,
+            retry_key: retry.wire_bytes(),
+            source: ForkSource { parent: *self.parent.0.as_bytes(), cut: self.cut, filtered: self.filtered },
+        };
+        requested.admit(
+            Digests { reservation: order.reservation, decision: order.decision }, DiscardFence::RetiredUnborn(retired),
+        ).is_ok()
+    }
+}
+
+/// The order, target and fence of a completed discard whose fork was never born, with the bytes of the fence.
+fn unborn_discard(
+    disposition: &ForkDisposition,
+) -> Option<(ForkDiscard, &ForkDiscardTarget, &rtdb_cell_records::records::ForkDiscardFence, &[u8])> {
+    let ForkDisposition::Discarded { order, target, fence } = disposition else { return None };
+    let rtdb_cell_records::records::ForkDiscardFence::Unborn(retired) = fence else { return None };
+    Some((*order, target, fence, retired.as_slice()))
+}
+
+/// The restore that a head shows. The head does not name the kept database, which the receipt planned.
+fn with_planned_kept(mut done: LifecycleOutcome, planned: Option<Db>) -> LifecycleOutcome {
+    if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut done { *kept = planned; }
+    done
 }
 
 #[cfg(test)]
@@ -185,6 +255,10 @@ impl LifecycleDesk {
     /// compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
     async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
         let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else { return Ok(()) };
+        self.refuse_foreign_branch(db, statement).await
+    }
+
+    async fn refuse_foreign_branch(&self, db: Db, statement: &rtdb_cell_records::records::HoldStatement) -> Result<()> {
         let Some(database) = statement.required_parent() else { return Ok(()) };
         let Some(mut born) = self.records.named(&self.cell, db).await?.map(|named| named.value) else { return Ok(()) };
         // A lost database keeps its record while its successor is linked to it.
@@ -249,40 +323,31 @@ impl LifecycleDesk {
         &self, key: &ReceiptKey, request: &LifecycleRequest, named: &rtdb_cell_records::records::NamedRecord,
         disposition: &ForkDisposition,
     ) -> Result<bool> {
-        use rtdb_cell_records::records::{ForkDiscardFence, ForkRetryKey};
-        use rtdb_history::fence_evidence::{Digests, DiscardFence, DiscardOrder, ForkSource};
-
-        let LifecycleRequest::PrepareFork { pool, parent_db, child, cut, filter, feed_key, reservation, .. } = request
-            else { return Ok(false) };
-        let ForkDisposition::Discarded { order, target, fence } = disposition else { return Ok(false) };
-        let ForkDiscardFence::Unborn(bytes) = fence else { return Ok(false) };
-        let Some(retry) = ForkRetryKey::of_reservation(key) else { return Ok(false) };
-        let id = child.0.as_bytes();
-        let effective = rtdb_value::birth::feed_key(feed_key, id);
-        let requested = DiscardOrder {
-            cell: self.cell.as_str(), pool: pool.as_str(), child: *id, feed_key, retry_key: retry.wire_bytes(),
-            source: ForkSource { parent: *parent_db.0.as_bytes(), cut: *cut, filtered: filter.is_some() },
-        };
-        if retry.receipt_key(&key.principal) != *key
-            || named.statement.is_some() || named.preparation.is_some() || named.birth_access.is_some()
-            || named.fork_reservation_pool.as_ref() != Some(pool) || another_reservation(named, *order, target, effective)
-            || target.parent != *parent_db || target.cut != *cut || target.filtered != filter.is_some()
-            || &target.feed_key != feed_key || order.reservation != *reservation
-            || requested.admit(
-                Digests { reservation: order.reservation, decision: order.decision }, DiscardFence::RetiredUnborn(bytes),
-            ).is_err()
+        let Some(asked) = AskedFork::of(request) else { return Ok(false) };
+        let Some((order, target, fence, retired)) = unborn_discard(disposition) else { return Ok(false) };
+        let Some(retry) = rtdb_cell_records::records::ForkRetryKey::of_reservation(key) else { return Ok(false) };
+        if retry.receipt_key(&key.principal) != *key || !asked.left_unborn(named, order, target)
+            || !asked.is_target(order, target) || !asked.admits_fence(&self.cell, retry, order, retired)
         {
             return Ok(false);
         }
-
         let discard = LifecycleRequest::DiscardFork {
-            child: DatabaseName::parse(&child.to_string())?, pool: pool.clone(), db: *child, order: *order, target: target.clone(),
+            child: DatabaseName::parse(&asked.child.to_string())?, pool: asked.pool.clone(), db: asked.child, order,
+            target: target.clone(),
         };
-        let receipt = self.records.receipt_key(pool, &retry.discard_receipt_key(&key.principal))?;
-        let Some(held) = self.records.receipts().read(&receipt).await? else { return Ok(false) };
+        let receipt = self.records.receipt_key(asked.pool, &retry.discard_receipt_key(&key.principal))?;
+        self.discard_answered(key, &asked, &receipt, &discard, fence).await
+    }
+
+    /// Whether the receipt under the fork's own retry key tells that `discard` ended with `fence`.
+    async fn discard_answered(
+        &self, key: &ReceiptKey, asked: &AskedFork<'_>, receipt: &rtdb_store::register::RegisterKey, discard: &LifecycleRequest,
+        fence: &rtdb_cell_records::records::ForkDiscardFence,
+    ) -> Result<bool> {
+        let Some(held) = self.records.receipts().read(receipt).await? else { return Ok(false) };
         Ok(held.value.issued_at_millis == key.issued_at_millis && held.value.request_fingerprint == discard.fingerprint()?
             && matches!(&held.value.outcome, Some(LifecycleOutcome::ForkDiscarded { child: db, pool: home, fence: retired })
-                if db == child && home == pool && retired == fence))
+                if *db == asked.child && home == asked.pool && retired == fence))
     }
 
     /// Resolve a reservation without beginning a receipt, preparing a child or claiming an Attach.
@@ -405,29 +470,33 @@ impl LifecycleDesk {
         let pool = request.pool();
         let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
         let begun = receipt.is_some();
-        let planned = match receipt {
-            Some(receipt) if receipt.request_fingerprint != request.fingerprint()? => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
-            }
-            Some(ReceiptRecord { outcome: Some(outcome), .. }) => return Ok(Some(outcome)),
-            Some(receipt) => receipt.planned,
-            None => None,
+        let held = receipt.map(|receipt| -> Result<_> {
+            Ok((receipt.request_fingerprint == request.fingerprint()?, receipt.outcome, receipt.planned))
+        }).transpose()?;
+        let planned = match told::receipt_says(held) {
+            ReceiptSays::Conflicts => return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request",
+            )),
+            ReceiptSays::Done(outcome) => return Ok(Some(outcome)),
+            ReceiptSays::Begun(planned) => planned,
+            ReceiptSays::Absent => None,
         };
-        let budget = DispatchBudget::standard(&self.monotonic);
-        let seen = match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, &budget).await? {
-            LifecycleReadAnswer::Restore(seen) => seen,
-            _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the restore")),
-        };
-        if let Some(mut done) = seen {
-            if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut *done { *kept = planned; }
-            return Ok(Some(*done));
-        }
+        if let Some(done) = self.shown_restore(pool, db, retry_digest).await? { return Ok(Some(with_planned_kept(*done, planned))); }
         let only_here = self.keeps_every_receipt(request.receipt_home()).await;
         match unseen_order_step(begun, only_here, receipt_key.issued_at_millis, self.expired_through(pool).await?) {
             UnseenOrder::NeverAdmitted => Ok(None),
             UnseenOrder::Expired => Err(rtdb_cell_records::errors::receipt_expired()),
             UnseenOrder::Unsettled => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME,
                 "Whether this restore was done is not known; repeat the order")),
+        }
+    }
+
+    /// What the head of `db` shows of the restore ordered under `retry_digest`.
+    async fn shown_restore(&self, pool: &Pool, db: Db, retry_digest: [u8; 32]) -> Result<Option<Box<LifecycleOutcome>>> {
+        let budget = DispatchBudget::standard(&self.monotonic);
+        match self.dispatcher.read(pool, LifecycleRead::ReplayRestore { db, retry_digest }, &budget).await? {
+            LifecycleReadAnswer::Restore(seen) => Ok(seen),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer what became of the restore")),
         }
     }
 

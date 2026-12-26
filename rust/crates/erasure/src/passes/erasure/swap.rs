@@ -1,5 +1,5 @@
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroU64, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFlow, num::NonZeroU64, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
@@ -37,11 +37,14 @@ mod floor;
 mod hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod swap_w29_step;
 
 pub(super) use floor::MOVED_REBUILDS;
 use upload_discard_run::{Fate, fate};
 use floor::SwapFloor;
 use hold::{Hold, Pieces};
+use swap_w29_step::Link;
 
 #[derive(Default)]
 struct CarriedFiles {
@@ -259,6 +262,14 @@ enum SwapAttempt {
     Closed(ClosedSwap),
 }
 
+/// The attempts that a rebuild has spent, by why each had to be made again.
+#[derive(Clone, Copy, Default)]
+struct Retries {
+    rebuilds: usize,
+    closed_retries: usize,
+    outlasted: bool,
+}
+
 /// Keep the object and its observed floor together, including on exhaustion.
 struct ClosedSwap {
     key: String,
@@ -366,29 +377,39 @@ impl<'a> EraseSwap<'a> {
         &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &PassCoverage,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
-        let mut rebuilds = 0;
-        let mut closed_retries = 0;
-        let mut outlasted = false;
+        let mut retries = Retries::default();
         Ok(loop {
-            let mut attempt = self.open_attempt(erased, outlasted).await?;
+            let mut attempt = self.open_attempt(erased, retries.outlasted).await?;
             let done = self.erase(erased, wait, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
             self.maybe_discard_attempt(erased, &done, &attempt).await;
-            match done {
-                Ok(SwapAttempt::Done(outcome)) => break outcome,
-                Ok(SwapAttempt::MarginSpent) if swap_step::margin_spent_retries(outlasted) => outlasted = true,
-                Ok(SwapAttempt::MarginSpent) => return Err(outlasts_lease(erased.issuer, erased.position, attempt.at.as_deref())),
-                // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
-                // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
-                // closed floor never starve each other.
-                Ok(SwapAttempt::Closed(closed)) => {
-                    self.above_closed.advance(closed, closed_retries)?;
-                    closed_retries += 1;
-                }
-                Err(moved) if can_rebuild(&moved, rebuilds) => rebuilds += 1,
-                Err(error) => return Err(error),
+            match self.after_attempt(erased, attempt.at.as_deref(), done, retries)? {
+                ControlFlow::Break(outcome) => break outcome,
+                ControlFlow::Continue(spent) => retries = spent,
             }
             content.after_swap(self.storage);
         })
+    }
+
+    /// The outcome of the attempt that came to the piece `at`, or the retries spent where another attempt follows it.
+    fn after_attempt(
+        &mut self, erased: &Erased<'_>, at: Option<&str>, done: Result<SwapAttempt>, retries: Retries,
+    ) -> Result<ControlFlow<EraseOutcome, Retries>> {
+        let Retries { mut rebuilds, mut closed_retries, mut outlasted } = retries;
+        match done {
+            Ok(SwapAttempt::Done(outcome)) => return Ok(ControlFlow::Break(outcome)),
+            Ok(SwapAttempt::MarginSpent) if swap_step::margin_spent_retries(outlasted) => outlasted = true,
+            Ok(SwapAttempt::MarginSpent) => return Err(outlasts_lease(erased.issuer, erased.position, at)),
+            // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
+            // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
+            // closed floor never starve each other.
+            Ok(SwapAttempt::Closed(closed)) => {
+                self.above_closed.advance(closed, closed_retries)?;
+                closed_retries += 1;
+            }
+            Err(moved) if can_rebuild(&moved, rebuilds) => rebuilds += 1,
+            Err(error) => return Err(error),
+        }
+        Ok(ControlFlow::Continue(Retries { rebuilds, closed_retries, outlasted }))
     }
 
     /// The time to send in, and the end of the claims for it, `duration` after `now`.
@@ -973,7 +994,7 @@ impl<'a> EraseSwap<'a> {
         &self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
-        if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
+        if swap_w29_step::all_judged(outcome.punctured, unjudged.len()) { return Ok(()); }
         let witnessed = self.time.witness_scope().await;
         let progress = EraseProgressRecords::new(marking, domain);
         let sample = witnessed.ok();
@@ -1069,24 +1090,32 @@ async fn repair_link(
         let Some((key, seal, _)) = metadata else { break };
         let Some(link) = reader.successor(&key, seal, 0).await? else { break };
         let patch = super::read_metadata_patch(reader.0.store.as_ref(), &link).await?;
-        if patch.file.data.is_some() {
-            (prior, edge) = (None, None);
-        } else if let Some(overlay) = patch.overlay {
-            let next = overlay.get(&page).cloned();
-            if next != prior {
-                edge = (next.as_ref() == Some(target) && prior.as_ref() == existing).then_some((seal.ring(), link));
+        let next = patch.overlay.map(|overlay| overlay.get(&page).cloned());
+        match swap_w29_step::link(patch.file.data.is_some(), next.as_ref().map(|next| *next != prior)) {
+            Link::Reset => (prior, edge) = (None, None),
+            Link::Keep => {}
+            Link::Turn => {
+                let next = next.flatten();
+                edge = swap_w29_step::is_edge(next.as_ref() == Some(target), prior.as_ref() == existing).then_some((seal.ring(), link));
                 prior = next;
             }
         }
         metadata = sealed_object(patch.file.metadata.as_ref())?;
         if metadata.as_ref().is_some_and(|(key, _, _)| key == selected) {
-            let (ring, link) = edge.ok_or_else(|| super::corrupt("Overlay disagrees with its page predecessor"))?;
-            let successor = repair_successor(&link, target, issuer, domain)?;
-            verify_repair_target(reader, target).await?;
-            return Ok((ring, successor));
+            return repaired_edge(reader, edge, target, issuer, domain).await;
         }
     }
     Err(super::corrupt("Overlay repair has no selected metadata publisher"))
+}
+
+/// The successor that repairs `edge`, once its target is known to be a terminal page.
+async fn repaired_edge(
+    reader: &super::PrimarySuccessors, edge: Option<(KeyringId, Successor)>, target: &PatchPage, issuer: Uuid, domain: &str,
+) -> Result<(KeyringId, Successor)> {
+    let (ring, link) = edge.ok_or_else(|| super::corrupt("Overlay disagrees with its page predecessor"))?;
+    let successor = repair_successor(&link, target, issuer, domain)?;
+    verify_repair_target(reader, target).await?;
+    Ok((ring, successor))
 }
 
 fn repair_successor(link: &Successor, target: &PatchPage, issuer: Uuid, domain: &str) -> Result<Successor> {

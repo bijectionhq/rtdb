@@ -2,10 +2,14 @@
 //! A head supplies retention authority. A writer authenticates a frame, not
 //! its status as a floor. A regional verifier supplies the independent birth.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod historical_cut_step;
+use historical_cut_step as step;
+
 use crate::{
     certificate::{Invalid, OpenedFrame},
     frame_header::{FrameCoordinates, FrameStream},
-    lineage::{Birth, ForkOrigin},
+    lineage::{Birth, ForkOrigin, ForkedBirth},
     writer_evidence::{VerifiedBatch, WriterSegment, genesis_chain},
 };
 
@@ -16,7 +20,7 @@ pub struct Cut {
     pub time_micros: Option<i64>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Scope<'a> {
     pub database: [u8; 16],
     pub cell: &'a str,
@@ -35,13 +39,11 @@ pub struct Frame<'a> {
 
 impl Frame<'_> {
     fn open(&self, scope: Scope<'_>) -> Result<OpenedFrame, Invalid> {
-        if self.segment.cell() != scope.cell || self.batch.database() != scope.database {
+        if !step::frame_in_scope(self.segment.cell() == scope.cell, self.batch.database() == scope.database) {
             return Err(Invalid::Identity);
         }
         let opened = self.segment.open_frame(self.batch, self.header, self.record_leaf, self.index, self.siblings)?;
-        if self.batch.previous_end().checked_add(1).and_then(|start| start.checked_add(self.index)) != Some(opened.at)
-            || opened.at > self.batch.end()
-        {
+        if !step::stands_in_batch(self.batch.previous_end(), self.index, opened.at, self.batch.end()) {
             return Err(Invalid::Seal);
         }
         Ok(opened)
@@ -82,10 +84,10 @@ impl AdmittedCut {
     pub fn origin(&self) -> Origin { self.origin }
 
     fn bind(scope: Scope<'_>, cut: Cut, origin: Origin) -> Result<Self, Invalid> {
-        if scope.database != cut.database || scope.database == [0; 16] || scope.cell.is_empty() || scope.pool.is_empty() {
+        if !step::scope_binds(scope.database == cut.database, scope.database == [0; 16], scope.cell.is_empty(), scope.pool.is_empty()) {
             return Err(Invalid::Identity);
         }
-        if (cut.version == 0 && cut.time_micros.is_some()) || (origin == Origin::Genesis && cut.version != 0) {
+        if !step::cut_is_formed(cut.version, cut.time_micros.is_some(), origin == Origin::Genesis) {
             return Err(Invalid::Malformed);
         }
         Ok(Self { cut, origin })
@@ -95,7 +97,7 @@ impl AdmittedCut {
         let origin = match proof {
             Floor::Unopened => Origin::Genesis,
             Floor::Genesis { segment, chain } => {
-                if segment == [0; 16] || chain != genesis_chain(segment) { return Err(Invalid::Seal); }
+                if !step::genesis_stands(segment == [0; 16], chain == genesis_chain(segment)) { return Err(Invalid::Seal); }
                 Origin::Genesis
             }
             Floor::Record(frame) => record(scope, cut, frame)?,
@@ -107,25 +109,10 @@ impl AdmittedCut {
     pub fn restore(scope: Scope<'_>, cut: Cut, through: u64, proof: Restore<'_>) -> Result<Self, Invalid> {
         let origin = match proof {
             Restore::Genesis => Origin::Genesis,
-            Restore::Record { frame, digest } => {
-                let origin = record(scope, cut, frame)?;
-                if !matches!(origin, Origin::Record { at, digest: signed } if at <= through && signed == digest && digest != [0; 32]) {
-                    return Err(Invalid::Seal);
-                }
-                origin
-            }
-            Restore::Branch(frame) => {
-                if frame.segment.before_first_batch() > through || inherited(scope, cut, frame)? != Origin::Branch {
-                    return Err(Invalid::Identity);
-                }
-                Origin::Branch
-            }
+            Restore::Record { frame, digest } => restored_record(scope, cut, through, frame, digest)?,
+            Restore::Branch(frame) => restored_branch(scope, cut, through, frame)?,
             Restore::DeclaredLoss { scope: birth, cut: start, birth_position } => {
-                if birth.database != scope.database || birth.cell != scope.cell || birth.pool != scope.pool
-                    || start != cut || cut.version == 0 || birth_position == 0 || birth_position > through
-                {
-                    return Err(Invalid::Loss);
-                }
+                if !step::loss_restores(birth == scope, start == cut, cut.version, birth_position, through) { return Err(Invalid::Loss); }
                 Origin::Loss
             }
         };
@@ -133,43 +120,70 @@ impl AdmittedCut {
     }
 }
 
+/// The record that a restore names by its digest, no later than what is restored.
+fn restored_record(scope: Scope<'_>, cut: Cut, through: u64, frame: Frame<'_>, digest: [u8; 32]) -> Result<Origin, Invalid> {
+    let read = committed(scope, cut, frame)?;
+    let signed = read.header.digest();
+    if !step::record_restores(read.at, through, signed == digest, digest == [0; 32]) { return Err(Invalid::Seal); }
+    Ok(Origin::Record { at: read.at, digest: signed })
+}
+
+/// The birth of a branch, in a segment that does not begin past what is restored.
+fn restored_branch(scope: Scope<'_>, cut: Cut, through: u64, frame: Frame<'_>) -> Result<Origin, Invalid> {
+    if step::begins_past(frame.segment.before_first_batch(), through) { return Err(Invalid::Identity); }
+    match inherited(scope, cut, frame)? {
+        Origin::Branch => Ok(Origin::Branch),
+        Origin::Genesis | Origin::Record { .. } | Origin::Loss => Err(Invalid::Identity),
+    }
+}
+
 fn record(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<Origin, Invalid> {
+    let read = committed(scope, cut, proof)?;
+    Ok(Origin::Record { at: read.at, digest: read.header.digest() })
+}
+
+/// The frame that committed the cut.
+fn committed(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<OpenedFrame, Invalid> {
     let frame = proof.open(scope)?;
     let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
     let time = frame.header.system_time().map_err(|_| Invalid::Malformed)?;
     // Idle and control frames carry no committed reading. Their time is the authenticated head's assertion.
-    if frame.version == 0 || frame.version != cut.version || address.stream != FrameStream::Home || address.ordinal != 0
-        || time.is_some_and(|stamp| Some(stamp.0) != cut.time_micros)
+    let first_home = address.stream == FrameStream::Home && address.ordinal == 0;
+    if !step::reads_cut(frame.version, cut.version, first_home, time.map(|stamp| stamp.0), cut.time_micros) {
+        return Err(Invalid::Identity);
+    }
+    Ok(frame)
+}
+
+/// The fork that a frame records, at the coordinates that this kind of birth takes.
+fn recorded_fork(frame: &OpenedFrame, created: bool) -> Result<ForkedBirth, Invalid> {
+    let Some(Birth::Forked(birth)) = frame.header.birth() else { return Err(Invalid::Identity) };
+    let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
+    if !step::birth_is_placed(birth.imported_root().is_some(), created, birth.open_import(frame.at, address).is_some(),
+        address == FrameCoordinates::default())
     {
         return Err(Invalid::Identity);
     }
-    Ok(Origin::Record { at: frame.at, digest: frame.header.digest() })
+    Ok(birth)
 }
 
 fn inherited(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<Origin, Invalid> {
-    if !proof.segment.starts_with(proof.batch) || proof.batch.end() != proof.segment.first_position() {
+    if !step::is_birth_batch(proof.segment.starts_with(proof.batch), proof.batch.end(), proof.segment.first_position()) {
         return Err(Invalid::Seal);
     }
-    let frame = proof.open(scope)?;
-    let Some(Birth::Forked(birth)) = frame.header.birth() else { return Err(Invalid::Identity) };
-    let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
-    if birth.imported_root().is_some() {
-        if !proof.segment.is_create() || birth.open_import(frame.at, address).is_none() { return Err(Invalid::Identity); }
-    } else if address != FrameCoordinates::default() {
-        return Err(Invalid::Identity);
-    }
+    let birth = recorded_fork(&proof.open(scope)?, proof.segment.is_create())?;
     let point = birth.point().ok_or(Invalid::Identity)?.cut;
     let (parent, origin) = match birth.origin() {
         ForkOrigin::Branch { .. } => (point.basis.database_id(), Origin::Branch),
         ForkOrigin::SucceedsLoss { lost, .. } => (lost.0, Origin::Loss),
     };
-    if birth.child().0 != cut.database || parent == [0; 16] || parent == cut.database
-        || point.basis.database_id() == cut.database || point.basis.position() != cut.version
-        || (point.system_time.0 != i64::MIN).then_some(point.system_time.0) != cut.time_micros
-    {
-        return Err(Invalid::Identity);
+    let leads_here = step::names_other_parent(birth.child().0 == cut.database, parent == [0; 16], parent == cut.database,
+        point.basis.database_id() == cut.database);
+    if leads_here && step::point_is_cut(point.basis.position(), cut.version, point.system_time.0, cut.time_micros) {
+        Ok(origin)
+    } else {
+        Err(Invalid::Identity)
     }
-    Ok(origin)
 }
 
 #[cfg(test)]

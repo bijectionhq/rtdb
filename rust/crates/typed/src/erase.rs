@@ -21,6 +21,8 @@ pub mod hold_cover;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod open_units;
 pub mod parts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erase_w29_step;
 
 const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
 
@@ -31,8 +33,7 @@ pub const HELD_POSTING_UNITS: &str = "erasure_unit_digests";
 
 /// The columns required to match a stored put against a closure.
 pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
-    if crate::seek::is_held_units(table) { &[HELD_POSTING_UNITS] }
-    else { &[crate::model::UNITS] }
+    erase_w29_step::matched_column(crate::seek::is_held_units(table), &[HELD_POSTING_UNITS], &[crate::model::UNITS])
 }
 
 /// Every copy under a hold has the same independently erasable attachment.

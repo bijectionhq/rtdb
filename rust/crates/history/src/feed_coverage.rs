@@ -5,10 +5,13 @@
 //! Route probes close the gaps left by idle databases and silent movements.
 //! No route or position is a claim of membership outside the caller's grant.
 
-use std::{collections::{BTreeMap, BTreeSet}, ops::Bound};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision;
+#[path = "feed_coverage_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_coverage_step;
 pub use decision::{Commit, Interruption, Recovery, recovery};
 
 /// An opaque feed position, including the databases for which it retains head cursors.
@@ -29,6 +32,18 @@ pub struct Observations<D> {
     pub read: BTreeSet<D>,
     pub departed: BTreeSet<D>,
     pub unread: BTreeSet<D>,
+}
+
+impl<D: Ord> Observations<D> {
+    fn record(&mut self, seen: decision::Observation, database: D) {
+        let set = match seen {
+            decision::Observation::Read => &mut self.read,
+            decision::Observation::Departed => &mut self.departed,
+            decision::Observation::Retry => &mut self.unread,
+            decision::Observation::Quiet => return,
+        };
+        set.insert(database);
+    }
 }
 
 /// State for one sampled position. Dropping this value loses the entire baseline.
@@ -92,7 +107,7 @@ impl<P: Position, T: Copy + Ord> Coverage<P, T> {
         }
         for (database, hint) in changes {
             self.left.remove(&database);
-            if decision::owes_read(hint) && wanted.contains(&database) {
+            if feed_coverage_step::rereads(decision::owes_read(hint), wanted.contains(&database)) {
                 self.again.insert(database, reread);
             }
         }
@@ -111,10 +126,10 @@ impl<P: Position, T: Copy + Ord> Coverage<P, T> {
             false
         });
         let swept: BTreeSet<_> = self.cursor.databases().filter(|d|
-            wanted.contains(d) && decision::swept(self.left.contains(d), self.owed.contains(d))
+            feed_coverage_step::takes_turns(wanted.contains(d), decision::swept(self.left.contains(d), self.owed.contains(d)))
         ).collect();
         let share = swept_share(&swept, self.last);
-        let last = share.last().copied().or(self.last);
+        let last = feed_coverage_step::sweep_place(share.last().copied(), self.last);
         let databases = wanted.difference(&swept).copied().chain(share).collect();
         Probe { state: self, databases, swept, last }
     }
@@ -124,17 +139,12 @@ impl<P: Position, T: Copy + Ord> Coverage<P, T> {
         swept: &BTreeSet<P::Database>, opening: bool,
     ) -> Observations<P::Database> {
         let mut result = Observations { read: BTreeSet::new(), departed: BTreeSet::new(), unread: BTreeSet::new() };
-        // A positional reply of the wrong length cannot identify any route.
-        let mut answers = (routes.len() == databases.len()).then_some(routes).into_iter().flatten();
+        let answers = if feed_coverage_step::reply_fits(routes.len(), databases.len()) { routes } else { Vec::new() };
+        let mut answers = answers.into_iter();
         for database in databases {
-            let serves = answers.next().flatten();
-            let set = match decision::observe(serves, opening, swept.contains(&database), self.owed.contains(&database)) {
-                decision::Observation::Read => &mut result.read,
-                decision::Observation::Departed => &mut result.departed,
-                decision::Observation::Retry => &mut result.unread,
-                decision::Observation::Quiet => continue,
-            };
-            set.insert(database);
+            let serves = feed_coverage_step::told(answers.next());
+            let seen = decision::observe(serves, opening, swept.contains(&database), self.owed.contains(&database));
+            result.record(seen, database);
         }
         self.owed.clone_from(&result.unread);
         self.left.extend(result.departed.iter().copied());
@@ -156,9 +166,10 @@ impl<P: Position, T: Copy + Ord> Probe<'_, P, T> {
 
 /// A stable set is covered in at most ten completed probes.
 fn swept_share<D: Copy + Ord>(swept: &BTreeSet<D>, after: Option<D>) -> Vec<D> {
-    let share = decision::share_size(swept.len(), swept.len().div_ceil(10), 16);
-    let start = after.map_or(Bound::Unbounded, Bound::Excluded);
-    swept.range((start, Bound::Unbounded)).chain(swept).copied().take(share).collect()
+    let share = decision::share_size(swept.len(), feed_coverage_step::tenth(swept.len()), 16);
+    let passed = after.map_or(0, |last| swept.range(..=last).count());
+    let members: Vec<D> = swept.iter().copied().collect();
+    (0..share).filter_map(|step| members.get(feed_coverage_step::rotation_slot(passed, step, members.len())).copied()).collect()
 }
 
 #[cfg(test)]

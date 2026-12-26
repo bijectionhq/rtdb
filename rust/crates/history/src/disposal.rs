@@ -4,6 +4,11 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 
+#[path = "disposal_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_step;
+pub use disposal_step::{Evidence, LocalRefusal, Operation};
+
 /// Control fixes custody at creation. Descendants inherit it even if the audience,
 /// statement, writer, region or placement changes. A request never supplies it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,33 +18,15 @@ pub enum Custody {
     Managed,
 }
 
-/// What one order can establish. The caller must still check the concrete
-/// identity, fence, ownership, statement and scope required by that operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Evidence {
-    TargetOnly,
-    Read,
-    Release,
-    ParentEnd,
-    Suspension { by_owner: bool },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Operation {
-    Restore,
-    Drop,
-    Loss,
-}
-
 impl Evidence {
     /// A parent end settles this one fork. Only an actual register reading or
     /// release can speak for a region, including its other families.
     pub fn covers_family_member(self) -> bool {
-        matches!(self, Self::ParentEnd) || self.covers_region()
+        disposal_step::covers_member(self)
     }
 
     pub fn covers_region(self) -> bool {
-        matches!(self, Self::Read | Self::Release)
+        disposal_step::covers_region(self)
     }
 }
 
@@ -48,14 +35,7 @@ impl Custody {
     /// dispose of data cannot authorize a managed rewind. A target exemption
     /// says nothing about a relative or an unreadable range.
     pub fn admits(self, operation: Operation, evidence: Evidence) -> bool {
-        let standalone = self == Self::Standalone;
-        match evidence {
-            Evidence::TargetOnly => standalone,
-            Evidence::Suspension { by_owner } => operation == Operation::Restore && (standalone || by_owner),
-            Evidence::Read => operation != Operation::Restore,
-            Evidence::Release => operation != Operation::Restore || standalone,
-            Evidence::ParentEnd => operation == Operation::Drop,
-        }
+        disposal_step::admits(self == Self::Standalone, operation, evidence)
     }
 }
 
@@ -107,15 +87,6 @@ pub struct FenceTold {
     pub read: Option<Version>,
 }
 
-/// A visible single-process head. No quarantine, hidden restore or declared loss can stand here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalRefusal {
-    Custody,
-    Restore,
-    Fence,
-    Parent,
-}
-
 impl<D: Copy + Eq> Statement<D> {
     pub fn evidence(&self) -> Evidence {
         match self.decision {
@@ -129,7 +100,7 @@ impl<D: Copy + Eq> Statement<D> {
     pub fn fence_told(&self) -> Option<FenceTold> {
         match self.decision {
             Authority::NoneStands { database, position, fence_version } =>
-                Some(FenceTold { fence: fence_version, read: (database == self.dropped).then_some(Version(position)) }),
+                Some(FenceTold { fence: fence_version, read: disposal_step::target_read(database == self.dropped, position).map(Version) }),
             Authority::Released { fence_version, .. } => Some(FenceTold { fence: fence_version, read: None }),
             Authority::TargetOnly | Authority::ParentEnd { .. } => None,
         }
@@ -138,15 +109,12 @@ impl<D: Copy + Eq> Statement<D> {
     /// The caller checks the exact target and the listed identity before consulting an earlier order.
     /// A fresh order in the local profile must answer the current suspension and the actual fork origin.
     pub fn check_local_head(&self, custody: Custody, parent: Option<D>, fence: Option<Version>) -> std::result::Result<(), LocalRefusal> {
-        if !custody.admits(Operation::Drop, self.evidence()) { return Err(LocalRefusal::Custody); }
-        if self.restore.is_some() { return Err(LocalRefusal::Restore); }
-        if let Some(told) = self.fence_told()
-            && told.fence.is_none_or(|at| Some(at) != fence || told.read.is_some_and(|read| read < at))
-        {
-            return Err(LocalRefusal::Fence);
-        }
-        if self.required_parent().is_some_and(|db| Some(db) != parent) { return Err(LocalRefusal::Parent); }
-        Ok(())
+        let fenced = self.fence_told().is_none_or(|told| {
+            disposal_step::answers_fence(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0))
+        });
+        let parented = disposal_step::has_required_parent(self.required_parent().map(|db| Some(db) == parent));
+        disposal_step::local_refusal(custody.admits(Operation::Drop, self.evidence()), self.restore.is_some(), fenced, parented)
+            .map_or(Ok(()), Err)
     }
 
     pub fn required_parent(&self) -> Option<D> {

@@ -8,6 +8,8 @@ use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, re
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshot_w29_step;
 
 use snapshot_step::Closing;
 
@@ -322,10 +324,7 @@ impl MemoryDatabase {
         let answers = decode_answers(input, opening.floor, opening.head)?;
         let (history, keyed_history) = decode_history(input, &opening, &lineage, &lineage.row_iids)?;
         let Opening { birth, head, window, limits, restores, inherited_restores, masked, .. } = opening;
-        if answers.keys().any(|handle| birth.excludes(handle.position))
-            || receipts.values().any(|receipt| birth.excludes(receipt.position().0))
-            || globals.values().flatten().any(|at| birth.excludes(at.0))
-        { return Err(invalid()); }
+        admit_evidence(birth, &answers, &receipts, &globals)?;
         let agrees = |at: Version, recorded: Option<Timestamp>| snapshot_step::time_agrees(
             history.get(&at.0).map(|entry| entry.state.time.map(|time| time.0)), recorded.map(|time| time.0),
         );
@@ -369,10 +368,7 @@ fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
     let inherited_restores = inherited_restores.map(|stored| Shared(Arc::new(stored.into_iter().map(load_restore).collect::<Vec<_>>())));
     let inherited = inherited_restores.as_ref().map_or(&[][..], |links| links.as_slice());
     let inherited_spans = inherited.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
-    if !snapshot_step::restores_sound(&inherited_spans, 0, root)
-        || reported.is_some_and(|marker| !inherited.iter().any(|link| link.marker == marker && link.span().reaches(cut)))
-        || inherited.iter().any(|link| link.span().contains(cut))
-    { return Err(invalid()); }
+    admit_inherited(&inherited_spans, birth)?;
     let spans = restores.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
     let clocks_valid = restores.iter().chain(inherited.iter()).all(|link| link.checked_time(None).is_some());
     let chain = inherited.iter().chain(restores.iter());
@@ -381,6 +377,28 @@ fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
         return Err(invalid());
     }
     Ok(Opening { birth, floor, head, window, limits, restores, inherited_restores, masked })
+}
+
+/// The inherited restores of a snapshot end at the root of its parent, and its birth rests on them.
+fn admit_inherited(spans: &[(u64, u64)], birth: BirthLine) -> Result<()> {
+    if !snapshot_step::restores_sound(spans, 0, birth.root)
+        || !snapshot_w29_step::report_known(spans, birth.reported.map(|marker| marker.0), birth.cut)
+        || !snapshot_w29_step::cut_stands(spans, birth.cut)
+    { return Err(invalid()); }
+    Ok(())
+}
+
+/// No answer, receipt or global names a version that the line of `birth` passed over.
+fn admit_evidence(
+    birth: BirthLine, answers: &BTreeMap<AnswerHandle, Arc<HeldAnswer>>, receipts: &Receipts,
+    globals: &BTreeMap<Vec<u8>, BTreeSet<Version>>,
+) -> Result<()> {
+    if !snapshot_w29_step::evidence_on_line(
+        answers.keys().any(|handle| birth.excludes(handle.position)),
+        receipts.values().any(|receipt| birth.excludes(receipt.position().0)),
+        globals.values().flatten().any(|at| birth.excludes(at.0)),
+    ) { return Err(invalid()); }
+    Ok(())
 }
 
 fn decode_globals(input: &mut &[u8], opening: &Opening) -> Result<BTreeMap<Vec<u8>, BTreeSet<Version>>> {
@@ -414,7 +432,7 @@ impl TokenPayload for AnswerJournalDigest {
 impl MemoryDatabase {
     /// One canonical record for the staged page, including its fused inputs.
     pub(super) fn encode_answer_batch(&self, pending: Vec<(AnswerHandle, HeldAnswer)>) -> Result<Option<Vec<u8>>> {
-        if pending.is_empty() { return Ok(None); }
+        if !snapshot_w29_step::page_recorded(pending.len()) { return Ok(None); }
         let sealer = TokenSealer::new(self.id);
         let mut unique = BTreeMap::new();
         for (handle, held) in pending { unique.entry(handle).or_insert(held); }
@@ -438,7 +456,8 @@ impl MemoryDatabase {
         if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
         let mut input = body;
         let incoming = decode_answers(&mut input, self.retention.floor, self.head)?;
-        if !input.is_empty() || incoming.is_empty() || incoming.keys().any(|handle| self.birth.excludes(handle.position)) {
+        let outside = incoming.keys().any(|handle| self.birth.excludes(handle.position));
+        if !snapshot_w29_step::journal_admitted(input.len(), incoming.len(), outside) {
             return Err(invalid());
         }
         let family = self.erasures.lock().expect("memory erase ledger");
@@ -514,7 +533,7 @@ impl MaterializedSnapshot {
             (!retained.is_empty()).then_some((name, retained))
         }).collect();
         snapshot_write!(out, globals);
-        let answers: Vec<_> = self.answers.iter().filter(|(handle, _)| handle.position >= floor)
+        let answers: Vec<_> = self.answers.iter().filter(|(handle, _)| snapshot_w29_step::position_kept(handle.position, floor))
             .map(|(handle, held)| (handle.position, &held.body, &held.erasure)).collect();
         snapshot_write!(out, answers);
         for at in self.birth.positions(floor, self.head) {
@@ -840,7 +859,9 @@ fn decode_sections(input: &mut &[u8], state: &mut State) -> Result<()> {
         let (key, entries): (SectionKey, Vec<SignedEntry>) = snapshot_read!(input);
         let mut section = HeadSection::default();
         section.apply(&entries);
-        if section.len() != entries.len() || state.sections.insert(key, section).is_some() { return Err(invalid()); }
+        if !snapshot_w29_step::section_whole(section.len(), entries.len()) || state.sections.insert(key, section).is_some() {
+            return Err(invalid());
+        }
     }
     Ok(())
 }
@@ -905,7 +926,7 @@ fn decode_operation(input: &mut &[u8], tag: u8, purged: bool, key: &[u8], valid:
     Ok(match snapshot_step::event_form(tag, purged) {
         snapshot_step::EventForm::Put => {
             let row: Row = snapshot_read!(input);
-            if row.key() != key || row.valid != valid { return Err(invalid()); }
+            if !snapshot_w29_step::image_fits(row.key() == key, row.valid == valid) { return Err(invalid()); }
             EventOperation::Put(row)
         }
         snapshot_step::EventForm::Delete => EventOperation::Delete(snapshot_read!(input)),

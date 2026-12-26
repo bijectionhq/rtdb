@@ -1,0 +1,222 @@
+{
+  "summary": "Pure decisions for the family directory, attach ends, control refusals, repair links and table publications.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/family.rs",
+    "rust/crates/cell/src/lifecycle/desk/operations.rs",
+    "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/catalog/src/publish.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::family_w29_step::standing": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::shown": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::unkeyed_attach": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::cut_is_whole": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::has_parent": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::displaces": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::listed": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::shape": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::copies_roster": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::bore": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::family_w29_step::known_ancestor": "rust/crates/typed-memory/src/memory/family/family_w29_step.rs",
+    "proof::operations_w29_step::confirms_move": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+    "proof::operations_w29_step::closing": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+    "proof::scoped_head_w29_step::refused": "rust/crates/log/src/scoped_head/scoped_head_w29_step.rs",
+    "proof::scoped_head_w29_step::out_of_scope": "rust/crates/log/src/scoped_head/scoped_head_w29_step.rs",
+    "proof::swap_w29_step::link": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+    "proof::swap_w29_step::is_edge": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+    "proof::swap_w29_step::all_judged": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+    "proof::publish_w29_step::taken_at": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+    "proof::publish_w29_step::flushed_through": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+    "proof::publish_w29_step::section_held": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+    "proof::publish_w29_step::artefact_held": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+    "proof::publish_w29_step::adds": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+    "proof::laws::a_member_is_hidden_only_until_its_attach": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_position_settles_whether_its_cut_is_timed": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_stampable_start_holds_a_microsecond": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_parent_that_bore_is_a_known_ancestor": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_file_leaves_once": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_rewrite_keeps_what_was_flushed": "verification/verus/w29_c13_steps/laws.rs",
+    "proof::laws::a_recorded_attach_is_not_written_again": "verification/verus/w29_c13_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c13_desk_confirms_move": {
+      "defect": "Takes a move to another pool for the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+          "find": ") -> bool {\n    same_database && same_pool",
+          "replace": ") -> bool {\n    same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+          "function": "confirms_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_desk_closing": {
+      "defect": "Reports an attach that ended in another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+          "find": "Register::Attached => if same && placed {",
+          "replace": "Register::Attached => if same {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
+          "function": "closing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_swap_link": {
+      "defect": "Keeps a page link across a new data file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "find": "    if data {\n        return Link::Reset;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_swap_is_edge": {
+      "defect": "Repairs an edge that starts elsewhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "find": ") -> bool {\n    to_target && from_existing",
+          "replace": ") -> bool {\n    to_target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "function": "is_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_swap_all_judged": {
+      "defect": "Drops the landings that an earlier pass left to judge.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "find": ") -> bool {\n    punctured == 0 && unjudged == 0",
+          "replace": ") -> bool {\n    punctured == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "function": "all_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_publish_taken_at": {
+      "defect": "Moves the end of a file that already left.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "find": "Some(first) => first,",
+          "replace": "Some(_) => at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "function": "taken_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_publish_flushed_through": {
+      "defect": "Forgets what a flush covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "find": "Some(end) => end,",
+          "replace": "Some(_) => flushed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "function": "flushed_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_publish_section_held": {
+      "defect": "Backfills a section that a standing backfill outranks.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "find": ") -> bool {\n    built || outranks",
+          "replace": ") -> bool {\n    built"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "function": "section_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_publish_artefact_held": {
+      "defect": "Counts a retired file as the one that takes its slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "find": ") -> bool {\n    same_name || (!retired && slotted && same_slot)",
+          "replace": ") -> bool {\n    same_name || (slotted && same_slot)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "function": "artefact_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c13_publish_adds": {
+      "defect": "Reports an extension that added nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "find": "    before != after\n",
+          "replace": "    before == after\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w29_step.rs",
+          "function": "adds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

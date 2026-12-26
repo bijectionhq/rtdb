@@ -1,0 +1,252 @@
+{
+  "summary": "Which transitions a rebuilt writer register takes back, which bindings and deadline edits a judge admits, which change of a child a parent starts and how it ends, and which proof of a ranked read a query is refused.",
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/native-api/src/grpc/query.rs",
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed/src/suspension/recovery.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::recovery_step::is_complete": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::committed": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::is_current": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::repeats_lift": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::stands": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::lifts": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::rewinds": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::recovery_step::agrees": "rust/crates/typed/src/suspension/recovery_step.rs",
+    "proof::judge_w29_step::place_fits": "rust/crates/typed/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::reads_bindings": "rust/crates/typed/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::operation_ordinal": "rust/crates/typed/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::moves_unnamed": "rust/crates/typed/src/judge/judge_w29_step.rs",
+    "proof::lineage_w29_step::asks_founder": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::lineage_w29_step::may_link": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::lineage_w29_step::is_moot_unlink": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::lineage_w29_step::takes_entries": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::lineage_w29_step::change_end": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::lineage_w29_step::records_loss": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+    "proof::query_w29_step::asks_rank_proof": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+    "proof::query_w29_step::rank_refusal": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+    "proof::laws::a_rewind_leaves_every_earlier_position_behind": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_rewind_is_in_the_order_of_a_resume": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_claim_covers_what_an_earlier_one_covers": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_place_that_fits_still_fits_a_larger_limit": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::every_operation_before_a_nameable_one_is_nameable": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_linked_child_can_be_unlinked": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_link_and_an_unlink_part_only_when_withdrawn": "verification/verus/w29_c03_steps/laws.rs",
+    "proof::laws::a_query_is_refused_a_proof_exactly_when_it_asks_for_one": "verification/verus/w29_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c03_judge_w29_step_place_fits": {
+      "defect": "An empty place is taken for a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "find": "bytes != 0 && bytes <= most\n",
+          "replace": "bytes <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "function": "place_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_judge_w29_step_reads_bindings": {
+      "defect": "Bindings are read under another definition of their table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "find": "defined && by_place\n",
+          "replace": "by_place\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "function": "reads_bindings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_judge_w29_step_operation_ordinal": {
+      "defect": "A receipt names every operation as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "find": "Some(ordinal as u32)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "function": "operation_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_judge_w29_step_moves_unnamed": {
+      "defect": "An edit that names no event moves a deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "find": "Some(nil) => nil,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "function": "moves_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_asks_founder": {
+      "defect": "A child that was born of a parent is asked for as a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "rooted && !born\n",
+          "replace": "rooted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "asks_founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_may_link": {
+      "defect": "A child is linked to a parent that did not bear it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "same_parent && joins\n}",
+          "replace": "joins\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "may_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_is_moot_unlink": {
+      "defect": "A parent counts the unlink of a child that another one bore.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "spent || !same_parent\n",
+          "replace": "spent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "is_moot_unlink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_takes_entries": {
+      "defect": "A link takes away the entries of the child that it counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "!link && listed\n",
+          "replace": "listed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "takes_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_change_end": {
+      "defect": "A withdrawn unlink is answered as a refused link.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "if link { ChangeEnd::Refused } else { ChangeEnd::Held }",
+          "replace": "ChangeEnd::Refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "change_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_lineage_w29_step_records_loss": {
+      "defect": "A fork is taken for the successor of a lost database.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "find": "of_lost && declared\n",
+          "replace": "of_lost\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
+          "function": "records_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_query_w29_step_asks_rank_proof": {
+      "defect": "An exact replica is not told that a query asks for ranked IVF evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+          "find": "clear_input || artefacts || ivf\n",
+          "replace": "clear_input || artefacts\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+          "function": "asks_rank_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c03_query_w29_step_rank_refusal": {
+      "defect": "A query that lacks a clear rank input is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+          "find": "if lacks_input {\n        Some(RankRefusal::ClearInput)",
+          "replace": "if lacks_input {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_w29_step.rs",
+          "function": "rank_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

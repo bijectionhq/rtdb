@@ -73,6 +73,8 @@ use write_gate::Written;
 pub mod judge_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judge_w29_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -881,16 +883,39 @@ pub fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, 
     uuid::Builder::from_custom_bytes(event).into_uuid()
 }
 
+/// The ordinal by which the receipt of `edit` names its operation. Refused where the edit has no well-formed address.
+fn deadline_ordinal(edit: &RowDeadlineEdit, ordinal: usize) -> Result<u32, Refusal> {
+    use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, valid_role};
+    if !decision_step::row_deadline_edit_valid(valid_role(&edit.address.role), edit.address.key.bytes.len(), MAX_ROW_DEADLINE_KEY_BYTES) {
+        return Err(Refusal::RowDeadline { mutation: ordinal });
+    }
+    judge_w29_step::operation_ordinal(ordinal).ok_or(Refusal::RowDeadline { mutation: ordinal })
+}
+
 pub fn row_deadline_receipt(
     edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
 ) -> Result<RowDeadlineEdited, Refusal> {
     use crate::submit::DeadlineMinimumArm;
-    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, MAX_ROW_DEADLINE_KEY_BYTES, valid_time, valid_role};
+    use rtdb_history::row_deadline::Edit;
+    let mutation_ordinal = deadline_ordinal(edit, ordinal)?;
+    let armed = settled_deadline(edit, ordinal, mutation_ordinal, fingerprint, time, position)?;
+    let minimum_arm = match (edit.edit, armed) {
+        (Edit::SetMinimum { at_micros, .. }, Some(armed)) => Some(if armed.at_micros == at_micros {
+            DeadlineMinimumArm::Absolute
+        } else {
+            DeadlineMinimumArm::CommitRelative
+        }),
+        _ => None,
+    };
+    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed, minimum_arm })
+}
+
+/// The deadline that `edit` leaves armed once its commit has a time. `None` where it cancels one.
+fn settled_deadline(
+    edit: &RowDeadlineEdit, ordinal: usize, mutation_ordinal: u32, fingerprint: &Digest, time: Timestamp, position: Version,
+) -> Result<Option<rtdb_history::row_deadline::Armed>, Refusal> {
+    use rtdb_history::row_deadline::{Armed, CommitTimeTerms, Edit, valid_time};
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
-    if !decision_step::row_deadline_edit_valid(valid_role(&edit.address.role), edit.address.key.bytes.len(), MAX_ROW_DEADLINE_KEY_BYTES) {
-        return Err(invalid());
-    }
-    let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
     let relative_instant = |plus_micros| Instant::CommitTime { plus_micros }.at_commit(time);
     let slot_edit = edit.edit.resolve_relative(|terms| Some(match terms {
         CommitTimeTerms::Offset(plus_micros) => relative_instant(plus_micros),
@@ -902,16 +927,16 @@ pub fn row_deadline_receipt(
         Edit::Cancel { event_id } if !event_id.is_nil() => None,
         _ => return Err(invalid()),
     };
-    if matches!(slot_edit, Edit::Move { event_id, .. } if event_id.is_nil()) { return Err(invalid()); }
-    let minimum_arm = match (edit.edit, armed) {
-        (Edit::SetMinimum { at_micros, .. }, Some(armed)) => Some(if armed.at_micros == at_micros {
-            DeadlineMinimumArm::Absolute
-        } else {
-            DeadlineMinimumArm::CommitRelative
-        }),
+    if moves_unnamed(slot_edit) { return Err(invalid()); }
+    Ok(armed)
+}
+
+/// Whether an edit moves a deadline without naming the event that it moves.
+fn moves_unnamed(edit: rtdb_history::row_deadline::Edit) -> bool {
+    judge_w29_step::moves_unnamed(match edit {
+        rtdb_history::row_deadline::Edit::Move { event_id, .. } => Some(event_id.is_nil()),
         _ => None,
-    };
-    Ok(RowDeadlineEdited { mutation_ordinal, address: edit.address.clone(), armed, minimum_arm })
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -1621,21 +1646,12 @@ fn require_open_bindings<V: Predecessor>(
     let table = binding::table();
     let mut issued = BTreeMap::new();
     for (mutation, op) in ops.iter().enumerate() {
-        let (carrier, row) = match op {
-            Mutation::PutBound { table, row, .. } => (table, row_key(&row.place, &row.id)),
-            Mutation::Add(add) if !add.bindings.is_empty() => (&add.table, row_key(&add.place, &add.id)),
-            _ => continue,
-        };
-        let carrier = Key { table: carrier.table_ref(), bytes: row.into() };
+        let Some(carrier) = binding_carrier(op) else { continue };
         let invalid = || Refusal::InvalidMutation { mutation };
-        if judged.definition(&table)?.is_none_or(|defined| defined.def != binding::definition())
-            || view.label_column(&table) != Some(crate::model::PLACE)
-        {
-            return Err(invalid());
-        }
+        if !reads_bindings(judged, &table)? { return Err(invalid()); }
         for (binding_ref_index, binding) in op.binding_refs().iter().enumerate() {
             let closed = || Refusal::BindingClosed { mutation, binding_ref_index, binding_ref: binding.clone() };
-            if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES { return Err(invalid()); }
+            if !judge_w29_step::place_fits(binding.place.len(), crate::model::MAX_KEY_BYTES) { return Err(invalid()); }
             let unit = binding.intent.unit();
             if matches!(binding.intent, BindingIntent::Propose(_)) && !view.binding_time().admits_proposal(unit) {
                 return Err(Refusal::BindingProposalExpired { mutation, binding_ref_index });
@@ -1657,6 +1673,22 @@ fn require_open_bindings<V: Predecessor>(
         }
     }
     Ok(())
+}
+
+/// The row to which an operation binds units.
+fn binding_carrier(op: &Mutation) -> Option<Key> {
+    let (carrier, row) = match op {
+        Mutation::PutBound { table, row, .. } => (table, row_key(&row.place, &row.id)),
+        Mutation::Add(add) if !add.bindings.is_empty() => (&add.table, row_key(&add.place, &add.id)),
+        _ => return None,
+    };
+    Some(Key { table: carrier.table_ref(), bytes: row.into() })
+}
+
+/// Whether the predecessor holds the live bindings in the table that this code reads.
+fn reads_bindings<V: Predecessor>(judged: &AtCommit<'_, V>, table: &TableName) -> Result<bool, Refusal> {
+    let defined = judged.definition(table)?.is_some_and(|defined| defined.def == crate::erase::binding::definition());
+    Ok(judge_w29_step::reads_bindings(defined, judged.view.label_column(table) == Some(crate::model::PLACE)))
 }
 
 /// Binds a carrier's units. What a point takes and what the write changes there are the proved steps of
@@ -2797,28 +2829,46 @@ fn collect_folded_ended_rows<'w, V: Predecessor>(
     ended
 }
 
+/// The definition of `table` and the totals that its expired rows leave, where the row at `key` tells all its cells.
+fn fold_targets<'v, V: Predecessor>(
+    view: &AtCommit<'v, V>, table: &TableName, key: &[u8],
+) -> Result<Option<(&'v Defined, Vec<Digest>)>, Refusal> {
+    let Some(defined) = view.definition(table)? else { return Ok(None); };
+    if !defined.def.expires { return Ok(None); }
+    let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
+    if targets.peek().is_none() { return Ok(None); }
+    // An erased row that does not tell a cell carries nothing into a total, as no group of it is guessed.
+    if view.view.unread_cells(table, key).is_some() { return Ok(None); }
+    Ok(Some((defined, targets.collect())))
+}
+
+/// The expired events that one batch carries, by table, place and projection.
+type ExpiryFolds = BTreeMap<(TableName, Vec<u8>, Digest), BTreeSet<ExpiredEvent>>;
+
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
 fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
-    let ended = collect_folded_ended_rows(overlay, writes);
-    let mut folds = BTreeMap::<_, BTreeSet<_>>::new();
-    for (table, key) in ended {
-        let Some(defined) = view.definition(table)? else { continue; };
-        if !defined.def.expires { continue; }
-        let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
-        if targets.peek().is_none() { continue; }
-        // An erased row that does not tell a cell carries nothing into a total, as no group of it is guessed.
-        if view.view.unread_cells(table, &key).is_some() { continue; }
+    let mut folds = ExpiryFolds::new();
+    for (table, key) in collect_folded_ended_rows(overlay, writes) {
+        let Some((defined, targets)) = fold_targets(view, table, &key)? else { continue; };
         let Some(row) = view.stored_row(table, &key)? else { continue; };
         let Some(deadline) = removals::expired_at(row.expires, view.time) else { continue; };
         let event = ExpiredEvent { version: view.view.expiry_version(table, &key, view.time)?, deadline, key, group: None };
-        let image = crate::index_projection::Image { row: row.clone(), version: event.version };
-        for projection in targets {
-            let group = crate::index_projection::expiry_group(defined, projection, view.time, &image)
-                .map_err(|_| Refusal::ErasedAggregateField)?;
-            folds.entry((table.clone(), row.place.clone(), projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
-        }
+        fold_event(&mut folds, defined, &targets, view.time, table, &row, &event)?;
     }
     Ok(folds.into_iter().map(|((table, place, projection), events)| Write::FoldExpired { table, place, projection, events }).collect())
+}
+
+/// Carries `event` into each of `targets`, under the group that its row had there.
+fn fold_event(
+    folds: &mut ExpiryFolds, defined: &Defined, targets: &[Digest], time: i64, table: &TableName, row: &Row, event: &ExpiredEvent,
+) -> Result<(), Refusal> {
+    let image = crate::index_projection::Image { row: row.clone(), version: event.version };
+    for projection in targets {
+        let group = crate::index_projection::expiry_group(defined, *projection, time, &image)
+            .map_err(|_| Refusal::ErasedAggregateField)?;
+        folds.entry((table.clone(), row.place.clone(), *projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
+    }
+    Ok(())
 }
 
 fn sweep_expired_group<V: Predecessor>(

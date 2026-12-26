@@ -2,6 +2,9 @@
 //! [`GuardedWrite`](rtdb_tx::transact::GuardedWrite) like any other.
 
 pub(crate) mod dml;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lower_step;
+use lower_step as step;
 
 #[cfg(test)]
 mod dml_tests;
@@ -10,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_fold_persisted::live::{SqlTable, StagedWrite, TableWrite};
+use rtdb_fold_persisted::live::{SqlIndexEdit, SqlTable, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PlacementClass, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
@@ -38,8 +41,9 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
 
 /// What the writer runs for one `CREATE TABLE`: its placement, which keys the rows, and then its schema.
 fn table_effects(created: &SqlTable) -> impl Iterator<Item = CatalogEffect> + use<> {
-    let place = (!created.placement.is_home()).then(|| Declaration::Place(created.placement.clone()));
-    let schema = (!created.columns.is_empty()).then(|| Declaration::Schema(declared_schema(&created.columns)));
+    let (placed, stated) = step::declared(created.placement.is_home(), created.columns.is_empty());
+    let place = placed.then(|| Declaration::Place(created.placement.clone()));
+    let schema = stated.then(|| Declaration::Schema(declared_schema(&created.columns)));
     let table = created.table.clone();
     place.into_iter().chain(schema).map(move |change| CatalogEffect::Declare { table: table.clone(), change })
 }
@@ -52,7 +56,7 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
-            .filter(|event| !matches!(event.operation, StoredOperation::Put(_)) && !named.contains_key(&event.iid))
+            .filter(|event| step::is_unnamed(matches!(event.operation, StoredOperation::Put(_)), named.contains_key(&event.iid)))
             .map(|event| event.iid).collect();
         if !iids.is_empty() { unnamed.insert(table.clone(), iids); }
     }
@@ -69,104 +73,149 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
 pub(super) fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
 ) -> Result<(Vec<CatalogEffect>, Vec<RowEffect>)> {
-    let resolved_at = staged.tx_key().system_time;
+    let catalog = catalog_effects(staged)?;
+    let rows = row_effects(staged, ids, localities)?;
+    Ok((catalog, rows))
+}
+
+/// The declarations of `staged` in the order of its statements: each index edit after the tables created before it.
+fn catalog_effects(staged: &StagedWrite) -> Result<Vec<CatalogEffect>> {
     let mut catalog = Vec::new();
-    let mut rows = Vec::new();
-    use rtdb_fold_persisted::live::SqlIndexEdit;
     let mut tables = staged.sql_tables().iter().peekable();
     for (at, ((table, name), change)) in staged.index_changes().iter().enumerate() {
-        while let Some(created) = tables.next_if(|created| created.after <= at) { catalog.extend(table_effects(created)); }
-        let declaration = match change {
-            SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => {
-                let mut columns = decl.columns.iter().cloned();
-                let column = columns.next().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
-                })?;
-                Declaration::Index(IndexDefinition {
-                    name: name.clone(),
-                    column,
-                    additional_columns: columns.collect(),
-                })
-            }
-            SqlIndexEdit::Install(decl) => Declaration::SideIndex(SideIndexDeclaration {
-                prepare: None,
-                name: decl.name.clone(),
-                kind: decl.kind.clone(),
-                columns: decl.columns.clone(),
-                partition_columns: decl.partition_columns.clone(),
-                spec: decl.spec.clone(),
-            }),
-            SqlIndexEdit::Prepare(stage) => {
-                let decl = &stage.declaration;
-                Declaration::SideIndex(SideIndexDeclaration {
-                    name: decl.name.clone(), kind: decl.kind.clone(), columns: decl.columns.clone(),
-                    partition_columns: decl.partition_columns.clone(), spec: decl.spec.clone(),
-                    prepare: Some(stage.lease.clone()),
-                })
-            }
-            SqlIndexEdit::Drop => Declaration::DropIndex(name.clone()),
-        };
-        catalog.push(CatalogEffect::Declare { table: table.clone(), change: declaration });
+        while let Some(created) = tables.next_if(|created| step::created_before(created.after, at)) { catalog.extend(table_effects(created)); }
+        catalog.push(CatalogEffect::Declare { table: table.clone(), change: index_edit(name, change)? });
     }
     catalog.extend(tables.flat_map(table_effects));
+    Ok(catalog)
+}
+
+/// The declaration that one edit of the index `name` stands for.
+fn index_edit(name: &str, change: &SqlIndexEdit) -> Result<Declaration> {
+    Ok(match change {
+        SqlIndexEdit::Install(decl) if decl.kind == ORDERED_KIND => {
+            let mut columns = decl.columns.iter().cloned();
+            let column = columns.next().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
+            })?;
+            Declaration::Index(IndexDefinition {
+                name: name.to_owned(),
+                column,
+                additional_columns: columns.collect(),
+            })
+        }
+        SqlIndexEdit::Install(decl) => Declaration::SideIndex(SideIndexDeclaration {
+            prepare: None,
+            name: decl.name.clone(),
+            kind: decl.kind.clone(),
+            columns: decl.columns.clone(),
+            partition_columns: decl.partition_columns.clone(),
+            spec: decl.spec.clone(),
+        }),
+        SqlIndexEdit::Prepare(stage) => {
+            let decl = &stage.declaration;
+            Declaration::SideIndex(SideIndexDeclaration {
+                name: decl.name.clone(), kind: decl.kind.clone(), columns: decl.columns.clone(),
+                partition_columns: decl.partition_columns.clone(), spec: decl.spec.clone(),
+                prepare: Some(stage.lease.clone()),
+            })
+        }
+        SqlIndexEdit::Drop => Declaration::DropIndex(name.to_owned()),
+    })
+}
+
+/// The row effects of `staged` in its order within each table.
+fn row_effects(
+    staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+) -> Result<Vec<RowEffect>> {
+    let resolved_at = staged.tx_key().system_time;
+    let mut rows = Vec::new();
     for (table, write) in staged.tables() {
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_IDENTITY, format!("A write to {table} names an entity by its iid alone")));
-        for event in events {
-            match event.operation {
-                StoredOperation::Put(document) => {
-                    let id = id_of(&event.iid)?;
-                    let valid = valid_time(event.valid_time, resolved_at)?;
-                    let cells = document.into_iter().filter(|(name, value)| name != "_id" && !matches!(value, Value::Undefined))
-                        .map(|(name, value)| (name, Cell::Value(value))).collect();
-                    let row = Row { id, valid: Some(valid), cells };
-                    match rows.last_mut() {
-                        Some(RowEffect::Put { table: last, rows: batch, if_absent: false }) if last == table => batch.push(row),
-                        _ => rows.push(RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false }),
-                    }
+        for event in events { push_event(&mut rows, table, event, resolved_at, &id_of, localities)?; }
+    }
+    Ok(rows)
+}
+
+fn push_event(
+    rows: &mut Vec<RowEffect>, table: &TableRef, event: StoredEvent, resolved_at: Timestamp,
+    id_of: &impl Fn(&Iid) -> Result<EntityId>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
+) -> Result<()> {
+    match event.operation {
+        StoredOperation::Put(document) => {
+            let id = id_of(&event.iid)?;
+            let valid = valid_time(event.valid_time, resolved_at)?;
+            push_put(rows, table, Row { id, valid: Some(valid), cells: row_cells(document) });
+        }
+        StoredOperation::Delete(_) => {
+            let id = id_of(&event.iid)?;
+            let valid = valid_time(event.valid_time, resolved_at)?;
+            match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
+                Some(locality) => {
+                    let row = PlacedEntity { id, locality };
+                    push_placed_delete(rows, table, row, valid);
                 }
-                StoredOperation::Delete(_) => {
-                    let id = id_of(&event.iid)?;
-                    let valid = valid_time(event.valid_time, resolved_at)?;
-                    match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
-                        Some(locality) => {
-                            let row = PlacedEntity { id, locality };
-                            match rows.last_mut() {
-                                Some(RowEffect::DeletePlaced { table: last, rows: batch, valid: Some(last_valid) }) if last == table && *last_valid == valid => batch.push(row),
-                                _ => rows.push(RowEffect::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),
-                            }
-                        }
-                        None => match rows.last_mut() {
-                            Some(RowEffect::Delete { table: last, ids, valid: Some(last_valid) }) if last == table && *last_valid == valid => ids.push(id),
-                            _ => rows.push(RowEffect::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
-                        },
-                    }
-                }
-                StoredOperation::Erase => {
-                    let id = id_of(&event.iid)?;
-                    match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
-                        Some(locality) => {
-                            let row = PlacedEntity { id, locality };
-                            match rows.last_mut() {
-                                Some(RowEffect::ErasePlaced { table: last, rows: batch, permit_digest: None }) if last == table => batch.push(row),
-                                _ => rows.push(RowEffect::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
-                            }
-                        }
-                        None => match rows.last_mut() {
-                            Some(RowEffect::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
-                            _ => rows.push(RowEffect::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
-                        },
-                    }
-                }
-                StoredOperation::Redacted => {
-                    return Err(Anomaly::from_code(crate::errors::SESSION_REDACTED, "A session write staged a redacted event"));
-                }
+                None => push_delete(rows, table, id, valid),
             }
         }
+        StoredOperation::Erase => {
+            let id = id_of(&event.iid)?;
+            match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
+                Some(locality) => {
+                    let row = PlacedEntity { id, locality };
+                    push_placed_erase(rows, table, row);
+                }
+                None => push_erase(rows, table, id),
+            }
+        }
+        StoredOperation::Redacted => {
+            return Err(Anomaly::from_code(crate::errors::SESSION_REDACTED, "A session write staged a redacted event"));
+        }
     }
-    Ok((catalog, rows))
+    Ok(())
+}
+
+fn row_cells(document: StructFields<Value>) -> StructFields<Cell> {
+    document.into_iter().filter(|(name, value)| step::states_cell(name == "_id", matches!(value, Value::Undefined)))
+        .map(|(name, value)| (name, Cell::Value(value))).collect()
+}
+
+fn push_put(rows: &mut Vec<RowEffect>, table: &TableRef, row: Row) {
+    match rows.last_mut() {
+        Some(RowEffect::Put { table: last, rows: batch, if_absent: false }) if last == table => batch.push(row),
+        _ => rows.push(RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false }),
+    }
+}
+
+fn push_placed_delete(rows: &mut Vec<RowEffect>, table: &TableRef, row: PlacedEntity, valid: ValidTime) {
+    match rows.last_mut() {
+        Some(RowEffect::DeletePlaced { table: last, rows: batch, valid: Some(last_valid) }) if step::joins_batch(last == table, *last_valid == valid) => batch.push(row),
+        _ => rows.push(RowEffect::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),
+    }
+}
+
+fn push_delete(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId, valid: ValidTime) {
+    match rows.last_mut() {
+        Some(RowEffect::Delete { table: last, ids, valid: Some(last_valid) }) if step::joins_batch(last == table, *last_valid == valid) => ids.push(id),
+        _ => rows.push(RowEffect::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
+    }
+}
+
+fn push_placed_erase(rows: &mut Vec<RowEffect>, table: &TableRef, row: PlacedEntity) {
+    match rows.last_mut() {
+        Some(RowEffect::ErasePlaced { table: last, rows: batch, permit_digest: None }) if last == table => batch.push(row),
+        _ => rows.push(RowEffect::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
+    }
+}
+
+fn push_erase(rows: &mut Vec<RowEffect>, table: &TableRef, id: EntityId) {
+    match rows.last_mut() {
+        Some(RowEffect::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
+        _ => rows.push(RowEffect::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
+    }
 }
 
 /// The locality value of each row `staged` puts in a table placed by a column other than `_id`, by table and iid, where
@@ -208,7 +257,8 @@ fn put_ids(events: &[StoredEvent]) -> Result<BTreeMap<Iid, EntityId>> {
 }
 
 fn valid_time(valid: Interval, resolved_at: Timestamp) -> Result<ValidTime> {
-    let bound = |at: Timestamp| if at == resolved_at { ValidTimeBound::TransactionMicros(0) } else { ValidTimeBound::Instant(at) };
+    let bound = |at: Timestamp| step::literal_bound(at.0, resolved_at.0)
+        .map_or(ValidTimeBound::TransactionMicros(0), |at| ValidTimeBound::Instant(Timestamp(at)));
     ValidTime::new(bound(valid.lower()), bound(valid.upper()))
 }
 

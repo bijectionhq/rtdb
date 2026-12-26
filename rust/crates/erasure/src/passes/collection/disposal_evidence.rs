@@ -12,7 +12,7 @@ use rtdb_reclaim::{
     UnreadEvidence, Witness, disposal_verdict, later_holds_step,
 };
 use std::{collections::BTreeSet, sync::Mutex};
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::{DisposalEnd, FinalRetirement, Tombstone}};
 use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -21,6 +21,10 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_evidence_step;
 use disposal_evidence_step::{self as step, Fork, Import};
+#[path = "disposal_evidence_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_evidence_w29_step;
+use disposal_evidence_w29_step as records_step;
 
 #[derive(Clone, Copy)]
 pub(in crate::passes) enum Ending {
@@ -263,53 +267,137 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
             }
             lineage::Forks::UnderWay => return Ok(Relatives::UnderWay),
         };
-        for fork in forks {
-            match step::fork(records.disposal_admitted(fork).await?, ended.contains(&fork)) {
-                Fork::Living => { living.insert(fork); }
-                Fork::Ended => {
-                    ended.insert(fork);
-                    pending.push(fork);
-                }
-                Fork::Known => {}
+        place_forks(records, forks, &mut ended, &mut living, &mut pending).await?;
+    }
+    registered_relatives(store, records, database, &ended, living).await
+}
+
+/// Enters each fork of an ended relative with those that live or those that ended. The forks of the latter are asked for next.
+async fn place_forks(
+    records: &CollectionRecords<'_>, forks: BTreeSet<Uuid>, ended: &mut BTreeSet<Uuid>, living: &mut BTreeSet<Uuid>, pending: &mut Vec<Uuid>,
+) -> Result<()> {
+    for fork in forks {
+        match step::fork(records.disposal_admitted(fork).await?, ended.contains(&fork)) {
+            Fork::Living => { living.insert(fork); }
+            Fork::Ended => {
+                ended.insert(fork);
+                pending.push(fork);
             }
+            Fork::Known => {}
         }
     }
+    Ok(())
+}
+
+/// Whether anything says where the founder of the family was born: here, or in a region that was lost.
+async fn founder_is_known(store: &UnitStore, database: Uuid, founder: Uuid, imported: bool) -> Result<bool> {
+    if imported {
+        Ok(!lineage_secrets::replaced_regions(store, database).await?.is_empty())
+    } else {
+        Ok(lineage_secrets::lineage_of(store, founder).await? == founder)
+    }
+}
+
+/// Adds to `living` each member of the family's permanent register that no walk placed and that can still read.
+async fn registered_relatives(
+    store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid, ended: &BTreeSet<Uuid>, mut living: BTreeSet<Uuid>,
+) -> Result<Relatives> {
     let founder = lineage_secrets::lineage_of(store, database).await?;
     let imported = !lineage_secrets::has_birth(store, founder).await?;
-    let known = if imported {
-        !lineage_secrets::replaced_regions(store, database).await?.is_empty()
-    } else {
-        lineage_secrets::lineage_of(store, founder).await? == founder
-    };
-    if !known { return Ok(Relatives::Unlisted); }
+    if !founder_is_known(store, database, founder, imported).await? { return Ok(Relatives::Unlisted); }
     let mut members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().collect();
     if !imported { members.insert(founder); }
     if !members.contains(&database) { return Ok(Relatives::Unlisted); }
     if !living.is_subset(&members) { return Ok(Relatives::UnderWay); }
     for member in members {
-        if ended.contains(&member) || living.contains(&member) || records.disposal_admitted(member).await? { continue; }
-        let recorded = lineage::lineage(store, member).await?;
-        // A spent id was refused at its birth or has ended.
-        if recorded.birth_refused() { continue; }
-        // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
-        // database of this one. One that has a root lost its birth record, and is a relative like any other.
-        if step::may_be_unborn(imported, recorded.parent().is_some()) {
-            let seen = lineage::member_seen(store, member).await?;
-            match step::import(seen.recorded, seen.rooted, seen.begun, seen.spent) {
-                Import::Relative => {}
-                Import::UnderWay => return Ok(Relatives::UnderWay),
-                Import::Absent => continue,
-            }
+        match standing(store, records, member, imported, ended, &living).await? {
+            Import::Relative => { living.insert(member); }
+            Import::UnderWay => return Ok(Relatives::UnderWay),
+            Import::Absent => {}
         }
-        // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
-        // on it and no list names it as a reader.
-        if step::stopped(recorded.parent().map(|parent| ended.contains(&parent))) {
-            if !lineage::forget_unborn(store, member).await? { return Ok(Relatives::UnderWay); }
-            continue;
-        }
-        living.insert(member);
     }
     Ok(Relatives::Named(living))
+}
+
+/// What a registered member is to the database. One that is placed already adds nothing, like one that is absent.
+async fn standing(
+    store: &UnitStore, records: &CollectionRecords<'_>, member: Uuid, imported: bool, ended: &BTreeSet<Uuid>, living: &BTreeSet<Uuid>,
+) -> Result<Import> {
+    if records_step::is_placed(ended.contains(&member), living.contains(&member)) || records.disposal_admitted(member).await? {
+        return Ok(Import::Absent);
+    }
+    let recorded = lineage::lineage(store, member).await?;
+    // A spent id was refused at its birth or has ended.
+    if recorded.birth_refused() { return Ok(Import::Absent); }
+    // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
+    // database of this one. One that has a root lost its birth record, and is a relative like any other.
+    if step::may_be_unborn(imported, recorded.parent().is_some()) {
+        let seen = lineage::member_seen(store, member).await?;
+        let import = step::import(seen.recorded, seen.rooted, seen.begun, seen.spent);
+        if import != Import::Relative { return Ok(import); }
+    }
+    // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
+    // on it and no list names it as a reader.
+    if step::stopped(recorded.parent().map(|parent| ended.contains(&parent))) {
+        return Ok(if lineage::forget_unborn(store, member).await? { Import::Absent } else { Import::UnderWay });
+    }
+    Ok(Import::Relative)
+}
+
+/// The living relatives of `database`, or the wait that stands where nobody can name them.
+async fn named_relatives(store: &UnitStore, database: Uuid) -> std::result::Result<BTreeSet<Uuid>, UnreadWait> {
+    match relatives(store, &CollectionRecords::new(store), database).await {
+        Ok(Relatives::Named(relatives)) => Ok(relatives),
+        Ok(unknown) => Err(unknown.wait().unwrap_or(UnreadWait::Family)),
+        Err(error) => Err(UnreadWait::Unavailable { code: error.code.name.to_string() }),
+    }
+}
+
+/// What the stored incident says once the disposal was admitted. Admission already judged this record, and nothing it rests on
+/// can change after it.
+fn admitted_unread(stored: Option<DisposedUnread>, ending: &RecordedEnding) -> UnreadEvidence {
+    let RecordedEnding::Terminal { end } = ending else { return UnreadEvidence::unknown() };
+    match stored.filter(|record| step::of_end(Some(record.end), *end)) {
+        Some(record) => UnreadEvidence {
+            recorded: true, holds: OrderedHolds::Clear { decision: record.holds, listed: None, ended: None, writer_epoch: None, ruling: None },
+            later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
+        },
+        None => UnreadEvidence::unknown(),
+    }
+}
+
+/// The range of a drop that nothing certifies, with what its order and its closed mark say about it.
+struct Uncertified<'a> {
+    database: Uuid,
+    end: u64,
+    ranges: Vec<(u64, u64)>,
+    decision: &'a str,
+    mark: ClosedMark,
+    relatives: BTreeSet<Uuid>,
+}
+
+impl Uncertified<'_> {
+    /// Whether the stored incident is the one that this pass would write.
+    fn is_recorded(&self, stored: &DisposedUnread) -> bool {
+        step::incident_stands(stored.covers(self.end, &self.ranges, &self.relatives), stored.holds == self.decision,
+            stored.erased_through == self.mark.erase())
+    }
+
+    /// Whether an erase that the mark closed over is on record with every relative it still concerns. It concerns nobody where
+    /// no relative is left, and then no record is read.
+    async fn erase_is_flagged(&self, store: &UnitStore) -> Result<bool> {
+        if self.relatives.is_empty() { return Ok(false); }
+        Ok(OwedErase::of(store, self.database).await?.is_some_and(|record| record.covers(self.end, &self.relatives)))
+    }
+
+    /// The incident of this range, whose log was read as far as `history` says.
+    fn incident(self, history: &UncoveredHistory, last_masking: u64) -> DisposedUnread {
+        DisposedUnread {
+            database: self.database, end: self.end, uncertified: self.ranges, not_asked: history.not_asked().to_vec(),
+            unreadable: unreadable(history), holds: self.decision.to_owned(), erased_through: self.mark.erase(),
+            last_masking, relatives: self.relatives,
+        }
+    }
 }
 
 /// Judges the order against what RTDB itself recorded about the database's origin. `listed`, `ended` and `writer_epoch` are all
@@ -401,27 +489,20 @@ impl Reader<'_, '_> {
     }
 
     /// Judges an uncovered range of a drop. Whatever cannot be read is unknown, which keeps the database.
-    async fn unread(
-        &self, database: Uuid, manifest: &lineage::Lineage, admission: &DisposalAdmission, generations: &StoredGenerations,
+    async fn unread(&self, database: Uuid, admission: &DisposalAdmission, generations: &StoredGenerations) -> Result<UnreadEvidence> {
+        let stored = DisposedUnread::of(self.reclamation.storage.store().as_ref(), database).await?;
+        match (admission, self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped)) {
+            (DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending), _) => Ok(admitted_unread(stored, ending)),
+            (DisposalAdmission::Pending(_), Some(inquiry)) => self.ordered_unread(database, inquiry, stored, generations).await,
+            (DisposalAdmission::Pending(_), None) => Ok(UnreadEvidence::unknown()),
+        }
+    }
+
+    /// Judges the range under the order of the drop, once this order and the closed mark let anybody judge it.
+    async fn ordered_unread(
+        &self, database: Uuid, inquiry: &UnreadInquiry<'_>, stored: Option<DisposedUnread>, generations: &StoredGenerations,
     ) -> Result<UnreadEvidence> {
         let store = self.reclamation.storage.store().as_ref();
-        let stored = DisposedUnread::of(store, database).await?;
-        match admission {
-            DisposalAdmission::Pending(_) => {}
-            // Admission already judged this record, and nothing it rests on can change after it.
-            DisposalAdmission::Retired(RecordedEnding::Terminal { end }) | DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end }) =>
-                return Ok(match stored.filter(|record| step::of_end(Some(record.end), *end)) {
-                    Some(record) => UnreadEvidence {
-                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds, listed: None, ended: None, writer_epoch: None, ruling: None },
-                        later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
-                    },
-                    None => UnreadEvidence::unknown(),
-                }),
-            DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_) => return Ok(UnreadEvidence::unknown()),
-        }
-        let Some(inquiry) = self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped) else {
-            return Ok(UnreadEvidence::unknown());
-        };
         let Some((decision, later_holds)) = ordered_holds(store, inquiry).await else { return Ok(self.waits(UnreadWait::HoldDecision)) };
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
@@ -431,43 +512,47 @@ impl Reader<'_, '_> {
         let Some(uncovered) = generations.uncovered(end, stored_through, inquiry.ended.certified_from().map(|first| first.0)) else {
             return Ok(self.waits(UnreadWait::StoredPastEnd));
         };
-        let relatives = match relatives(store, &CollectionRecords::new(store), database).await {
-            Ok(Relatives::Named(relatives)) => relatives,
-            Ok(unknown) => return Ok(self.waits(unknown.wait().unwrap_or(UnreadWait::Family))),
-            Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
-        };
-        let mut evidence = UnreadEvidence {
-            recorded: false, holds: inquiry.holds.clone(), later_holds, mark_closed: true, readers: readers(&relatives), accounted: false,
-        };
-        evidence.recorded = stored.as_ref().is_some_and(|record| step::incident_stands(
-            record.covers(end, &uncovered, &relatives), record.holds == *decision, record.erased_through == mark.erase()));
-        // A keeper whose store was stated to be destroyed may have come back since, so it is asked again.
-        if step::accounted_before(evidence.recorded, stored.map(|record| record.rests_on_a_statement())) {
-            evidence.accounted = true;
-            return Ok(evidence);
+        match named_relatives(store, database).await {
+            Ok(relatives) =>
+                self.judged_unread(inquiry, later_holds, Uncertified { database, end, ranges: uncovered, decision, mark, relatives }, stored).await,
+            Err(wait) => Ok(self.waits(wait)),
         }
+    }
+
+    /// The evidence of the range, from the stored incident where this still accounts for it and else from the log.
+    async fn judged_unread(
+        &self, inquiry: &UnreadInquiry<'_>, later_holds: LaterHolds, range: Uncertified<'_>, stored: Option<DisposedUnread>,
+    ) -> Result<UnreadEvidence> {
+        let mut evidence = UnreadEvidence {
+            recorded: stored.as_ref().is_some_and(|record| range.is_recorded(record)), holds: inquiry.holds.clone(), later_holds,
+            mark_closed: true, readers: readers(&range.relatives), accounted: false,
+        };
+        // A keeper whose store was stated to be destroyed may have come back since, so it is asked again.
+        evidence.accounted = step::accounted_before(evidence.recorded, stored.map(|record| record.rests_on_a_statement()))
+            || self.accounted_by_log(inquiry, range).await?;
+        Ok(evidence)
+    }
+
+    /// Whether the log accounts for the whole range now. It leaves the incident to record, or the reason to wait.
+    async fn accounted_by_log(&self, inquiry: &UnreadInquiry<'_>, range: Uncertified<'_>) -> Result<bool> {
         // An erase that was never published reaches nobody where nobody else reads.
         // One that the mark closed over is on record with every relative it still concerns.
-        let (asked, owed) = if relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
-        let flagged = owed && OwedErase::of(store, database).await?.is_some_and(|record| record.covers(end, &relatives));
-        let accounting = inquiry.log.account_uncovered(inquiry.ended, &uncovered, asked, mark.erase(), inquiry.destroyed).await;
+        let (asked, owed) = if range.relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
+        let flagged = range.erase_is_flagged(self.reclamation.storage.store().as_ref()).await?;
+        let accounting = inquiry.log.account_uncovered(inquiry.ended, &range.ranges, asked, range.mark.erase(), inquiry.destroyed).await;
         let wait = match accounting {
             Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
             Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase()) =>
                 UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
             Ok(Accounting::Whole(history)) => {
-                evidence.accounted = true;
-                self.found(Finding::Incident(DisposedUnread {
-                    database, end, uncertified: uncovered, not_asked: history.not_asked().to_vec(), unreadable: unreadable(&history), holds: decision.clone(), erased_through: mark.erase(),
-                    last_masking: inquiry.ended.last_masking().0, relatives,
-                }));
-                return Ok(evidence);
+                self.found(Finding::Incident(range.incident(&history, inquiry.ended.last_masking().0)));
+                return Ok(true);
             }
             Ok(Accounting::Undecided(segment)) => UnreadWait::Segment(segment),
             Err(error) => UnreadWait::Unavailable { code: error.code.name.to_string() },
         };
         self.found(Finding::Waits(wait));
-        Ok(evidence)
+        Ok(false)
     }
 
     /// Whether a fence instance the ended database issued still stands. A lost database is not asked: its slot is freed
@@ -508,52 +593,82 @@ fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEndin
     }
 }
 
+/// The ending that the stored records of a checked end have to name.
+fn stored_end(ended: LogEnded) -> DisposalEnd {
+    match ended.kind() {
+        EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
+        EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
+        EndKind::Unborn => DisposalEnd::Unborn,
+    }
+}
+
 impl DisposalRead for Reader<'_, '_> {
     async fn observe_disposal(&self, database: Uuid) -> Result<DisposalObservation> {
-        let storage = self.reclamation.storage;
-        let store = storage.store().as_ref();
+        let store = self.reclamation.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         let tombstones = records.tombstones(database).await?;
         let retirement = records.final_retirement(database).await?;
-        if let Ending::Terminal(ended) = self.ending {
-            let expected = match ended.kind() {
-                EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
-                EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
-                EndKind::Unborn => DisposalEnd::Unborn,
-            };
-            if step::ending_differs(ended.db() != database, retirement.as_ref().is_none_or(|r| r.ending == expected),
-                tombstones.iter().all(|t| t.ending() == expected))
-            {
-                return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
-                    "The stored disposal admission differs from the selected ending"));
-            }
-        }
+        self.check_ending(database, retirement.as_ref(), &tombstones)?;
         // A writer announces itself before checking these storage fences. After a fence,
         // scan for the earlier attempts before sampling anything their last transfer can
         // change. An empty inventory sampled before a successful payment could be stale.
         let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(database).await?;
         let manifest = lineage::lineage(store, database).await?;
-        let admission = if let Some(tombstone) = tombstones.first() {
-            if tombstones.iter().any(|other| other.ending() != tombstone.ending() || other.parent() != tombstone.parent())
-                || retirement.as_ref().is_some_and(|record| record.ending != tombstone.ending())
-            {
-                return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
-                    "The stored disposal admission records disagree"));
-            }
-            DisposalAdmission::Tombstoned(recorded(tombstone.ending()))
-        } else if let Some(retirement) = retirement {
-            DisposalAdmission::Retired(recorded(retirement.ending))
-        } else {
-            let checked = match self.ending {
-                Ending::Terminal(ended) if ended.db() == database => terminal(ended, &manifest)?,
-                Ending::Loss { lost, .. } if lost.db() == database => {
-                    CheckedEnding::lost(database, lost.end(), Some(lost.successor()))
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "LostEnd must name a successor"))?
-                }
-                _ => return Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database has no checked disposal ending")),
+        let admission = self.admission(database, retirement.as_ref(), &tombstones, &manifest)?;
+        self.observed(database, admission, &manifest, has_fork_staging_writers).await
+    }
+}
+
+impl Reader<'_, '_> {
+    /// Refuses records of an admission that is of another ending than the checked one that was selected.
+    fn check_ending(&self, database: Uuid, retirement: Option<&FinalRetirement>, tombstones: &[Tombstone]) -> Result<()> {
+        let Ending::Terminal(ended) = self.ending else { return Ok(()) };
+        let expected = stored_end(ended);
+        if step::ending_differs(ended.db() != database,
+            records_step::retirement_agrees(retirement.map(|record| record.ending == expected)),
+            tombstones.iter().all(|tombstone| tombstone.ending() == expected))
+        {
+            return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
+                "The stored disposal admission differs from the selected ending"));
+        }
+        Ok(())
+    }
+
+    /// The durable state of the admission, by a tombstone before a retirement. Without either, the selected ending is pending.
+    fn admission(
+        &self, database: Uuid, retirement: Option<&FinalRetirement>, tombstones: &[Tombstone], manifest: &lineage::Lineage,
+    ) -> Result<DisposalAdmission> {
+        let Some(tombstone) = tombstones.first() else {
+            return match retirement {
+                Some(retirement) => Ok(DisposalAdmission::Retired(recorded(retirement.ending))),
+                None => self.checked_ending(database, manifest).map(DisposalAdmission::Pending),
             };
-            DisposalAdmission::Pending(checked)
         };
+        if !tombstones.iter().all(|other| records_step::same_admission(other.ending() == tombstone.ending(), other.parent() == tombstone.parent()))
+            || !records_step::retirement_agrees(retirement.map(|record| record.ending == tombstone.ending()))
+        {
+            return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
+                "The stored disposal admission records disagree"));
+        }
+        Ok(DisposalAdmission::Tombstoned(recorded(tombstone.ending())))
+    }
+
+    /// The checked ending that was selected, which must be of `database`.
+    fn checked_ending(&self, database: Uuid, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
+        match self.ending {
+            Ending::Terminal(ended) if ended.db() == database => terminal(ended, manifest),
+            Ending::Loss { lost, .. } if lost.db() == database => {
+                CheckedEnding::lost(database, lost.end(), Some(lost.successor()))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "LostEnd must name a successor"))
+            }
+            _ => Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database has no checked disposal ending")),
+        }
+    }
+
+    /// What is stored of the generations, and whether that covers the whole history through the ending.
+    async fn covered(&self, database: Uuid, admission: &DisposalAdmission) -> Result<(StoredGenerations, Coverage)> {
+        let storage = self.reclamation.storage;
+        let store = storage.store().as_ref();
         let generations = StoredGenerations::read(store, storage.domain_name(), database).await?;
         let coverage = match (&admission, self.ending) {
             (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) => {
@@ -572,30 +687,47 @@ impl DisposalRead for Reader<'_, '_> {
             )),
             (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_), _) => generations.stored(),
         };
-        let unread = if coverage == Coverage::Known { UnreadEvidence::unknown() } else {
-            self.unread(database, &manifest, &admission, &generations).await?
-        };
-        let issued_instance = self.issued_instance(database, &admission).await?;
-        let successor_rooted_or_ended = match self.ending {
+        Ok((generations, coverage))
+    }
+
+    /// Whether the successor of a declared loss has a root of its own or has ended. Any other ending has no successor.
+    async fn successor_stands(&self, records: &CollectionRecords<'_>) -> Result<bool> {
+        Ok(match self.ending {
             Ending::Loss { lost, successor_ended } => {
                 successor_ended.is_some_and(|ended| ended.db() == lost.successor())
                     || records.has_published_root(lost.successor()).await?
                     || records.disposal_admitted(lost.successor()).await?
             }
             Ending::Terminal(_) | Ending::Recorded => false,
-        };
-        let (lineage_destroyed, witness) = match &admission {
+        })
+    }
+
+    /// Whether the lineage of a retained drop is destroyed, and the time that its retention is judged at where it is not.
+    async fn retention(&self, database: Uuid, admission: &DisposalAdmission) -> Result<(bool, Option<Witness>)> {
+        match admission {
             DisposalAdmission::Pending(ending)
-                if matches!(ending.kind(), rtdb_reclaim::EndingKind::Dropped { retain_until: Some(_) }) => {
-                let destroyed = storage.families().database_destroyed(database).await?;
-                let witness = if destroyed { None } else {
-                    self.reclamation.time.witness_scope().await.ok()
-                        .map(|now| Witness { lower: now.lower(), upper: now.upper() })
-                };
-                (destroyed, witness)
-            }
-            _ => (false, None),
+                if matches!(ending.kind(), rtdb_reclaim::EndingKind::Dropped { retain_until: Some(_) }) => {}
+            _ => return Ok((false, None)),
+        }
+        if self.reclamation.storage.families().database_destroyed(database).await? { return Ok((true, None)); }
+        Ok((false, self.reclamation.time.witness_scope().await.ok()
+            .map(|now| Witness { lower: now.lower(), upper: now.upper() })))
+    }
+
+    /// Reads everything else that the verdict asks about, after the admission was read.
+    async fn observed(
+        &self, database: Uuid, admission: DisposalAdmission, manifest: &lineage::Lineage, has_fork_staging_writers: bool,
+    ) -> Result<DisposalObservation> {
+        let storage = self.reclamation.storage;
+        let store = storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let (generations, coverage) = self.covered(database, &admission).await?;
+        let unread = if coverage == Coverage::Known { UnreadEvidence::unknown() } else {
+            self.unread(database, &admission, &generations).await?
         };
+        let issued_instance = self.issued_instance(database, &admission).await?;
+        let successor_rooted_or_ended = self.successor_stands(&records).await?;
+        let (lineage_destroyed, witness) = self.retention(database, &admission).await?;
         let inventory_empty = inventory(store, storage.domain_name(), database).await?.is_empty();
         Ok(DisposalObservation {
             admission,

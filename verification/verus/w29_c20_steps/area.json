@@ -1,0 +1,653 @@
+{
+  "summary": "Courses and axes of geodesic caps, bounds and trials of a buffer, wrapped diagnostics, limbs of exact sums and the end of an expiry page.",
+  "caller_sources": [
+    "rust/crates/geometry/src/construction.rs",
+    "rust/crates/geometry/src/offset.rs",
+    "rust/crates/value/src/diagnostics.rs",
+    "rust/crates/value/src/exact_sum.rs",
+    "rust/crates/typed-memory/src/durable/local.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "construction_w29_step",
+    "--verify-module",
+    "offset_w29_step",
+    "--verify-module",
+    "diagnostics_w29_step",
+    "--verify-module",
+    "exact_sum_w29_step",
+    "--verify-module",
+    "local_w29_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::construction_w29_step::is_same_place": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::answer_bytes": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::frame_bytes": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::between": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::leading": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::in_units_of": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::east_and_north": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::construction_w29_step::course_of": "rust/crates/geometry/src/construction_w29_step.rs",
+    "proof::offset_w29_step::allows_none": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::chord_sag": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::spans_distance": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::turn_fits": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::side_margin": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::strays": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::exceeds": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::passes_half": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::pushed_out": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::pulled_in": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::is_used_up": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::lies_before": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::offset_w29_step::ring_bytes": "rust/crates/geometry/src/offset_w29_step.rs",
+    "proof::diagnostics_w29_step::tagged_as": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::wrapper_of": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::wrapped_as": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::key_text": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::shown": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::type_token": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::exact_sum_w29_step::digit_width": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::addend_sign": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::widened": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::signed_or_zero": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::zeros_after": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::exact_sum_w29_step::shows_point": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+    "proof::local_w29_step::swept_cut": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
+    "proof::laws::one_place_is_one_through_another": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::a_larger_answer_reserves_no_less": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::fewer_positions_reserve_no_more": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::no_bound_is_exceeded_by_any_deviation": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::a_name_keeps_its_text": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::a_tagged_value_is_no_name": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::a_size_never_reads_as_negative": "verification/verus/w29_c20_steps/laws.rs",
+    "proof::laws::only_a_refusal_fails_a_sweep": "verification/verus/w29_c20_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c20_construction_is_same_place": {
+      "defect": "Takes two positions on one meridian for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "    at_most(a[0], b[0]) && at_most(b[0], a[0]) && at_most(a[1], b[1]) && at_most(b[1], a[1])\n",
+          "replace": "    at_most(a[0], b[0]) && at_most(b[0], a[0])\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "is_same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_answer_bytes": {
+      "defect": "Leaves the space out of the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "{ usize::MAX } else { space + shape }",
+          "replace": "{ usize::MAX } else { shape }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "answer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_frame_bytes": {
+      "defect": "Reserves one position for a whole frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "    positions.saturating_mul(each)\n",
+          "replace": "    each\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "frame_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_between": {
+      "defect": "Drops the second point on the third axis.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "raised(a[2], b[2])]",
+          "replace": "a[2]]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_leading": {
+      "defect": "Leads back on the first axis.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "[lowered(to[0], from[0]),",
+          "replace": "[lowered(from[0], to[0]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "leading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_in_units_of": {
+      "defect": "Leaves the third axis in its old unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "over(v[2], length)]",
+          "replace": "v[2]]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "in_units_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_east_and_north": {
+      "defect": "Measures a bearing from east.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "[times(distance, sine), times(distance, cosine)]",
+          "replace": "[times(distance, cosine), times(distance, sine)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "east_and_north",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_construction_course_of": {
+      "defect": "Keeps an empty line as its own destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "find": "    if !point {\n        Course::Refused\n",
+          "replace": "    if !point {\n        Course::Stays\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/construction_w29_step.rs",
+          "function": "course_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_allows_none": {
+      "defect": "Takes a positive bound for none.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    at_most(budget, 0.0)\n",
+          "replace": "    at_most(0.0, budget)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "allows_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_chord_sag": {
+      "defect": "Lets the sag pass the distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    least(half, metres)\n",
+          "replace": "    half\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "chord_sag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_spans_distance": {
+      "defect": "Takes every small sag for the whole distance.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    at_most(metres, sag)\n",
+          "replace": "    at_most(sag, metres)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "spans_distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_turn_fits": {
+      "defect": "Takes a turn past its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    finite && at_most(needed, limit)\n",
+          "replace": "    finite\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "turn_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_side_margin": {
+      "defect": "Leaves the bound out of the margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    let out = least(smaller, of_bound);\n",
+          "replace": "    let out = smaller;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "side_margin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_strays": {
+      "defect": "Forgets where the boundary runs too near.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    greatest(beyond, short)\n",
+          "replace": "    beyond\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "strays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_exceeds": {
+      "defect": "Takes a deviation within its bound for one beyond.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    is_above(deviation, budget)\n",
+          "replace": "    is_above(budget, deviation)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "exceeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_passes_half": {
+      "defect": "Lets a value past half of the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    is_above(value, half)\n",
+          "replace": "    is_above(half, value)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "passes_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_pushed_out": {
+      "defect": "Tries the radius that ran too near again.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "        Some(raised(radius, gap))\n",
+          "replace": "        Some(radius)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "pushed_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_pulled_in": {
+      "defect": "Tries the radius that ran too far out again.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "        Some(lowered(radius, whole))\n",
+          "replace": "        Some(radius)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "pulled_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_is_used_up": {
+      "defect": "Gives up on a radius that is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    at_most(radius, 0.0)\n",
+          "replace": "    at_most(0.0, radius)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "is_used_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_lies_before": {
+      "defect": "Looks for the least distance on the far side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    at_most(nearer, farther)\n",
+          "replace": "    at_most(farther, nearer)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "lies_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_offset_ring_bytes": {
+      "defect": "Reserves half of each vertex.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "find": "    vertices.saturating_mul(16)\n",
+          "replace": "    vertices.saturating_mul(8)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/offset_w29_step.rs",
+          "function": "ring_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_tagged_as": {
+      "defect": "Reads a type as a set.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "else if vector_type { Some(Wrapper::VectorType) }",
+          "replace": "else if vector_type { Some(Wrapper::Set) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "tagged_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_wrapper_of": {
+      "defect": "Reads a symbol as a keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "    } else if symbol {\n        Some(Wrapper::Symbol)\n",
+          "replace": "    } else if symbol {\n        Some(Wrapper::Keyword)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "wrapper_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_wrapped_as": {
+      "defect": "Drops a map with its entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "(Wrapper::Map, _, Some(list)) => Some(Wrapped::Map(list)),",
+          "replace": "(Wrapper::Map, _, Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "wrapped_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_key_text": {
+      "defect": "Refuses a symbol as a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "        Some(Wrapped::Symbol(name)) => Some(name),\n",
+          "replace": "        Some(Wrapped::Symbol(_)) => text,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "key_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_shown": {
+      "defect": "Shows a type as the set inside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "Some(Wrapped::VectorType(form)) => Shown::Type(form),",
+          "replace": "Some(Wrapped::VectorType(form)) => Shown::Inner(form),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_diagnostics_type_token": {
+      "defect": "Leaves a truth value out of a type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "find": "(None, None, Some(boolean), _) => Some(TypeToken::Boolean(boolean)),",
+          "replace": "(None, None, Some(_), _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "function": "type_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_digit_width": {
+      "defect": "Drops the leading zeros of a later limb.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "    if at == 0 { 1 } else { 16 }\n",
+          "replace": "    if at == 0 { 1 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "digit_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_addend_sign": {
+      "defect": "Adds every addend with a plus.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "{ None } else { Some(unscaled < 0) }",
+          "replace": "{ None } else { Some(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "addend_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_widened": {
+      "defect": "Writes the highest limb of a product twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "product[3], 0, 0]",
+          "replace": "product[3], product[3], 0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_signed_or_zero": {
+      "defect": "Drops the sign of a size.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "Some((negative, size))",
+          "replace": "Some((false, size))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "signed_or_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_zeros_after": {
+      "defect": "Counts the digits that stay as zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "    digits - kept\n",
+          "replace": "    kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "zeros_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_exact_sum_shows_point": {
+      "defect": "Writes the point of a whole number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "find": "    fraction != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
+          "function": "shows_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c20_local_swept_cut": {
+      "defect": "Tells an applied page as one that changed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
+          "find": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(head) => Ok(Some(head)),\n",
+          "replace": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(_) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
+          "function": "swept_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -3258,16 +3258,16 @@ impl Reclamation<'_> {
             roots: BTreeSet::new(), unreadable: BTreeSet::new(), since: family.root_set.since(),
         };
         if family.disposed || records.has_final_retirement(db).await? { return Ok(withdrawn); }
-        let claims = records.claims_listing(db).await?;
-        withdrawn.since = withdrawn.since.earliest(claims.since());
-        let mut keys: BTreeSet<ObjectKey> = claims.into_value().into_keys().collect();
-        let directory = durable_roots::roots_prefix_key(db)?;
-        for key in keys.iter().filter(|key| key.is_under(&directory)) {
-            durable_roots::require_root_key(db, key)?;
-        }
-        let listed = durable_roots::root_keys_listing(store, db).await?;
-        withdrawn.since = withdrawn.since.earliest(listed.since());
-        keys.extend(listed.into_value());
+        let (keys, since) = named_objects(store, db).await?;
+        withdrawn.since = withdrawn.since.earliest(since);
+        Self::add_withdrawn(store, &records, db, keys, &mut withdrawn).await?;
+        Ok(withdrawn)
+    }
+
+    /// Adds each root that `keys` name, that the register does not supply and whose object can still be there.
+    async fn add_withdrawn(
+        store: &UnitStore, records: &CollectionRecords<'_>, db: Uuid, keys: BTreeSet<ObjectKey>, withdrawn: &mut WithdrawnRoots,
+    ) -> Result<()> {
         // The register is read last: a writer registers a root before it claims the object.
         let register = records.read_root_register(db).await?;
         for key in keys {
@@ -3275,13 +3275,10 @@ impl Reclamation<'_> {
             if register.as_ref().is_some_and(|register| register.supplies(root)) { continue; }
             // Only a settled name can never hold an object again. Every other answer keeps the root.
             if matches!(store.head_fresh(&key).await, Err(StorageError::MissingObject(_)))
-                && matches!(store.retirement_state(&key).await, Ok(RetirementState::Settled))
-            {
-                continue;
-            }
+                && matches!(store.retirement_state(&key).await, Ok(RetirementState::Settled)) { continue; }
             withdrawn.roots.insert((db, root.0, root.1));
         }
-        Ok(withdrawn)
+        Ok(())
     }
 
     /// Reclaims late-completed ciphertext catalog pages under `catalog/<db_hex>` whose upload keyring was already
@@ -4566,6 +4563,21 @@ async fn protect_pages(
         }
     }
     true
+}
+
+/// What the claims of `db` and its root objects name, and the place from which both were read.
+async fn named_objects(store: &UnitStore, db: Uuid) -> Result<(BTreeSet<ObjectKey>, ReadSince)> {
+    let claims = CollectionRecords::new(store).claims_listing(db).await?;
+    let since = claims.since();
+    let mut keys: BTreeSet<ObjectKey> = claims.into_value().into_keys().collect();
+    let directory = durable_roots::roots_prefix_key(db)?;
+    for key in keys.iter().filter(|key| key.is_under(&directory)) {
+        durable_roots::require_root_key(db, key)?;
+    }
+    let listed = durable_roots::root_keys_listing(store, db).await?;
+    let since = since.earliest(listed.since());
+    keys.extend(listed.into_value());
+    Ok((keys, since))
 }
 
 /// One stored claim as the kernel's evidence.

@@ -106,6 +106,8 @@ mod reader_reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -652,6 +654,11 @@ async fn unit_point_rows<S: SectionSource>(
     Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
 }
 
+/// The place that each entry of the place index names.
+fn indexed_places(entries: &[Vec<u8>]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    entries.iter().filter_map(|key| split_ordered_place_cow(key)).map(|(place, _)| place.into_owned())
+}
+
 /// The parts of the unit's entries that a page reads, in the order of their keys. They hold every entry of each place that
 /// the read selects and none of another place ([`index::unit_entries_at`]), so the work of a page says nothing of the places
 /// that it leaves out. Every put writes the entry of its place in its own batch, so the members of a family are those at the
@@ -667,8 +674,7 @@ async fn unit_ranges<S: SectionSource>(
         (None, NamedPlaces::Families { listed, families }) => {
             let members = families.all().iter().map(|family| index::family_entries(family)).collect();
             let entries = source.keys(KeyIndex::Places, &predicate.table, members, None, budget).await?;
-            let members = entries.iter().filter_map(|key| split_ordered_place_cow(key)).map(|(place, _)| place.into_owned())
-                .filter(|place| predicate.admits_place(place));
+            let members = indexed_places(&entries).filter(|place| predicate.admits_place(place));
             found = listed.iter().cloned().chain(members).collect();
             &found
         }
@@ -685,7 +691,7 @@ async fn unit_page<S: SectionSource>(
 ) -> Result<Answer<AdapterRow>> {
     let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     let limit = effective_limit(*limit);
-    let wanted = limit + 1;
+    let wanted = read_w29_step::page_lookahead(limit);
     let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
     if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
         let cursor = index::units_key(unit, after);
@@ -1217,6 +1223,13 @@ async fn evaluate_pages<S: SectionSource>(
     Ok(ReadResult { answers, fuse_inputs, work: merged_work })
 }
 
+/// Tells the work of a join of which a read was refused: the parts that ended, then what the refused one did.
+fn record_refused(clocked: bool, mut parts: Vec<QueryWork>, refused: &ReadReport, report: &ReadReport) {
+    if !clocked { return; }
+    parts.extend(refused.refused());
+    if bound_step::reports_parts(clocked, parts.len()) { report.record(&[QueryWork::joined(parts.into_iter())]); }
+}
+
 /// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
 /// side is an ordinary spatial read with its own cover, deduplication, labels, staged overlay and footprint.
 #[allow(clippy::too_many_arguments)]
@@ -1254,12 +1267,7 @@ async fn join_answer<S: SectionSource>(
     )).await {
         Ok(left) => left,
         Err(error) => {
-            if clock.is_some() {
-                parts.extend(sub_report.refused());
-                if !parts.is_empty() {
-                    report.record(&[QueryWork::joined(parts.into_iter())]);
-                }
-            }
+            record_refused(clock.is_some(), parts, &sub_report, report);
             return Err(error);
         }
     };
@@ -1315,12 +1323,7 @@ async fn join_answer<S: SectionSource>(
                 )).await {
                     Ok(read) => read,
                     Err(error) => {
-                        if clock.is_some() {
-                            parts.extend(sub_report.refused());
-                            if !parts.is_empty() {
-                                report.record(&[QueryWork::joined(parts.into_iter())]);
-                            }
-                        }
+                        record_refused(clock.is_some(), parts, &sub_report, report);
                         return Err(error);
                     }
                 };
@@ -1420,12 +1423,7 @@ async fn nearest_answer<S: SectionSource>(
     )).await {
         Ok(read) => read,
         Err(error) => {
-            if clock.is_some() {
-                parts.extend(sub_report.refused());
-                if !parts.is_empty() {
-                    report.record(&[QueryWork::joined(parts.into_iter())]);
-                }
-            }
+            record_refused(clock.is_some(), parts, &sub_report, report);
             return Err(error);
         }
     };
@@ -1447,12 +1445,7 @@ async fn nearest_answer<S: SectionSource>(
                 )).await {
                     Ok(read) => read,
                     Err(error) => {
-                        if clock.is_some() {
-                            parts.extend(sub_report.refused());
-                            if !parts.is_empty() {
-                                report.record(&[QueryWork::joined(parts.into_iter())]);
-                            }
-                        }
+                        record_refused(clock.is_some(), parts, &sub_report, report);
                         return Err(error);
                     }
                 };
@@ -3115,7 +3108,7 @@ async fn ordered_answer<S: RankedPageSource>(
     let mut last = None;
     let mut last_examined: Option<(Vec<u8>, Vec<u8>)> = None;
     // Each front lies in one permitted place, so a page charges nothing of a place that the reader cannot see.
-    let mut steps = Steps::new(&bounds, plan.reverse, temporal.is_some(), limit.saturating_add(1));
+    let mut steps = Steps::new(&bounds, plan.reverse, temporal.is_some(), read_w29_step::page_lookahead(limit));
     while !steps.is_done() {
         let fronts = captured.fronts(&section, &steps.ranges(), steps.reading(), budget).await?;
         let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
@@ -3413,7 +3406,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
             omitted_bound = Some(omitted_bound.map_or(bound, |prior| prior.min(bound)));
         }
         for (index, cell) in local.into_iter().enumerate() {
-            cells.push((cell.lower_bound, place, cell.path, index < calibrated));
+            cells.push((cell.lower_bound, place, cell.path, read_w29_step::cell_is_required(index, calibrated)));
         }
         inputs.push((id, sections));
     }
@@ -3441,7 +3434,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
-    if awaiting_activation_calibration && ranking.passed_small_population_bound() {
+    if read_w29_step::refuses_uncalibrated(awaiting_activation_calibration, ranking.passed_small_population_bound()) {
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
     let mut answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
@@ -3654,9 +3647,9 @@ async fn text_page<S: RankedPageSource>(
     let terms: Vec<_> = text.scoring_terms().collect();
     // A hidden write can make an epoch available at a previously empty place.
     let may_be_sampled = access == RowAccess::All && query.staged.is_empty() && !defined.def.valid_time();
-    let published = if may_be_sampled && !terms.is_empty()
-        && valid.section_window().from < valid.section_window().to
-    {
+    let published = if may_be_sampled && read_w29_step::reads_epochs(
+        terms.is_empty(), valid.section_window().from, valid.section_window().to,
+    ) {
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
             captured.text_statistics(&key, place, &terms, access, live_at, remaining)
         })
@@ -3998,9 +3991,9 @@ async fn costed_seek<S: SectionSource>(
     captured: &S, seek: &IndexSeek, places: &BTreeSet<Vec<u8>>, now: i64, budget: &mut S::Budget,
 ) -> Result<(EntryKey, Vec<Vec<u8>>, Choice)> {
     let candidates = || std::iter::once(&seek.key).chain(&seek.alternatives);
-    let total = 1 + seek.alternatives.len();
+    let total = read_w29_step::seek_candidates(seek.alternatives.len());
     // Prefix emptiness and contradictory bounds are independent of the place.
-    if let Some(empty) = candidates().find(|key| key.window.range_count() == 0) {
+    if let Some(empty) = candidates().find(|key| read_w29_step::window_is_contradictory(key.window.range_count())) {
         return Ok((empty.clone(), Vec::new(), Choice::complete_zero(total)));
     }
     let mut speculation = Speculation::default();
@@ -4033,7 +4026,7 @@ async fn costed_seek<S: SectionSource>(
             let reads = held.reads();
             for range in &ranges {
                 let signed = reads.at(range)?.count(range, temporal).0;
-                count = count.and_then(|total| total.checked_add(u64::try_from(signed).ok()?));
+                count = read_w29_step::seek_total(count, u64::try_from(signed).ok());
                 // An unrepresentable summary cannot displace an incumbent or justify pruning.
                 let dearer = match (count, &winner) {
                     (Some(subtotal), Some(Opened { count: Some(best), ranges: previous, .. })) =>
@@ -4041,7 +4034,7 @@ async fn costed_seek<S: SectionSource>(
                     _ => false,
                 };
                 loses = answer_step::window_loses(count.is_some(), winner.is_some(), dearer);
-                if loses || count.is_none() { break; }
+                if read_w29_step::stops_measuring(loses, count.is_some()) { break; }
             }
         }
         if loses {

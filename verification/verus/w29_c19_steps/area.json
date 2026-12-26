@@ -1,0 +1,261 @@
+{
+  "summary": "Pure decisions for the turns of the local writer, installed submissions, stated settings and the unit columns of stored puts.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/durable/writer.rs",
+    "rust/crates/typed-memory/src/memory/decided.rs",
+    "rust/crates/session/src/settings.rs",
+    "rust/crates/typed/src/erase.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::writer_w29_step::recorded_at_head": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+    "proof::writer_w29_step::erases_payload": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+    "proof::writer_w29_step::took_sequence": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+    "proof::writer_w29_step::is_outside_barrier": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+    "proof::writer_w29_step::owes_checkpoint": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+    "proof::decided_w29_step::residual_cover": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+    "proof::decided_w29_step::is_not_later": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+    "proof::decided_w29_step::is_behind": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+    "proof::settings_w29_step::stated": "rust/crates/session/src/settings/settings_w29_step.rs",
+    "proof::settings_w29_step::stated_or": "rust/crates/session/src/settings/settings_w29_step.rs",
+    "proof::settings_w29_step::read_only_default": "rust/crates/session/src/settings/settings_w29_step.rs",
+    "proof::settings_w29_step::wire_access": "rust/crates/session/src/settings/settings_w29_step.rs",
+    "proof::erase_w29_step::matched_column": "rust/crates/typed/src/erase/erase_w29_step.rs",
+    "proof::laws::a_later_erase_keeps_the_checkpoint_owed": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::a_checkpoint_at_the_newest_erase_owes_only_what_settles": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::times_of_a_log_only_rise": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::a_residual_cover_is_the_one_that_was_bound": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::a_reset_undoes_every_set": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::a_given_value_is_never_lost": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::an_unreadable_mode_is_not_off": "verification/verus/w29_c19_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c19_writer_recorded_at_head": {
+      "defect": "Records a decision at a head that its log does not cover.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "find": "    same_head && covered\n",
+          "replace": "    same_head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "function": "recorded_at_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_writer_erases_payload": {
+      "defect": "Reports an erase as a batch that closed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "find": "    erasures > 0\n",
+          "replace": "    erasures > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "function": "erases_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_writer_took_sequence": {
+      "defect": "Installs a turn on a log that stopped under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "find": "    logged == expected && !stopped\n",
+          "replace": "    logged == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "function": "took_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_writer_is_outside_barrier": {
+      "defect": "Retires an erase that the recovery did not capture.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "find": "    !idle || uncaptured\n",
+          "replace": "    !idle\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "function": "is_outside_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_writer_owes_checkpoint": {
+      "defect": "Owes no checkpoint for a later erase while an earlier one cannot settle.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "find": "        Some(at) => at > replaced || settles,\n",
+          "replace": "        Some(_) => settles,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
+          "function": "owes_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_decided_residual_cover": {
+      "defect": "Leaves a custody position to the host though the decision stamps it into the state.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "find": "    if applied && !stamps { cover } else { None }\n}\n\n/// Whether the time",
+          "replace": "    if applied { cover } else { None }\n}\n\n/// Whether the time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "function": "residual_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_decided_is_not_later": {
+      "defect": "Takes a decision at the time that the log already has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "find": "        Some(last) => time <= last,\n",
+          "replace": "        Some(last) => time < last,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "function": "is_not_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_decided_is_behind": {
+      "defect": "Takes a decision at a position that the log already has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "find": "    through <= head || is_not_later(time, last)\n",
+          "replace": "    through < head || is_not_later(time, last)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
+          "function": "is_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_settings_stated": {
+      "defect": "Keeps the setting that stands though a value was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "find": "        Some(value) => value,\n        None => stands,\n    }\n}\n\n/// The value that was given, or else the one that stands, if",
+          "replace": "        Some(_) => stands,\n        None => stands,\n    }\n}\n\n/// The value that was given, or else the one that stands, if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_settings_stated_or": {
+      "defect": "Forgets the setting that stands when no value was given.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "find": "        Some(value) => Some(value),\n        None => stands,\n    }\n}\n\n/// The default access that a Boolean",
+          "replace": "        Some(value) => Some(value),\n        None => None,\n    }\n}\n\n/// The default access that a Boolean"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "function": "stated_or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_settings_read_only_default": {
+      "defect": "Takes a text that is no Boolean for `off`.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "find": "        Some(false) => Some(None),\n        None => None,\n",
+          "replace": "        Some(false) => Some(None),\n        None => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "function": "read_only_default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_settings_wire_access": {
+      "defect": "Lets a session write that asked for read-only access.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "find": "    if read_only { on } else { off }\n",
+          "replace": "    if read_only { off } else { off }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w29_step.rs",
+          "function": "wire_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_erase_matched_column": {
+      "defect": "Matches a posting under a hold by the column of an ordinary row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/erase_w29_step.rs",
+          "find": "    if posting { held } else { plain }\n",
+          "replace": "    if posting { plain } else { plain }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/erase_w29_step.rs",
+          "function": "matched_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

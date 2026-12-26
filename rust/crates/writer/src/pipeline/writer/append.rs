@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_w29_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
@@ -219,11 +221,9 @@ async fn encode_group_parallel(
     runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     const MAX_WORKERS: usize = 8;
-    const MIN_FRAMES_PER_WORKER: usize = 4;
     let count = inputs.len();
     let available = std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_WORKERS));
-    let workers = (count / MIN_FRAMES_PER_WORKER).clamp(1, available);
-    let chunk_size = count.div_ceil(workers);
+    let chunk_size = count.div_ceil(append_w29_step::seal_tasks(count, available));
     let mut inputs = inputs.into_iter();
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {

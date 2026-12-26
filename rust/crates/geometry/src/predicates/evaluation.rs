@@ -3,6 +3,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evaluation_step;
 use evaluation_step as step;
+#[path = "evaluation_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evaluation_w29_step;
+use evaluation_w29_step::{OperandShape, box_pair, exact_box, meeting_answer, operand_shape};
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
@@ -165,11 +169,11 @@ fn geometry_pair(
     let answer = match (operation, &left, &right) {
         (Intersects | Disjoint, Operand::Geometry(shape), Operand::Box(area))
         | (Intersects | Disjoint, Operand::Box(area), Operand::Geometry(shape)) =>
-            box_intersects(shape, *area, work)? != (operation == Disjoint),
+            meeting_answer(box_intersects(shape, *area, work)?, operation == Disjoint),
         (CoveredBy, Operand::Geometry(shape), Operand::Box(area))
         | (Covers, Operand::Box(area), Operand::Geometry(shape)) => box_covers(shape, *area, work)?,
         (Intersects | Disjoint, Operand::Box(a), Operand::Box(b)) =>
-            a.meets_box(*b, work)? != (operation == Disjoint),
+            meeting_answer(a.meets_box(*b, work)?, operation == Disjoint),
         (CoveredBy, Operand::Box(a), Operand::Box(b)) | (Covers, Operand::Box(b), Operand::Box(a)) =>
             b.covers_box(*a, work)?,
         _ => return geometry_operands(operation, left, right, work),
@@ -258,24 +262,19 @@ pub fn admit_operand(
 ) -> anyhow::Result<AdmittedOperand> {
     use crate::{GeometryDeclaration, Gv, Size};
     let declaration = GeometryDeclaration { space: space.clone(), size: Size::Large };
-    if matches!(value, Gv::Null) {
-        return Ok(AdmittedOperand::Absent);
-    }
-    if value.get("point").is_some() {
-        return Ok(AdmittedOperand::Position(
-            crate::admit_position_with_work(value, &declaration, work)?,
-        ));
-    }
-    if value.get("west").is_some() {
-        return admit_box(value, space, exact_region, preparation, work);
-    }
-    if value.get("radius_m").is_some() {
-        return admit_circle(value, &declaration, work);
-    }
-    let geometry = crate::admit_declared_with_work(value, &Kind::ALL, &declaration, work)?;
-    Ok(AdmittedOperand::Geometry(
-        crate::predicates::prepared::PreparedGeometry::new(geometry, preparation, work)?,
-    ))
+    let shape = operand_shape(
+        matches!(value, Gv::Null), value.get("point").is_some(), value.get("west").is_some(), value.get("radius_m").is_some(),
+    );
+    Ok(match shape {
+        OperandShape::Absent => AdmittedOperand::Absent,
+        OperandShape::Position => AdmittedOperand::Position(crate::admit_position_with_work(value, &declaration, work)?),
+        OperandShape::Box => admit_box(value, space, exact_region, preparation, work)?,
+        OperandShape::Circle => admit_circle(value, &declaration, work)?,
+        OperandShape::Geometry => {
+            let geometry = crate::admit_declared_with_work(value, &Kind::ALL, &declaration, work)?;
+            AdmittedOperand::Geometry(crate::predicates::prepared::PreparedGeometry::new(geometry, preparation, work)?)
+        }
+    })
 }
 
 fn quantity(value: &crate::Gv, name: &str) -> anyhow::Result<f64> {
@@ -433,12 +432,7 @@ pub fn evaluate_values(
         )?);
     }
     let first = operands.first().context("A spatial operation requires an operand")?;
-    // A region used as a box keeps its parallels, including on the converse path.
-    // Other operations on a box explicitly request its polygonal representation.
-    use SpatialOperation::{Classify, CoveredBy, Covers, Disjoint, Intersects};
-    let pair = first.get("west").is_some() && operands.get(1).is_some_and(|v| v.get("west").is_some());
-    let left_box = matches!(operation, Intersects | Disjoint | Covers) || (pair && operation == CoveredBy);
-    let right_box = matches!(operation, Intersects | Disjoint | CoveredBy | Classify) || (pair && operation == Covers);
+    let (left_box, right_box) = exact_boxes(operation, first, operands.get(1));
     let left = admit_operand(first, space, left_box, operation.preparation(), work)?;
     let right = match operands.get(1) {
         Some(value) => admit_operand(
@@ -457,6 +451,18 @@ pub fn evaluate_values(
         right.borrow(),
         work,
     )?)
+}
+
+/// Which of the operands keep their box.
+/// A region used as a box keeps its parallels, including on the converse path.
+/// Other operations on a box explicitly request its polygonal representation.
+fn exact_boxes(operation: SpatialOperation, first: &crate::Gv, second: Option<&crate::Gv>) -> (bool, bool) {
+    use SpatialOperation::{Classify, CoveredBy, Covers, Disjoint, Intersects};
+    let pair = box_pair(first.get("west").is_some(), second.map(|value| value.get("west").is_some()));
+    (
+        exact_box(matches!(operation, Intersects | Disjoint | Covers), pair, operation == CoveredBy),
+        exact_box(matches!(operation, Intersects | Disjoint | CoveredBy | Classify), pair, operation == Covers),
+    )
 }
 
 fn require_arity(operation: SpatialOperation, count: usize) -> anyhow::Result<()> {

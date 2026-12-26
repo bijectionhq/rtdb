@@ -23,6 +23,8 @@ use crate::selected_move::SelectedMove;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadlines_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_w29_step;
 
 /// `pool` is the caller's, for a database that has no route yet.
 pub async fn arm(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
@@ -461,7 +463,8 @@ async fn clear_copies(
         let copies = StoredCopies::list(registers, &pool, db).await?;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-        if observed.pool.name != head.pool.name || matches!(observed.value, Head::End { .. }) != ended { head = observed; continue; }
+        let now_ended = matches!(observed.value, Head::End { .. });
+        if row_deadlines_w29_step::listing_void(observed.pool.name == head.pool.name, ended, now_ended) { head = observed; continue; }
         if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         // The next round settles an undecided append.
@@ -677,7 +680,8 @@ pub async fn convert_reaction_due(
     use rtdb_history::row_deadline::REACTION_PURPOSE;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionFiring};
 
-    if due.role != REACTION_PURPOSE || !matches!(due.target, rtdb_row_deadlines::DueTarget::Unsharded) {
+    let home = matches!(due.target, rtdb_row_deadlines::DueTarget::Unsharded);
+    if !row_deadlines_w29_step::is_keyed_wake(due.role == REACTION_PURPOSE, home) {
         return Ok(false);
     }
     let memory = &opener.settings().memory;
@@ -697,9 +701,8 @@ pub async fn convert_reaction_due(
         let Some(entry) = index.reaction_enrollment(roots, id).await? else { return Ok(false); };
         let Some(layout) = entry.layout() else { return Ok(false); };
         if !is_converted(Some(layout.generation.0), firing.generation().0) { return Ok(false); }
-        if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != event_id) {
-            return Ok(true);
-        }
+        let held = index.reaction_firing_slot(roots, &firing).await?.map(|slot| slot.schedule().event_id == event_id);
+        if row_deadlines_w29_step::event_over(held) { return Ok(true); }
         let cursor = match opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await {
             Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => continue,
             opened => opened?,
@@ -708,7 +711,8 @@ pub async fn convert_reaction_due(
         let at = head.cut().basis.version();
         let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, &CapturedLanes { head: &head, table: &named.row.table, place }).await? else {
             // Nothing is written here, so no compare-and-swap checks the head. The wake is consumed only at the head that stands.
-            if log.head().await.map_err(rtdb_log::log_error)?.version != observed.version { continue; }
+            let standing = log.head().await.map_err(rtdb_log::log_error)?.version;
+            if !row_deadlines_w29_step::head_stands(observed.version.0, standing.0) { continue; }
             return Ok(true);
         };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.

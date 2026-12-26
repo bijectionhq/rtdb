@@ -1,0 +1,387 @@
+{
+  "summary": "Pure decisions for spatial operands, measured sums, lowered session writes, pool pressure, point reads and reserved footprints.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/evaluation.rs",
+    "rust/crates/geometry/src/measure.rs",
+    "rust/crates/resolve/src/lower.rs",
+    "rust/crates/cell/src/control/balancer/pressure.rs",
+    "rust/crates/query/src/point_read.rs",
+    "rust/crates/typed-memory/src/memory/submissions.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::evaluation_w29_step::operand_shape": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::box_pair": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::exact_box": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::evaluation_w29_step::meeting_answer": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+    "proof::measure_w29_step::direct_sum": "rust/crates/geometry/src/measure_w29_step.rs",
+    "proof::measure_w29_step::piece_area": "rust/crates/geometry/src/measure_w29_step.rs",
+    "proof::measure_w29_step::open_vertices": "rust/crates/geometry/src/measure_w29_step.rs",
+    "proof::lower_step::declared": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::lower_step::created_before": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::lower_step::is_unnamed": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::lower_step::joins_batch": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::lower_step::states_cell": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::lower_step::literal_bound": "rust/crates/resolve/src/lower/lower_step.rs",
+    "proof::pressure_w29_step::sight": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+    "proof::pressure_w29_step::tally": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+    "proof::point_read_step::leaves_archive": "rust/crates/query/src/point_read/point_read_step.rs",
+    "proof::point_read_step::keeps_pages": "rust/crates/query/src/point_read/point_read_step.rs",
+    "proof::point_read_step::gathers_again": "rust/crates/query/src/point_read/point_read_step.rs",
+    "proof::point_read_step::is_ambiguous": "rust/crates/query/src/point_read/point_read_step.rs",
+    "proof::submissions_w29_step::names_footprint": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
+    "proof::laws::a_containment_is_exact_on_both_sides_only_in_a_pair": "verification/verus/w29_c18_steps/laws.rs",
+    "proof::laws::both_sums_are_exact_on_the_same_frames": "verification/verus/w29_c18_steps/laws.rs",
+    "proof::laws::lowering_keeps_bounds_apart": "verification/verus/w29_c18_steps/laws.rs",
+    "proof::laws::better_evidence_shows_no_less": "verification/verus/w29_c18_steps/laws.rs",
+    "proof::laws::writes_that_agree_have_one_source": "verification/verus/w29_c18_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c18_evaluation_operand_shape": {
+      "defect": "Reads an operand with a point as a box.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "find": "(false, true, _, _) => OperandShape::Position,",
+          "replace": "(false, true, _, _) => OperandShape::Box,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "function": "operand_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_evaluation_box_pair": {
+      "defect": "Takes one box beside another shape for a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "find": "Some(second) => first && second,",
+          "replace": "Some(second) => first || second,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "function": "box_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_evaluation_exact_box": {
+      "defect": "Keeps the box of the converse path beside a geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "find": "(converse && pair) || always",
+          "replace": "converse || always"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "function": "exact_box",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_evaluation_meeting_answer": {
+      "defect": "Answers Disjoint with whether the two meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "find": "    meets != disjoint\n",
+          "replace": "    meets\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/evaluation_w29_step.rs",
+          "function": "meeting_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_measure_direct_sum": {
+      "defect": "Takes the planar area of a geographic shape.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "find": "(true, false) => DirectSum::RingAreas,",
+          "replace": "(true, false) => DirectSum::ExactArea,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "function": "direct_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_measure_piece_area": {
+      "defect": "Adds an edge along meridians beside the poles.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "find": "(false, true) => PieceArea::Nothing,",
+          "replace": "(false, true) => PieceArea::Arc,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "function": "piece_area",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_measure_open_vertices": {
+      "defect": "Keeps the vertex that closes the ring.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "find": "if vertices == 0 { 0 } else { vertices - 1 }",
+          "replace": "vertices"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/measure_w29_step.rs",
+          "function": "open_vertices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_declared": {
+      "defect": "States a schema for a table without columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "bool) -> (bool, bool) {\n    (!home, !no_columns)\n}\n\n/// Whether a table was",
+          "replace": "bool) -> (bool, bool) {\n    (!home, true)\n}\n\n/// Whether a table was"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_created_before": {
+      "defect": "Runs a table after the index edit that follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "    after <= edit\n",
+          "replace": "    after < edit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "created_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_is_unnamed": {
+      "defect": "Asks for the id of an entity that the same write puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "    !put && !named\n",
+          "replace": "    !put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "is_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_joins_batch": {
+      "defect": "Joins rows of two valid times in one batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "    same_valid && same_table\n",
+          "replace": "    same_table\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "joins_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_states_cell": {
+      "defect": "States an undefined value as a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "    !(id || undefined)\n",
+          "replace": "    !id\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "states_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_lower_literal_bound": {
+      "defect": "Keeps the time of the resolution as a literal bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "find": "if at != resolved_at { Some(at) } else { None }",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/lower/lower_step.rs",
+          "function": "literal_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_pressure_sight": {
+      "defect": "Judges every axis from a view that misses members.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+          "find": "(true, false) => Sight::JournalOnly,",
+          "replace": "(true, false) => Sight::Every,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+          "function": "sight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_pressure_tally": {
+      "defect": "Counts a node without a sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+          "find": "if sampled && count < u64::MAX {",
+          "replace": "if count < u64::MAX {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/pressure/pressure_w29_step.rs",
+          "function": "tally",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_point_read_leaves_archive": {
+      "defect": "Declines a read that prunes by time.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "find": "Some(empty) => bypass && !empty,",
+          "replace": "Some(empty) => !empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "function": "leaves_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_point_read_keeps_pages": {
+      "defect": "Keeps the pages of many keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "find": "    keys == 1\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "function": "keeps_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_point_read_gathers_again": {
+      "defect": "Reads the rows again after any failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "find": "    kept && exhausted\n",
+          "replace": "    kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "function": "gathers_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_point_read_is_ambiguous": {
+      "defect": "Takes two parts of one write that overlap in valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "find": "overlap || !same_op,",
+          "replace": "!same_op,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/point_read_step.rs",
+          "function": "is_ambiguous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c18_submissions_names_footprint": {
+      "defect": "Reserves a membership that was not resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
+          "find": "    resolved || !membership\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
+          "function": "names_footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

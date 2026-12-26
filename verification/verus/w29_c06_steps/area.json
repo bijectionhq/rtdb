@@ -1,0 +1,388 @@
+{
+  "summary": "Pure decisions for feed coverage, fork discards, binding tables, the seals of a writer burst and the pages of the adapter change feed.",
+  "caller_sources": [
+    "rust/crates/history/src/feed_coverage.rs",
+    "rust/crates/history/src/fence_evidence.rs",
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/writer/src/pipeline/writer/submission.rs",
+    "rust/crates/database/src/feeds/adapter_changes.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decision::recovery": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::owes_read": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::swept": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::observe": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::accepted": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::continues": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::decision::share_size": "rust/crates/history/src/feed_coverage/decision.rs",
+    "proof::fence_evidence_w29_step::names_fork": "rust/crates/history/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::resolves": "rust/crates/history/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::order_stands": "rust/crates/history/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::claim_answers": "rust/crates/history/src/fence_evidence_w29_step.rs",
+    "proof::submit_w29_step::binding_tables": "rust/crates/typed/src/submit/submit_w29_step.rs",
+    "proof::submission_w29_step::first_window": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+    "proof::submission_w29_step::spent": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+    "proof::submission_w29_step::gives_way": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+    "proof::adapter_changes_w29_step::comparison_start": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::counts_row": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::holds_no_key": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::undone_at": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::taken_from_reader": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::laws::a_comparison_starts_once": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::no_erase_is_undone_twice": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::a_lower_cut_undoes_no_less": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::the_cut_stands_and_the_record_does_not": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::a_resolution_and_an_order_name_one_fork": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::a_seal_has_one_kind": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::laws::a_departure_needs_evidence": "verification/verus/w29_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w29_c06_coverage_recovery": {
+      "defect": "A subscriber that spent its retries resumes at its cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if exhausted { Recovery::Resample }",
+          "replace": "if exhausted { Recovery::Resume }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_owes_read": {
+      "defect": "A commit with a version owes a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    matches!(hint, Commit::Unversioned)",
+          "replace": "    matches!(hint, Commit::Versioned)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "owes_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_swept": {
+      "defect": "A run that owes a read counts as swept.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    !left && !owed\n}",
+          "replace": "    !left\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_observe": {
+      "defect": "A reader without an answer says that the partition departed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "        None => Observation::Retry,",
+          "replace": "        None => Observation::Departed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_accepted": {
+      "defect": "A page of another selection is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    follows && selected\n}",
+          "replace": "    follows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_continues": {
+      "defect": "A run goes on from a position that was not echoed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    echoed && held_valid && next_valid\n}",
+          "replace": "    held_valid && next_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_coverage_share_size": {
+      "defect": "A share is larger than what remains.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if wanted < count { wanted } else { count }",
+          "replace": "if wanted < count { wanted } else { wanted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "function": "share_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_fence_names_fork": {
+      "defect": "A fork without a child is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "find": "    !same && !no_parent && !no_child\n}",
+          "replace": "    !same && !no_parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "function": "names_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_fence_resolves": {
+      "defect": "A resolution of the target answers for no fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "find": "    exact && fork\n}",
+          "replace": "    exact\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "function": "resolves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_fence_order_stands": {
+      "defect": "An order passes under the digests of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "find": "    !no_cell && !no_pool && fork && own_digests\n}",
+          "replace": "    !no_cell && !no_pool && fork\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "function": "order_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_fence_claim_answers": {
+      "defect": "A claim that names no feed is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "function": "claim_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_submit_binding_tables": {
+      "defect": "A binding for a descendant leaves out the attachments.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w29_step.rs",
+          "find": "        BindingTables::LiveAndAttachments\n    } else",
+          "replace": "        BindingTables::Live\n    } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w29_step.rs",
+          "function": "binding_tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_submission_first_window": {
+      "defect": "The first request of a group gets no window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "find": "if window == 0 { 1 }",
+          "replace": "if window == 0 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "function": "first_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_submission_spent": {
+      "defect": "A group over its cost is sealed as if it met a barrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "find": "        Some(Seal::CostLimit)\n",
+          "replace": "        Some(Seal::Barrier)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_submission_gives_way": {
+      "defect": "An idle group is sealed as if a control waited.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "find": "        Some(Seal::Idle)\n",
+          "replace": "        Some(Seal::Control)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
+          "function": "gives_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_adapter_comparison_start": {
+      "defect": "Every cursor below the root moves to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "find": "if inherited == after && root > after { root }",
+          "replace": "if root > after { root }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "function": "comparison_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_adapter_counts_row": {
+      "defect": "A row that is not listed counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "find": "        Some(listed) => written && listed,\n",
+          "replace": "        Some(_listed) => written,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "function": "counts_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_adapter_holds_no_key": {
+      "defect": "A range without an end holds no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "function": "holds_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_adapter_undone_at": {
+      "defect": "The erase at the cut counts as undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "find": "    cap < at && at <= record\n}",
+          "replace": "    cap <= at && at <= record\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "function": "undone_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c06_adapter_taken_from_reader": {
+      "defect": "A reader who opened past an erase is told that they read its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "find": "    (!opened_past && reads,",
+          "replace": "    (reads,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "function": "taken_from_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

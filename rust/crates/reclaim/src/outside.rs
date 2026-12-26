@@ -117,14 +117,17 @@ impl OutsideWalk {
                 Err(changing) => return OutsideStep::StillChanging(changing),
                 // Everyone unread is visited first, and a database without a root ends the walk. A round that still asks for
                 // one proves no scope.
-                Ok(Again::Visit(due) | Again::Read(due)) => {
-                    return due.first().map_or(OutsideStep::TooMany, |&database| OutsideStep::StillChanging(StillChanging { database }));
-                }
+                Ok(Again::Visit(due) | Again::Read(due)) => return unsettled(&due),
             }
         }
         // Once every object has an outside reader, none may be punctured, whoever else reads it.
         OutsideStep::Done(PunctureScope { outside_reached: self.reached })
     }
+}
+
+/// The end of a walk whose round still asks for one of `due`.
+fn unsettled(due: &[Uuid]) -> OutsideStep {
+    due.first().map_or(OutsideStep::TooMany, |&database| OutsideStep::StillChanging(StillChanging { database }))
 }
 
 impl Visit {

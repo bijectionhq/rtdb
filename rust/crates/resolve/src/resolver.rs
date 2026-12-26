@@ -10,7 +10,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::labels::DecisionVisibility;
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::TableRef,
+    id::{EntityId, TableRef},
     logical::TimeUnit,
     position::TransactionKey,
     time::Interval,
@@ -21,6 +21,10 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow};
+
+#[path = "resolver_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod resolver_w29_step;
 
 mod mutation_encoding;
 mod mutation_plans;
@@ -150,7 +154,7 @@ impl<'a> OpenTransaction<'a> {
             _ => None,
         };
         let parent = self.reads.trace_parent;
-        self.reads.trace_parent = span.as_ref().map(|span| span.context()).or(parent);
+        self.reads.trace_parent = resolver_w29_step::nearest_span(span.as_ref().map(|span| span.context()), parent);
         let result = rtdb_budget::future::boxed_with(&mut *self, |this| this.apply_inner(operation)).await;
         self.reads.trace_parent = parent;
         result
@@ -160,40 +164,51 @@ impl<'a> OpenTransaction<'a> {
         self.reads.context.check_cancelled()?;
         validate_document_operation(operation)?;
         match operation {
-            TxOp::Sql { sql, args, binding } => {
-                let bound = transaction_sql::BoundSql::of(sql, binding.as_ref())?;
-                match args {
-                    Some(arguments) => self.sql().execute_sql_arguments(bound, arguments).await,
-                    None => self.sql().execute_unparameterized(bound).await,
-                }
-            }.map_err(|error| error.with_context("sql", sql.as_str().into())),
+            TxOp::Sql { sql, args, binding } => self.apply_sql(sql, args.as_ref(), binding.as_ref()).await,
             TxOp::PutArrowDocs { table, documents } => self.documents().put_arrow_documents(table, documents, None, None, false).await,
-            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => match write {
-                ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, false).await,
-                ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
-                ArrowDocumentWrite::Patch => {
-                    let documents = transaction_sql::named_documents(documents, &self.reads.context.memory)?;
-                    self.sql().patch_documents(table, &documents, *valid_from, *valid_to).await
-                }
-            },
+            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => self.write_arrow(table, documents, *write, *valid_from, *valid_to).await,
             TxOp::InsertDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             TxOp::PutDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
-            TxOp::DeleteDocs { table, ids, valid_from, valid_to } => {
-                check_table(table)?;
-                if ids.ids().is_empty() { return Ok(()); }
-                let interval = interval(valid_from.unwrap_or(self.writes.tx_key().system_time), valid_to.unwrap_or(Timestamp::MAX))?;
-                for id in ids.ids() { self.writes.buffer.delete(table.clone(), id, interval)?; }
-                Ok(())
-            }
-            TxOp::EraseDocs { table, ids } => {
-                check_table(table)?;
-                for id in ids.ids() {
-                    self.writes.buffer.erase(table.clone(), id)?;
-                }
-                Ok(())
-            }
+            TxOp::DeleteDocs { table, ids, valid_from, valid_to } => self.delete_documents(table, ids.ids(), *valid_from, *valid_to),
+            TxOp::EraseDocs { table, ids } => self.erase_documents(table, ids.ids()),
             TxOp::PatchDocs { table, documents, valid_from, valid_to } => self.sql().patch_documents(table, documents, *valid_from, *valid_to).await,
         }
+    }
+
+    async fn apply_sql(&mut self, sql: &str, arguments: Option<&rtdb_tx::SqlArguments>, binding: Option<&Arc<rtdb_tx::SqlBinding>>) -> Result<()> {
+        // A statement without a binding is refused as it stands: only the failure of a run names its text.
+        let bound = transaction_sql::BoundSql::of(sql, binding)?;
+        let ran = match arguments {
+            Some(arguments) => self.sql().execute_sql_arguments(bound, arguments).await,
+            None => self.sql().execute_unparameterized(bound).await,
+        };
+        ran.map_err(|error| error.with_context("sql", sql.into()))
+    }
+
+    async fn write_arrow(&mut self, table: &TableRef, documents: &rtdb_columnar::documents::ArrowDocuments, write: ArrowDocumentWrite, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+        match write {
+            ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, from, to, false).await,
+            ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, from, to, true).await,
+            ArrowDocumentWrite::Patch => {
+                let documents = transaction_sql::named_documents(documents, &self.reads.context.memory)?;
+                self.sql().patch_documents(table, &documents, from, to).await
+            }
+        }
+    }
+
+    fn delete_documents(&mut self, table: &TableRef, ids: &[EntityId], from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+        check_table(table)?;
+        if ids.is_empty() { return Ok(()); }
+        let (from, to) = resolver_w29_step::valid_bounds(from.map(|at| at.0), to.map(|at| at.0), self.decision_time().0);
+        let interval = interval(Timestamp(from), Timestamp(to))?;
+        for id in ids { self.writes.buffer.delete(table.clone(), id, interval)?; }
+        Ok(())
+    }
+
+    fn erase_documents(&mut self, table: &TableRef, ids: &[EntityId]) -> Result<()> {
+        check_table(table)?;
+        for id in ids { self.writes.buffer.erase(table.clone(), id)?; }
+        Ok(())
     }
 }
 
@@ -217,7 +232,7 @@ fn check_table(table: &TableRef) -> Result<()> {
 }
 
 fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
-    if from >= to {
+    if resolver_w29_step::holds_no_instant(from.0, to.0) {
         return Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "Invalid valid times")
             .with_context("valid-from", serde_json::Value::String(rtdb_value::instant_text::Instant::from(from).to_iso_string()?))
             .with_context("valid-to", serde_json::Value::String(rtdb_value::instant_text::Instant::from(to).to_iso_string()?)));
@@ -229,7 +244,7 @@ fn time_value(time: Timestamp) -> Value { Value::instant(time.0, TimeUnit::Micro
 
 /// A batch's transaction id is the log position reserved for it.
 pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result<i64> {
-    predecessor.map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)
+    resolver_w29_step::next_position(predecessor.map(|key| key.tx_id.0)).ok_or_else(overflow)
 }
 
 #[cfg(test)]

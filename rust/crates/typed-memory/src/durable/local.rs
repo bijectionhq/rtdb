@@ -8,19 +8,23 @@ use std::{
 use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
-    submit::{Evidence, Refusal, Submit},
+    submit::{Evidence, Head, Refusal, Submit},
 };
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
     labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
-use super::{Directory, DurableSession, LocalSubmission, Opening, Projection, Restored, checkpoint::save_full, invalid, wal::Medium};
+use super::{Directory, DurableSession, ExpiryPage, LocalSubmission, Opening, Projection, Restored, SweepFailure, Swept, checkpoint::save_full, invalid, wal::Medium};
 use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
 #[path = "local_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_step;
+#[path = "local_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod local_w29_step;
+use local_w29_step::PageEnd;
 
 const FORMAT: &[u8; 8] = b"RTDBWAL3";
 
@@ -266,28 +270,34 @@ impl LocalDatabase {
     /// If the next expiry is already due, schedule another turn.
     pub fn sweep_expired(
         &mut self, witnessed: Timestamp, nonce: [u8; 24],
-    ) -> io::Result<Result<super::Swept, super::SweepFailure>> {
-        use super::{SweepFailure, Swept};
+    ) -> io::Result<Result<Swept, SweepFailure>> {
         self.ready()?;
         let plan = match self.database().expiry_page(witnessed, || nonce) {
             Ok(plan) => plan,
             Err(error) => return Ok(Err(SweepFailure::Database(error))),
         };
-        let mut cut = None;
-        if let Some(page) = plan {
-            self.witness_time(witnessed)?;
-            let order = match page.publish(|input| self.publish(input)) {
-                Ok(result) => result?,
-                Err(error) => return Ok(Err(SweepFailure::Database(error))),
-            };
-            match order.unticketed() {
-                Ok(Evidence::Applied { head, .. }) => cut = Some(head),
-                Ok(Evidence::Validated { .. }) => {}
-                Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) =>
-                    return Ok(Err(SweepFailure::Refused(reason))),
+        let swept = match plan {
+            Some(page) => {
+                self.witness_time(witnessed)?;
+                self.sweep_page(page)?
             }
-        }
-        Ok(Ok(Swept { cut, next: self.database().next_expiry() }))
+            None => Ok(None),
+        };
+        Ok(swept.map(|cut| Swept { cut, next: self.database().next_expiry() }))
+    }
+
+    /// The cut that one page made, if it changed anything.
+    fn sweep_page(&mut self, page: ExpiryPage) -> io::Result<Result<Option<Head>, SweepFailure>> {
+        let order = match page.publish(|input| self.publish(input)) {
+            Ok(result) => result?,
+            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+        };
+        let end = match order.unticketed() {
+            Ok(Evidence::Applied { head, .. }) => PageEnd::Applied(head),
+            Ok(Evidence::Validated { .. }) => PageEnd::Validated,
+            Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => PageEnd::Refused(reason),
+        };
+        Ok(local_w29_step::swept_cut(end).map_err(SweepFailure::Refused))
     }
 
     pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp)

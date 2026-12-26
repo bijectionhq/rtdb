@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operations_w29_step;
 
 use std::convert::Infallible;
 
@@ -19,6 +21,7 @@ use rtdb_cell_records::records::fork_step::{AttachStart, AttachStep, Reservation
 use rtdb_cell_records::records::{AttachName, MoveAdmission, MoveReservation, NamedMove, NamedRecord, RouteMoveAdmission};
 use rtdb_effects::plan::drive;
 use rtdb_store::register::Tagged;
+use operations_w29_step::{Closing, Register};
 
 /// What a failed act of a move's first half says. After these failures the source may exclude the move, and it is asked.
 fn not_carried(error: Anomaly) -> CarryTold<LifecycleOutcome, Anomaly> {
@@ -354,8 +357,8 @@ impl LifecycleDesk {
         let (authority, to_pool) = (authority.clone(), to.clone());
         match act {
             CarryAct::Fence => match self.dispatcher.dispatch(source, LifecycleAct::MovePool { db, to_pool, authority }, budget).await {
-                Ok(LifecycleOutcome::Moved { database, to_pool, end_position }) if database == db && to_pool == *to =>
-                    CarryTold::Fenced(end_position),
+                Ok(LifecycleOutcome::Moved { database, to_pool, end_position })
+                    if operations_w29_step::confirms_move(database == db, to_pool == *to) => CarryTold::Fenced(end_position),
                 Ok(_) => CarryTold::Odd,
                 Err(error) => not_carried(error),
             },
@@ -666,13 +669,15 @@ impl LifecycleDesk {
             },
             Act::Close(fork) => match self.records.fork_disposition(pool, child).await? {
                 None => Told::Gone,
-                Some(current) => match &current.value {
-                    ForkDisposition::Attaching { binding: held } if held == binding => Told::Closing(current, fork),
-                    ForkDisposition::Attached { binding: held, pool, writer_epoch } if held == binding && *pool == fork.pool =>
-                        Told::Attached(created(PublishedFork { writer_epoch: *writer_epoch, ..fork }, &binding.birth_bytes)),
-                    ForkDisposition::Ended { .. } => Told::Over,
-                    _ => Told::Another,
-                },
+                Some(current) => {
+                    let (closing, writer_epoch) = closing_over(&current.value, &fork, binding);
+                    match closing {
+                        Closing::Record => Told::Closing(current, fork),
+                        Closing::Recorded => Told::Attached(created(PublishedFork { writer_epoch, ..fork }, &binding.birth_bytes)),
+                        Closing::Over => Told::Over,
+                        Closing::Another => Told::Another,
+                    }
+                }
             },
             Act::Record(current, fork) => {
                 let next = ForkDisposition::Attached {
@@ -755,6 +760,20 @@ enum SelectedAttach {
     /// The fork ended over the attach. It can have been published before that.
     Ended,
     Nothing(Anomaly),
+}
+
+/// What the last write of the attach under `binding` may do over the register `held`, and the writer epoch that a recorded end
+/// names.
+fn closing_over(held: &ForkDisposition, fork: &PublishedFork, binding: &ForkPublication) -> (Closing, u64) {
+    let (register, same, placed, writer_epoch) = match held {
+        ForkDisposition::Attaching { binding: open } => (Register::Attaching, open == binding, false, fork.writer_epoch),
+        ForkDisposition::Attached { binding: ended, pool, writer_epoch } =>
+            (Register::Attached, ended == binding, *pool == fork.pool, *writer_epoch),
+        ForkDisposition::Ended { .. } => (Register::Ended, false, false, fork.writer_epoch),
+        ForkDisposition::Claimed { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. }
+        | ForkDisposition::Discarded { .. } => (Register::Other, false, false, fork.writer_epoch),
+    };
+    (operations_w29_step::closing(register, same, placed), writer_epoch)
 }
 
 fn route_generation(authority: &MoveAuthority) -> Option<RouteGeneration> {

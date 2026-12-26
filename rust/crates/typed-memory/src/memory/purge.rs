@@ -36,6 +36,11 @@ use super::{
     State, StoredChange, Table, ancestry, row_erased, version_at,
 };
 
+#[path = "purge_w29_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_w29_step;
+
 type SeriesKey = (TableName, Vec<u8>, Vec<u8>);
 
 /// The instants of the samples that an erase of `units` reaches in the retained cuts, and of those that stand, by series.
@@ -187,6 +192,11 @@ impl PublishedCuts {
     fn note(&mut self, position: u64) {
         if let Some(changed) = &mut self.changed { changed.insert(position); }
     }
+}
+
+/// The lease on the copy of a member, or one that is not live where the member has no copy.
+fn lease_of(histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>, id: &DatabaseId) -> Weak<MemberHistory> {
+    histories.get(id).map(Arc::downgrade).unwrap_or_default()
 }
 
 type OpenCut = (Version, Arc<State>, Arc<Vec<StoredChange>>);
@@ -342,24 +352,33 @@ impl Family {
     /// in this snapshot. No live member may be silently left behind.
     pub(super) fn detach_family(&self, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>) -> Result<Self> {
         let mut detached = self.clone();
-        let lease = |id: &DatabaseId| histories.get(id).map(Arc::downgrade).unwrap_or_default();
+        detached.rebind_members(histories)?;
+        detached.rebind_obligations(histories);
+        Ok(detached)
+    }
+
+    fn rebind_members(&mut self, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>) -> Result<()> {
         if histories.keys().any(|id| !self.members.contains_key(id)) {
             return Err(super::snapshot::invalid());
         }
-        for (id, member) in detached.members.iter_mut() {
-            if purge_step::history_retained(member.lease.strong_count()) != histories.contains_key(id) {
+        for (id, member) in self.members.iter_mut() {
+            let live = purge_step::history_retained(member.lease.strong_count());
+            if !purge_w29_step::member_agrees(live, histories.contains_key(id)) {
                 return Err(super::snapshot::invalid());
             }
-            member.lease = lease(id);
+            member.lease = lease_of(histories, id);
         }
-        for erase in detached.erases.values_mut() {
+        Ok(())
+    }
+
+    fn rebind_obligations(&mut self, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>) {
+        for erase in self.erases.values_mut() {
             for (id, obligation) in &mut erase.members {
                 if let MemberPurge::Awaiting(history) = obligation {
-                    *history = lease(id);
+                    *history = lease_of(histories, id);
                 }
             }
         }
-        Ok(detached)
     }
 
     /// Create a completely detached copy-on-write snapshot of `id`'s erase family state.
@@ -954,9 +973,16 @@ impl MemoryDatabase {
         let family = self.erasures.lock().expect("memory erase ledger");
         let issuer = DatabaseId(self.id);
         family.erases.iter().filter_map(|(&(owner, at), work)| {
-            if owner != issuer || work.published_at.is_some() { return None; }
+            if !purge_w29_step::owes_receipt(owner == issuer, work.published_at.is_some()) { return None; }
             work.ids.first().map(|id| (at, *id))
         }).collect()
+    }
+
+    /// Whether `issuer` may publish the receipt of an erase of `owner` now: it still owes it, and nothing of the erase is left
+    /// to purge.
+    fn awaits_publication(family: &Family, issuer: DatabaseId, owner: DatabaseId, work: &CommittedErase) -> bool {
+        purge_w29_step::owes_receipt(owner == issuer, work.published_at.is_some())
+            && !Self::erase_is_pending(family, issuer, work)
     }
 
     /// Freeze eligible positions under the same lock as the checkpoint. A later
@@ -965,7 +991,7 @@ impl MemoryDatabase {
         let family = self.erasures.lock().expect("memory erase ledger");
         let issuer = DatabaseId(self.id);
         family.erases.iter().filter_map(|(&(owner, at), work)| {
-            (owner == issuer && work.published_at.is_none() && !Self::erase_is_pending(&family, issuer, work)).then_some(at)
+            Self::awaits_publication(&family, issuer, owner, work).then_some(at)
         }).collect()
     }
 
@@ -974,11 +1000,10 @@ impl MemoryDatabase {
     pub(crate) fn record_publication(&self, positions: &[Version], observed: Timestamp) -> Result<()> {
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let issuer = DatabaseId(self.id);
-        if positions.is_empty() || !positions.is_sorted_by(|left, right| left < right)
-            || positions.iter().any(|at| family.erases.get(&(issuer, *at)).is_none_or(|work| {
-                work.published_at.is_some() || Self::erase_is_pending(&family, issuer, work)
-            }))
-        {
+        let stated: Vec<u64> = positions.iter().map(|at| at.0).collect();
+        let awaited = |at: &Version| family.erases.get(&(issuer, *at))
+            .is_some_and(|work| Self::awaits_publication(&family, issuer, issuer, work));
+        if !purge_w29_step::names_each_once(&stated) || !positions.iter().all(awaited) {
             return Err(super::snapshot::invalid());
         }
         for at in positions {
@@ -1528,7 +1553,8 @@ impl Family {
         let mut sequences = BTreeSet::new();
         for _ in 0..erase_count {
             let (key, erase) = Self::decode_full_snapshot_erase(heads, epoch, &members, histories, input)?;
-            if !sequences.insert(erase.sequence) || erases.insert(key, erase).is_some() {
+            let new_sequence = sequences.insert(erase.sequence);
+            if !purge_w29_step::is_new_entry(new_sequence, erases.insert(key, erase).is_some()) {
                 return Err(super::snapshot::invalid());
             }
         }

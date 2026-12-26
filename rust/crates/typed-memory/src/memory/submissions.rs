@@ -3,6 +3,9 @@
 use super::*;
 use super::erase_turn::EraseTurn;
 use super::submissions_step;
+#[path = "submissions_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submissions_w29_step;
 use rtdb_typed::{generation_floor::GenerationLease, submit::PreparedSubmission};
 
 /// The stamp orders writes and tests commit windows. Only the witnessed
@@ -24,6 +27,13 @@ impl SubmitOrder {
             SubmitOrder::ReservationRefused(_) => unreachable!("an attempt without a ticket needs no reservation"),
         }
     }
+}
+
+/// The footprint that `predicate` names by itself, its literal union before its own text.
+fn literal_footprint(predicate: &Predicate) -> Option<reservation::Footprint> {
+    let resolved = predicate.literal_union();
+    submissions_w29_step::names_footprint(resolved.is_some(), predicate.has_membership())
+        .then(|| reservation::Footprint::Predicate(resolved.unwrap_or_else(|| predicate.clone())))
 }
 
 impl MemoryDatabase {
@@ -96,9 +106,7 @@ impl MemoryDatabase {
         }
         submit.conflict_guards(failed).map(|guard| match guard {
             Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
-                if let Some(resolved) = predicate.literal_union() { return Ok(Footprint::Predicate(resolved)); }
-                if predicate.has_membership() { return Err(InvalidFootprint); }
-                Ok(Footprint::Predicate(predicate.clone()))
+                literal_footprint(predicate).ok_or(InvalidFootprint)
             }
             Guard::Global { .. } => Err(InvalidFootprint),
             Guard::Witnessed { sealed } => {

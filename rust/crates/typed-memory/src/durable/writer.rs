@@ -17,6 +17,8 @@ use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_w29_step;
 use writer_step::{Judged, Owed, ReplyPath};
 
 type Collection = RaisedFloor<TimedCut>;
@@ -109,11 +111,11 @@ impl Submission {
             SubmitOrder::RecordedRefusal { head, .. } => (*head, SubmissionKind::RecordedRefusal),
             SubmitOrder::Settled(Evidence::Applied { head, batch_digest, erasures, .. }) => {
                 require!(batch_digest == record.fingerprint(), "submitted fingerprint mismatch");
-                (*head, SubmissionKind::Applied { erased: !erasures.is_empty() })
+                (*head, SubmissionKind::Applied { erased: writer_w29_step::erases_payload(erasures.len()) })
             }
             _ => return Err(invalid("unrecorded answer on a submitted decision")),
         };
-        require!(record.head() == head && receipt_cut(after, head) == Some(after), "submitted head mismatch");
+        require!(writer_w29_step::recorded_at_head(record.head() == head, receipt_cut(after, head) == Some(after)), "submitted head mismatch");
         Ok(Self { cut: after, record, kind })
     }
 
@@ -238,6 +240,18 @@ enum Decision<'a> {
 }
 
 impl<'a> Decision<'a> {
+    fn of(kind: DecisionKind, body: &'a [u8], after: &'a [u8], collection: &'a [u8]) -> Self {
+        match kind {
+            DecisionKind::Submit => Self::Submit { record: body, after, collection },
+            DecisionKind::Register => Self::Register(body),
+            DecisionKind::Answers => Self::Answers(body),
+            DecisionKind::Firing => Self::Firing(body),
+            DecisionKind::Collection => Self::Collection(body),
+            DecisionKind::Publication => Self::Publication(body),
+            DecisionKind::Witness => Self::Witness,
+        }
+    }
+
     fn encode(self, clock: &[u8], host: &[u8]) -> io::Result<Vec<u8>> {
         let empty = &[][..];
         let (kind, body, after, collection) = match self {
@@ -264,16 +278,7 @@ impl<'a> Decision<'a> {
             InvalidDecision::ControlMetadata => invalid("unexpected control metadata"),
             InvalidDecision::UnknownOrEmpty => invalid("unknown or empty WAL decision"),
         })?;
-        let decision = match kind {
-            DecisionKind::Submit => Self::Submit { record: body, after, collection },
-            DecisionKind::Register => Self::Register(body),
-            DecisionKind::Answers => Self::Answers(body),
-            DecisionKind::Firing => Self::Firing(body),
-            DecisionKind::Collection => Self::Collection(body),
-            DecisionKind::Publication => Self::Publication(body),
-            DecisionKind::Witness => Self::Witness,
-        };
-        Ok((decision, clock, host))
+        Ok((Self::of(kind, body, after, collection), clock, host))
     }
 
     fn install(self, database: &mut MemoryDatabase) -> io::Result<Installed> {
@@ -454,7 +459,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         &mut self, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
     ) -> io::Result<Option<(Transition, Installed)>> {
         if retired.is_empty() { return Ok(None); }
-        if !self.idle() || retired.iter().any(|at| !self.outstanding.contains_key(at)) {
+        if writer_w29_step::is_outside_barrier(self.idle(), retired.iter().any(|at| !self.outstanding.contains_key(at))) {
             self.stop();
             return Err(invalid("publication outside the captured erase ledger"));
         }
@@ -472,8 +477,9 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// A replacement can remove a newly erased payload or discharge
     /// the remaining obligation after key retention ended.
     pub(super) fn erase_checkpoint_due(&self) -> bool {
-        self.newest_outstanding_erase().is_some_and(|at| at > self.replaced)
-            || self.checkpointable_erases().next().is_some()
+        writer_w29_step::owes_checkpoint(
+            self.newest_outstanding_erase().map(|at| at.0), self.replaced.0, self.checkpointable_erases().next().is_some(),
+        )
     }
 
     pub(super) fn checkpointable_erases(&self) -> impl Iterator<Item = Version> + '_ {
@@ -576,7 +582,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             let installed = effect.install(&mut next)?;
             let transition = Transition::installed(self.database.cut(), next.cut(), sequence, &installed)?;
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
-            require!(self.sequence() == sequence && !self.stopped(), "WAL publication sequence mismatch");
+            require!(writer_w29_step::took_sequence(self.sequence(), sequence, self.stopped()), "WAL publication sequence mismatch");
             record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
             // The WAL session keeps its membership across root replacements.
             // Detached snapshots and register candidates never receive it.

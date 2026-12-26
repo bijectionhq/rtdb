@@ -118,11 +118,7 @@ fn measure_value(value: &Value, depth: usize) -> Result<u64> {
 
 /// Converts a document into a plain JSON object for diagnostic anomaly context.
 pub fn document_to_diagnostic_json(fields: &StructFields<Value>) -> Result<serde_json::Value> {
-    let mut map = serde_json::Map::with_capacity(fields.len());
-    for (key, value) in fields {
-        map.insert(key.clone(), value_to_diagnostic_json_inner(value, 0)?);
-    }
-    Ok(serde_json::Value::Object(map))
+    fields_json(fields, 0)
 }
 
 /// Converts a value into a plain JSON value for diagnostic anomaly context.
@@ -133,78 +129,103 @@ pub fn value_to_diagnostic_json(value: &Value) -> Result<serde_json::Value> {
 fn value_to_diagnostic_json_inner(value: &Value, depth: usize) -> Result<serde_json::Value> {
     use serde_json::Value as Json;
     let child = child_depth(depth)?;
-    Ok(match value {
-        Value::Undefined | Value::Null => Json::Null,
-        Value::Bool(v) => Json::Bool(*v),
-        Value::I8(v) => Json::from(*v),
-        Value::I16(v) => Json::from(*v),
-        Value::I32(v) | Value::Oid(v) | Value::RegClass(v) | Value::RegProc(v) => Json::from(*v),
-        Value::I64(v) => Json::from(*v),
-        Value::U8(v) => Json::from(*v),
-        Value::U16(v) => Json::from(*v),
-        Value::U32(v) => Json::from(*v),
-        Value::U64(v) => Json::from(*v),
-        Value::F16(bits) => float_json(f64::from(half::f16::from_bits(*bits).to_f32())),
-        Value::F32(v) => float_json(f64::from(*v)),
-        Value::F64(v) => float_json(*v),
-        Value::Utf8(v) | Value::Uri(v) => Json::String(v.clone()),
-        Value::Keyword(v) => Json::String(v.as_str().into()),
-        Value::Binary(v) | Value::FixedSizeBinary(v) => {
-            use base64::Engine;
-            Json::String(base64::engine::general_purpose::STANDARD.encode(v))
-        }
-        Value::Decimal(v) => Json::String(decimal_text(v)),
-        Value::Uuid(v) => Json::String(uuid::Uuid::from_bytes(*v).to_string()),
-        Value::Date(v) => Json::String(v.date().to_string()),
-        Value::DateDay(days) => Json::String(date_text(i64::from(*days))?),
-        Value::DateMilli(millis) => Json::String(date_text(millis.div_euclid(MILLIS_PER_DAY))?),
-        Value::Time { value, unit, .. } => Json::String(time_text(nanos(*value, *unit), false)?),
-        Value::Timestamp { value, unit, timezone } => {
-            Json::String(timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?)
-        }
-        Value::Duration { value, unit } => Json::String(format_iso_duration(nanos(*value, *unit))),
-        v @ (Value::IntervalYearMonth(_)
-        | Value::IntervalDayTime { .. }
-        | Value::IntervalMonthDayMicro { .. }
-        | Value::IntervalMonthDayNano { .. }) => {
-            #[allow(clippy::expect_used, reason = "`interval_parts` answers each of the four variants this arm matches.")]
-            let (months, days, ns) = interval_parts(v).expect("matched interval");
-            Json::String(interval_text(months, days, ns))
-        }
-        Value::TimestampTzRange(period) => Json::Array(vec![
+    if let Some(plain) = plain_json(value) { return Ok(plain); }
+    if let Some(text) = temporal_json_text(value)? { return Ok(Json::String(text)); }
+    if let Value::TimestampTzRange(period) = value {
+        return Ok(Json::Array(vec![
             period_bound_json(period.lower(), i64::MIN)?, period_bound_json(period.upper(), i64::MAX)?,
-        ]),
-        Value::List(values) | Value::FixedSizeList(values) => Json::Array(
-            values
-                .iter()
-                .map(|item| value_to_diagnostic_json_inner(item.as_ref(), child))
-                .collect::<Result<_>>()?,
-        ),
-        Value::Set(values) => Json::Array(
-            values
-                .iter()
-                .map(|item| value_to_diagnostic_json_inner(item, child))
-                .collect::<Result<_>>()?,
-        ),
-        Value::Struct(fields) => {
-            let mut map = serde_json::Map::with_capacity(fields.len());
-            for (key, value) in fields {
-                map.insert(key.clone(), value_to_diagnostic_json_inner(value, child)?);
-            }
-            Json::Object(map)
+        ]));
+    }
+    match content(value) {
+        Content::List(items) => items.iter().map(|item| value_to_diagnostic_json_inner(item.as_ref(), child)).collect(),
+        Content::Set(items) => items.iter().map(|item| value_to_diagnostic_json_inner(item, child)).collect(),
+        Content::Fields(fields) => fields_json(fields, child),
+        Content::Entries(entries) => entries_json(entries, child),
+        // Only an undefined and a null value are left.
+        Content::Bytes(_) => Ok(Json::Null),
+    }
+}
+
+fn fields_json(fields: &StructFields<Value>, depth: usize) -> Result<serde_json::Value> {
+    let mut map = serde_json::Map::with_capacity(fields.len());
+    for (key, value) in fields {
+        map.insert(key.clone(), value_to_diagnostic_json_inner(value, depth)?);
+    }
+    Ok(serde_json::Value::Object(map))
+}
+
+fn entries_json(entries: &[(Value, Value)], depth: usize) -> Result<serde_json::Value> {
+    entries.iter().map(|(key, value)| {
+        Ok(serde_json::Value::Array(vec![
+            value_to_diagnostic_json_inner(key, depth)?, value_to_diagnostic_json_inner(value, depth)?,
+        ]))
+    }).collect()
+}
+
+/// The form of a value that is no time and holds no other value. `None` for the others.
+fn plain_json(value: &Value) -> Option<serde_json::Value> {
+    use serde_json::Value as Json;
+    if let Value::Bool(flag) = value { return Some(Json::Bool(*flag)); }
+    signed_number(value).map(Json::from)
+        .or_else(|| unsigned_number(value).map(Json::from))
+        .or_else(|| float_number(value).map(float_json))
+        .or_else(|| plain_text(value).map(Json::String))
+}
+
+fn signed_number(value: &Value) -> Option<i64> {
+    match value {
+        Value::I8(v) => Some(i64::from(*v)),
+        Value::I16(v) => Some(i64::from(*v)),
+        Value::I32(v) | Value::Oid(v) | Value::RegClass(v) | Value::RegProc(v) => Some(i64::from(*v)),
+        Value::I64(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn unsigned_number(value: &Value) -> Option<u64> {
+    match value {
+        Value::U8(v) => Some(u64::from(*v)),
+        Value::U16(v) => Some(u64::from(*v)),
+        Value::U32(v) => Some(u64::from(*v)),
+        Value::U64(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn float_number(value: &Value) -> Option<f64> {
+    match value {
+        Value::F16(bits) => Some(f64::from(half::f16::from_bits(*bits).to_f32())),
+        Value::F32(v) => Some(f64::from(*v)),
+        Value::F64(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn plain_text(value: &Value) -> Option<String> {
+    use base64::Engine;
+    match value {
+        Value::Utf8(v) | Value::Uri(v) => Some(v.clone()),
+        Value::Keyword(v) => Some(v.as_str().into()),
+        Value::Binary(v) | Value::FixedSizeBinary(v) => Some(base64::engine::general_purpose::STANDARD.encode(v)),
+        Value::Decimal(v) => Some(decimal_text(v)),
+        Value::Uuid(v) => Some(uuid::Uuid::from_bytes(*v).to_string()),
+        _ => None,
+    }
+}
+
+/// The text of a date, a time, a duration or an interval. `None` for every other value.
+fn temporal_json_text(value: &Value) -> Result<Option<String>> {
+    match value {
+        Value::Date(v) => Ok(Some(v.date().to_string())),
+        Value::DateDay(days) => date_text(i64::from(*days)).map(Some),
+        Value::DateMilli(millis) => date_text(millis.div_euclid(MILLIS_PER_DAY)).map(Some),
+        Value::Time { value, unit, .. } => time_text(nanos(*value, *unit), false).map(Some),
+        Value::Timestamp { value, unit, timezone } => {
+            timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601).map(Some)
         }
-        Value::Map { entries, .. } => Json::Array(
-            entries
-                .iter()
-                .map(|(key, value)| {
-                    Ok(Json::Array(vec![
-                        value_to_diagnostic_json_inner(key, child)?,
-                        value_to_diagnostic_json_inner(value, child)?,
-                    ]))
-                })
-                .collect::<Result<_>>()?,
-        ),
-    })
+        Value::Duration { value, unit } => Ok(Some(format_iso_duration(nanos(*value, *unit)))),
+        other => Ok(interval_parts(other).map(|(months, days, ns)| interval_text(months, days, ns))),
+    }
 }
 
 /// One bound of a period, or null where `open` stands for no bound.
@@ -259,5 +280,46 @@ mod tests {
             document_to_diagnostic_json(&doc).unwrap(),
             serde_json::json!({"v": "value", "n": 7})
         );
+    }
+
+    #[test]
+    fn every_kind_of_leaf_has_its_diagnostic_form() {
+        for (value, json) in [
+            (Value::Undefined, serde_json::json!(null)),
+            (Value::Null, serde_json::json!(null)),
+            (Value::Bool(false), serde_json::json!(false)),
+            (Value::I8(-1), serde_json::json!(-1)),
+            (Value::I16(2), serde_json::json!(2)),
+            (Value::I32(-3), serde_json::json!(-3)),
+            (Value::I64(i64::MIN), serde_json::json!(i64::MIN)),
+            (Value::Oid(4), serde_json::json!(4)),
+            (Value::RegClass(5), serde_json::json!(5)),
+            (Value::RegProc(6), serde_json::json!(6)),
+            (Value::U8(7), serde_json::json!(7)),
+            (Value::U16(8), serde_json::json!(8)),
+            (Value::U32(9), serde_json::json!(9)),
+            (Value::U64(u64::MAX), serde_json::json!(u64::MAX)),
+            (Value::F16(0x3c00), serde_json::json!(1.0)),
+            (Value::F32(0.5), serde_json::json!(0.5)),
+            (Value::F64(f64::NEG_INFINITY), serde_json::json!("-Infinity")),
+            (Value::Uri("a:b".into()), serde_json::json!("a:b")),
+            (Value::Binary(vec![0, 1]), serde_json::json!("AAE=")),
+            (Value::FixedSizeBinary(vec![0, 1]), serde_json::json!("AAE=")),
+            (Value::Uuid([0; 16]), serde_json::json!("00000000-0000-0000-0000-000000000000")),
+            (Value::DateDay(0), serde_json::json!("1970-01-01")),
+            (Value::DateMilli(-1), serde_json::json!("1969-12-31")),
+        ] {
+            assert_eq!(value_to_diagnostic_json(&value).unwrap(), json, "{value:?}");
+        }
+        for value in [
+            Value::Time { value: 1, unit: TimeUnit::Second, bit_width: 32 },
+            Value::Duration { value: 1, unit: TimeUnit::Second },
+            Value::IntervalYearMonth(1),
+            Value::IntervalDayTime { days: 1, milliseconds: 1 },
+            Value::IntervalMonthDayNano { months: 1, days: 1, nanoseconds: 1 },
+            Value::IntervalMonthDayMicro { months: 1, days: 1, nanoseconds: 1_000 },
+        ] {
+            assert!(value_to_diagnostic_json(&value).unwrap().is_string(), "{value:?}");
+        }
     }
 }

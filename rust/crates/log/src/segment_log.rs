@@ -285,6 +285,9 @@ pub use retained::{Retained, RetainedEnd};
 mod sealed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_log_w29_step;
+use segment_log_w29_step as append_step;
 pub(crate) use sealed::Claimed;
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -747,9 +750,12 @@ pub struct RecordExcess {
 /// [`PreparedPlain`] does, and only a record that does not fit as it is.
 pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess>> {
     let (stored, decoded) = (RECORD_ROOM.saturating_sub(beside), MAX_DECODED_RECORD_BYTES.saturating_sub(beside));
-    if record.len() <= stored { return Ok(None); }
-    if record.len() > decoded {
-        return Ok(Some(RecordExcess { bytes: record.len(), room: decoded, max: MAX_DECODED_RECORD_BYTES }));
+    match append_step::carriage(record.len(), stored, decoded) {
+        append_step::Carriage::Whole => return Ok(None),
+        append_step::Carriage::Never => {
+            return Ok(Some(RecordExcess { bytes: record.len(), room: decoded, max: MAX_DECODED_RECORD_BYTES }));
+        }
+        append_step::Carriage::Compressed => {}
     }
     let packed = zstd::bulk::compress(record, 1)
         .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
@@ -809,7 +815,7 @@ impl PreparedPlain {
     pub fn finish_frame(
         self, opening: FrameOpening, ciphertext: Bytes, restore_opening: Option<RestoredRecordOpening>, masking: bool,
     ) -> Result<PreparedFrame> {
-        if opening.header.idle_witness().is_some() && !self.witnessed.is_empty() {
+        if append_step::folds_twice(opening.header.idle_witness().is_some(), self.witnessed.is_empty()) {
             return Err(invalid_entry());
         }
         let digest = opening.header.digest();
@@ -999,7 +1005,7 @@ impl SegmentLog {
                     }
                     return Ok(FreshHead::Held {
                         end: crate::ends::FreshEnd::answered(seat.database_id(), own.segment.id.0, seat.epoch, query.target.0),
-                        last_masking: query.last_masking.min(query.target),
+                        last_masking: Lsn(append_step::masking_end(query.last_masking.0, query.target.0)),
                     });
                 }
                 (round_step::Round::Again, _) => {}
@@ -1467,6 +1473,14 @@ impl SegmentLog {
                 Err(IdleRefusal::Unproven) => return Err(SegmentLogError::Corrupted),
             }
         }
+        self.open_protected(at, record, segment, batch, frame, protection, purpose).await
+    }
+
+    /// Opens a frame whose header is checked.
+    async fn open_protected(
+        &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
+        frame: &commitment::StoredFrame<'_>, protection: &dyn commitment::RecordProtection, purpose: commitment::OpeningPurpose,
+    ) -> SegmentLogResult<Option<Bytes>> {
         match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts(), purpose).await {
             Ok(plain) => Ok(plain),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal()).await),
@@ -2081,9 +2095,9 @@ impl AppendOrigin {
     }
 
     fn same_seat(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.writer, &other.writer)
-            && Arc::ptr_eq(&self.witnessed, &other.witnessed)
-            && self.log.db == other.log.db
+        append_step::same_sender(
+            Arc::ptr_eq(&self.writer, &other.writer), Arc::ptr_eq(&self.witnessed, &other.witnessed), self.log.db == other.log.db,
+        )
     }
 
     fn authority(&self, end: Lsn) -> ObservedAuthority {
@@ -2398,8 +2412,7 @@ impl Landed {
         Ok(())
     }
 
-    /// Only a contiguous origin-bound verified group starting at `next_at` enters the prefix.
-    /// Once stopped or refused, no later verified group can ever fill an unresolved hole.
+    /// Takes the outcome of the next group. A failed one stops the batch.
     fn group(&mut self, outcome: Delivery) -> std::result::Result<(), ()> {
         let observation = match outcome {
             Ok(observation) => observation,
@@ -2409,6 +2422,12 @@ impl Landed {
                 return Err(());
             }
         };
+        self.extend_prefix(observation)
+    }
+
+    /// Only a contiguous origin-bound verified group starting at `next_at` enters the prefix.
+    /// Once stopped or refused, no later verified group can ever fill an unresolved hole.
+    fn extend_prefix(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         let Self::Open { next_at, prefix } = self else {
             observation.origin.sent_stand.mark_unknown();
             self.settle(landing::Reply::Held, StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);

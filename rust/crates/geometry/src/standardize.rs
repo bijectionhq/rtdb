@@ -6,6 +6,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standardize_step;
 use standardize_step as step;
+#[path = "standardize_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod standardize_w29_step;
+use standardize_w29_step as order_step;
 
 use std::cmp::Ordering;
 
@@ -24,27 +28,15 @@ type Vertex = [f64; 3];
 type Heights = Option<std::vec::IntoIter<f64>>;
 
 fn compare(a: &Vertex, b: &Vertex) -> Ordering {
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| a.total_cmp(b))
-        .find(|order| *order != Ordering::Equal)
-        .unwrap_or(Ordering::Equal)
+    order_step::lexicographic(a, b, f64::total_cmp)
 }
 
 fn sequence(a: &[Vertex], b: &[Vertex]) -> Ordering {
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| compare(a, b))
-        .find(|order| *order != Ordering::Equal)
-        .unwrap_or_else(|| a.len().cmp(&b.len()))
+    order_step::lexicographic(a, b, compare)
 }
 
 fn polygon_order(a: &[Vec<Vertex>], b: &[Vec<Vertex>]) -> Ordering {
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| sequence(a, b))
-        .find(|order| *order != Ordering::Equal)
-        .unwrap_or_else(|| a.len().cmp(&b.len()))
+    order_step::lexicographic(a, b, |a, b| sequence(a, b))
 }
 
 fn take(points: Vec<Pos>, heights: &mut Heights) -> Vec<Vertex> {
@@ -80,13 +72,9 @@ fn position(point: Vertex, heights: &mut Option<Vec<f64>>) -> Pos {
 }
 
 fn line(points: &mut [Vertex]) {
-    let order = points
-        .iter()
-        .zip(points.iter().rev())
-        .map(|(a, b)| compare(a, b))
-        .find(|order| *order != Ordering::Equal);
+    let order = order_step::against_reverse(points, compare);
     // Retain the established convention: the larger endpoint comes first.
-    if step::reverse_line(order.map(|ordering| ordering as i8)) {
+    if step::reverse_line(Some(order as i8)) {
         points.reverse();
     }
 }
@@ -97,32 +85,46 @@ fn polygon(
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     for (index, ring) in rings.iter_mut().enumerate() {
-        if step::orient(planar, ring.len()) {
-            let xy: Vec<Pos> = ring.iter().map(|point| [point[0], point[1]]).collect();
-            let counterclockwise = work.scoped(|work| {
-                Ok::<_, GeometryRefusal>(
-                    crate::topology::twice_ring_area(&xy, work)? > crate::exact::Rational::zero(),
-                )
-            })?;
-            if step::reverse_ring(index, counterclockwise) {
-                ring.reverse();
-            }
-        }
-        if ring.is_empty() { continue; }
-        ring.pop();
-        let Some((first, &start)) = ring
-            .iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| compare(a, b))
-        else {
-            return Err(crate::invalid("ring bound or unclosed ring"));
-        };
-        ring.rotate_left(first);
-        ring.push(start);
+        orient_ring(ring, index, planar, work)?;
+        start_at_least(ring)?;
     }
     if let Some((_, holes)) = rings.split_first_mut() {
         holes.sort_by(|a, b| sequence(a, b));
     }
+    Ok(())
+}
+
+/// Turns a planar ring the way that its place in the polygon asks for.
+fn orient_ring(
+    ring: &mut [Vertex],
+    index: usize,
+    planar: bool,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    if step::orient(planar, ring.len()) {
+        let xy: Vec<Pos> = ring.iter().map(|point| [point[0], point[1]]).collect();
+        let counterclockwise = work.scoped(|work| {
+            Ok::<_, GeometryRefusal>(
+                crate::topology::twice_ring_area(&xy, work)? > crate::exact::Rational::zero(),
+            )
+        })?;
+        if step::reverse_ring(index, counterclockwise) {
+            ring.reverse();
+        }
+    }
+    Ok(())
+}
+
+/// Starts and closes a ring at its least vertex.
+fn start_at_least(ring: &mut Vec<Vertex>) -> Result<(), GeometryRefusal> {
+    let Some(own) = order_step::own_positions(ring.len()) else { return Ok(()); };
+    ring.truncate(own);
+    let Some(first) = order_step::first_least(ring, compare) else {
+        return Err(crate::invalid("ring bound or unclosed ring"));
+    };
+    ring.rotate_left(first);
+    let start = ring.first().copied();
+    ring.extend(start);
     Ok(())
 }
 
@@ -193,12 +195,7 @@ fn normalize(
 
 fn multipoint(points: Vec<Option<Pos>>, input: &mut Heights, output: &mut Output) -> Coords {
     let mut points: Vec<_> = points.into_iter().map(|point| point.map(|p| vertex(p, input))).collect();
-    points.sort_by(|a, b| match (a, b) {
-        (Some(a), Some(b)) => compare(a, b),
-        (None, None) => Ordering::Equal,
-        (None, Some(_)) => Ordering::Less,
-        (Some(_), None) => Ordering::Greater,
-    });
+    points.sort_by(|a, b| order_step::empty_first(a.as_ref(), b.as_ref(), compare));
     Coords::MultiPoint(points.into_iter().map(|point| point.map(|p| position(p, output))).collect())
 }
 
@@ -263,6 +260,33 @@ mod tests {
         assert_eq!(step::workspace_bytes(usize::MAX / 8, 1, 0), usize::MAX);
         assert_eq!(step::workspace_bytes(0, 0, usize::MAX), usize::MAX);
         Ok(())
+    }
+
+    #[test]
+    fn coordinates_are_ordered_before_lengths_and_empty_members_come_first() {
+        let (low, high) = ([0.0, 1.0, 2.0], [0.0, 1.0, 3.0]);
+        assert_eq!(compare(&low, &high), Ordering::Less);
+        assert_eq!(compare(&[-0.0, 0.0, 0.0], &[0.0, 0.0, 0.0]), Ordering::Less);
+        assert_eq!(sequence(&[high], &[low, low]), Ordering::Greater);
+        assert_eq!(sequence(&[low], &[low, low]), Ordering::Less);
+        assert_eq!(polygon_order(&[vec![low]], &[vec![low]]), Ordering::Equal);
+        assert_eq!(order_step::against_reverse(&[low, high], compare), Ordering::Less);
+        assert_eq!(order_step::against_reverse(&[low, high, low], compare), Ordering::Equal);
+        assert_eq!(order_step::empty_first(None, Some(&low), compare), Ordering::Less);
+        assert_eq!(order_step::empty_first(Some(&low), None, compare), Ordering::Greater);
+        assert_eq!(order_step::empty_first::<Vertex, _>(None, None, compare), Ordering::Equal);
+    }
+
+    #[test]
+    fn a_ring_starts_at_the_first_of_its_least_vertices() {
+        let (low, high) = ([0.0, 1.0, 2.0], [0.0, 1.0, 3.0]);
+        assert_eq!(order_step::first_least(&[high, low, low], compare), Some(1));
+        assert_eq!(order_step::first_least::<Vertex, _>(&[], compare), None);
+        let mut ring = vec![high, high, low, high];
+        assert!(start_at_least(&mut ring).is_ok());
+        assert_eq!(ring, [low, high, high, low]);
+        assert!(start_at_least(&mut Vec::new()).is_ok());
+        assert!(start_at_least(&mut vec![low]).is_err());
     }
 
     #[test]

@@ -10,6 +10,8 @@ use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFen
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -756,28 +758,11 @@ impl Writes<'_> {
         // A validation answers at the durable head and takes no position.
         let (head, keys) = pipeline.read_keys_for(kernel, scope)?;
         let reads = ReadRound::missing(&head, keys);
-        let frame = witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
-            .with_witnessed_lower(time.lower()).with_census_moment(time.upper()));
-        let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
-        match resolve_reads(
-            pipeline,
-            head,
-            buffers,
-            reads,
-            admission,
-            Some(answer_replays),
-            None,
-            kernel,
-            context,
-            None,
-            Preparation::Pinned,
-        ).await?.pinned()?.0 {
-            SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(Unsent::Judged(receipt))),
-            SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
-            SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
-                Err(order_error("Validation produced a log decision"))
-            }
-        }
+        let context = rtdb_tx::decide::DecisionContext::for_write(validation_frame(witnessed), now, write_ctx);
+        let decision = resolve_reads(
+            pipeline, head, buffers, reads, admission, Some(answer_replays), None, kernel, context, None, Preparation::Pinned,
+        ).await?.pinned()?.0;
+        validated_answer(decision)
     }
 
     /// Resolves `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
@@ -968,8 +953,9 @@ impl Writes<'_> {
 
         let Some(writer) = self.database.seat.phase.serving() else { return 0; };
         if writer.pipeline.generation() != generation { return 0; }
-        let room = writer.pipeline.max_in_flight().saturating_sub(writer.pipeline.in_flight());
-        if room < 4 { return 0; }
+        let Some(room) = decisions_w29_step::wave_room(writer.pipeline.max_in_flight(), writer.pipeline.in_flight()) else {
+            return 0;
+        };
         let initial_predecessor = writer.pipeline.predecessor();
         let reservation_now = self.database.reservation_now().max(now);
 
@@ -987,7 +973,7 @@ impl Writes<'_> {
             // The wave validates every candidate against one predecessor. A later
             // epoch check must see the preceding members' staged domain advances.
             if index != 0 && input.premises.epochs.is_some() { break; }
-            if candidates.len() >= room || !eligible(input) { break; }
+            if !decisions_w29_step::wave_takes(candidates.len(), room, eligible(input)) { break; }
             let request = input.request;
             let Some(prepared) = input.prefetched.as_ref() else { break; };
             if prepared.mark.generation != generation || prepared.durable.cut() != durable_cut {
@@ -1055,7 +1041,7 @@ impl Writes<'_> {
             });
         }
 
-        if candidates.len() < 4 {
+        if !decisions_w29_step::wave_repays(candidates.len()) {
             return 0;
         }
 
@@ -1314,6 +1300,32 @@ fn first_reads(
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
     Ok(ReadRound { reads, missing: stale, same_generation: true })
+}
+
+/// The frame of a validation, which takes no position: its witness bounds it where it has one.
+fn validation_frame(witnessed: Option<rtdb_log::Witnessed>) -> Frame {
+    witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
+        .with_witnessed_lower(time.lower()).with_census_moment(time.upper()))
+}
+
+/// A speculative basis stands for a write, so an order that only validates may not name one.
+fn require_write_basis(request: &GuardedWrite, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
+    if premises.generation.is_some() && request.validates_only() {
+        return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+            "A speculative basis requires a write decision"));
+    }
+    Ok(())
+}
+
+/// What a validation answers. It writes nothing, so a decision for the log is an error of the resolver.
+fn validated_answer(decision: SpeculationDecision) -> Result<Planned> {
+    match decision {
+        SpeculationDecision::Answer(receipt) => Ok(Planned::Answer(Unsent::Judged(receipt))),
+        SpeculationDecision::NotYet { retry_after } => Err(rtdb_tx::time_window::window_pending(retry_after)),
+        SpeculationDecision::Append(_) | SpeculationDecision::NeedReads(_) | SpeculationDecision::Publication(_) => {
+            Err(order_error("Validation produced a log decision"))
+        }
+    }
 }
 
 /// The only dispatch is synchronous. No candidate or verdict crosses the read boundary.
@@ -1619,6 +1631,13 @@ impl WriterCore {
         if let (Some(admission), Some(authority)) = (&request.write_admission, &self.options.firing_authority) {
             authority.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
         }
+        self.require_ordered_authority(request, order, require_dedicated_turn).await
+    }
+
+    /// Checks the grant or the bound epoch of a typed order, and the dedicated turn that it asks for.
+    async fn require_ordered_authority(
+        &self, request: &GuardedWrite, order: TransactionOrder<'_>, require_dedicated_turn: bool,
+    ) -> Result<()> {
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             Box::pin(self.require_granted_scope(request, epoch, erases)).await.map_err(Anomaly::with_prior_use_unknown)?;
             self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;
@@ -1669,10 +1688,7 @@ impl WriterCore {
     async fn decide_missed_transaction(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
-        if premises.generation.is_some() && request.validates_only() {
-            return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-                "A speculative basis requires a write decision"));
-        }
+        require_write_basis(request, premises)?;
         // G1 steps 3 and 4: every gated reaction arm is re-authorized against one observation before any arm is judged.
         let gated = self.gate_firing(request).await?;
         if let super::firing_sources::Gated::Refuse(firing) = &gated {
@@ -1685,19 +1701,9 @@ impl WriterCore {
                 Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await,
                 Err(refused) => Err(refused),
             };
-            if result.is_err() {
-                self.writes().recover_writer().await.map_err(interrupted)?;
-                // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
-                // The instance stays, because the erase may stand without its mark, and the stored timer settles both.
-                let Some(prefix) = self.seat.phase.prefix() else { return result };
-                // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
-                // mark before anything publishes it. One that did not land is removed below.
-                if let Some(position) = prefix.transactions.owed_notice().map(|owed| owed.at().0) {
-                    fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
-                        .map_err(interrupted)?;
-                }
-                self.erasure_work().finish_owed_erasure().await.map_err(interrupted)?;
-            }
+            // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
+            // The instance stays, because the erase may stand without its mark, and the stored timer settles both.
+            if result.is_err() && !self.recover_failed_hold(&fence).await? { return result; }
             // Removes the hold instance where it did not become its publication; a no-op where it did.
             self.close_family_hold(&fence).await.map_err(interrupted)?;
             // An erase that did not commit leaves its copies unfinished. They go now, or before the next decision where that fails.
@@ -1707,6 +1713,20 @@ impl WriterCore {
             return result;
         }
         self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
+    }
+
+    /// Recovers the writer behind a hold erase that failed, and publishes what of it landed. False where no prefix is left.
+    async fn recover_failed_hold(&mut self, fence: &HoldFence) -> Result<bool> {
+        self.writes().recover_writer().await.map_err(interrupted)?;
+        let Some(prefix) = self.seat.phase.prefix() else { return Ok(false) };
+        // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
+        // mark before anything publishes it. The caller removes one that did not land.
+        if let Some(position) = prefix.transactions.owed_notice().map(|owed| owed.at().0) {
+            fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
+                .map_err(interrupted)?;
+        }
+        self.erasure_work().finish_owed_erasure().await.map_err(interrupted)?;
+        Ok(true)
     }
 
     /// Writes the held copies of `request` ahead of it where one record does not carry them, and answers the request that
@@ -1820,7 +1840,7 @@ impl WriterCore {
                 if !receipt.replayed && !self.is_suspended()
                     && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
                 {
-                    if self.reservation_now() >= ticket.lapse() {
+                    if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
                         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
                     }
                     let writer = self.authority()?;
@@ -1840,15 +1860,14 @@ impl WriterCore {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
         let original = write.at;
-        // The firing gate's recorded refusal commits no effect, so it erases nothing however the Submit was written.
-        let erases = request.uses_erasure() && firing.is_none();
+        let erases = decisions_w29_step::erases_now(request.uses_erasure(), firing.is_some());
         if erases && let Err(error) = self.erasure().require_predecessor_told().await {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
         if erases && let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
-        if erases || write.reaction_edits {
+        if decisions_w29_step::opens_generation(erases, write.reaction_edits) {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;

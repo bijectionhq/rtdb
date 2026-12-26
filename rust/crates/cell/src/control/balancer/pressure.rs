@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pressure_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pressure_w29_step;
 
 use std::collections::BTreeMap;
 
@@ -9,12 +11,13 @@ use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::Result;
 
 use rtdb_cell_membership::membership::PoolView;
-use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEvent, RoutePosition};
+use rtdb_cell_records::records::{ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, ROUTE_JOURNAL_RETAINED, RouteChanges, RouteEntry, RouteEvent, RoutePosition};
 
 use super::balancer_step::{
     capacity_product, complete_load, defer_tip, has_read_capacity, load_or_zero, load_sum, rate_sample, read_servers, recent_load, scan_after,
 };
 use pressure_step::{elapsed, is_settled, larger, lower_target};
+use pressure_w29_step::{Sight, sight, tally};
 
 const MINUTE: u64 = 60_000;
 const JOURNAL_SCAN_LIMIT: usize = 1_024;
@@ -49,11 +52,7 @@ impl JournalWindow {
         let per_minute = |count: u64| capacity_product(count, MINUTE) / elapsed as u64;
         let mut demand = Demand { total: per_minute(tip.0 - previous_tip.0), ..Demand::default() };
         if let RouteChanges::Page(entries) = records.route_changes(cell, pool, after, JOURNAL_SCAN_LIMIT).await? {
-            for entry in entries.into_iter().take_while(|entry| is_settled(entry.position.0, tip.0)) {
-                if let RouteEvent::Route { database, .. } = entry.event {
-                    *demand.databases.entry(database).or_default() += 1;
-                }
-            }
+            demand.count_routes(entries, tip);
         }
         for count in demand.databases.values_mut() {
             *count = per_minute(*count);
@@ -61,6 +60,10 @@ impl JournalWindow {
         self.observed = Some((now, tip));
         self.rate = Some(demand);
         Ok(())
+    }
+
+    fn capacity(&self) -> Option<Capacity> {
+        self.rate.clone().map(|demand| Capacity { demand, shared_max: JOURNAL_LIMIT, single_max: JOURNAL_LIMIT })
     }
 }
 
@@ -76,6 +79,14 @@ impl Demand {
         for &(database, count) in &counts.heaviest {
             let accrued = self.databases.entry(database).or_default();
             *accrued = load_sum(*accrued, count);
+        }
+    }
+
+    fn count_routes(&mut self, entries: Vec<RouteEntry>, tip: RoutePosition) {
+        for entry in entries.into_iter().take_while(|entry| is_settled(entry.position.0, tip.0)) {
+            if let RouteEvent::Route { database, .. } = entry.event {
+                *self.databases.entry(database).or_default() += 1;
+            }
         }
     }
 
@@ -105,6 +116,59 @@ impl Capacity {
     }
 }
 
+/// What the live writers of a pool sampled of their own load.
+struct LiveLoads {
+    appends: Demand,
+    reads: Demand,
+    target: u64,
+    writers: u64,
+    append_samples: u64,
+    read_samples: u64,
+}
+
+impl LiveLoads {
+    fn sampled(view: &PoolView, now: Millis) -> Self {
+        let mut loads = Self {
+            appends: Demand::default(), reads: Demand::default(), target: u64::MAX, writers: 0, append_samples: 0, read_samples: 0,
+        };
+        for candidate in view.live_nodes(now).filter(|candidate| !candidate.record.draining()) {
+            loads.writers = tally(loads.writers, true);
+            if let Some(load) = candidate.record.placement_load.as_ref().filter(|load| recent_load(load.sampled_at_millis, now)) {
+                loads.include(load);
+            }
+        }
+        loads
+    }
+
+    fn include(&mut self, load: &MemberPlacementLoad) {
+        self.append_samples = tally(self.append_samples, load.appends.is_some());
+        self.read_samples = tally(self.read_samples, load.reads.is_some());
+        if let Some(appends) = &load.appends {
+            self.appends.add(appends);
+        }
+        if let Some(reads) = &load.reads {
+            self.reads.add(&reads.reads);
+            self.target = lower_target(self.target, reads.follower_target_per_minute);
+        }
+    }
+
+    /// The capacity for writes and the one for reads, each only where every live writer sampled its load.
+    fn capacities(self, view: &PoolView, now: Millis) -> (Option<Capacity>, Option<Capacity>) {
+        let Self { appends, reads, target, writers, append_samples, read_samples } = self;
+        let writes = view.writer_capacity(now).filter(|_| complete_load(writers, append_samples)).map(|estimate| {
+            let per_writer = capacity_product(estimate.appends_per_second, 60);
+            Capacity { demand: appends, shared_max: capacity_product(per_writer, writers), single_max: per_writer }
+        });
+        let reads = has_read_capacity(writers, read_samples, target).then(|| {
+            let followers = view.live_follower_count(now) as u64;
+            let serving = read_servers(followers, writers);
+            let max = capacity_product(target, serving);
+            Capacity { demand: reads, shared_max: max, single_max: max }
+        });
+        (writes, reads)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PoolPressure {
     writes: Option<Capacity>,
@@ -114,47 +178,14 @@ pub(super) struct PoolPressure {
 
 impl PoolPressure {
     pub(super) fn observe(view: &PoolView, journal: &JournalWindow, now: Millis) -> Self {
-        if !view.is_fresh(now) {
-            return Self::default();
-        }
-        let journal = journal.rate.clone().map(|demand| Capacity {
-            demand, shared_max: JOURNAL_LIMIT, single_max: JOURNAL_LIMIT,
-        });
-        if !view.coverage().is_complete() {
-            return Self { journal, ..Self::default() };
-        }
-        let live = view.live_nodes(now).filter(|candidate| !candidate.record.draining());
-        let mut write_demand = Demand::default();
-        let mut read_demand = Demand::default();
-        let mut target = u64::MAX;
-        let (mut writers, mut write_samples, mut read_samples) = (0u64, 0u64, 0u64);
-        for candidate in live {
-            writers += 1;
-            let Some(load) = candidate.record.placement_load.as_ref() else { continue };
-            if !recent_load(load.sampled_at_millis, now) {
-                continue;
-            }
-            if let Some(appends) = &load.appends {
-                write_demand.add(appends);
-                write_samples += 1;
-            }
-            if let Some(reads) = &load.reads {
-                read_demand.add(&reads.reads);
-                target = lower_target(target, reads.follower_target_per_minute);
-                read_samples += 1;
+        match sight(view.is_fresh(now), view.coverage().is_complete()) {
+            Sight::Nothing => Self::default(),
+            Sight::JournalOnly => Self { journal: journal.capacity(), ..Self::default() },
+            Sight::Every => {
+                let (writes, reads) = LiveLoads::sampled(view, now).capacities(view, now);
+                Self { writes, reads, journal: journal.capacity() }
             }
         }
-        let writes = view.writer_capacity(now).filter(|_| complete_load(writers, write_samples)).map(|estimate| {
-            let per_writer = capacity_product(estimate.appends_per_second, 60);
-            Capacity { demand: write_demand, shared_max: capacity_product(per_writer, writers), single_max: per_writer }
-        });
-        let reads = has_read_capacity(writers, read_samples, target).then(|| {
-            let followers = view.live_follower_count(now) as u64;
-            let serving = read_servers(followers, writers);
-            let max = capacity_product(target, serving);
-            Capacity { demand: read_demand, shared_max: max, single_max: max }
-        });
-        Self { writes, reads, journal }
     }
 
     fn dimensions(&self) -> [Option<&Capacity>; 3] {

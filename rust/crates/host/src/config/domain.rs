@@ -2,11 +2,15 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_step;
 use domain_step as step;
+#[path = "domain_w29_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_w29_step;
+use domain_w29_step::{Pace, signed_rate, stated_rate, unpaced};
 
 use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
 use super::yaml::{Yaml, YamlFields};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{duration, integer, invalid};
 
@@ -213,6 +217,34 @@ pub struct PlaintextCacheSettings {
     pub swap_encrypted: bool,
 }
 
+fn rewrite_throughput(fields: &mut YamlFields) -> Result<u64> {
+    stated_rate(integer(fields, "eraseRewriteThroughput", signed_rate(ERASE_REWRITE_THROUGHPUT))?)
+        .ok_or_else(|| invalid("domainStorage.eraseRewriteThroughput must not be negative"))
+}
+
+fn ledger_bytes(fields: &mut YamlFields) -> Result<Option<u64>> {
+    fields.string("eraseLedgerBytes")?.map(|value| value.parse::<u64>().ok().filter(|bytes| *bytes > 0)
+        .ok_or_else(|| invalid("domainStorage.eraseLedgerBytes must be a positive integer"))).transpose()
+}
+
+fn require_paces(collection_interval: Duration, job_interval: Duration) -> Result<()> {
+    match unpaced(collection_interval.is_zero(), job_interval.is_zero()) {
+        Some(Pace::Collection) => Err(invalid("domainStorage.collectionInterval must be positive")),
+        Some(Pace::Jobs) => Err(invalid("domainStorage.jobInterval must be positive")),
+        None => Ok(()),
+    }
+}
+
+fn erase_inflight_of(erase_inflight: Duration) -> Result<rtdb_fold_core::erasure::EraseInflight> {
+    rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
+        .map_err(|error| refused_by("domainStorage.eraseInflight", error))
+}
+
+/// `error` as a refusal of the setting `key`.
+fn refused_by(key: &str, error: Anomaly) -> Anomaly {
+    invalid(format!("{key}: {}", error.message.unwrap_or_default()))
+}
+
 impl DomainSettings {
     pub(super) fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage")?;
@@ -222,29 +254,19 @@ impl DomainSettings {
         let legal_erasure_bound = duration(&mut fields, "legalErasureBound", LEGAL_ERASURE_BOUND_SECS)?;
         let erase_rewrite_bound = duration(&mut fields, "eraseRewriteBound", ERASE_REWRITE_BOUND_SECS)?;
         let erase_window = duration(&mut fields, "eraseWindow", ERASE_WINDOW_SECS)?;
-        let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
-            .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
-        let erase_ledger_bytes = fields.string("eraseLedgerBytes")?.map(|value| value.parse::<u64>().ok().filter(|bytes| *bytes > 0)
-            .ok_or_else(|| invalid("domainStorage.eraseLedgerBytes must be a positive integer"))).transpose()?;
+        let erase_rewrite_throughput = rewrite_throughput(&mut fields)?;
+        let erase_ledger_bytes = ledger_bytes(&mut fields)?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         let cold_tier = fields.take_nullable("coldTier").map(ColdTierSettings::decode).transpose()?.unwrap_or_default();
         let cold_tier_policy = cold_tier.to_policy()?;
-        let erase_retirement = fields.take_nullable("eraseRetirement");
-        let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
+        let erase_retirement = fields.take_nullable("eraseRetirement").map(EraseRetirementSettings::decode).transpose()?;
         if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
         fields.finish()?;
-        if collection_interval.is_zero() {
-            return Err(invalid("domainStorage.collectionInterval must be positive"));
-        }
-        if job_interval.is_zero() {
-            return Err(invalid("domainStorage.jobInterval must be positive"));
-        }
-        rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
-            .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
-        rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
-            .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?)
+        require_paces(collection_interval, job_interval)?;
+        let inflight = erase_inflight_of(erase_inflight)?;
+        rtdb_fold_core::erasure::ErasurePolicy::new(inflight)
             .with_bounds(legal_erasure_bound, erase_rewrite_bound, erase_window, erase_rewrite_throughput)
-            .map_err(|error| invalid(format!("domainStorage: {}", error.message.unwrap_or_default())))?;
+            .map_err(|error| refused_by("domainStorage", error))?;
         Ok(Self {
             collection_interval, job_interval, erase_inflight, legal_erasure_bound, erase_rewrite_bound, erase_window,
             erase_rewrite_throughput, erase_ledger_bytes, erase_retirement, plaintext_cache, cold_tier, cold_tier_policy,
