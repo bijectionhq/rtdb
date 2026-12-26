@@ -15,6 +15,7 @@ use rtdb_columnar::ChargedColumn;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
 use crate::context::EvalContext;
+use crate::kernel_step::{Call, Request, Source};
 use crate::text_kernel::TextFn;
 
 /// The single batch operand shape shared across lifts, casts, and `rtdb-eval` (Pass I §3.2, I06-35).
@@ -118,20 +119,8 @@ pub type TypedFn = fn(&[Value], &LogicalType, &EvalContext<'_>) -> Result<Value>
 /// [`EvalContext`], returning a [`ChargedColumn`] so built columns cannot escape uncharged.
 pub type ColumnFn = fn(&[Operand<'_>], usize, &LogicalType, &EvalContext<'_>) -> Result<ChargedColumn>;
 
-/// Exactly one kernel source per compute overload (Pass I D1).
-#[derive(Clone, Copy)]
-pub enum Kernel {
-    /// Scalar elementwise kernel lifted generically into both row and column forms.
-    Elementwise(RowFn),
-    /// Scalar kernel that gives a value of the type it is told, lifted like `Elementwise`.
-    Typed(TypedFn),
-    /// Arrow batch kernel. Structural kernels also use the batch function for a single row.
-    Column { batch: ColumnFn, row: Option<RowFn> },
-    /// A function of one text that has a value for every text.
-    Text(TextFn),
-    /// Row-only Value kernel; lowers to `RowOnly` in `rtdb-eval::Program`.
-    Row(RowFn),
-}
+/// Each overload carries the implementation selected by the kernel dispatch rules.
+pub type Kernel = Source<RowFn, TypedFn, ColumnFn, TextFn>;
 
 impl std::fmt::Debug for Kernel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -146,29 +135,13 @@ impl std::fmt::Debug for Kernel {
 }
 
 impl Kernel {
-    pub const fn column(batch: ColumnFn, row: RowFn) -> Self {
-        Self::Column { batch, row: Some(row) }
-    }
-
-    /// Whether this kernel lowers to a batch `Lowered` node (every kernel but `Row`) vs `RowOnly`.
-    pub const fn is_lowered(self) -> bool {
-        matches!(self, Self::Elementwise(_) | Self::Typed(_) | Self::Column { .. } | Self::Text(_))
-    }
-
-    /// Whether this kernel has a form of its own for a whole column.
-    pub const fn is_columnar(self) -> bool { matches!(self, Self::Column { .. } | Self::Text(_)) }
-
-    /// Whether this kernel has a value for every argument that its overload admits. The type of its function says so.
-    pub const fn is_total(self) -> bool { matches!(self, Self::Text(_)) }
-
     /// Evaluates this kernel on a single row of [`Value`]s (used for bind-time folding and single-row execution).
     pub fn eval_row(self, args: &[Value], result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
-        match self {
-            Self::Elementwise(f) | Self::Row(f) => f(args, ctx),
-            Self::Typed(f) => f(args, result_type, ctx),
-            Self::Column { row: Some(f), .. } => f(args, ctx),
-            Self::Text(text) => text.eval_row(args),
-            Self::Column { batch, row: None } => crate::lift::eval_column_as_row(batch, args, result_type, ctx),
+        match self.call(Request::One) {
+            Call::Scalar(f) => f(args, ctx),
+            Call::Typed(f) => f(args, result_type, ctx),
+            Call::Text(text) => text.eval_row(args),
+            Call::Batch(batch) => crate::lift::eval_column_as_row(batch, args, result_type, ctx),
         }
     }
 
@@ -180,11 +153,11 @@ impl Kernel {
         result_type: &LogicalType,
         ctx: &EvalContext<'_>,
     ) -> Result<ChargedColumn> {
-        let output = match self {
-            Self::Elementwise(f) | Self::Row(f) => return crate::lift::lift_elementwise_column(f, args, len, result_type, ctx),
-            Self::Typed(f) => return crate::lift::lift_elementwise_column(|args, ctx| f(args, result_type, ctx), args, len, result_type, ctx),
-            Self::Column { batch, .. } => batch(args, len, result_type, ctx)?,
-            Self::Text(text) => text.eval_column(args, len, result_type, ctx)?,
+        let output = match self.call(Request::Column) {
+            Call::Scalar(f) => return crate::lift::lift_elementwise_column(f, args, len, result_type, ctx),
+            Call::Typed(f) => return crate::lift::lift_elementwise_column(|args, ctx| f(args, result_type, ctx), args, len, result_type, ctx),
+            Call::Batch(batch) => batch(args, len, result_type, ctx)?,
+            Call::Text(text) => text.eval_column(args, len, result_type, ctx)?,
         };
         if *result_type == LogicalType::Null && output.array().logical_null_count() == output.len() {
             return Ok(ChargedColumn::shared(Arc::new(NullArray::new(output.len()))));

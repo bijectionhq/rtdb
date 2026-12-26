@@ -67,6 +67,8 @@ mod declared_integers;
 pub mod env;
 pub mod functions;
 pub mod kernel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kernel_step;
 pub mod lift;
 pub mod like;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -4043,6 +4043,8 @@ rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Q
 rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
+rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
+rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Overload implementations determine lowering, native execution, totality and exact row or batch dispatch (lang_kernel).	design	active
 rust/crates/lang/src/like.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
 rust/crates/lang/src/like_runs.rs	like_runs	verus	keep	r-w4-query	A compiled place admits exactly its literal, wildcard or folded characters and runs stand in order between fixed ends (like_runs).	design	active
 rust/crates/lang/src/operator_row.rs	division	verus	keep	r-w4-query	Caller of division quotient and remainder: RTDB.Query.Arithmetic truncates, quotient_truncates, truncates_unique, remainder_truncates, quotient_within, Controls.floored_differs, Controls.min_by_minus_one (link division)	design	active
@@ -14098,6 +14100,10 @@ verification/verus/lane_split/laws.rs	-	verus	keep	r-w2-fold	Windows of a lane (
 verification/verus/lane_split/laws.rs	lane_split	verus	keep	r-w2-fold	Windows of a lane (no Lean rule): moving the frontier of a lane keeps the frontier of each hash outside it	design	active
 verification/verus/lane_split/proof.rs	-	verus	keep	r-w2-fold	Windows of a lane (no Lean rule): moving the frontier of a lane keeps the frontier of each hash outside it	design	active
 verification/verus/lane_split/proof.rs	lane_split	verus	keep	r-w2-fold	Windows of a lane (no Lean rule): moving the frontier of a lane keeps the frontier of each hash outside it	design	active
+verification/verus/lang_kernel/area.json	-	verus	keep	r-w4-query	Kernel capabilities and overloaded row or batch dispatch (lang_kernel).	design	active
+verification/verus/lang_kernel/area.json	lang_kernel	verus	keep	r-w4-query	Kernel capabilities and overloaded row or batch dispatch (lang_kernel).	design	active
+verification/verus/lang_kernel/proof.rs	-	verus	keep	r-w4-query	Kernel capabilities and overloaded row or batch dispatch (lang_kernel).	design	active
+verification/verus/lang_kernel/proof.rs	lang_kernel	verus	keep	r-w4-query	Kernel capabilities and overloaded row or batch dispatch (lang_kernel).	design	active
 verification/verus/lapsed_before_grant/area.json	-	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active
 verification/verus/lapsed_before_grant/area.json	lapsed_before_grant	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active
 verification/verus/lapsed_before_grant/laws.rs	-	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active

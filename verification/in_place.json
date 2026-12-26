@@ -42625,6 +42625,11 @@
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::Source::is_lowered": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
@@ -43073,6 +43078,36 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "let cut = if !micros {",
           "replace": "let cut = if micros {"
+        },
+        "kernel_ignores_row_specialization": {
+          "function": "rtdb_lang::kernel_step::Source::call",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "Some(f) => Call::Scalar(f),",
+          "replace": "Some(_) => Call::Batch(batch),"
+        },
+        "kernel_drops_row": {
+          "function": "rtdb_lang::kernel_step::Source::column",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "        Self::Column { batch, row: Some(row) }\n",
+          "replace": "        Self::Column { batch, row: None }\n"
+        },
+        "kernel_lift_counts_as_native": {
+          "function": "rtdb_lang::kernel_step::Source::is_columnar",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "matches!(self, Self::Column { .. } | Self::Text(_))",
+          "replace": "matches!(self, Self::Elementwise(_) | Self::Column { .. } | Self::Text(_))"
+        },
+        "kernel_blocks_typed_lowering": {
+          "function": "rtdb_lang::kernel_step::Source::is_lowered",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "Self::Elementwise(_) | Self::Typed(_) | Self::Column",
+          "replace": "Self::Elementwise(_) | Self::Column"
+        },
+        "kernel_column_declared_total": {
+          "function": "rtdb_lang::kernel_step::Source::is_total",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "matches!(self, Self::Text(_))",
+          "replace": "matches!(self, Self::Text(_) | Self::Column { .. })"
         },
         "like_excludes_newline": {
           "function": "rtdb_lang::like_runs::Place::admits",

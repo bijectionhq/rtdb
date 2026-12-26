@@ -1,0 +1,113 @@
+//! Kernel capabilities and dispatch, independent of how the caller invokes the selected function.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// One implementation per overload, parameterized by the four callback signatures.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Source<R, T, B, S> {
+    /// An elementwise function lifted into both row and column forms.
+    Elementwise(R),
+    /// An elementwise function told the type of its result.
+    Typed(T),
+    /// A native column function, optionally specialized for a single row.
+    Column { batch: B, row: Option<R> },
+    /// A total function of a text.
+    Text(S),
+    /// Row-only evaluation, which blocks lowering.
+    Row(R),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Request { One, Column }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Call<R, T, B, S> { Scalar(R), Typed(T), Batch(B), Text(S) }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<R: Copy, T: Copy, B: Copy, S: Copy> Source<R, T, B, S> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Self::Column { batch, row: Some(row) },
+    ))]
+    pub const fn column(batch: B, row: R) -> Self {
+        Self::Column { batch, row: Some(row) }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(self is Row)))]
+    pub const fn is_lowered(self) -> bool {
+        matches!(self, Self::Elementwise(_) | Self::Typed(_) | Self::Column { .. } | Self::Text(_))
+    }
+
+    /// Whether a batch has its own evaluator without a generic lift.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (self is Column || self is Text)))]
+    pub const fn is_columnar(self) -> bool {
+        matches!(self, Self::Column { .. } | Self::Text(_))
+    }
+
+    /// Only the text callback signature guarantees an answer for every admitted input.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (self is Text)))]
+    pub const fn is_total(self) -> bool {
+        matches!(self, Self::Text(_))
+    }
+
+    /// A native column callback serves a single row only when it has no row specialization.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        Self::Row(f) | Self::Elementwise(f) => out == Call::Scalar(f),
+        Self::Typed(f) => out == Call::Typed(f),
+        Self::Text(f) => out == Call::Text(f),
+        Self::Column { batch, row } => match (request, row) {
+            (Request::One, Some(f)) => out == Call::Scalar(f),
+            _ => out == Call::Batch(batch),
+        },
+    }))]
+    pub(crate) fn call(self, request: Request) -> Call<R, T, B, S> {
+        match self {
+            Self::Elementwise(f) | Self::Row(f) => Call::Scalar(f),
+            Self::Typed(f) => Call::Typed(f),
+            Self::Text(text) => Call::Text(text),
+            Self::Column { batch, row } => match request {
+                Request::Column => Call::Batch(batch),
+                Request::One => match row {
+                    Some(f) => Call::Scalar(f),
+                    None => Call::Batch(batch),
+                },
+            },
+        }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    type Example = Source<u8, u16, u32, char>;
+
+    #[test]
+    fn a_specialization_only_replaces_single_row_calls() {
+        let pair = Example::column(1024, 3);
+        assert!(matches!(pair.call(Request::One), Call::Scalar(3)));
+        assert!(matches!(pair.call(Request::Column), Call::Batch(1024)));
+        let structural = Example::Column { batch: 7, row: None };
+        assert!(matches!(structural.call(Request::One), Call::Batch(7)));
+        assert!(matches!(structural.call(Request::Column), Call::Batch(7)));
+    }
+
+    #[test]
+    fn native_evaluation_implies_lowering_and_text_alone_is_total() {
+        for (source, lowered, native, total) in [
+            (Example::Row(1), false, false, false),
+            (Example::Elementwise(2), true, false, false),
+            (Example::Typed(3), true, false, false),
+            (Example::column(4, 5), true, true, false),
+            (Example::Text('a'), true, true, true),
+        ] {
+            assert_eq!(source.is_lowered(), lowered);
+            assert_eq!(source.is_columnar(), native);
+            assert_eq!(source.is_total(), total);
+        }
+    }
+}

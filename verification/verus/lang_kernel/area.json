@@ -1,0 +1,79 @@
+{
+  "summary": "The concrete overload carries four callback types. A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. The callback implementations and Arrow output remain caller obligations.",
+  "caller_sources": ["rust/crates/lang/src/kernel.rs"],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::Source::is_lowered": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs"
+  },
+  "controls": {
+    "kernel_ignores_row_specialization": {
+      "defect": "A one-row request invokes the batch callback despite a supplied row implementation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "Some(f) => Call::Scalar(f),",
+        "replace": "Some(_) => Call::Batch(batch),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "call",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_drops_row": {
+      "defect": "The native column constructor discards its supplied row implementation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "        Self::Column { batch, row: Some(row) }\n",
+        "replace": "        Self::Column { batch, row: None }\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "column",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_lift_counts_as_native": {
+      "defect": "Treat every elementwise callback as a native column implementation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "matches!(self, Self::Column { .. } | Self::Text(_))",
+        "replace": "matches!(self, Self::Elementwise(_) | Self::Column { .. } | Self::Text(_))"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "is_columnar",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_blocks_typed_lowering": {
+      "defect": "Typed elementwise kernels are incorrectly classified as row-only.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "Self::Elementwise(_) | Self::Typed(_) | Self::Column",
+        "replace": "Self::Elementwise(_) | Self::Column"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "is_lowered",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_column_declared_total": {
+      "defect": "The planner may discard an error from a fallible column callback.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "matches!(self, Self::Text(_))",
+        "replace": "matches!(self, Self::Text(_) | Self::Column { .. })"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "is_total",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}
