@@ -156,6 +156,47 @@ pub(super) fn delivery_budget(count: usize, bytes: usize, requested: usize, tran
     }
 }
 
+/// The last nonempty group selected by a positioned page, in fragments.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Tail<D> {
+    pub(super) at: u64,
+    pub(super) shown: usize,
+    pub(super) held: usize,
+    pub(super) delivery: Option<D>,
+}
+
+/// A shorter prefix ends at its own last commit. Splitting that commit requires its final visible delivery.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match tail {
+        None => if count == 0 && total == 0 { Some((through, None)) } else { None },
+        Some(last) => if count == 0 || count > total || last.shown == 0 || last.shown > last.held {
+            None
+        } else if last.shown == last.held {
+            Some((if count == total { through } else { last.at }, None))
+        } else if count == total {
+            None
+        } else {
+            match last.delivery { Some(d) => Some((last.at, Some(d))), None => None }
+        },
+    },
+))]
+pub(super) fn prefix_end<D>(count: usize, total: usize, through: u64, tail: Option<Tail<D>>) -> Option<(u64, Option<D>)> {
+    let Some(last) = tail else {
+        return if count == 0 && total == 0 { Some((through, None)) } else { None };
+    };
+    if count == 0 || count > total { return None; }
+    if last.shown == 0 || last.shown > last.held { return None; }
+    if last.shown < last.held {
+        if count == total { return None; }
+        let Some(delivery) = last.delivery else { return None; };
+        Some((last.at, Some(delivery)))
+    } else if count == total {
+        Some((through, None))
+    } else {
+        Some((last.at, None))
+    }
+}
+
 /// The time of a cut. The empty prefix has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -18,6 +18,8 @@
   "required_functions": {
     "proof::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::laws::sealed_delivery_budget": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::pages_step::prefix_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::laws::retry_end": "verification/verus/w15_c07_steps/laws.rs",
     "proof::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::pages_step::refuses_latest": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -105,6 +107,16 @@
     "proof::laws::only_the_last_end_is_empty": "verification/verus/w15_c07_steps/laws.rs"
   },
   "controls": {
+    "retry_loses_the_partial_commit": {
+      "defect": "A partial commit advertises the complete commit and skips the remaining deliveries.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"Some((last.at, Some(delivery)))","replace":"Some((last.at, None))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
+    },
+    "retry_keeps_the_old_frontier": {
+      "defect": "A shortened page advances beyond the last commit selected.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"        Some((last.at, None))\n    }","replace":"        Some((through, None))\n    }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"prefix_end","category":"postcondition not satisfied"}]
+    },
     "retry_with_zero_resets_the_event_limit": {
       "defect": "A singleton over budget retries with zero and reopens the entire window.",
       "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"if count > 1 && (bytes > requested || bytes > transport)","replace":"if count > 0 && (bytes > requested || bytes > transport)"}],

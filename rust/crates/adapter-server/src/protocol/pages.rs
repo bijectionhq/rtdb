@@ -513,17 +513,16 @@ fn bounded_groups<'p>(
                 return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
             }
         }
-        if count == total { return Ok((wire, through, None, count)); }
-
-        let (at, events) = prefix.last().ok_or_else(internal)?;
-        let held = groups.get(&at.0).ok_or_else(internal)?;
-        let cursor = if events.len() < held.len() {
-            let (event_key, interest) = delivery_position(events.last().ok_or_else(internal)?);
-            Some(proto::ChangeEventPosition { event_key: event_key.ok_or_else(internal)?.to_vec().into(), interest })
-        } else {
-            None
-        };
-        return Ok((wire, at.0, cursor, count));
+        let tail = prefix.last().and_then(|(at, events)| {
+            let held = groups.get(&at.0)?;
+            let (key, interest) = delivery_position(events.last()?);
+            Some(pages_step::Tail {
+                at: at.0, shown: events.len(), held: held.len(), delivery: key.map(|key| (key, interest)),
+            })
+        });
+        let (at, cursor) = pages_step::prefix_end(count, total, through, tail).ok_or_else(internal)?;
+        let cursor = cursor.map(|(key, interest)| proto::ChangeEventPosition { event_key: key.to_vec().into(), interest });
+        return Ok((wire, at, cursor, count));
     }
 }
 
@@ -1524,6 +1523,21 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, Some(2));
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[test]
+    fn a_shortened_page_keeps_only_its_last_complete_delivery() {
+        use pages_step::{Tail, prefix_end};
+        let last = |shown, delivery| Some(Tail { at: 7, shown, held: 3, delivery });
+        let receipt = ([4u8; 32], u64::MAX);
+        assert_eq!(prefix_end(1, 2, 9, last(2, Some(receipt))), Some((7, Some(receipt))));
+        assert_eq!(prefix_end(1, 2, 9, last(2, None)), None);
+        assert_eq!(prefix_end(1, 2, 9, last(3, None)), Some((7, None)));
+        assert_eq!(prefix_end(1, 2, 9, last(4, Some(receipt))), None);
+        assert_eq!(prefix_end(0, 2, 9, last(0, None)), None);
+        assert_eq!(prefix_end(2, 2, 9, last(2, Some(receipt))), None);
+        assert_eq!(prefix_end(2, 2, 9, last(3, Some(receipt))), Some((9, None)));
+        assert_eq!(prefix_end::<u64>(0, 0, 9, None), Some((9, None)));
     }
 
     #[test]

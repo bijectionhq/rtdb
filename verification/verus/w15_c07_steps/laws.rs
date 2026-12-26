@@ -20,6 +20,21 @@ fn sealed_delivery_budget(count: usize, groups: usize, requested: usize, reply: 
     }
 }
 
+/// Every shrinking byte retry must take its cursor from the new prefix.
+fn retry_end<D>(count: usize, bytes: usize, target: usize, through: u64, at: u64, shown: usize, held: usize, delivery: D)
+    requires 0 < shown <= held,
+{
+    let budget = pages_step::delivery_budget(count, bytes, target, target);
+    if let pages_step::DeliveryBudget::Retry(next) = budget {
+        let tail = pages_step::Tail { at, shown, held, delivery: Some(delivery) };
+        let end = pages_step::prefix_end(next, count, through, Some(tail));
+        assert(end == Some((at, if shown < held { Some(delivery) } else { None })));
+        let missing = pages_step::Tail::<D> { at, shown, held, delivery: None };
+        let without = pages_step::prefix_end(next, count, through, Some(missing));
+        assert(without is None <==> shown < held);
+    }
+}
+
 /// The order in which a page reads its tables does not change where it ends.
 proof fn a_page_end_ignores_the_order(held: Option<u64>, one: u64, other: u64)
     ensures

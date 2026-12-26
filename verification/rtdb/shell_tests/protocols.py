@@ -1980,7 +1980,10 @@ class ProtocolsShellTests(ShellCase):
             ("delivery_budget(count, bytes, limits.byte_limit(), transport_bytes)", "DeliveryBudget::Fits"),
             ("limits.byte_limit(), transport_bytes)", "limits.byte_limit(), limits.byte_limit())"),
             ("let event = prefix.first()", "let event = prefix.last()"),
-            ("delivery_position(events.last().ok_or_else(internal)?)", "delivery_position(events.first().ok_or_else(internal)?)"),
+            ("delivery_position(events.last()?)", "delivery_position(events.first()?)"),
+            ("shown: events.len(), held: held.len()", "shown: events.len(), held: events.len()"),
+            ("delivery: key.map(|key| (key, interest))", "delivery: key.map(|key| (key, 0))"),
+            ("pages_step::prefix_end(count, total, through, tail)", "pages_step::prefix_end(count, count, through, tail)"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
         self.check_rejected_replacements(
