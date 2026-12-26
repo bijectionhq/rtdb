@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::counts::{CountBand, valid_counts, within_bands};
+use super::counts::{CountBand, can_center, valid_counts, within_bands};
 use super::weights::{contribution, idf};
 
 /// By how much, relative to itself, a computed logarithm is widened. `libm::log` errs by less than one unit in the last
@@ -78,7 +78,7 @@ impl TextStability {
         let bounds = if candidates.is_empty() {
             let all = CountBand { min: 0, max: i128::MAX };
             Some(TextBounds { documents: all, length: all, frequencies: vec![all; center.frequencies.len()] })
-        } else if center.valid() && center.documents > 0 && center.length > 0 {
+        } else if can_center(center.documents, center.length, &center.frequencies) {
             [64, 128, 256, 512, 1024, 2048, 4096].into_iter()
                 .map(|divisor| TextBounds::around(&center, divisor))
                 .find(|bounds| bounds.proves_order(candidates, prefix))
@@ -123,7 +123,7 @@ impl TextBounds {
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
-            let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min.max(band.max), band.max) };
+            let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min, band.max) };
             lower += contribution(lowest_idf * (1.0 - LOG_SLACK), Some(*average.start()), frequency, candidate.length);
             let highest_idf = idf(self.documents.max, band.min) * (1.0 + LOG_SLACK);
             upper += contribution(highest_idf, Some(*average.end()), frequency, candidate.length);
@@ -160,6 +160,10 @@ mod tests {
 
     #[test]
     fn signed_counts_and_closed_band_endpoints() {
+        assert!(can_center(2, 1, &[0, 2]));
+        assert!(!can_center(2, 0, &[0, 2]));
+        assert!(!can_center(0, 1, &[]));
+        assert!(!can_center(2, 1, &[3]));
         assert!(valid_counts(2, 0, &[0, 2]));
         assert!(!valid_counts(2, 0, &[0, 3]));
         assert!(!valid_counts(2, 0, &[-1]));

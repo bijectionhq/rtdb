@@ -2,7 +2,8 @@
   "summary": "Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]",
   "caller_sources": [
     "rust/crates/text/src/score/epoch.rs",
-    "rust/crates/text/src/score/stability.rs"
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/text/src/score/weights.rs"
   ],
   "flags": [
     "--edition",
@@ -10,12 +11,48 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::counts::can_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
     "proof::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "a_zero_length_center_is_accepted": {
+      "defect": "An empty corpus length can be used as the average denominator in normalization.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "length > 0 && valid_counts(documents, length, frequencies)",
+          "replace": "length >= 0 && valid_counts(documents, length, frequencies)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "can_center",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_axis_undercounts_a_term": {
+      "defect": "Independent frequency growth can make the IDF numerator negative.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if documents < frequency { frequency } else { documents }\n}",
+          "replace": "documents\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "idf_documents",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "wrong_around": {
       "defect": "A small count loses its minimum radius.",
       "mutate": [

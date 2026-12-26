@@ -34,7 +34,7 @@ const LENGTHS: [u32; 256] = [
 /// The rank certificate also relies on its error bound.
 pub fn idf(documents: i128, frequency: i128) -> f64 {
     // Independent axes can make the published N smaller than this term's df.
-    let documents = documents.max(frequency);
+    let documents = super::counts::idf_documents(documents, frequency);
     libm::log(1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5))
 }
 

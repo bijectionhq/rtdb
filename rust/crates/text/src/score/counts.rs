@@ -99,3 +99,22 @@ pub(super) fn within_bands(frequencies: &[i128], bands: &[CountBand]) -> bool {
     }
     true
 }
+
+/// Published axes can drift independently. The IDF numerator uses at least the term frequency.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == if documents < frequency { frequency } else { documents },
+        frequency >= 0 ==> 0 <= out - frequency <= i128::MAX,
+))]
+pub(super) fn idf_documents(documents: i128, frequency: i128) -> i128 {
+    if documents < frequency { frequency } else { documents }
+}
+
+/// A nonempty candidate list needs positive totals and a valid frequency for every term.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (documents > 0 && length > 0 &&
+        forall|i: int| 0 <= i < frequencies@.len() ==> 0 <= #[trigger] frequencies@[i] <= documents),
+))]
+pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) -> bool {
+    documents > 0 && length > 0 && valid_counts(documents, length, frequencies)
+}
