@@ -1698,7 +1698,10 @@ class ProtocolsShellTests(ShellCase):
             ("the adapter passes its authenticated cursor to the cell continuity check",
              "verifier\n        .links_head(previous, last, &observed.head.value, is_lost)\n        .map_err(|_| incomplete())", "Ok(true)"),
             ("the adapter checks continuity before updating the cursor",
-             "if !links_head(verifier, &change.db, &state, &observed, is_lost, &head)? {\n                return Ok(Applied::AwaitingPredecessor);\n            }", ""),
+             "if !links_head(verifier, &change.db, state, &observed, lost, &head)? {\n            return Ok(None);\n        }", ""),
+            ("the adapter checks continuity before updating the cursor",
+             "advance_cursor(verifier, change, quorum, &id, &mut state).await? else {\n            return Ok(Applied::AwaitingPredecessor);",
+             "advance_cursor(verifier, change, quorum, &id, &mut state).await? else {\n            return Ok(Applied::Consumed);"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -1894,6 +1897,10 @@ class ProtocolsShellTests(ShellCase):
              "lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;", ""),
             ("fork dispatches the decoded filter and renders only the checked public birth",
              "birth: Some(forked.birth),", "birth: None,"),
+            ("the forked wire event keeps the childs signed birth",
+             "birth.witness.genesis.feed_key.as_bytes() == change.feed_key.as_ref(),", "true,"),
+            ("the forked wire event keeps the childs signed birth",
+             "Some(proto::pool_watch_lifecycle::Detail::Forked(birth))", "None"),
         ):
             self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
