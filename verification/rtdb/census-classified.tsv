@@ -23472,7 +23472,7 @@ rust/crates/sql/src/bind.rs	grammar_rejected	shell	thin SQL binder wrapper deleg
 rust/crates/sql/src/bind.rs	insert_missing_id	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	insert_rows	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	is_mutation_statement	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
-rust/crates/sql/src/bind.rs	ordinal	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
+rust/crates/sql/src/bind.rs	ordinal	shell	Parses only NumericShape::Integer payloads and delegates position conversion to bind_step::ordinal_one_based_to_zero_based
 rust/crates/sql/src/bind.rs	parse_search_index_options	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	parse_vector_dimensions	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
 rust/crates/sql/src/bind.rs	parse_vector_index_options	shell	thin SQL binder wrapper delegating transaction catalog scoping, explain mode, setting parameter bounds, CREATE TABLE/INDEX validation, RECORDS temporal checks, INSERT width checks, and ordinals to bind_step
@@ -23915,6 +23915,8 @@ rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the
 rust/crates/sql/src/types.rs	decimal_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	interval_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	literal	shell	Maps AST literals to value constructors and routes NumericShape to its parser or grammar refusal
+rust/crates/sql/src/types.rs	numeric_shape	shell	Reads point and exponent markers from token text for sql_step::numeric_shape
 rust/crates/sql/src/types.rs	precision_unit	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	time_unit	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

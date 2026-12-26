@@ -255,7 +255,7 @@ pub(crate) fn bind_window(
         .map(|order| {
             if matches!(
                 &order.expr.kind,
-                ast::ExprKind::Literal(ast::Literal::Number(value)) if !value.contains(['.', 'e', 'E'])
+                ast::ExprKind::Literal(ast::Literal::Number(value)) if crate::types::numeric_shape(value) == crate::sql_step::NumericShape::Integer
             ) {
                 return Err(error("Window ORDER BY has no output ordinal positions"));
             }

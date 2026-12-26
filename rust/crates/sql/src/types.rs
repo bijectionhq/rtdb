@@ -6,7 +6,7 @@ use rtdb_value::{
 };
 
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
-use crate::sql_step::{self, TemporalUnit};
+use crate::sql_step::{self, NumericShape, TemporalUnit};
 
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
     use ast::DataType as D;
@@ -196,16 +196,35 @@ pub(crate) fn literal(value: &ast::Literal) -> Result<Value> {
     Ok(match value {
         ast::Literal::Null => Value::Null,
         ast::Literal::Bool(value) => Value::Bool(*value),
-        ast::Literal::Number(value)
-            if value.starts_with('.') || value.ends_with('.') || value.contains(".e") || value.contains(".E") =>
-        {
-            return Err(grammar_rejected(format!("Numeric literal {value}")));
-        }
-        ast::Literal::Number(value) if value.contains(['.', 'e', 'E']) => Value::F64(value.parse().map_err(error)?),
-        ast::Literal::Number(value) => {
-            Value::I64(value.parse().map_err(|_| error(format!("Cannot parse integer: {value}")))?)
-        }
+        ast::Literal::Number(value) => match numeric_shape(value) {
+            NumericShape::MissingDigits => return Err(grammar_rejected(format!("Numeric literal {value}"))),
+            NumericShape::Float => Value::F64(value.parse().map_err(error)?),
+            NumericShape::Integer => {
+                Value::I64(value.parse().map_err(|_| error(format!("Cannot parse integer: {value}")))?)
+            }
+        },
         ast::Literal::String(value) => Value::Utf8(value.clone()),
         other => return Err(grammar_rejected(format!("Literal {other:?}"))),
     })
+}
+
+pub(crate) fn numeric_shape(value: &str) -> NumericShape {
+    sql_step::numeric_shape(
+        value.starts_with('.'),
+        value.ends_with('.'),
+        value.contains(".e") || value.contains(".E"),
+        value.contains(['.', 'e', 'E']),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn numeric_markers_and_missing_digits_are_never_ordinals() {
+    for number in [".5", "1.", "1.e2", "1.E2"] {
+        assert_eq!(numeric_shape(number), NumericShape::MissingDigits);
+    }
+    for number in ["0.5", "1e2", "1E-2"] {
+        assert_eq!(numeric_shape(number), NumericShape::Float);
+    }
+    assert_eq!(numeric_shape("17"), NumericShape::Integer);
 }

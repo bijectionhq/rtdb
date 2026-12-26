@@ -869,7 +869,7 @@ pub(crate) fn aggregate_relation(
 
 pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
     if let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind
-        && !number.contains(['.', 'e', 'E'])
+        && crate::types::numeric_shape(number) == crate::sql_step::NumericShape::Integer
     {
         return number
             .parse::<usize>()

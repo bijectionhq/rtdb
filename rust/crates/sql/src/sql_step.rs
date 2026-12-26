@@ -511,3 +511,33 @@ fn explicit_null_placement_overrides_both_sort_directions() {
         assert_eq!(sort_flags(direction, Some(true)), (descending, true));
     }
 }
+
+/// Classification before Rust parses the payload. A point needs digits on both sides.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum NumericShape {
+    Integer,
+    Float,
+    MissingDigits,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is MissingDigits <==> (leading_point || trailing_point || point_before_exponent),
+    out is Float <==> (!leading_point && !trailing_point && !point_before_exponent && has_marker),
+    out is Integer <==> (!leading_point && !trailing_point && !point_before_exponent && !has_marker),
+))]
+pub(crate) fn numeric_shape(
+    leading_point: bool,
+    trailing_point: bool,
+    point_before_exponent: bool,
+    has_marker: bool,
+) -> NumericShape {
+    if leading_point || trailing_point || point_before_exponent {
+        NumericShape::MissingDigits
+    } else if has_marker {
+        NumericShape::Float
+    } else {
+        NumericShape::Integer
+    }
+}

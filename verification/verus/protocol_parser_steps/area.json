@@ -113,6 +113,7 @@
     "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
@@ -143,6 +144,40 @@
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
   },
   "controls": {
+    "sql_number_marker": {
+      "defect": "Interpret a marked literal as an integer ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "} else if has_marker {",
+          "replace": "} else if !has_marker {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "numeric_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_number_point_before_exp": {
+      "defect": "Accept a point immediately before the exponent.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if leading_point || trailing_point || point_before_exponent {",
+          "replace": "if leading_point || trailing_point {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "numeric_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_sort_null_override": {
       "defect": "Ignore explicit NULL placement.",
       "mutate": [
