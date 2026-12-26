@@ -4280,8 +4280,8 @@ rust/crates/tx/src/replay/staged.rs	rust/crates/tx	kernel	2	2	0	0	0	0	0	0	0	0	2	
 rust/crates/tx/src/replay/standing.rs	rust/crates/tx	kernel+test	10	9	0	0	0	0	0	0	1	0	8	0	fold
 rust/crates/tx/src/replay/unseen.rs	rust/crates/tx	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	unseen_records
 rust/crates/tx/src/replay/visit.rs	rust/crates/tx	kernel+test	16	13	0	0	0	0	0	0	3	0	13	0	fold;receipt_evidence;restore_spans;seat_serving;segment_boundary;segment_collection;system_time
-rust/crates/tx/src/request.rs	rust/crates/tx	kernel	15	0	0	1	0	5	0	6	0	3	0	0	-
-rust/crates/tx/src/request_step.rs	rust/crates/tx	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w21_c13_steps
+rust/crates/tx/src/request.rs	rust/crates/tx	kernel+test	17	0	0	1	0	0	0	11	2	3	0	0	-
+rust/crates/tx/src/request_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c13_steps
 rust/crates/tx/src/resolution.rs	rust/crates/tx	kernel+test	22	0	0	7	0	0	0	12	3	0	0	0	-
 rust/crates/tx/src/resolution_step.rs	rust/crates/tx	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c13_steps
 rust/crates/tx/src/restore_proof.rs	rust/crates/tx	kernel+test	4	0	0	0	0	1	0	1	2	0	0	0	-

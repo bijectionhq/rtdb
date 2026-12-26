@@ -30707,11 +30707,15 @@ rust/crates/tx/src/replay/compared.rs	row_difference	shell	Formats the two order
 rust/crates/tx/src/replay/compared.rs	unlike	shell	Reads both histories and labels the reported head and table differences.
 rust/crates/tx/src/replay/compared.rs	versions	shell	Prefetches and formats the row events of the requested table.
 rust/crates/tx/src/request.rs	admission	shell	encodes the resolution with its canonical part field
+rust/crates/tx/src/request.rs	admission_bytes	shell	forwards write and router charges with write errors intact and zero for publication and internal erasure, bound by suspension
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/request.rs	held_copies_namespace	shell	hashes the held-copy receipt domain
 rust/crates/tx/src/request.rs	kind	shell	Maps the six kernel families to admission kinds and reads router_erases through RouterCommit::erases, bound by suspension.json.
+rust/crates/tx/src/request.rs	removes	shell	projects the Remove variant of held work into its retry discriminator
 rust/crates/tx/src/request.rs	resolution_namespace	shell	hashes the resolution receipt domain
+rust/crates/tx/src/request.rs	retry	shell	supplies exact resolution coordinates to resolution_payload or held work to retry_held_copies, bound by suspension
 rust/crates/tx/src/request.rs	retry_held_copies	shell	hashes the canonical fields and creates the perpetual receipt key
+rust/crates/tx/src/request.rs	tables	shell	dispatches to the write tables or fixed maintenance table sets for each request family, bound by suspension
 rust/crates/tx/src/resolution.rs	arrow	shell	writes the shared header and streams one checked document per Arrow row
 rust/crates/tx/src/resolution.rs	document_verb	shell	maps the three Arrow write variants to the corresponding intent tags
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes the request operations and options to the canonical digest

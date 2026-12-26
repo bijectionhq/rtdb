@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::request_step::resolution_payload": "rust/crates/tx/src/request_step.rs",
     "proof::genesis_step::matches_birth": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::genesis_step::awaited": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::genesis_step::same_database": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
@@ -76,6 +77,16 @@
     "proof::laws::restaging_keeps_the_certified_seal": "verification/verus/w21_c13_steps/laws.rs"
   },
   "controls": {
+    "retry_uses_issuer_twice": {
+      "defect": "The issuer is substituted for the resolving member.",
+      "mutate": [{"file":"rust/crates/tx/src/request_step.rs","find":"let own = append(prefix, member);","replace":"let own = append(prefix, issuer);"}],
+      "expect": [{"file":"rust/crates/tx/src/request_step.rs","function":"resolution_payload","category":"postcondition not satisfied"}]
+    },
+    "retry_repeats_position_for_part": {
+      "defect": "A later resolution loses the actual part number.",
+      "mutate": [{"file":"rust/crates/tx/src/request_step.rs","find":"Some(number) => append(erase, &number),","replace":"Some(number) => append(erase, &position),"}],
+      "expect": [{"file":"rust/crates/tx/src/request_step.rs","function":"resolution_payload","category":"postcondition not satisfied"}]
+    },
     "w21_c13_genesis_awaited": {
       "defect": "Retains the deployment pool for a completed declaration.",
       "mutate": [

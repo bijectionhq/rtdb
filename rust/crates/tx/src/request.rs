@@ -75,12 +75,9 @@ impl FamilyResolution {
         let part = request_step::resolution_part(self.part);
         let mut payload = Vec::with_capacity(53 + request_step::resolution_suffix(part));
         payload.extend_from_slice(request_step::key_prefix(true).as_bytes());
-        payload.extend_from_slice(&self.member);
-        payload.extend_from_slice(&self.erase.issuer);
-        payload.extend_from_slice(&self.erase.position.to_be_bytes());
-        if let Some(number) = part {
-            payload = request_step::append(payload, &number.to_be_bytes());
-        }
+        let payload = request_step::resolution_payload(
+            payload, &self.member, &self.erase.issuer, self.erase.position.to_be_bytes(), part.map(u64::to_be_bytes),
+        );
         #[allow(clippy::expect_used, reason = "The payload is 53 or 61 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
             .expect("family-erase key has at most 61 non-zero bytes");
@@ -189,4 +186,43 @@ impl Request {
             Self::RouterCalibration(request) => Ok(request.admission_bytes()),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn resolution_slots_follow_the_member_issuer_position_and_only_a_nonzero_part() {
+    let issuer = [7; 16];
+    let member = [3; 16];
+    let position = 0x0102_0304_0506_0708_u64;
+    let erase = rtdb_fold_core::erasure::FamilyErase { issuer, position, units: [[1; 32]].into() };
+    let mut resolution = FamilyResolution::new(member, erase, 0);
+    let mut encoded = b"\0family-erase\0".to_vec();
+    encoded.extend_from_slice(&member);
+    encoded.extend_from_slice(&issuer);
+    encoded.extend_from_slice(&position.to_be_bytes());
+    let (first, digest) = resolution.retry();
+    assert_eq!(first.key.as_bytes(), encoded.as_slice());
+    resolution.budget = FamilyResolution::LEAST_BUDGET;
+    assert_eq!(resolution.retry().1, digest);
+    assert_eq!(resolution.retry().0.key.as_bytes(), encoded.as_slice());
+    resolution.part = 0x1020_3040_5060_7080;
+    encoded.extend_from_slice(&resolution.part.to_be_bytes());
+    let (later, next_digest) = resolution.retry();
+    assert_eq!(later.key.as_bytes(), encoded.as_slice());
+    assert_ne!(next_digest, digest);
+}
+
+#[cfg(test)]
+#[test]
+fn a_held_removal_cannot_reuse_the_write_slot() {
+    let mut record = HeldCopies {
+        member: [2; 16], unit: [3; 32], part: 0,
+        work: HeldCopiesWork::Write { copies: Vec::new(), custody_edep: None },
+    };
+    let (write, fingerprint) = record.retry();
+    record.work = HeldCopiesWork::Remove { budget: 17 };
+    let (remove, removal) = record.retry();
+    assert_eq!(remove.namespace, write.namespace);
+    assert_ne!(remove.key.as_bytes(), write.key.as_bytes());
+    assert_ne!(removal, fingerprint);
 }

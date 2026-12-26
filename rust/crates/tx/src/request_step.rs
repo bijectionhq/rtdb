@@ -37,6 +37,25 @@ pub(crate) fn append(payload: Vec<u8>, field: &[u8]) -> Vec<u8> {
     result
 }
 
+/// The retry slot includes only the coordinates, even when a smaller budget is retried.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        part is None ==> out@ == prefix@ + member@ + issuer@ + position@,
+        part matches Some(number) ==> out@ == prefix@ + member@ + issuer@ + position@ + number@,
+        out@.len() == prefix@.len() + if part is Some { 48int } else { 40int },
+))]
+pub(crate) fn resolution_payload(
+    prefix: Vec<u8>, member: &[u8; 16], issuer: &[u8; 16], position: [u8; 8], part: Option<[u8; 8]>,
+) -> Vec<u8> {
+    let own = append(prefix, member);
+    let source = append(own, issuer);
+    let erase = append(source, &position);
+    match part {
+        None => erase,
+        Some(number) => append(erase, &number),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == suffix(part),
 ))]

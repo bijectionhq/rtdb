@@ -6595,6 +6595,23 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements("anchored-receipts", law,
                                          "RetainedAnomaly::encode).transpose()", ("RetainedAnomaly::encode).transpose().or(Ok(None))",))
 
+    def test_family_and_held_copy_request_coordinates(self):
+        for law, original, replacement in (
+            ("the resolving member precedes the exact issuer position and optional part",
+             "payload, &self.member, &self.erase.issuer", "payload, &self.erase.issuer, &self.member"),
+            ("the resolving member precedes the exact issuer position and optional part",
+             "part.map(u64::to_be_bytes)", "None"),
+            ("the canonical resolution binds every unit and omits the attempt budget",
+             "position: Some(self.erase.position)", "position: Some(self.budget)"),
+            ("held copy retries include the member unit part and exact work variant",
+             "self.unit, self.part, self.removes()", "self.unit, self.part, false"),
+            ("kernel requests name the write tables or their dedicated maintenance tables",
+             "Self::HeldCopies(_) => crate::record_effect::held_tables()", "Self::HeldCopies(_) => BTreeSet::new()"),
+            ("admission charges only writes and the two router request families",
+             "Self::RouterCalibration(request) => Ok(request.admission_bytes())", "Self::RouterCalibration(_) => Ok(0)"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (
