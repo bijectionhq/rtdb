@@ -34367,13 +34367,10 @@ rust/crates/cell-membership/src/routing.rs	routed_name	shell	reads or populates 
 rust/crates/cell-records/src/records/drop.rs	drop_caller_label	shell	label_fits decides; refuses the longer label
 rust/crates/cell-records/src/records/drop.rs	drop_key	shell	names the DropEvidence register of the database
 rust/crates/cell-records/src/records/drop.rs	fence_told	shell	projects the statement of an order
-rust/crates/cell-records/src/records/drop.rs	record_drop	shell	one create of the drop; the settlement names the record that stands
-rust/crates/cell-records/src/records/drop.rs	require_restore	shell	compares the named restore with the one that hides the head; states the refusal
 rust/crates/cell-records/src/records/drop.rs	require_writer	shell	names_its_writer decides; refuses with without_writer
 rust/crates/cell-records/src/records/drop.rs	stamp	shell	legal_erase_by_bound decides the deadline; fills the record
 rust/crates/cell-records/src/records/keeper_release.rs	destroyed_keeper_store	shell	records_step::destroyed_store_matches and release_step::covering_statement decide; one read
 rust/crates/cell-records/src/records/keeper_release.rs	destroyed_keeper_store_key	shell	names the key of one statement
-rust/crates/cell-records/src/records/keeper_release.rs	held_pool_segments	shell	reads each listed hold, and passes over a key that names no database or another key than its own
 rust/crates/cell-records/src/records/keeper_release.rs	hold_pool_segments	shell	one exchange that writes the hold over whatever stands
 rust/crates/cell-records/src/records/keeper_release.rs	keeper_store_destroyed	shell	tells whether destroyed_keeper_store found a statement
 rust/crates/cell-records/src/records/keeper_release.rs	pool_holds_segments	shell	release_step::holds_any decides; one listing
@@ -34401,7 +34398,6 @@ rust/crates/cell/src/agent/pool_acts.rs	read	shell	tries the local read before f
 rust/crates/cell/src/agent/pool_acts.rs	read_at_writer	shell	sends the read to the located member and checks the reply
 rust/crates/cell/src/agent/pool_acts.rs	send_to_writer	shell	sends one act to the located member and checks the reply
 rust/crates/cell/src/agent/pool_acts.rs	writer	shell	locates the remote writer within the dispatch budget
-rust/crates/cell/src/control/partner_node.rs	arm_import	shell	names and arms the late-birth timer in the recovery pool
 rust/crates/cell/src/control/partner_node.rs	ask	shell	resolves the designated node and sends a partner request
 rust/crates/cell/src/control/partner_node.rs	bear	shell	delivers a birth request and marks uncertain use on failure
 rust/crates/cell/src/control/partner_node.rs	commission	shell	wires the commissioned recovery ports and signing identity
@@ -34412,19 +34408,13 @@ rust/crates/cell/src/control/partner_node.rs	read_certificate	shell	translates c
 rust/crates/cell/src/control/partner_node.rs	record_destroyed	shell	records the destruction and marks uncertain use on failure
 rust/crates/cell/src/control/partner_node.rs	recovery_reply	shell	maps the peer answer to the corresponding typed recovery reply
 rust/crates/cell/src/lifecycle/acts/restoration.rs	give_up_refused	shell	Logs a failed refusal write and reports whether the order is closed
-rust/crates/cell/src/lifecycle/acts/restoration.rs	judge	shell	Reads the live head and custody before submitting the statement for admission
 rust/crates/cell/src/lifecycle/acts/restoration.rs	judged	shell	Returns the admitted order or the typed stray-order anomaly
 rust/crates/cell/src/lifecycle/acts/restoration.rs	other_copy	shell	Adds the earlier-copy remedy only for a claimed id
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore	shell	Checks the order flags and drives restore_run under the database turn
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_answer	shell	Projects the plan answer and fills only a missing kept copy
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_error	shell	Maps each plan refusal to its typed lifecycle anomaly
-rust/crates/cell/src/lifecycle/acts/restoration.rs	restored_by	shell	Reads the recorded receipt and takes the authenticated marker before the sealed fallback
-rust/crates/cell/src/lifecycle/acts/restoration.rs	seal	shell	Executes the parked seal plan and translates the writer outcome for restore_run
 rust/crates/cell/src/lifecycle/acts/restoration.rs	settle_hidden_restore	shell	Acquires the turn for a busy standing read and delegates settlement
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	assemble	shell	Collects the birth, founder and lost region evidence into the exported image
-rust/crates/cell/src/lifecycle/region_recovery/source.rs	bind	shell	Reads the committed family and witness state and selects the bucket at barrier or keeper time
-rust/crates/cell/src/lifecycle/region_recovery/source.rs	birth	shell	Projects the Cell binding and birth statement into image fields after checking the realm
-rust/crates/cell/src/lifecycle/region_recovery/source.rs	capture	shell	Exports the observed segment under the certified tenure and confirms it after assembly
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	capture_park	shell	Records park evidence and binds the export to the final through position
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	confirm_segment	shell	Asks the observed head to confirm the recorded tenure or reports supersession
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	covering	shell	Finds the live bucket selected by the identity and half-open window steps
@@ -34491,17 +34481,13 @@ rust/crates/columnar/src/raw_cell.rs	text	shell	checks Arrow offsets before taki
 rust/crates/columnar/src/raw_cell.rs	unsigned	shell	widens only unsigned integer variants
 rust/crates/columnar/src/raw_cell.rs	visit	shell	forwards the row sequence and callback to the selected reader
 rust/crates/columnar/src/raw_cell.rs	visit_rows	shell	selects the page reader once before iteration
-rust/crates/database/src/delivery/egress.rs	admit	shell	falls_short and either decide; reads the cutoffs of the grant and the release
-rust/crates/database/src/delivery/egress.rs	admit_relay	shell	admits_cutoff decides through install; bounds the relayed cutoff by the release
 rust/crates/database/src/delivery/egress.rs	close	shell	marks the stream closed and drops its grants outside the lock
 rust/crates/database/src/delivery/egress.rs	cutoff	shell	while_live decides; registers the waker before it reads the state
 rust/crates/database/src/delivery/egress.rs	drop	shell	closes the egress of its stream
 rust/crates/database/src/delivery/egress.rs	has_lapsed	shell	admits_egress decides through is_live
 rust/crates/database/src/delivery/egress.rs	hold	shell	installs the cutoff and keeps the grant under one lock
-rust/crates/database/src/delivery/egress.rs	install	shell	stands and admits_cutoff decide; keeps the earlier cutoff
 rust/crates/database/src/delivery/egress.rs	is_live	shell	stands and admits_egress decide; asks each cutoff and grant
 rust/crates/database/src/delivery/egress.rs	routed_answer_cutoff	shell	meeting decides which cutoffs hold; opens the window and joins two
-rust/crates/database/src/delivery/egress.rs	state	shell	takes the lock and closes the stream after a panic under it
 rust/crates/database/src/visibility.rs	check_hold	shell	visibility_step::sought_publication decides whether a publication is read; the fold judges the hold
 rust/crates/database/src/visibility.rs	declared_rule	shell	visibility_step::row_rule decides; reads the declaration at the cut
 rust/crates/database/src/visibility.rs	event_visible	shell	visibility_step::governing gives the label; visible_to_labels judges the event
@@ -34829,7 +34815,6 @@ rust/crates/index/src/total.rs	kept_total	shell	folds admitted counts and pendin
 rust/crates/index/src/total.rs	observed_sum	shell	projects the wide value and policy into the signed boundary step
 rust/crates/index/src/total.rs	partial	shell	projects the wide partial without its evidence
 rust/crates/index/src/total.rs	partial_with_contributors	shell	folds each range summary together with its contributor evidence
-rust/crates/keys/src/database_secret.rs	answer	shell	executes the secret plan requests against the key service and record
 rust/crates/keys/src/database_secret.rs	derive	shell	derives page and name keys with the ordered purpose and database inputs
 rust/crates/keys/src/database_secret.rs	ensure	shell	drives creation and translates read-back failures
 rust/crates/keys/src/database_secret.rs	keyed_name	shell	signs the identifier and takes the authenticated prefix
@@ -34842,8 +34827,6 @@ rust/crates/keys/src/database_secret.rs	series	shell	selects the database catalo
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
 rust/crates/keys/src/keyrings/keyring/format.rs	aad	shell	Concatenates the format word and path for authenticated data
 rust/crates/keys/src/keyrings/keyring/format.rs	corrupt	shell	Constructs the typed keyring corruption error
-rust/crates/keys/src/keyrings/keyring/format.rs	decode	shell	Checks the layout and delegates run validation before assembling the keyring
-rust/crates/keys/src/keyrings/keyring/format.rs	encode	shell	Projects the four ordered maps into stored entries and writes their runs
 rust/crates/keys/src/keyrings/keyring/format.rs	exclude_punctures	shell	Maps the cover exclusion verdict to the keyring corruption error
 rust/crates/keys/src/keyrings/keyring/format.rs	put_run	shell	Writes the checked count and delegates each entry to the stored shape
 rust/crates/keys/src/keyrings/keyring/format.rs	read_nodes	shell	Collects valid subtree heads with their fixed-length key seeds
@@ -34853,7 +34836,6 @@ rust/crates/keys/src/keyrings/keyring/format.rs	sealed_payload	shell	Splits the 
 rust/crates/keys/src/keyrings/keyring/format.rs	text	shell	Maps UTF-8 decoding failure to the typed corruption error
 rust/crates/keys/src/lineage.rs	batch_label	shell	signs the batch label with its dedicated key
 rust/crates/keys/src/lineage.rs	names	shell	looks up the table and applies the erase scope to its keyed evidence
-rust/crates/keys/src/lineage.rs	of	shell	groups erased identifiers by table or derives keys from the secret provider
 rust/crates/keys/src/lineage.rs	row_at_any_place	shell	derives the home IID and compares the two digest slices
 rust/crates/keys/src/lineage.rs	same_iid_key	shell	compares the typed lineage keys only after a successful downcast
 rust/crates/keys/src/lineage.rs	text_statistics_label	shell	frames the label with the statistics domain before signing
