@@ -1406,6 +1406,7 @@ impl DataService {
         &self, admitted: Admitted, request_metadata: MetadataMap, body: proto::ReadRequest,
         egress: Arc<StreamEgress>, report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        use call_step::{Ceiling, Handoff, opening_ceiling, read_handoff};
         if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
             return run_until(
                 &admitted, self.0.monotonic.as_ref(), deadline,
@@ -1503,27 +1504,28 @@ impl DataService {
             return Err(status);
         }
         let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (announced, first_grant) = match (leaves(first_view.is_some(), read_reply_kind(&first)), &first_view) {
-            (Leaves::Granted, Some(view)) => {
+        let (announced, first_grant) = match read_handoff(first_view.as_ref(), read_reply_kind(&first)) {
+            Handoff::Grant(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
                 (self.announce_page(&admitted, &release, &grant).await?, Some(grant))
             }
-            (Leaves::Plain, _) => (self.announce_refusal(&admitted, &release).await?, None),
-            (Leaves::Granted | Leaves::Fault, _) => return Err(ungranted()),
+            Handoff::Refusal => (self.announce_refusal(&admitted, &release).await?, None),
+            Handoff::Fault => return Err(ungranted()),
         };
         let mut metadata = MetadataMap::new();
         announced.attach(&mut metadata)?;
-        if opening && let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome {
+        if let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome {
             // Reuse the origin round, never a hop's elapsed-time estimate or
             // delivery deadline. A direct read can still serve without a
             // keeper round, but cannot arm a closure in that case.
-            page.witnessed_hi_micros = match announced.ceiling_us() {
-                Some(ceiling) => Some(ceiling),
-                None => run_until(
+            match opening_ceiling(opening, announced.ceiling_us()) {
+                Ceiling::Skip => {}
+                Ceiling::Announced(hi) => page.witnessed_hi_micros = Some(hi),
+                Ceiling::Sample => page.witnessed_hi_micros = run_until(
                     &admitted, self.0.monotonic.as_ref(), deadline,
                     database.serving().keeper_round(), RefusalEffect::NotApplied,
                 ).await?.ok().map(|(_, ceiling)| ceiling),
-            };
+            }
         }
         let service = self.clone();
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
@@ -1547,14 +1549,14 @@ impl DataService {
                     rtdb_effects::yield_now().await;
                 }
                 let view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-                match (leaves(view.is_some(), read_reply_kind(&reply)), view) {
-                    (Leaves::Granted, Some(view)) => {
+                match read_handoff(view, read_reply_kind(&reply)) {
+                    Handoff::Grant(view) => {
                         let grant = read_grant(&admitted, view.as_ref()).await?;
                         service.release_page(&admitted, &release, &egress, grant, &announced).await?;
                         trace_page(&service, &database, &reply);
                     }
-                    (Leaves::Plain, _) => service.check_replica_delivery(&admitted, &database).await?,
-                    (Leaves::Granted | Leaves::Fault, _) => Err(ungranted())?,
+                    Handoff::Refusal => service.check_replica_delivery(&admitted, &database).await?,
+                    Handoff::Fault => Err(ungranted())?,
                 }
                 yield reply;
             }

@@ -41,6 +41,9 @@
     "proof::laws::direct_family_read_has_no_relay": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::leaves": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::read_handoff": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::opening_ceiling": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::a_second_page_needs_another_view": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::has": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -68,6 +71,16 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "unheld_page_treated_as_refusal": {
+      "defect": "A later page without a grant gets through as a refusal.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"(Leaves::Fault, _) => Handoff::Fault,","replace":"(Leaves::Fault, _) => Handoff::Refusal,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"read_handoff","category":"postcondition not satisfied"}]
+    },
+    "opening_loses_ceiling": {
+      "defect": "The opening page substitutes a local keeper sample for the origin round.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some(hi) => Ceiling::Announced(hi),","replace":"Some(_) => Ceiling::Sample,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"opening_ceiling","category":"postcondition not satisfied"}]
+    },
     "sweep_loses_address": {
       "defect": "The next cursor omits its exclusive address.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    (Some(after), incarnation, sweep.writer_epoch,","replace":"    (None, incarnation, sweep.writer_epoch,"}],

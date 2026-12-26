@@ -4117,10 +4117,12 @@
         "rtdb_adapter_server::data::service::call_step::lane_named": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::leaves": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::opening": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::opening_ceiling": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::page_fits": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::read_handoff": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::read_sweep": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::recovery_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -4682,6 +4684,18 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "{ !cross_pool || has_owner }",
           "replace": "{ !cross_pool || !has_owner }"
+        },
+        "handoff_loses_view": {
+          "function": "rtdb_adapter_server::data::service::call_step::read_handoff",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "(Leaves::Granted, Some(held)) => Handoff::Grant(held),",
+          "replace": "(Leaves::Granted, Some(_)) => Handoff::Refusal,"
+        },
+        "opening_defaults_ceiling": {
+          "function": "rtdb_adapter_server::data::service::call_step::opening_ceiling",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "Some(hi) => Ceiling::Announced(hi),",
+          "replace": "Some(_) => Ceiling::Announced(0),"
         },
         "sweep_writes_owner_epoch_twice": {
           "function": "rtdb_adapter_server::data::service::call_step::write_sweep",

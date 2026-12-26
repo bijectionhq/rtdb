@@ -5,6 +5,15 @@ use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parke
 
 verus! {
 
+pub(crate) fn a_second_page_needs_another_view<V>(view: V, hi: i64) {
+    let first = crate::call_step::read_handoff(Some(view), ReplyKind::Page);
+    let ceiling = crate::call_step::opening_ceiling(true, Some(hi));
+    let next = crate::call_step::read_handoff::<V>(None, ReplyKind::Page);
+    assert(first == crate::call_step::Handoff::Grant(view));
+    assert(ceiling == crate::call_step::Ceiling::Announced(hi));
+    assert(next is Fault);
+}
+
 pub(crate) fn a_continuation_does_not_discount_the_query(whole: usize, resumed: usize) {
     let combined = crate::call_step::read_charge(whole, resumed);
     if let Some(total) = combined {

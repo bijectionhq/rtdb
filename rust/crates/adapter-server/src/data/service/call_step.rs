@@ -91,12 +91,60 @@ pub(super) enum Leaves {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Granted <==> granted && !(kind is Unnamed),
     out is Plain <==> !granted && kind is Refusal,
+    out is Fault <==> kind is Unnamed || !granted && kind is Page,
 ))]
 pub(super) fn leaves(granted: bool, kind: ReplyKind) -> Leaves {
     match kind {
         ReplyKind::Unnamed => Leaves::Fault,
         ReplyKind::Page => if granted { Leaves::Granted } else { Leaves::Fault },
         ReplyKind::Refusal => if granted { Leaves::Granted } else { Leaves::Plain },
+    }
+}
+
+/// A checked delivery carries its own view all the way to the grant request.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Handoff<V> {
+    Grant(V),
+    Refusal,
+    Fault,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Grant <==> view is Some && !(kind is Unnamed),
+    out matches Handoff::Grant(held) ==> view == Some(held),
+    out is Refusal <==> view is None && kind is Refusal,
+    out is Fault <==> kind is Unnamed || view is None && kind is Page,
+))]
+pub(super) fn read_handoff<V>(view: Option<V>, kind: ReplyKind) -> Handoff<V> {
+    match (leaves(view.is_some(), kind), view) {
+        (Leaves::Granted, Some(held)) => Handoff::Grant(held),
+        (Leaves::Plain, _) => Handoff::Refusal,
+        (Leaves::Granted, None) | (Leaves::Fault, _) => Handoff::Fault,
+    }
+}
+
+/// Only an opening page can arm a closure. A relayed opening keeps the advertised origin round.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Ceiling {
+    Skip,
+    Sample,
+    Announced(i64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Skip <==> !opening,
+    out is Sample <==> opening && announced is None,
+    out is Announced <==> opening && announced is Some,
+    out matches Ceiling::Announced(hi) ==> announced == Some(hi),
+))]
+pub(super) fn opening_ceiling(opening: bool, announced: Option<i64>) -> Ceiling {
+    if !opening { return Ceiling::Skip; }
+    match announced {
+        None => Ceiling::Sample,
+        Some(hi) => Ceiling::Announced(hi),
     }
 }
 
@@ -455,6 +503,18 @@ pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_requires_its_own_view_and_an_opening_keeps_the_origin_round() {
+        assert_eq!(read_handoff(Some(3), ReplyKind::Page), Handoff::Grant(3));
+        assert_eq!(read_handoff(None::<u8>, ReplyKind::Page), Handoff::Fault);
+        assert_eq!(read_handoff(Some(4), ReplyKind::Unnamed), Handoff::Fault);
+        assert_eq!(read_handoff(Some(5), ReplyKind::Refusal), Handoff::Grant(5));
+        assert_eq!(read_handoff(None::<u8>, ReplyKind::Refusal), Handoff::Refusal);
+        assert_eq!(opening_ceiling(false, Some(7)), Ceiling::Skip);
+        assert_eq!(opening_ceiling(true, Some(i64::MIN)), Ceiling::Announced(i64::MIN));
+        assert_eq!(opening_ceiling(true, None), Ceiling::Sample);
+    }
 
     #[test]
     fn a_sweep_cursor_keeps_the_address_and_both_epochs() {

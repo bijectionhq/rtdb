@@ -1831,6 +1831,7 @@ rust/crates/adapter-server/src/data/service.rs	retained_floor	shell	thin data-se
 rust/crates/adapter-server/src/data/service.rs	retained_footprint	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	route	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	route_group_code	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	route_read	shell	dispatches the placed read, surfaces the checked epoch refusal before announcement and binds read_handoff and opening_ceiling to each streamed view and the original keeper round
 rust/crates/adapter-server/src/data/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
 rust/crates/adapter-server/src/data/service.rs	sealed_changes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	sealed_read	shell	makes one call and words its error; open callees: sealed_read_with_report (this file), read_status (adapter-server/src/protocol/status.rs)
