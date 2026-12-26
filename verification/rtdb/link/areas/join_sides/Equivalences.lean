@@ -35,6 +35,15 @@ theorem link_shares_buckets (build probe : RTDB.Query.OuterJoin.KeyFamily) :
   cases build <;> cases probe <;>
     simp [RTDB.Link.join_sides.shares_buckets, RTDB.Link.join_sides.family_rank, RTDB.Query.OuterJoin.sharesBuckets]
 
+theorem link_initial_build (empty null : Bool) :
+    initial_build empty null ↔ (empty, null) = RTDB.Query.OuterJoin.initialBuild := by
+  cases empty <;> cases null <;> simp [initial_build, RTDB.Query.OuterJoin.initialBuild]
+
+theorem link_extend_build (held added empty null : Bool) :
+    extend_build held added empty null ↔ (empty, null) = RTDB.Query.OuterJoin.extendBuild held added := by
+  cases held <;> cases added <;> cases empty <;> cases null <;>
+    simp [extend_build, RTDB.Query.OuterJoin.extendBuild]
+
 /-- `join_sides::marked`, the contract of `BuildKeys::membership`, is `OuterJoin.marked`. -/
 theorem link_marked (equal : Option Bool) (empty null : Bool) :
     RTDB.Link.join_sides.marked equal empty null = RTDB.Query.OuterJoin.marked equal empty null := by
@@ -47,6 +56,8 @@ theorem link_second_match (one : Bool) (held more : Nat) :
   cases one <;> simp [second_match, RTDB.Query.Decorrelate.refusesMatch] <;> omega
 
 #print axioms link_reader_fits
+#print axioms link_initial_build
+#print axioms link_extend_build
 #print axioms link_marked
 #print axioms link_shares_buckets
 #print axioms link_second_match

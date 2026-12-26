@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_mark_starts_with_a_build_row",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "    empty && !null",
+    "replace": "    !empty && !null",
+    "theorem": "link_initial_build"
+  },
+  {
+    "name": "a_new_build_key_hides_an_earlier_null",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "!empty && (null == (held || added))",
+    "replace": "!empty && (null == added)",
+    "theorem": "link_extend_build"
+  },
+  {
     "name": "floats_take_the_text_rank",
     "file": "rust/crates/query-operators/src/join_sides.rs",
     "find": "KeyReader::F32 | KeyReader::F64 => Some(2),",

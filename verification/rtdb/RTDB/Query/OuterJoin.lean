@@ -141,6 +141,23 @@ and whether one is NULL. `marked` decides from these alone, and `marked_is_withi
 disjunction of the comparisons, `Relational.within`. Rust: `join_sides::BuildKeys` (Verus area and link area
 `join_sides`). -/
 
+/-- The first bit records emptiness and the second records any NULL key. -/
+def initialBuild : Bool × Bool := (true, false)
+
+def extendBuild (held added : Bool) : Bool × Bool := (false, held || added)
+
+def addBuildKey {α : Type} (facts : Bool × Bool) (key : Option α) : Bool × Bool :=
+  extendBuild facts.2 key.isNone
+
+/-- Every page extends the previous facts, including an empty page after a NULL. -/
+theorem build_summary {α : Type} (values : List (Option α)) (facts : Bool × Bool) :
+    values.foldl addBuildKey facts = (facts.1 && values.isEmpty, facts.2 || values.any Option.isNone) := by
+  induction values generalizing facts with
+  | nil => simp
+  | cons key rest ih =>
+    rw [List.foldl_cons, ih]
+    simp [addBuildKey, extendBuild, List.any_cons, Bool.or_assoc]
+
 /-- The mark of a probe row. -/
 def marked (equal : Option Bool) (empty null : Bool) : Truth :=
   if empty then some false
@@ -159,6 +176,13 @@ theorem marked_is_within {α : Type} (order : α → α → Ordering) (x : Optio
   | some a =>
     rw [RTDB.Query.Relational.within_present]
     cases values <;> rfl
+
+/-- Computing the two build facts incrementally gives the SQL mark over the whole input. -/
+theorem marked_from_fold {α : Type} (order : α → α → Ordering) (x : Option α) (values : List (Option α)) :
+    marked (x.map fun _ => values.any fun v => RTDB.Query.Relational.compared order .eq x v == some true)
+      (values.foldl addBuildKey initialBuild).1 (values.foldl addBuildKey initialBuild).2 =
+        RTDB.Query.Relational.within order x values := by
+  simpa [build_summary, initialBuild] using marked_is_within order x values
 
 /-- A marked join that forgets the NULL build keys answers false where `NOT IN` must admit no row. -/
 theorem a_forgotten_null_admits_a_row :

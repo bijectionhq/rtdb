@@ -109,6 +109,16 @@ pub open spec fn family_rank(family: KeyFamily) -> int {
     }
 }
 
+// lean-link: join_sides = RTDB.Query.OuterJoin.initialBuild
+pub open spec fn initial_build(empty: bool, null: bool) -> bool {
+    empty && !null
+}
+
+// lean-link: join_sides = RTDB.Query.OuterJoin.extendBuild
+pub open spec fn extend_build(held: bool, added: bool, empty: bool, null: bool) -> bool {
+    !empty && (null == (held || added))
+}
+
 /// The truth of `IN` from whether a build key equals the probe's (`None` for a NULL probe key), whether there is no build
 /// key and whether one is NULL.
 // lean-link: join_sides = RTDB.Query.OuterJoin.marked
@@ -179,12 +189,17 @@ pub fn keeps_member(semi: bool, matched: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BuildKeys {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.of(seq![])))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.of(seq![]),
+        initial_build(out.has_none(), out.has_null()),
+    ))]
     pub fn none() -> Self { Self { empty: true, null: false } }
 
     /// These keys and one more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|nulls: Seq<bool>| #[trigger] self.of(nulls) ==> out.of(nulls.push(null)),
+        ensures
+            extend_build(self.has_null(), null, out.has_none(), out.has_null()),
+            forall|nulls: Seq<bool>| #[trigger] self.of(nulls) ==> out.of(nulls.push(null)),
     ))]
     pub fn with(self, null: bool) -> Self {
         let out = Self { empty: false, null: self.null || null };
