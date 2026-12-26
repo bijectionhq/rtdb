@@ -110360,6 +110360,7 @@
         "rtdb_wire::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::copied": "rust/crates/wire/src/error_codec/table.rs",
@@ -110442,6 +110443,24 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "    wire_proof == PROOF_PROVED",
           "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
+        },
+        "w25_database_accepts_mismatch": {
+          "function": "rtdb_wire::admission_rule::route_identifier",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if identifies(requested, &bound) { Ok(()) } else { Err(bound) }",
+          "replace": "if requested.is_empty() || identifies(requested, &bound) { Ok(()) } else { Err(bound) }"
+        },
+        "w25_database_width_suffices": {
+          "function": "rtdb_wire::admission_rule::identifies",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "requested == identifier_bytes(bound)",
+          "replace": "requested.len() == identifier_bytes(bound).len()"
+        },
+        "w25_database_drops_redirect": {
+          "function": "rtdb_wire::admission_rule::identifier_bytes",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "    id.as_slice()\n",
+          "replace": "    &[]\n"
         },
         "authority_admits_nonlocal_development": {
           "function": "rtdb_wire::admission_rule::authority_admits",

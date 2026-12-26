@@ -1909,7 +1909,7 @@ rust/crates/adapter-server/src/protocol/change_feed.rs	lapsed	shell	wraps each e
 rust/crates/adapter-server/src/protocol/change_feed.rs	pin_asked	shell	projects only the open cursor_pin_id into requested_pin for the relay claim
 rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	projects the reader scope into raw_feed and reports the row visibility feature on refusal
 rust/crates/adapter-server/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
-rust/crates/adapter-server/src/protocol/database.rs	admit	shell	Delegates complete route equality to identifies and renders a mismatch as rebound to the bound database
+rust/crates/adapter-server/src/protocol/database.rs	admit	shell	Renders the identifier returned by route_identifier as a rebound to that exact binding
 rust/crates/adapter-server/src/protocol/database.rs	gone	shell	Constructs the unscoped Gone message with the supplied cause and no rescope
 rust/crates/adapter-server/src/protocol/database.rs	rebound	shell	Wraps the bound database wire image in a Rebound rescope without a certificate or prefix
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields

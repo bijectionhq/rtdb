@@ -32,6 +32,17 @@
       "require": {
         "Home and cell zero are distinct in the Place response (R87 R91)": "message PlaceReply \\{\\s*// A 64-bit placement cell, absent for a row in Home\\.\\s*optional fixed64 cell = 1;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/database.rs"
+      ],
+      "require": {
+        "a database mismatch redirects to the exact binding": "pub fn admit\\(bound: DatabaseId, requested: &\\[u8\\]\\) -> Result<\\(\\), Reason> \\{\\s*route_identifier\\(requested, bound\\.0\\)\\.map_err\\(\\|redirect\\| rebound\\(DatabaseId\\(redirect\\)\\)\\)\\s*\\}",
+        "a rebound names only the bound database": "pub fn rebound\\(bound: DatabaseId\\) -> Reason \\{\\s*Reason::Gone\\(Gone \\{\\s*current_scope: None,\\s*cause: GoneCause::Rebound\\.into\\(\\),\\s*rescope: Some\\(Rescope \\{\\s*database_id: Some\\(to_wire\\(bound\\)\\),\\s*surviving_prefix: None,\\s*certificate: None,\\s*\\}\\),\\s*\\}\\)\\s*\\}",
+        "an ended database gives no new scope": "pub fn gone\\(cause: GoneCause\\) -> Reason \\{\\s*Reason::Gone\\(Gone \\{\\s*current_scope: None,\\s*cause: cause\\.into\\(\\),\\s*rescope: None,\\s*\\}\\)\\s*\\}",
+        "a database serializes its complete identifier": "pub fn to_wire\\(database: DatabaseId\\) -> Bytes \\{\\s*Bytes::copy_from_slice\\(identifier_bytes\\(&database\\.0\\)\\)\\s*\\}"
+      }
     }
   ]
 }

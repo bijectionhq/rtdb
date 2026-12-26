@@ -105,6 +105,15 @@ pub fn identifies<const N: usize>(requested: &[u8], bound: &[u8; N]) -> bool {
     requested == identifier_bytes(bound)
 }
 
+/// A mismatch gives the caller the complete bound identifier to use on reissue.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> (requested@ =~= bound@),
+    out matches Err(redirect) ==> redirect == bound,
+))]
+pub fn route_identifier<const N: usize>(requested: &[u8], bound: [u8; N]) -> Result<(), [u8; N]> {
+    if identifies(requested, &bound) { Ok(()) } else { Err(bound) }
+}
+
 /// Copies `bytes` into a fixed-size array iff `bytes.len() == N`.
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

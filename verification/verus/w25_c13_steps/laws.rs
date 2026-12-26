@@ -1,9 +1,32 @@
 //! Composition laws for fresh evidence, bounded searches and request decisions.
 
+use crate::admission_rule::{identifier_bytes, route_identifier};
 use crate::unit_evidence::unit_evidence_step as unit;
 use vstd::prelude::*;
 
 verus! {
+
+fn a_wrong_width_request_is_redirected_to_the_bound_database(requested: &[u8], bound: [u8; 16])
+    -> (out: Result<(), [u8; 16]>)
+    requires requested@.len() != 16,
+    ensures out == Err::<(), [u8; 16]>(bound),
+{
+    route_identifier(requested, bound)
+}
+
+/// M59. Reissuing the exact bytes sent with a rebound is admitted at the same binding.
+fn a_redirected_request_is_admitted_when_reissued(requested: &[u8], bound: [u8; 16])
+    requires !(requested@ =~= bound@),
+{
+    let first = route_identifier(requested, bound);
+    assert(first is Err);
+    if let Err(redirect) = first {
+        let encoded = identifier_bytes(&redirect);
+        assert(encoded@ == bound@);
+        let second = route_identifier(encoded, bound);
+        assert(second is Ok);
+    }
+}
 
 proof fn an_unobserved_range_cannot_excuse_a_drop(facts: kernel_step::DisposalFacts<i64, u128>)
     requires disposal_step::unobserved_range(facts.unread.recorded, facts.unread.readers, facts.unread.accounted),

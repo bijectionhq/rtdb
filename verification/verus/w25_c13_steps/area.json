@@ -16,14 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::database_step::id_width": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::same_bytes": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::matches_bound": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::wire_id": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::redirect": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::admission": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::rebound_scope": "rust/crates/adapter-server/src/protocol/database_step.rs",
-    "proof::database_step::ended_scope": "rust/crates/adapter-server/src/protocol/database_step.rs",
     "proof::ledger_loss_step::search_ancestors": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
     "proof::ledger_loss_step::stop_at_ledger": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
     "proof::ledger_loss_step::needs_replay_root": "rust/crates/cell/src/lifecycle/ledger_loss_step.rs",
@@ -82,7 +74,10 @@
     "proof::laws::only_a_pending_read_both_blocks_and_fails_to_settle": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::completed_damage_never_requests_another_read": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::a_wrong_width_request_is_redirected_to_the_bound_database": "verification/verus/w25_c13_steps/laws.rs",
-    "proof::laws::a_redirected_request_is_admitted_when_reissued": "verification/verus/w25_c13_steps/laws.rs"
+    "proof::laws::a_redirected_request_is_admitted_when_reissued": "verification/verus/w25_c13_steps/laws.rs",
+    "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
     "w25_c13_ledger_loss_search_ancestors": {
@@ -846,6 +841,57 @@
         {
           "file": "rust/crates/value/src/unit_evidence_step.rs",
           "function": "rows_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_database_accepts_mismatch": {
+      "defect": "Admit a mismatched request without sending a rebound.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if identifies(requested, &bound) { Ok(()) } else { Err(bound) }",
+          "replace": "if requested.is_empty() || identifies(requested, &bound) { Ok(()) } else { Err(bound) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "route_identifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_database_width_suffices": {
+      "defect": "A different database with the right width selects this binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "requested == identifier_bytes(bound)",
+          "replace": "requested.len() == identifier_bytes(bound).len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "identifies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_database_drops_redirect": {
+      "defect": "Reissue an empty identifier instead of the bound bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "    id.as_slice()\n",
+          "replace": "    &[]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "identifier_bytes",
           "category": "postcondition not satisfied"
         }
       ]

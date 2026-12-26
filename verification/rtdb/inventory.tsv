@@ -342,7 +342,6 @@ rust/crates/adapter-server/src/protocol/continuation.rs	w25_c16_steps	verus	keep
 rust/crates/adapter-server/src/protocol/continuation_step.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	design	active
 rust/crates/adapter-server/src/protocol/database.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	inferred	active
 rust/crates/adapter-server/src/protocol/database.rs	wire_rules	verus	keep	r-w11-adapter	Database routing and operator actor framing preserve complete fixed-width identities in both directions (M59)	design	active
-rust/crates/adapter-server/src/protocol/database_step.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	design	active
 rust/crates/adapter-server/src/protocol/decode/cell.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/decode/cell.rs	table_names	verus	keep	r-w1-core	A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	active
 rust/crates/adapter-server/src/protocol/decode/cell.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
@@ -10210,6 +10209,7 @@ rust/crates/wire/data.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witne
 rust/crates/wire/limit.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
 rust/crates/wire/src/admission.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions and served revision requirements	inferred	active
 rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of admission_rule (Verus wire_rules)	design	active
+rust/crates/wire/src/admission_rule.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	design	active
 rust/crates/wire/src/admission_rule.rs	wire_rules	verus	keep	r-w11-adapter	M59 round trips for authority proof, arm, identifier and stream position with exact widths and local-only named accounts (wire_rules)	design	active
 rust/crates/wire/src/error_codec.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 rust/crates/wire/src/error_codec/table.rs	error_table	verus	keep	r-w1-core	Error and refusal tags round-trip in their own tables, missing effects remain unknown and only complete grant root rejections retain their public versions [rtdb-wire]	design	active

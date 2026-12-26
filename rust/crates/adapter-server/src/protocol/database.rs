@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use rtdb_value::coord::DatabaseId;
-use rtdb_wire::admission_rule::{identifier_bytes, identifies};
+use rtdb_wire::admission_rule::{identifier_bytes, route_identifier};
 
 use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Rescope};
 
@@ -11,10 +11,7 @@ pub fn to_wire(database: DatabaseId) -> Bytes {
 /// Admits a request for the database named by the bound route.
 /// A request for another database is refused as rebound and rescoped to the bound database.
 pub fn admit(bound: DatabaseId, requested: &[u8]) -> Result<(), Reason> {
-    if identifies(requested, &bound.0) {
-        return Ok(());
-    }
-    Err(rebound(bound))
+    route_identifier(requested, bound.0).map_err(|redirect| rebound(DatabaseId(redirect)))
 }
 
 pub fn rebound(bound: DatabaseId) -> Reason {
@@ -40,6 +37,19 @@ pub fn gone(cause: GoneCause) -> Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebound_request_can_be_reissued_but_an_ended_database_has_no_target() {
+        let bound = DatabaseId([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0]);
+        for requested in [&[][..], &[0; 16], &[0; 17]] {
+            let Err(Reason::Gone(refusal)) = admit(bound, requested) else { panic!() };
+            let target = refusal.rescope.unwrap().database_id.unwrap();
+            assert_eq!(target, to_wire(bound));
+            assert_eq!(admit(bound, &target), Ok(()));
+        }
+        let Reason::Gone(ended) = gone(GoneCause::Unspecified) else { panic!() };
+        assert_eq!(ended.rescope, None);
+    }
 
     #[test]
     fn a_request_for_a_database_after_its_name_is_rebound_is_gone_with_the_new_database() {

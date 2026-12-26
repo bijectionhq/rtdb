@@ -12,6 +12,8 @@ mod tracing_step;
 mod list_collection_step;
 #[path = "../../../rust/crates/value/src/unit_evidence.rs"]
 mod unit_evidence;
+#[path = "../../../rust/crates/wire/src/admission_rule.rs"]
+mod admission_rule;
 
 mod laws;
 

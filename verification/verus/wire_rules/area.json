@@ -77,7 +77,8 @@
     "proof::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::identifier_round_trip": "verification/verus/wire_rules/laws.rs",
-    "proof::laws::route_reencodes": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::route_reencodes": "verification/verus/wire_rules/laws.rs",
+    "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
     "development_rule_written_as_proved": {
@@ -1002,6 +1003,23 @@
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
           "function": "identifies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sent_back_the_matching_route": {
+      "defect": "Require an already matching request to rebind.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if identifies(requested, &bound) { Ok(()) } else { Err(bound) }",
+          "replace": "if !identifies(requested, &bound) { Ok(()) } else { Err(bound) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "route_identifier",
           "category": "postcondition not satisfied"
         }
       ]
