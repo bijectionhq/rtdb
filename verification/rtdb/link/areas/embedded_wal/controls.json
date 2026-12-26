@@ -1,5 +1,26 @@
 [
   {
+    "name": "publish_a_fenced_family",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "!stopped && next as nat == current as nat + 1",
+    "replace": "next as nat == current as nat + 1",
+    "theorem": "link_family_successor"
+  },
+  {
+    "name": "reopen_an_unpublished_generation",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "{ sequence > 0 }",
+    "replace": "{ sequence >= 0 }",
+    "theorem": "link_published"
+  },
+  {
+    "name": "allow_a_partial_token_map",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys && keys == known }",
+    "replace": "spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys }",
+    "theorem": "link_whole"
+  },
+  {
     "name": "register_payload_changes_clock",
     "file": "rust/crates/typed-memory/src/memory/control_step.rs",
     "find": "out == (trailing == 0 && snapshot == prior)",

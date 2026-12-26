@@ -95142,6 +95142,7 @@
         "rtdb_typed_memory::memory::submissions_step::submission_lower": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::first_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_identified": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_published": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -96724,6 +96725,12 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live || any_names_keys\n}",
           "replace": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live\n}"
+        },
+        "retry_before_family_settlement": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::begin_family",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "*stopped = stops_at(Moment::Staged);",
+          "replace": "*stopped = stops_at(Moment::Landed);"
         },
         "w24_c02_family_first_sequence": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::first_sequence",

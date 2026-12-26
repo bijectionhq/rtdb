@@ -12,7 +12,7 @@ use crate::memory::{ForkShare, MemoryDatabase, family::{Families, KeptCopy, tran
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
-use family_step::{Moment, Roster};
+use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
 const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v1\0");
@@ -185,9 +185,11 @@ impl FamilyDirectory {
     pub fn publish<'a>(
         &mut self, families: &Families, members: impl IntoIterator<Item = &'a MemoryDatabase>, metadata: &[u8],
     ) -> io::Result<()> {
-        self.require_certain()?;
-        self.stopped = family_step::stops_at(Moment::Staged);
-        let sequence = family_step::next_sequence(self.sequence).ok_or_else(|| invalid("family sequence exhausted"))?;
+        let sequence = match family_step::begin_family(&mut self.stopped, self.sequence) {
+            FamilyTurn::Stopped => return Err(uncertain()),
+            FamilyTurn::Exhausted => return Err(invalid("family sequence exhausted")),
+            FamilyTurn::Write(sequence) => sequence,
+        };
         let bytes = encoded(sequence, families, members.into_iter().collect(), metadata)?;
         let sealed = self.cipher.seal(&[DOMAIN, &self.scope], &bytes).map_err(|_| invalid("cannot seal family checkpoint"))?;
         self.directory.replace(NAME, |file| {

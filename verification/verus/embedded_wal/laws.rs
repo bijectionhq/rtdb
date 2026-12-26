@@ -3,6 +3,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every attempted write fences a second attempt, even before encoding succeeds.
+fn family_retry_needs_reopen(current: u64, stopped: bool) {
+    let mut fence = stopped;
+    let turn = crate::family_step::begin_family(&mut fence, current);
+    if let crate::family_step::FamilyTurn::Write(next) = turn {
+        let admissible = crate::family_step::is_published(next);
+        assert(admissible && next > current);
+    }
+    let retry = crate::family_step::begin_family(&mut fence, current);
+    assert(retry is Stopped);
+}
+
 /// A retired prefix that reappears after a crash cannot change the collection target.
 fn same_collection_on_older_checkpoint(older: u64, retained: u64, recorded: u64, requested: u64, head: u64)
     requires older <= retained,

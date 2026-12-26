@@ -1,6 +1,6 @@
 //! What a family directory decides about its scope, its roster and the turns that it publishes.
 //!
-//! `verification/verus/w24_c02_steps` mounts this file.
+//! `verification/verus/w24_c02_steps` and `verification/verus/embedded_wal` mount this file.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -44,12 +44,19 @@ pub(crate) open spec fn form(keys: usize) -> Roster {
     if keys == 0 { Roster::Directory } else { Roster::Members }
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.familyPublished
 pub open spec fn published(sequence: u64) -> bool { sequence > 0 }
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.familySuccessor
+pub open spec fn family_successor(stopped: bool, current: u64, next: u64) -> bool {
+    !stopped && next as nat == current as nat + 1
+}
 
 pub open spec fn following(sequence: u64) -> Option<u64> {
     if sequence < u64::MAX { Some((sequence + 1) as u64) } else { None }
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.familyRoster
 pub open spec fn whole(members: usize, keys: usize, known: usize) -> bool { members == keys && keys == known }
 
 }
@@ -85,6 +92,26 @@ pub(crate) fn stops_at(moment: Moment) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !stopped))]
 pub(crate) fn may_go_on(stopped: bool) -> bool { !stopped }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FamilyTurn { Stopped, Exhausted, Write(u64) }
+
+/// Fence the directory before allocating a sequence or encoding an image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    *final(stopped),
+    (out is Stopped) == *old(stopped),
+    (out is Exhausted) == (!*old(stopped) && current == u64::MAX),
+    (out is Write) == (!*old(stopped) && current < u64::MAX),
+    out matches FamilyTurn::Write(next) ==> family_successor(*old(stopped), current, next),
+))]
+pub(crate) fn begin_family(stopped: &mut bool, current: u64) -> FamilyTurn {
+    if !may_go_on(*stopped) { return FamilyTurn::Stopped; }
+    *stopped = stops_at(Moment::Staged);
+    match next_sequence(current) {
+        Some(next) => FamilyTurn::Write(next),
+        None => FamilyTurn::Exhausted,
+    }
+}
+
 /// Whether a turn holds each member of the family once: no two of the `members` share a key, and the membership knows as many.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> whole(members, keys, known)))]
 pub(crate) fn roster_is_whole(members: usize, keys: usize, known: usize) -> bool { members == keys && keys == known }
@@ -106,3 +133,22 @@ pub(crate) fn is_identified(named: u128, held: u128) -> bool { named == held }
 /// Whether a recovery changed a projection that the owner then has to publish.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lineages > 0))]
 pub(crate) fn owes_turn(lineages: usize) -> bool { lineages != 0 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_family_turn_fences_retries_before_encoding_and_never_wraps() {
+    let mut stopped = stops_at(Moment::Opened);
+    assert!(!is_published(first_sequence()));
+    assert!(matches!(begin_family(&mut stopped, 0), FamilyTurn::Write(1)));
+    assert!(matches!(begin_family(&mut stopped, 0), FamilyTurn::Stopped));
+    stopped = stops_at(Moment::Opened);
+    assert!(matches!(begin_family(&mut stopped, u64::MAX - 1), FamilyTurn::Write(u64::MAX)));
+    assert!(is_published(u64::MAX));
+    stopped = stops_at(Moment::Landed);
+    assert!(matches!(begin_family(&mut stopped, u64::MAX), FamilyTurn::Exhausted));
+    assert!(matches!(begin_family(&mut stopped, u64::MAX), FamilyTurn::Stopped));
+    assert!(roster_is_whole(0, 0, 0));
+    assert!(roster_is_whole(2, 2, 2));
+    assert!(!roster_is_whole(2, 1, 1));
+    assert!(!roster_is_whole(1, 1, 2));
+}

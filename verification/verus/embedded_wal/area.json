@@ -1,6 +1,6 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/durable/local/family.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -10,9 +10,13 @@
     "--verify-module",
     "control_step",
     "--verify-module",
+    "family_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::family_step::begin_family": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -60,6 +64,11 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "retry_before_settlement": {
+      "defect": "A staged family image leaves the directory accepting a second turn.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs", "find": "*stopped = stops_at(Moment::Staged);", "replace": "*stopped = stops_at(Moment::Landed);"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs", "function": "begin_family", "category": "postcondition not satisfied"}]
+    },
     "repeat_the_witness": {
       "defect": "A clock record leaves the witnessed lower bound stationary.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "Some(lower) => offered > lower,", "replace": "Some(lower) => offered >= lower,"}],

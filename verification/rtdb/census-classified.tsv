@@ -37670,7 +37670,7 @@ rust/crates/typed-memory/src/durable/local/family.rs	fork	shell	Forks the named 
 rust/crates/typed-memory/src/durable/local/family.rs	identified	shell	Hands the two ids to is_identified.
 rust/crates/typed-memory/src/durable/local/family.rs	open	shell	Reads one sealed image and publishes it again, or publishes what a recovery changed.
 rust/crates/typed-memory/src/durable/local/family.rs	pending_root	shell	Reads the lineage of a database that has pending work, and refuses one that is not registered.
-rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Replaces the image under next_sequence, stopped by stops_at until it is durable.
+rust/crates/typed-memory/src/durable/local/family.rs	publish	shell	Runs begin_family before encoding and clears its stop only after directory replacement succeeds.
 rust/crates/typed-memory/src/durable/local/family.rs	recover_pending	shell	Progresses one member for each lineage of pending_root and answers owes_turn.
 rust/crates/typed-memory/src/durable/local/family.rs	require_certain	shell	Turns the answer of may_go_on into the typed refusal.
 rust/crates/typed-memory/src/durable/local/family.rs	restored	shell	Reads the form that roster_form gives, and refuses a membership without its keys by needs_no_key.

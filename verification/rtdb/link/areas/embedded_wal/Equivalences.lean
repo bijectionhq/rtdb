@@ -5,6 +5,24 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_family_successor (stopped : Bool) (current next : Nat) :
+    family_successor stopped current next ↔ EmbeddedWal.familySuccessor stopped current next := by
+  cases stopped <;> simp [family_successor, EmbeddedWal.familySuccessor]
+
+theorem link_published (sequence : Nat) :
+    published sequence ↔ EmbeddedWal.familyPublished sequence := by
+  simp [published, EmbeddedWal.familyPublished]
+
+theorem link_whole (members keys known : Nat) :
+    whole members keys known ↔ EmbeddedWal.familyRoster members keys known := by
+  rfl
+
+#print axioms link_family_successor
+#print axioms link_published
+#print axioms link_whole
+#print axioms EmbeddedWal.family_checkpoint_bounds
+#print axioms EmbeddedWal.fenced_family_cannot_advance
+
 theorem link_register_fits (trailing : Nat) (snapshot prior : Option Int) :
     register_fits trailing snapshot prior ↔ EmbeddedWal.registerPayload trailing snapshot prior := by
   rfl

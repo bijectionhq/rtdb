@@ -11,6 +11,26 @@ def follows (previous : Option Nat) (number checkpoint : Nat) : Prop :=
 
 def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 
+def familySuccessor (stopped : Bool) (current next : Nat) : Prop :=
+  stopped = false ∧ next = current + 1
+
+def familyPublished (sequence : Nat) : Prop := 0 < sequence
+
+def familyRoster (members tokens live : Nat) : Prop := members = tokens ∧ tokens = live
+
+/-- Every publishable generation passes the reopen sequence check.
+An empty opening map implies an empty directory and an empty stream of members. -/
+theorem family_checkpoint_bounds {stopped : Bool} {current next members tokens live : Nat}
+    (turn : familySuccessor stopped current next) (roster : familyRoster members tokens live) :
+    stopped = false ∧ familyPublished next ∧ (tokens = 0 ↔ members = 0 ∧ live = 0) := by
+  obtain ⟨running, rfl⟩ := turn
+  obtain ⟨rfl, rfl⟩ := roster
+  exact ⟨running, Nat.succ_pos _, by simp⟩
+
+theorem fenced_family_cannot_advance (current next : Nat) :
+    ¬ familySuccessor true current next := by
+  simp [familySuccessor]
+
 inductive Publication where
   | copying
   | uncertain
