@@ -9,7 +9,7 @@ rust/crates/analytical-client	kernel	77	18	1	0	0	0	0	18	27	13	51.35	19	51.35	0
 rust/crates/auth	kernel	426	58	0	25	0	3	2	191	123	24	29.75	58	20.79	0
 rust/crates/azure	out-of-scope	124	0	0	0	0	0	0	0	124	0	-	0	-	0
 rust/crates/blob	kernel+out-of-scope	748	119	0	71	0	63	3	279	177	36	35.51	118	22.06	0
-rust/crates/budget	kernel	425	117	1	67	0	27	0	121	74	18	55.56	118	35.44	8
+rust/crates/budget	kernel	428	120	1	69	0	18	0	125	77	18	57.06	121	36.34	8
 rust/crates/catalog	kernel	958	156	8	117	0	35	0	415	194	33	38.44	164	22.44	0
 rust/crates/cell	kernel+out-of-scope	5862	841	40	232	0	344	58	1956	1861	530	32.07	848	24.43	0
 rust/crates/cell-due	kernel	844	131	2	39	1	92	20	258	246	55	31.68	132	24.31	0
@@ -24,8 +24,8 @@ rust/crates/crypto	kernel+out-of-scope	230	68	0	16	0	3	0	56	81	6	58.74	68	47.55	
 rust/crates/database	kernel+out-of-scope	1788	287	20	172	0	82	13	812	313	89	34.56	307	22.15	0
 rust/crates/delivery	kernel	83	12	0	11	0	0	8	28	22	2	38.98	12	20.34	0
 rust/crates/deploy	kernel+out-of-scope	465	55	0	21	0	73	3	147	134	32	25.42	55	18.39	0
-rust/crates/domain	kernel	235	45	6	42	0	47	0	55	24	16	47.69	51	26.15	0
-rust/crates/effects	kernel	454	33	5	73	0	27	6	173	113	24	35.02	37	11.67	0
+rust/crates/domain	kernel	237	55	6	42	0	38	0	55	25	16	52.55	61	31.12	0
+rust/crates/effects	kernel	455	34	5	73	0	26	6	173	114	24	35.33	37	11.67	0
 rust/crates/erase-ledger	kernel	771	122	22	47	0	0	1	328	224	27	36.73	144	27.69	0
 rust/crates/erasure	kernel	1969	365	44	82	0	193	0	711	470	104	35.20	405	29.03	0
 rust/crates/eval	kernel	526	80	0	11	0	54	0	297	53	31	20.59	80	18.10	0
@@ -35,7 +35,7 @@ rust/crates/fold-core	kernel	622	181	26	60	0	0	0	174	156	25	60.54	207	46.94	0
 rust/crates/fold-persisted	kernel	6969	1344	73	585	0	382	7	2877	1459	242	38.00	1411	26.78	0
 rust/crates/format	kernel	4290	1088	93	266	0	103	8	1714	845	173	44.22	1181	36.09	0
 rust/crates/gcs	out-of-scope	120	0	0	0	0	0	0	0	120	0	-	0	-	0
-rust/crates/geometry	kernel	1805	490	2	35	0	189	0	732	266	91	36.40	492	33.98	0
+rust/crates/geometry	kernel	1855	513	3	38	0	192	0	743	271	95	37.21	507	34.05	0
 rust/crates/grpc	kernel	287	1	0	26	0	99	16	13	128	4	17.42	1	0.65	0
 rust/crates/head-look	kernel	62	14	0	0	0	0	0	20	7	21	41.18	14	41.18	0
 rust/crates/history	kernel	1205	341	29	64	0	92	1	351	254	73	49.43	363	41.34	0
@@ -79,14 +79,14 @@ rust/crates/sql-indexes	kernel	194	33	0	7	0	28	1	87	30	8	25.64	33	21.15	0
 rust/crates/sql-syntax	kernel	497	72	3	23	0	0	0	315	23	61	23.73	75	18.16	0
 rust/crates/store	kernel	395	59	0	45	0	1	2	162	85	41	38.66	59	21.93	0
 rust/crates/store-fs	kernel	204	24	0	6	0	0	0	135	31	8	18.18	24	14.55	0
-rust/crates/text	kernel	228	53	0	11	0	31	0	80	45	8	36.57	53	30.29	0
+rust/crates/text	kernel	237	59	0	11	0	28	0	83	47	9	38.67	59	32.60	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
 rust/crates/tx	kernel	4579	818	135	281	0	339	1	1614	1191	200	38.71	938	29.42	0
 rust/crates/typed	kernel	7817	1895	217	561	0	323	5	3012	1237	567	44.45	2106	35.02	0
 rust/crates/typed-memory	kernel	1875	220	16	74	0	112	2	768	613	70	26.01	236	19.80	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
-rust/crates/value	kernel	3189	965	144	260	0	330	0	785	513	192	55.11	1107	44.57	14
+rust/crates/value	kernel	3242	1006	146	269	0	297	0	816	515	193	56.08	1150	45.38	14
 rust/crates/wire	kernel	210	67	3	1	0	0	0	63	53	23	52.99	63	47.01	0
 rust/crates/writer	kernel	6848	967	68	255	0	413	27	1841	2895	382	36.12	1003	28.09	0
 rust/crates/xtdb-wire	out-of-scope	203	0	0	0	0	0	0	0	203	0	-	0	-	0
