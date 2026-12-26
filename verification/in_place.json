@@ -100124,6 +100124,7 @@
         "rtdb_writer::pipeline::expiry::invitation_step::seat_owes": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
         "rtdb_writer::pipeline::expiry::invitation_step::writer_owes": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
         "rtdb_writer::pipeline::expiry::owner::owner_step::behind": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+        "rtdb_writer::pipeline::expiry::owner::owner_step::arm": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
         "rtdb_writer::pipeline::expiry::owner::owner_step::comes_first": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
         "rtdb_writer::pipeline::expiry::owner::owner_step::has_come": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
         "rtdb_writer::pipeline::expiry::owner::owner_step::has_ended": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
@@ -102876,6 +102877,12 @@
           "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
           "find": "    next.push(0);\n",
           "replace": "    next.push(1);\n"
+        },
+        "w19_c08_owner_arm": {
+          "function": "rtdb_writer::pipeline::expiry::owner::owner_step::arm",
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "{ (Some(deadline), None) } else { (next, retry) }",
+          "replace": "{ (Some(deadline), retry) } else { (next, retry) }"
         },
         "w19_c08_owner_comes_first": {
           "function": "rtdb_writer::pipeline::expiry::owner::owner_step::comes_first",

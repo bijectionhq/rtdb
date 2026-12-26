@@ -46,6 +46,8 @@
     "proof::ordered_step::side": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
     "proof::ordered_step::stays_ordered": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
     "proof::owner_step::comes_first": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::owner_step::arm": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+    "proof::laws::expiry_pause_follows_the_earliest_deadline": "verification/verus/w19_c08_steps/laws.rs",
     "proof::owner_step::micros_until": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::has_come": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::opening": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
@@ -780,6 +782,23 @@
         {
           "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
           "function": "stays_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_ignores_a_stuck_retry": {
+      "defect": "A later row cancels the existing retry pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "find": "{ (Some(deadline), None) } else { (next, retry) }",
+          "replace": "{ (Some(deadline), None) } else { (next, None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
+          "function": "arm",
           "category": "postcondition not satisfied"
         }
       ]

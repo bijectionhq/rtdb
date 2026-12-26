@@ -125,6 +125,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("bound-walk", law, original, (mutant,))
 
+    def test_automatic_expiry_witnesses_the_seat_and_the_row_end(self):
+        for law, original, mutant in (
+            ("the writer installs the expiry deadline and retry pause from one decision",
+             "owner_step::arm(self.next, self.retry_at, deadline)", "owner_step::arm(self.next, None, deadline)"),
+            ("only the exact live segment and an open deadline head authorize an expiry root",
+             "current.id == seat.segment().id", "true"),
+            ("only the exact live segment and an open deadline head authorize an expiry root",
+             "HeadRoots::of(observed)", "HeadRoots::of(old)"),
+            ("a seed checks the exact row end before installing it",
+             "takes_up(ends, *at)", "takes_up(ends, 0)"),
+            ("a seed checks the exact row end before installing it",
+             "let entries = named.into_iter()", "let entries = other.into_iter()"),
+        ):
+            self.check_rejected_replacements("automatic-expiry", law, original, (mutant,))
+
     def test_exact_before_fence_mutants(self):
         shell = "exact-before-fence"
         for law, original, mutant in (

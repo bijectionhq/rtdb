@@ -49,6 +49,15 @@ pub(super) fn comes_first(next: Option<i64>, deadline: i64) -> bool {
     }
 }
 
+/// Only a strictly earlier arm can interrupt the retry pause of the current expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == Some(match next { Some(at) => if at <= deadline { at } else { deadline }, None => deadline }),
+    out.1 == if next is Some && next->0 <= deadline { retry } else { None },
+))]
+pub(super) fn arm<R>(next: Option<i64>, retry: Option<R>, deadline: i64) -> (Option<i64>, Option<R>) {
+    if comes_first(next, deadline) { (Some(deadline), None) } else { (next, retry) }
+}
+
 /// How many microseconds the timer still waits for `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == micros_between(now as int, at as int)))]
 pub(super) fn micros_until(now: i64, at: i64) -> u64 {
@@ -124,4 +133,13 @@ pub(super) fn keeps_seat(same: Option<bool>) -> bool {
         Some(same) => same,
         None => false,
     }
+}
+
+#[test]
+fn only_a_new_earliest_expiry_releases_the_wait() {
+    let paused = Some(42u64);
+    assert_eq!(arm(None, paused, 1), (Some(1), None));
+    assert_eq!(arm(Some(-1), paused, -1), (Some(-1), paused));
+    assert_eq!(arm(Some(-1), paused, i64::MAX), (Some(-1), paused));
+    assert_eq!(arm(Some(-1), paused, i64::MIN), (Some(i64::MIN), None));
 }

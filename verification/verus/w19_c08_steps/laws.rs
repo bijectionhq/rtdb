@@ -6,6 +6,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Repeating an arm or adding a later row cannot wake a stuck sweep early.
+/// A new earliest deadline clears the pause and survives subsequent later arms.
+fn expiry_pause_follows_the_earliest_deadline(at: i64, other: i64, wake: u64) {
+    let first = owner_step::arm(Some(at), Some(wake), other);
+    let repeated = owner_step::arm(first.0, first.1, at);
+    assert(first == repeated);
+    assert(other >= at ==> repeated == (Some(at), Some(wake)));
+    assert(other < at ==> repeated == (Some(other), None));
+}
+
 /// Both ordered executors walk the same keys, but a group count and a seek cannot exchange plans.
 fn an_executor_walks_one_kind_of_keys(ordered: bool, primary: bool, whole: bool, count: bool) {
     let rows = work_step::permits_access(Requirement::IndexRows, ordered, primary, whole);

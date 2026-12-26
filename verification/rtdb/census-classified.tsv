@@ -35409,7 +35409,7 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	whole_masks_of	shell	reads the m
 rust/crates/writer/src/pipeline/erasure/hold.rs	with_capture_masks	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/expiry.rs	sweep_error	shell	Wraps the supplied diagnostic in the fixed EXPIRY_SWEEP refusal
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
-rust/crates/writer/src/pipeline/expiry/owner.rs	arm	shell	comes_first decides; keeps the earlier deadline
+rust/crates/writer/src/pipeline/expiry/owner.rs	arm	shell	installs both the next deadline and its retry pause from owner_step::arm
 rust/crates/writer/src/pipeline/expiry/owner.rs	automatic_expiry_index	shell	opens the index over the store of the writer
 rust/crates/writer/src/pipeline/expiry/owner.rs	claim_invitation	shell	passes the call on with its own arguments; open callees: claim (writer/src/pipeline/expiry/invitation.rs)
 rust/crates/writer/src/pipeline/expiry/owner.rs	defer_row_expiry	shell	defers by the constant pause
