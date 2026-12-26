@@ -1878,6 +1878,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A client-authenticated point probe requires Write and the exact binding label at the target.
 -- A live probe reports only the exact unit and an issuance version strictly above the member's birth cut and at or below the member ceiling.
 -- Its ledger marks come from the admitted family mask, with the member's own mark bounded by that ceiling.
+-- A live single-log answer with an issuance or local ledger mark above that ceiling invalidates the entire batch.
+-- Marks from other histories retain their own version coordinates.
 -- The batch checks the member and every admitted owner's retained history before releasing its results.
 -- The member reports Freezing for a freezing binding, and a proven missing, closed or inherited binding refuses BindingClosed at the decision.
 -- A missing receiver, Unsupported, unavailable owner, transport error, incomplete proof, failed re-admission or Freezing produces a typed refusal without recording probe results or retrying.

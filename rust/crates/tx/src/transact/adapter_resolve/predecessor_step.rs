@@ -195,6 +195,11 @@ pub open spec fn missing_probes_spec(defined: bool, asked: usize) -> Option<usiz
     if defined { None } else { Some(asked) }
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.liveProbe
+pub open spec fn live_probe_spec(birth: u64, issued: u64, ceiling: u64, own_mark: Option<u64>) -> bool {
+    birth < issued && issued <= ceiling && (own_mark matches Some(mark) ==> mark <= ceiling)
+}
+
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.bindingEvidence
 pub open spec fn binding_evidence_spec<T, E>(status: Result<BindingUnitStatus, E>, available: T, closed: T) -> Result<T, E> {
     match status {
@@ -248,6 +253,18 @@ pub fn binding_evidence<T, E>(status: Result<BindingUnitStatus, E>, available: T
 ))]
 pub fn missing_probes(defined: bool, asked: usize) -> Option<usize> {
     if !defined { Some(asked) } else { None }
+}
+
+/// Only this member's own erase mark is on the same history line as its issuance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == live_probe_spec(birth, issued, ceiling, local),
+))]
+pub fn live_probe(birth: u64, issued: u64, ceiling: u64, local: Option<u64>) -> bool {
+    if issued <= birth || issued > ceiling { return false; }
+    match local {
+        Some(mark) => mark <= ceiling,
+        None => true,
+    }
 }
 
 /// What an event of a unit's marker row says, for a reader that goes from the newest one back. A marker closes the unit, and an
@@ -428,6 +445,15 @@ mod tests {
             assert_eq!(missing_probes(false, asked), Some(asked));
             assert_eq!(missing_probes(true, asked), None);
         }
+    }
+
+    #[test]
+    fn no_issuance_can_follow_a_birth_at_the_ceiling() {
+        assert!(!live_probe(u64::MAX, u64::MAX, u64::MAX, None));
+        assert!(!live_probe(8, 8, 9, Some(8)));
+        assert!(live_probe(8, 9, 9, Some(9)));
+        assert!(!live_probe(8, 9, 9, Some(10)));
+        assert!(!live_probe(8, 10, 9, None));
     }
 
     #[test]

@@ -85923,6 +85923,7 @@
         "rtdb_tx::transact::adapter_resolve::predecessor_step::edit_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::is_closed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor_step::live_probe": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::marker_told": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::missing_probes": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::probe_allowed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -86983,6 +86984,24 @@
           "file": "rust/crates/tx/src/model/submission.rs",
           "find": "(_, Some(_)) => Err(Untyped),",
           "replace": "(_, Some(_)) => Ok(None),"
+        },
+        "predecessor_probe_accepts_inherited_issuance": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::live_probe",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if issued <= birth || issued > ceiling { return false; }",
+          "replace": "if issued < birth || issued > ceiling { return false; }"
+        },
+        "predecessor_probe_accepts_future_issuance": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::live_probe",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if issued <= birth || issued > ceiling { return false; }",
+          "replace": "if issued <= birth { return false; }"
+        },
+        "predecessor_probe_ignores_own_mark": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::live_probe",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some(mark) => mark <= ceiling,",
+          "replace": "Some(mark) => true,"
         },
         "predecessor_binding_unread_is_available": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::binding_evidence",

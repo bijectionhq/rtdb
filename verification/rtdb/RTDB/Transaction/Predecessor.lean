@@ -161,6 +161,18 @@ theorem a_binding_needs_two_negative_readings (ledgers : Except E Bool) (read : 
 def missingProbes (defined : Bool) (asked : Nat) : Option Nat :=
   if defined then none else some asked
 
+/-- Only the member's own mark shares the issuance ceiling. -/
+def liveProbe (birth issued ceiling : Nat) (ownMark : Option Nat) : Prop :=
+  birth < issued ∧ issued ≤ ceiling ∧ ∀ mark, ownMark = some mark → mark ≤ ceiling
+
+theorem a_live_probe_requires_a_cut_after_birth {birth issued ceiling : Nat} {ownMark : Option Nat}
+    (live : liveProbe birth issued ceiling ownMark) : birth < ceiling :=
+  Nat.lt_of_lt_of_le live.1 live.2.1
+
+theorem a_live_probe_covers_both_issuance_and_its_own_mark {birth issued ceiling mark : Nat} :
+    liveProbe birth issued ceiling (some mark) ↔ birth < issued ∧ max issued mark ≤ ceiling := by
+  simp [liveProbe, Nat.max_le, and_assoc]
+
 theorem a_missing_table_answers_each_probe {defined : Bool} {asked count : Nat} :
     missingProbes defined asked = some count ↔ defined = false ∧ asked = count := by
   cases defined <;> simp [missingProbes]

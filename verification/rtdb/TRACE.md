@@ -1527,7 +1527,7 @@ The table says what is registered. A run record says what passed.
 | [`pool_reach`](../verus/pool_reach/area.json) | 4 | 4 | `rust/crates/cell/src/pool_reads/reach_step.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
-| [`predecessor_step`](../verus/predecessor_step/area.json) | 24 | 30 | `rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs` |
+| [`predecessor_step`](../verus/predecessor_step/area.json) | 26 | 33 | `rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs` |
 | [`prefix_run`](../verus/prefix_run/area.json) | 4 | 6 | `rust/crates/writer/src/pipeline/cut_evidence/prefix_run.rs` |
 | [`primary_walk`](../verus/primary_walk/area.json) | 161 | 95 | `rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs`, `rust/crates/fold-persisted/src/persisted/read_set/nomination.rs`, `rust/crates/fold-persisted/src/persisted/read_set/nominee.rs`, `rust/crates/fold-persisted/src/persisted/read_set/waiting.rs`, `rust/crates/fold-persisted/src/persisted/read_set/walk.rs`, `rust/crates/format/src/key_bound.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/near_list.rs` |
 | [`privilege_words`](../verus/privilege_words/area.json) | 4 | 6 | `rust/crates/lang/src/privilege_words.rs` |

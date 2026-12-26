@@ -11,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::predecessor_step::live_probe": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::a_live_probe_has_one_ceiling": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::binding_evidence": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::missing_probes": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::laws::a_closed_incumbent_is_vacant_but_a_closed_proposal_is_refused": "verification/verus/predecessor_step/laws.rs",
@@ -37,6 +39,21 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
+    "a_live_answer_outruns_the_member": {
+      "defect": "The binding was issued after the member head used to read it.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"if issued <= birth || issued > ceiling { return false; }","replace":"if issued <= birth { return false; }"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"live_probe","category":"postcondition not satisfied"}]
+    },
+    "the_own_mark_is_ignored": {
+      "defect": "The answer carries evidence from the member's future.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Some(mark) => mark <= ceiling,","replace":"Some(mark) => true,"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"live_probe","category":"postcondition not satisfied"}]
+    },
+    "the_caller_replaces_the_local_mark": {
+      "defect": "The caller substitutes the issuance position for the member's mark.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"live_probe(birth, issued, ceiling, Some(mark))","replace":"live_probe(birth, issued, ceiling, Some(issued))"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_live_probe_has_one_ceiling","category":"assertion failed"}]
+    },
     "a_closed_binding_keeps_its_live_evidence": {
       "defect": "A closed proposal can install its incumbent evidence.",
       "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(BindingUnitStatus::Closed) => Ok(closed),","replace":"Ok(BindingUnitStatus::Closed) => Ok(available),"}],

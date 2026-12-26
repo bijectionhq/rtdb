@@ -35,6 +35,13 @@ pub(crate) fn every_probe_is_answered_or_read(defined: bool, asked: usize) {
     }
 }
 
+pub(crate) fn a_live_probe_has_one_ceiling(birth: u64, issued: u64, ceiling: u64, mark: u64) {
+    let marked = live_probe(birth, issued, ceiling, Some(mark));
+    let unmarked = live_probe(birth, issued, ceiling, None);
+    assert(unmarked == (birth < issued && issued <= ceiling));
+    assert(marked == (unmarked && mark <= ceiling));
+}
+
 /// The seek and the filter over what it read find exactly the rows that ended in the window.
 pub(crate) fn a_row_that_ends_in_the_window_is_read(expires: i64, after: i64, through: Option<i64>) -> (found: bool)
     ensures found == ends_in_spec(expires, after, through),

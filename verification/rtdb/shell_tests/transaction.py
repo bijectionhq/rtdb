@@ -7,6 +7,18 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_descendant_binding_evidence_is_bounded_at_the_read_cut(self):
+        law = "AD2 each live answer uses the admitted cut and only its own ledger mark"
+        for original, mutant in (
+            ("probe_at_cut(&rows, state, binding, view.cut, birth, basis)", "probe_at_cut(&rows, state, binding, view.cut, Version(0), basis)"),
+            ("basis.get(&cut.basis.database)", "basis.values().next()"),
+            ("live_probe(birth.0, issued.0, cut.basis.position(), local)", "live_probe(birth.0, issued.0, u64::MAX, local)"),
+            ("live_probe(birth.0, issued.0, cut.basis.position(), local)", "live_probe(birth.0, issued.0, cut.basis.position(), None)"),
+            ("return Err(invalid_record());\n        }\n    }\n    Ok(answer)", "return Ok(DescendantBindingProbe::NotLive);\n        }\n    }\n    Ok(answer)"),
+        ):
+            with self.subTest(mutant=mutant):
+                self.check_rejected_replacements("unit-binding-retirement", law, original, (mutant,))
+
     def test_binding_clock_carries_census_and_retirement_evidence(self):
         law = "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter"
         for original, mutant in (

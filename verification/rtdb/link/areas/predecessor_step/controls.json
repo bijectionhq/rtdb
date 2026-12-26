@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_future_issue_is_live",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "birth < issued && issued <= ceiling &&",
+    "replace": "birth < issued &&",
+    "theorem": "link_live_probe_spec"
+  },
+  {
+    "name": "a_future_local_ledger_mark_is_admissible",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "own_mark matches Some(mark) ==> mark <= ceiling",
+    "replace": "own_mark matches Some(mark) ==> issued <= ceiling",
+    "theorem": "link_live_probe_spec"
+  },
+  {
     "name": "a_matching_descendant_bypasses_the_write_label",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "find": "descendant == Some(member) && writable",

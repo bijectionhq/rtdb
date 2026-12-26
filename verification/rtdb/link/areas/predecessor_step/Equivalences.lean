@@ -75,6 +75,10 @@ theorem link_binding_status_spec (erased : Except E Bool) :
   | error reason => simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
   | ok closed => cases closed <;> simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
 
+theorem link_live_probe_spec (birth issued ceiling : Nat) (ownMark : Option Nat) :
+    live_probe_spec birth issued ceiling ownMark ↔ Predecessor.liveProbe birth issued ceiling ownMark := by
+  cases ownMark <;> simp [live_probe_spec, Predecessor.liveProbe, and_assoc]
+
 theorem link_missing_probes_spec (defined : Bool) (asked : Nat) :
     missing_probes_spec defined asked = Predecessor.missingProbes defined asked := by
   cases defined <;> simp [missing_probes_spec, Predecessor.missingProbes]
@@ -110,6 +114,7 @@ theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat)
     counted_spec unplaced current epoch ↔ Predecessor.countedGroup unplaced current epoch := by
   cases unplaced <;> simp [counted_spec, Predecessor.countedGroup, Predecessor.groupActive]
 
+#print axioms link_live_probe_spec
 #print axioms link_missing_probes_spec
 #print axioms link_binding_evidence_spec
 #print axioms link_binding_status_spec
