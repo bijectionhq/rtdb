@@ -563,21 +563,7 @@ pub fn admit_value_input<'a>(
 
 pub type Pos = [f64; 2];
 
-/// A GeoJSON geometry type, in the profile's canonical order.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
-#[cfg_attr(feature = "bindings", ts(rename = "GeometryKind"))]
-pub enum Kind {
-    Point,
-    MultiPoint,
-    LineString,
-    MultiLineString,
-    Polygon,
-    MultiPolygon,
-    GeometryCollection,
-}
+pub use admission_step::Kind;
 
 impl Kind {
     pub const ALL: [Self; 7] = [
@@ -615,7 +601,6 @@ impl Kind {
         }
     }
 
-    /// Nesting depth of a position (geometry.py `_DEPTH`).
     pub fn contents_key(self) -> &'static str {
         match self {
             Self::GeometryCollection => "geometries",
@@ -626,40 +611,6 @@ impl Kind {
             | Self::Polygon
             | Self::MultiPolygon => "coordinates",
         }
-    }
-
-    pub fn depth(self) -> usize {
-        admission_step::kind_depth(self.wkb_code())
-    }
-
-    pub fn wkb_code(self) -> i64 {
-        match self {
-            Kind::Point => 1,
-            Kind::LineString => 2,
-            Kind::Polygon => 3,
-            Kind::MultiPoint => 4,
-            Kind::MultiLineString => 5,
-            Kind::MultiPolygon => 6,
-            Kind::GeometryCollection => 7,
-        }
-    }
-
-    pub fn from_wkb_code(code: i64) -> Option<Self> {
-        Some(match code {
-            1 => Kind::Point,
-            2 => Kind::LineString,
-            3 => Kind::Polygon,
-            4 => Kind::MultiPoint,
-            5 => Kind::MultiLineString,
-            6 => Kind::MultiPolygon,
-            7 => Kind::GeometryCollection,
-            _ => return None,
-        })
-    }
-
-    /// The member type of a multipart type (`kind[5:]`).
-    pub fn member(self) -> Option<Self> {
-        admission_step::kind_member_code(self.wkb_code()).and_then(Self::from_wkb_code)
     }
 }
 

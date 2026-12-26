@@ -26,6 +26,10 @@
     "proof::admission_step::declaration_within": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::wkb_max_bytes": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::tier_bound_limit": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::Kind::depth": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::Kind::wkb_code": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::Kind::from_wkb_code": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::Kind::member": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::kind_depth": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::kind_member_code": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::admit_depth_ok": "rust/crates/geometry/src/admission_step.rs",
@@ -51,6 +55,7 @@
     "proof::arc_step::sort3_parity": "rust/crates/geometry/src/arcs/arc_step.rs",
     "proof::arc_step::is_dyadic_denom": "rust/crates/geometry/src/arcs/arc_step.rs",
     "proof::laws::take_then_release_conserves_bytes": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::kind_round_trip": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::multipart_depth_exceeds_member_by_one": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::wkb_3d_exceeds_2d": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::declaration_within_preorder": "verification/verus/w7_geometry_steps/laws.rs",
@@ -200,6 +205,74 @@
         {
           "file": "rust/crates/geometry/src/admission_step.rs",
           "function": "tier_bound_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_kind_depth": {
+      "defect": "Reports the point depth for every kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "kind_depth(self.wkb_code())",
+          "replace": "kind_depth(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_kind_wkb_code": {
+      "defect": "Encodes a collection as a polygon.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "Kind::GeometryCollection => 7,",
+          "replace": "Kind::GeometryCollection => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "wkb_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_kind_from_wkb_code": {
+      "defect": "Decodes a multiline as a multipoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "5 => Kind::MultiLineString,",
+          "replace": "5 => Kind::MultiPoint,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "from_wkb_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_kind_member": {
+      "defect": "Drops the member of every multipart kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "Some(code) => Self::from_wkb_code(code),",
+          "replace": "Some(_code) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "member",
           "category": "postcondition not satisfied"
         }
       ]

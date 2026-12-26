@@ -131,6 +131,100 @@ pub(crate) fn tier_bound_limit(
     }
 }
 
+/// A GeoJSON geometry type, in the profile's canonical order.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "bindings", ts(rename = "GeometryKind"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub enum Kind {
+    Point,
+    MultiPoint,
+    LineString,
+    MultiLineString,
+    Polygon,
+    MultiPolygon,
+    GeometryCollection,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn names_kind(code: i64, kind: Kind) -> bool {
+    ||| code == 1 && kind is Point
+    ||| code == 2 && kind is LineString
+    ||| code == 3 && kind is Polygon
+    ||| code == 4 && kind is MultiPoint
+    ||| code == 5 && kind is MultiLineString
+    ||| code == 6 && kind is MultiPolygon
+    ||| code == 7 && kind is GeometryCollection
+}
+}
+
+impl Kind {
+    /// Nesting depth of a position (geometry.py `_DEPTH`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            Kind::Point => 1usize,
+            Kind::LineString | Kind::MultiPoint => 2usize,
+            Kind::Polygon | Kind::MultiLineString => 3usize,
+            Kind::MultiPolygon => 4usize,
+            Kind::GeometryCollection => 0usize,
+        },
+    ))]
+    pub fn depth(self) -> usize {
+        kind_depth(self.wkb_code())
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures names_kind(out, self), 1 <= out <= 7,
+    ))]
+    pub fn wkb_code(self) -> i64 {
+        match self {
+            Kind::Point => 1,
+            Kind::LineString => 2,
+            Kind::Polygon => 3,
+            Kind::MultiPoint => 4,
+            Kind::MultiLineString => 5,
+            Kind::MultiPolygon => 6,
+            Kind::GeometryCollection => 7,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> (1 <= code <= 7),
+            out matches Some(kind) ==> names_kind(code, kind),
+    ))]
+    pub fn from_wkb_code(code: i64) -> Option<Self> {
+        Some(match code {
+            1 => Kind::Point,
+            2 => Kind::LineString,
+            3 => Kind::Polygon,
+            4 => Kind::MultiPoint,
+            5 => Kind::MultiLineString,
+            6 => Kind::MultiPolygon,
+            7 => Kind::GeometryCollection,
+            _ => return None,
+        })
+    }
+
+    /// The member type of a multipart type (`kind[5:]`).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match self {
+            Kind::MultiPoint => Some(Kind::Point),
+            Kind::MultiLineString => Some(Kind::LineString),
+            Kind::MultiPolygon => Some(Kind::Polygon),
+            _ => None,
+        },
+    ))]
+    pub fn member(self) -> Option<Self> {
+        match kind_member_code(self.wkb_code()) {
+            Some(code) => Self::from_wkb_code(code),
+            None => None,
+        }
+    }
+}
+
 /// Coordinate nesting depth for a WKB geometry type code (`1..=7`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 1 <= code <= 7,

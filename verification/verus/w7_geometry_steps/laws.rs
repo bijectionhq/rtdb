@@ -1,5 +1,5 @@
 use crate::admission_step::{
-    declaration_within, kind_depth, kind_member_code, wkb_max_bytes, work_release, work_take,
+    Kind, declaration_within, kind_depth, kind_member_code, wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
 use vstd::prelude::*;
@@ -14,6 +14,21 @@ fn take_then_release_conserves_bytes(used: usize, observed: usize, amount: usize
     assert(after == Some((used + amount) as usize));
     let rel = work_release(used + amount, observed + amount, amount);
     assert(rel == Some((used, amount, observed)));
+}
+
+fn kind_round_trip(kind: Kind, code: i64) {
+    let encoded = kind.wkb_code();
+    let decoded = Kind::from_wkb_code(encoded);
+    assert(decoded == Some(kind));
+    if let Some(parsed) = Kind::from_wkb_code(code) {
+        let written = parsed.wkb_code();
+        assert(written == code);
+    }
+    if let Some(member) = kind.member() {
+        let outer = kind.depth();
+        let inner = member.depth();
+        assert(outer == inner + 1);
+    }
 }
 
 /// Every multipart WKB geometry type has nesting depth one greater than its member type.
