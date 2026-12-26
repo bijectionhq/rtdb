@@ -16,6 +16,24 @@ def columnAligned (entries samples : Nat) : Prop :=
 def gridRange (lo hi stride : Int) : Prop :=
   0 < stride ∧ ∃ t : Int, lo ≤ t ∧ t < hi
 
+/-- Clipping an admitted frame at either end still leaves the same index interval in each column. -/
+theorem clipped_column (entries samples first stop i : Nat)
+    (aligned : columnAligned entries samples) (within : stop ≤ samples) (hit : first ≤ i ∧ i < stop) :
+    first ≤ i ∧ i < entries :=
+  ⟨hit.1, (aligned i).mpr (Nat.lt_of_lt_of_le hit.2 within)⟩
+
+/-- Two grid candidates at the same phase cannot both be first in a nonempty interval. -/
+theorem unique_first (lo hi stride a b : Int) (valid : gridRange lo hi stride)
+    (left : lo ≤ a ∧ a < hi ∧ a - stride < lo)
+    (right : lo ≤ b ∧ b < hi ∧ b - stride < lo)
+    (separated : a = b ∨ a + stride ≤ b ∨ b + stride ≤ a) :
+    a = b ∧ a < b + stride := by
+  have positive := valid.1
+  rcases separated with equal | later | earlier
+  · omega
+  · omega
+  · omega
+
 def advances (prior : Option Int) (sample : Int) : Prop :=
   match prior with
   | none => True

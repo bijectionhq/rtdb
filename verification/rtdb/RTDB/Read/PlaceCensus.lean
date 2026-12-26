@@ -27,6 +27,19 @@ def namesPlace (length capacity : Nat) : Prop :=
 def kept (lower floor : Nat) : Prop :=
   ∀ v : Nat, lower ≤ v → floor ≤ v
 
+/-- A continuation adds at least one byte to the header and fits the token budget. -/
+theorem cursor_bounds (header length capacity : Nat) (valid : namesPlace length capacity) :
+    header < header + length ∧ header + length ≤ header + capacity := by
+  have nonempty := valid.1
+  have last := valid.2 capacity
+  omega
+
+/-- A smaller page cannot require an index outside the original budget. -/
+theorem smaller_page (requested capacity smaller : Nat)
+    (fits : pageFits requested capacity) (reduced : smaller ≤ requested) :
+    pageFits smaller capacity :=
+  fun i hi => fits i (Nat.lt_of_lt_of_le hi reduced)
+
 theorem admitted_witness_retained (lower floor witness upper : Nat) (enrollment table : Bool)
     (live : kept lower floor) (accepted : admissible enrollment lower witness upper table) :
     floor ≤ witness :=
