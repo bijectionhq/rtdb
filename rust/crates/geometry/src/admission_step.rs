@@ -153,6 +153,23 @@ pub open spec fn trajectory_allowance_spec(points: usize, runs: usize, limit: us
     points <= 10000 && runs <= 10000 && 2 <= limit && limit <= 10000
         && (bits <= 4681608360884174848 || bits == 9223372036854775808)
 }
+
+/// Exact point and mandatory endpoint counts over the first `n` runs.
+pub open spec fn run_prefix<T>(runs: Seq<Vec<T>>, n: nat) -> (nat, nat)
+    recommends n <= runs.len(),
+    decreases n,
+{
+    if n == 0 { (0, 0) }
+    else {
+        let prior = run_prefix(runs, (n - 1) as nat);
+        let length = runs[n - 1]@.len();
+        (prior.0 + length, prior.1 + (if length < 2 { length } else { 2nat }))
+    }
+}
+
+pub open spec fn capped_run_total(total: nat) -> nat {
+    if total > usize::MAX { usize::MAX as nat } else { total }
+}
 }
 
 /// A simplification request admits either zero and at most 100,000 metres.
@@ -178,6 +195,46 @@ pub(crate) fn trajectory_workspace(points: usize, runs: usize) -> usize {
 ))]
 pub(crate) fn trajectory_endpoints(points: usize) -> usize {
     if points < 2 { points } else { 2 }
+}
+
+/// Count a run's points and its mandatory slots together, before reserving any workspace.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the run index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == capped_run_total(run_prefix(runs@, runs@.len()).0),
+        out.1 == capped_run_total(run_prefix(runs@, runs@.len()).1),
+        run_prefix(runs@, runs@.len()).1 <= run_prefix(runs@, runs@.len()).0,
+        run_prefix(runs@, runs@.len()).1 <= 2 * runs@.len(),
+        out.1 <= out.0,
+))]
+pub(crate) fn trajectory_totals<T>(runs: &[Vec<T>]) -> (usize, usize) {
+    let mut at = 0usize;
+    let mut points = 0usize;
+    let mut endpoints = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= runs@.len(),
+            points == capped_run_total(run_prefix(runs@, at as nat).0),
+            endpoints == capped_run_total(run_prefix(runs@, at as nat).1),
+            run_prefix(runs@, at as nat).1 <= run_prefix(runs@, at as nat).0,
+            run_prefix(runs@, at as nat).1 <= 2 * at,
+        decreases runs@.len() - at,
+    ))]
+    while at < runs.len() {
+        let length = runs[at].len();
+        let mandatory = trajectory_endpoints(length);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let prior = run_prefix(runs@, at as nat);
+            let next = run_prefix(runs@, (at + 1) as nat);
+            assert(next.0 == prior.0 + length);
+            assert(next.1 == prior.1 + mandatory);
+        }
+        points = points.saturating_add(length);
+        endpoints = endpoints.saturating_add(mandatory);
+        at += 1;
+    }
+    (points, endpoints)
 }
 
 /// Interior points can only use slots left after all endpoints have been reserved.

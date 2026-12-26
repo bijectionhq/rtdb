@@ -106,7 +106,7 @@ pub fn simplify(
     max_points: usize,
     work: &mut GeometryWork,
 ) -> Result<Simplification, GeometryRefusal> {
-    let count = runs.iter().map(Vec::len).sum::<usize>();
+    let (count, required) = admission_step::trajectory_totals(runs);
     if !admission_step::trajectory_allowance(count, runs.len(), max_points, tolerance_m.to_bits()) {
         return Err(crate::invalid(
             "Invalid trajectory simplification allowance or tolerance",
@@ -117,7 +117,6 @@ pub fn simplify(
     }
     work.charge(count)?;
     work.allocate(admission_step::trajectory_workspace(count, runs.len()))?;
-    let required = runs.iter().map(|run| admission_step::trajectory_endpoints(run.len())).sum::<usize>();
     let slots = admission_step::interior_slots(required, max_points)
         .ok_or_else(|| crate::invalid("Trajectory run endpoints exceed max_points"))?;
     let values = runs
@@ -179,6 +178,10 @@ mod tests {
     #[test]
     fn a_singleton_reserves_one_slot_and_an_exact_fit_keeps_the_tolerance() -> anyhow::Result<()> {
         let runs = vec![vec![], vec![[0.0, 0.0]], vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]]];
+        assert_eq!(admission_step::trajectory_totals(&runs), (4, 3));
+        let oversized = [vec![[0.0, 0.0]; 5_000], vec![[0.0, 0.0]; 5_001]];
+        assert_eq!(admission_step::trajectory_totals(&oversized), (10_001, 4));
+        assert!(simplify(&oversized, 1.0, 10_000, &mut GeometryWork::default()).is_err());
         let exact = simplify(&runs, 1.0, 4, &mut GeometryWork::default())?;
         assert_eq!(exact.kept, vec![vec![], vec![0], vec![0, 1, 2]]);
         assert_eq!(exact.tolerance_m, 1.0);

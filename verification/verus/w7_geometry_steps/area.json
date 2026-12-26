@@ -46,6 +46,8 @@
     "proof::admission_step::resource_digest": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::trajectory_allowance": "rust/crates/geometry/src/admission_step.rs",
     "proof::admission_step::trajectory_endpoints": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::trajectory_totals": "rust/crates/geometry/src/admission_step.rs",
+    "proof::laws::trajectory_reserves_all_runs": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::trajectory_workspace": "rust/crates/geometry/src/admission_step.rs",
     "proof::laws::trajectory_single_run": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::interior_slots": "rust/crates/geometry/src/admission_step.rs",
@@ -406,6 +408,32 @@
         "file": "rust/crates/geometry/src/admission_step.rs",
         "function": "trajectory_allowance",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "trajectory_counts_only_endpoints": {
+      "defect": "Interior positions escape both the input bound and the workspace charge.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "find": "    (points, endpoints)\n}",
+        "replace": "    (endpoints, endpoints)\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/admission_step.rs",
+        "function": "trajectory_totals",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "trajectory_reserves_runs_instead_of_endpoints": {
+      "defect": "A singleton and a longer run cost the same slot allowance.",
+      "mutate": [{
+        "file": "verification/verus/w7_geometry_steps/laws.rs",
+        "find": "let slots = interior_slots(endpoints, limit);\n        assert((slots is None)",
+        "replace": "let slots = interior_slots(runs.len(), limit);\n        assert((slots is None)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w7_geometry_steps/laws.rs",
+        "function": "trajectory_reserves_all_runs",
+        "category": "assertion failed"
       }]
     },
     "trajectory_omits_run_headers": {

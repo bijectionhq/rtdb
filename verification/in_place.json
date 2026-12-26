@@ -46815,6 +46815,7 @@
         "rtdb_geometry::admission_step::tolerance_rank": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::trajectory_allowance": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::trajectory_endpoints": "rust/crates/geometry/src/admission_step.rs",
+        "rtdb_geometry::admission_step::trajectory_totals": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::trajectory_workspace": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::wkb_max_bytes": "rust/crates/geometry/src/admission_step.rs",
         "rtdb_geometry::admission_step::work_clamp_limit": "rust/crates/geometry/src/admission_step.rs",
@@ -47825,6 +47826,12 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if points < 2 { points } else { 2 }",
           "replace": "if points == 0 { 0 } else { 2 }"
+        },
+        "trajectory_reserves_every_point_as_an_endpoint": {
+          "function": "rtdb_geometry::admission_step::trajectory_totals",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "    (points, endpoints)\n}",
+          "replace": "    (points, points)\n}"
         },
         "trajectory_omits_run_headers": {
           "function": "rtdb_geometry::admission_step::trajectory_workspace",

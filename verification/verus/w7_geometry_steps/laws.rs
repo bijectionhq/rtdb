@@ -1,6 +1,7 @@
 use crate::admission_step::{
     Kind, declaration_within, interior_slots, kind_depth, kind_member_code, tolerance_rank,
-    trajectory_allowance, trajectory_endpoints, trajectory_workspace, wkb_max_bytes, work_release, work_take,
+    run_prefix, trajectory_allowance, trajectory_endpoints, trajectory_totals, trajectory_workspace,
+    wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
 use crate::contributions::{Contributions, components_fit};
@@ -77,6 +78,20 @@ fn encounter_pair_budget(left: Visit, right: Visit, prior: usize, maximum: usize
     let again = record_pair(left, right, &mut seen, &mut selected, maximum);
     assert(again == exceeded);
     assert(selected@.len() == 1 && selected@[0] == (left.index, right.index));
+}
+
+/// Admission rules out saturation. The slot decision then accounts for every run's endpoints.
+fn trajectory_reserves_all_runs<T>(runs: &[Vec<T>], limit: usize, bits: u64) {
+    let (points, endpoints) = trajectory_totals(runs);
+    if trajectory_allowance(points, runs.len(), limit, bits) {
+        let ghost exact = run_prefix(runs@, runs@.len());
+        assert(points == exact.0 && endpoints == exact.1);
+        let bytes = trajectory_workspace(points, runs.len());
+        assert(bytes == (exact.0 + runs@.len()) * 64);
+        let slots = interior_slots(endpoints, limit);
+        assert((slots is None) == (exact.1 > limit));
+        assert(slots matches Some(left) ==> left + exact.1 == limit);
+    }
 }
 
 /// For an admitted run the scratch charge is exact and the endpoints always fit on their own.
