@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
+use crate::parser_step;
 
 /// Default maximum parser recursion depth.
 pub const DEFAULT_MAX_DEPTH: usize = 256;
@@ -80,17 +81,17 @@ impl ParseBudget {
 
     /// Enters one level of parser recursion.
     pub fn enter(&mut self) -> Result<()> {
-        if self.depth >= self.max_depth {
+        let Some(depth) = parser_step::advance_level(self.depth, self.max_depth) else {
             return Err(Anomaly::from_code(crate::errors::PARSE_DEPTH_LIMIT, "SQL statement exceeds maximum nesting depth"));
-        }
+        };
         self.charge_work(1)?;
-        self.depth += 1;
+        self.depth = depth;
         Ok(())
     }
 
     /// Leaves one level of parser recursion.
     pub fn leave(&mut self) {
-        self.depth = self.depth.saturating_sub(1);
+        self.depth = parser_step::leave_level(self.depth);
     }
 
     /// Starts a tree of its own inside the one being parsed, and returns what [`Self::close_tree`] needs to end it.
@@ -101,15 +102,15 @@ impl ParseBudget {
 
     /// Ends the tree `open_tree` started: the enclosing one is at least as tall.
     pub(crate) fn close_tree(&mut self, enclosing: usize) {
-        self.height = self.height.max(enclosing);
+        self.height = parser_step::enclosing_height(self.height, enclosing);
     }
 
     /// Puts one more level over everything the current tree holds.
     pub(crate) fn grow_tree(&mut self) -> Result<()> {
-        if self.height >= MAX_HEIGHT {
+        let Some(height) = parser_step::advance_level(self.height, MAX_HEIGHT) else {
             return Err(Anomaly::from_code(crate::errors::PARSE_DEPTH_LIMIT, "SQL statement chains too many operators in one expression"));
-        }
-        self.height += 1;
+        };
+        self.height = height;
         Ok(())
     }
 

@@ -125,20 +125,33 @@ pub fn script_statement_separated(saw_semicolon: bool, at_eof: bool) -> bool {
     saw_semicolon || at_eof
 }
 
-/// Steps the array-dimension counter for a data type, refusing dimensions past `max_dims`.
+/// Array dimensions, recursive calls and expression trees each charge one level at a time.
 #[cfg_attr(verus_keep_ghost, verus_spec(next =>
-    requires
-        max_dims < usize::MAX,
     ensures
-        dims < max_dims ==> (next matches Some(n) && n == dims + 1),
-        dims >= max_dims ==> (next is None),
+        level < limit ==> (next matches Some(n) && n == level + 1),
+        level >= limit ==> (next is None),
 ))]
-pub fn advance_array_dimension(dims: usize, max_dims: usize) -> Option<usize> {
-    if dims < max_dims {
-        Some(dims + 1)
+pub fn advance_level(level: usize, limit: usize) -> Option<usize> {
+    if level < limit {
+        Some(level + 1)
     } else {
         None
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    depth == 0 ==> out == 0,
+    depth > 0 ==> out + 1 == depth,
+))]
+pub(crate) fn leave_level(depth: usize) -> usize {
+    depth.saturating_sub(1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= inner, out >= enclosing, out == inner || out == enclosing,
+))]
+pub(crate) fn enclosing_height(inner: usize, enclosing: usize) -> usize {
+    if inner > enclosing { inner } else { enclosing }
 }
 
 /// Whether a `SETTING` prefix is permitted at the current query position.

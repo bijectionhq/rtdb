@@ -46367,7 +46367,9 @@
         "rtdb_sql_syntax::parser::query::query_step::set_continues": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
         "rtdb_sql_syntax::parser::query::query_step::set_precedence": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
         "rtdb_sql_syntax::parser::query::query_step::set_word": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
-        "rtdb_sql_syntax::parser_step::advance_array_dimension": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::between_lhs_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::binary_string_spans_valid": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::call_null_treatment_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -46437,11 +46439,23 @@
           "find": "    floor <= left(level)\n",
           "replace": "    floor < left(level)\n"
         },
-        "parser_array_dim_allows_max_plus_one": {
-          "function": "rtdb_sql_syntax::parser_step::advance_array_dimension",
+        "w7_db_cell_sql_steps_leave_level": {
+          "function": "rtdb_sql_syntax::parser_step::leave_level",
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "    if dims < max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }",
-          "replace": "    if dims <= max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }"
+          "find": "depth.saturating_sub(1)",
+          "replace": "depth"
+        },
+        "w7_db_cell_sql_steps_enclosing_height": {
+          "function": "rtdb_sql_syntax::parser_step::enclosing_height",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if inner > enclosing { inner } else { enclosing }",
+          "replace": "enclosing"
+        },
+        "parser_array_dim_allows_max_plus_one": {
+          "function": "rtdb_sql_syntax::parser_step::advance_level",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    if level < limit {\n        Some(level + 1)\n    } else {\n        None\n    }",
+          "replace": "    if level <= limit && level < usize::MAX {\n        Some(level + 1)\n    } else {\n        None\n    }"
         },
         "parser_between_lhs_allows_predicate": {
           "function": "rtdb_sql_syntax::parser_step::between_lhs_admitted",

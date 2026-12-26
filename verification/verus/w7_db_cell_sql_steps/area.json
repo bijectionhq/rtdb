@@ -5,6 +5,7 @@
     "rust/crates/database/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/sql-syntax/src/budget.rs",
     "rust/crates/sql-syntax/src/parser.rs"
   ],
   "flags": [
@@ -76,7 +77,9 @@
     "proof::residency_step::clamp_nonnegative_i64": "rust/crates/cell/src/agent/residency_step.rs",
     "proof::parser_step::script_has_single_statement": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
-    "proof::parser_step::advance_array_dimension": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::setting_prefix_allowed": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::create_or_alter_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::set_unscoped_control_allowed": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -1140,19 +1143,53 @@
         }
       ]
     },
-    "parser_array_dim_allows_max_plus_one": {
-      "defect": "Array dimension step admits dims == max_dims.",
+    "parser_stays_nested": {
+      "defect": "Leaving a production forgets to release a level.",
       "mutate": [
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "find": "    if dims < max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }",
-          "replace": "    if dims <= max_dims {\n        Some(dims + 1)\n    } else {\n        None\n    }"
+          "find": "depth.saturating_sub(1)",
+          "replace": "depth"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
-          "function": "advance_array_dimension",
+          "function": "leave_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_discards_height": {
+      "defect": "Closing a tree discards the taller inner expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if inner > enclosing { inner } else { enclosing }",
+          "replace": "enclosing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "enclosing_height",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_array_dim_allows_max_plus_one": {
+      "defect": "Array dimension step admits dims == max_dims.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "    if level < limit {\n        Some(level + 1)\n    } else {\n        None\n    }",
+          "replace": "    if level <= limit && level < usize::MAX {\n        Some(level + 1)\n    } else {\n        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "advance_level",
           "category": "postcondition not satisfied"
         }
       ]

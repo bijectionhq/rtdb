@@ -2511,7 +2511,7 @@ impl<'b> Parser<'b> {
             } else if !self.eat_kw("ARRAY") {
                 return Ok(ty);
             }
-            let Some(next_dims) = step::advance_array_dimension(dims, MAX_ARRAY_DIMENSIONS) else {
+            let Some(next_dims) = step::advance_level(dims, MAX_ARRAY_DIMENSIONS) else {
                 let span = self.prev_span();
                 return Err(self.detail_error(span, format!("A type has at most {MAX_ARRAY_DIMENSIONS} array dimensions")));
             };
