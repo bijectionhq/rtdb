@@ -18,6 +18,38 @@ pub(super) enum Step {
     Abandon,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriterLookup {
+    Rebound,
+    Ask(Option<u64>),
+}
+
+/// The database name is required. A part name is also bounded by the maximum key size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bytes > 0 && (maximum matches Some(bound) ==> bytes <= bound)),
+))]
+pub(super) fn name_fits(bytes: usize, maximum: Option<usize>) -> bool {
+    match maximum {
+        Some(bound) => bytes > 0 && bytes <= bound,
+        None => bytes > 0,
+    }
+}
+
+/// Even a receipt lookup must stay in the database the caller addressed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Rebound <==> named != serving,
+    named == serving && step is Publish ==> out == WriterLookup::Ask(None),
+    named == serving && !(step is Publish) ==> out == WriterLookup::Ask(epoch),
+))]
+pub(super) fn writer_lookup(step: Step, named: u128, serving: u128, epoch: Option<u64>) -> WriterLookup {
+    if named != serving {
+        return WriterLookup::Rebound;
+    }
+    WriterLookup::Ask(asks_at(step, epoch))
+}
+
 /// The epoch at which the writer is asked for. A Publish that was already decided is answered with its receipt, whichever
 /// writer serves now, so its epoch is compared behind the receipt, when the writer orders it. The others have no receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -108,6 +140,16 @@ pub(super) fn terminal_update(existing: u64, globals: u64, incarnation: bool) ->
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebound_database_never_reaches_a_writer_even_for_a_publish_receipt() {
+        for step in [Step::Stage, Step::Publish, Step::Abandon] {
+            for epoch in [None, Some(0), Some(u64::MAX)] {
+                assert_eq!(writer_lookup(step, 1, 1 + (1u128 << 127), epoch), WriterLookup::Rebound);
+                assert_eq!(writer_lookup(step, 1, 1, epoch), WriterLookup::Ask(asks_at(step, epoch)));
+            }
+        }
+    }
 
     #[test]
     fn only_a_retired_cut_with_unknown_use_bypasses_the_writer_answer() {

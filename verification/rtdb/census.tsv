@@ -192,9 +192,9 @@ rust/crates/adapter-server/src/data/adapter/authority_step.rs	rust/crates/adapte
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	rust/crates/adapter-server	kernel+test	52	0	0	3	0	3	1	39	5	1	0	0	-
 rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs	rust/crates/adapter-server	kernel	14	10	0	0	0	0	0	0	0	4	10	0	w13_c10_steps
 rust/crates/adapter-server/src/data/adapter/change_port.rs	rust/crates/adapter-server	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
-rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-server	kernel+test	28	0	0	0	0	15	0	7	6	0	0	0	-
+rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-server	kernel+test	28	0	0	0	0	8	0	14	6	0	0	0	-
 rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w8_acs_steps
-rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	publication_writer
+rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	16	8	0	0	0	0	0	0	6	2	8	0	publication_writer
 rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	258	0	0	1	0	6	2	154	91	4	0	0	-
 rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	27	12	0	0	0	0	0	0	6	9	12	0	data_call_step
 rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-

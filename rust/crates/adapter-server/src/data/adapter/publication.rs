@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
-use crate::data::publication_step::{Step, asks_at, is_asked, missing_receipt, take_page, terminal_update};
+use crate::data::publication_step::{Step, WriterLookup, is_asked, missing_receipt, name_fits, take_page, terminal_update, writer_lookup};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -40,7 +40,7 @@ pub(in crate::data) struct PublicationTarget {
 
 pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Result<PublicationTarget, Status> {
     let target = target.as_ref().ok_or_else(|| invalid_request_status("A publication must name its target"))?;
-    fields::require(!target.database.is_empty(), "A publication must name its database")?;
+    fields::require(name_fits(target.database.len(), None), "A publication must name its database")?;
     let database = database(&target.database_id)?;
     let key = fields::retry_identity(target.publication_identity.as_ref())?;
     let expected_incarnation = proto::publication_target::Incarnation::told(target.incarnation.as_ref())
@@ -186,10 +186,12 @@ impl WriteCall {
         let verb = verb_of(step);
         let pre = |reason| refusal(verb, reason, false);
         let change = self.permit_change().map_err(pre)?;
-        if target.database != self.database_id() {
-            return Err(rebound_publication(verb, self.database_id()));
-        }
-        let asked = asks_at(step, target.writer_epoch);
+        let serving = self.database_id();
+        let WriterLookup::Ask(asked) = writer_lookup(
+            step, u128::from_be_bytes(target.database.0), u128::from_be_bytes(serving.0), target.writer_epoch,
+        ) else {
+            return Err(rebound_publication(verb, serving));
+        };
         let binding = self.bind_writer(asked).await.map_err(pre)?;
         if !is_asked(asked, binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
@@ -213,7 +215,7 @@ impl WriteCall {
         let refused = |reason| before(refusal(Verb::AdmitPublicationPart, reason, false));
         let decoded = || -> Result<_, Status> {
             let key = PartKey { cell: cell(request.cell)?, name: request.part_name.to_vec() };
-            fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
+            fields::require(name_fits(key.name.len(), Some(rtdb_typed::model::MAX_KEY_BYTES)), "The part name is outside its bounds")?;
             let expected = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref())
                 .map_err(rtdb_adapter_api::status::field_refused)?.map(|bytes| digest(bytes)).transpose()?;
             let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
@@ -398,6 +400,11 @@ mod tests {
         assert_eq!(decoded.name, "orders");
         assert_eq!(decoded.writer_epoch, Some(12));
         assert_eq!(decoded.key, key);
+        assert!(target(&Some(proto::PublicationTarget { database: String::new(), ..wire.clone() })).is_err());
+        let max = rtdb_typed::model::MAX_KEY_BYTES;
+        assert!(!name_fits(0, Some(max)));
+        assert!(name_fits(max, Some(max)));
+        assert!(!name_fits(max + 1, Some(max)));
 
         let wire_bytes = crate::protocol::APPEND_ENVELOPE.max_bytes as usize + 1;
         let error = stage_body(&decoded, proto::PublicationPart::default(), wire_bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).err().unwrap();

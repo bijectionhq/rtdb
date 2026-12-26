@@ -1358,13 +1358,20 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	update_cursor_pin	she
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-server/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/data/adapter/publication.rs	abandon_parts	shell	Decodes the manifest and passes the change, writer and publication id from publication_binding to adapter_abandon
 rust/crates/adapter-server/src/data/adapter/publication.rs	cell	shell	decodes the location oneof and delegates span validation to PartCell::range
 rust/crates/adapter-server/src/data/adapter/publication.rs	digest	shell	decodes a fixed-width digest with try_into and maps a width error to invalid request
 rust/crates/adapter-server/src/data/adapter/publication.rs	left_open	shell	wraps the publication status with WriteStatus::unsettled
+rust/crates/adapter-server/src/data/adapter/publication.rs	lower_part	shell	Repackages a part in the target submit envelope, delegates lowering and projects each typed decoding error to its RPC status
 rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed bytes at the range returned by publication_step::take_page
+rust/crates/adapter-server/src/data/adapter/publication.rs	of	shell	Reserves the encoded reply size and packs its bytes, length, digest and request identity under the reservation
+rust/crates/adapter-server/src/data/adapter/publication.rs	publication_binding	shell	Passes both database identities to writer_lookup, binds the requested writer and checks the serving epoch through is_asked
 rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
 rust/crates/adapter-server/src/data/adapter/publication.rs	publish_refusal	shell	converts open_refusal to a publication status
+rust/crates/adapter-server/src/data/adapter/publication.rs	publish_scope	shell	Forwards the writer epoch and optional capability pool to the attachment and reports a failure as unsettled
 rust/crates/adapter-server/src/data/adapter/publication.rs	refusal	shell	encodes the refusal produced by for_verb as a tonic status
+rust/crates/adapter-server/src/data/adapter/publication.rs	target	shell	Checks the name through name_fits and delegates the database, retry identity, incarnation and writer fields to their decoders
+rust/crates/adapter-server/src/data/adapter/publication.rs	verb_of	shell	Projects Stage, Publish and Abandon to their corresponding RPC verbs
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step

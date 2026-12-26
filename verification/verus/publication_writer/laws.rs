@@ -1,8 +1,19 @@
 use vstd::prelude::*;
 
-use crate::publication_step::{asks_at, is_asked, Step};
+use crate::publication_step::{asks_at, is_asked, writer_lookup, Step, WriterLookup};
 
 verus! {
+
+/// Epoch changes can never redirect a lookup into the next database that carries the same name.
+pub(crate) fn a_writer_answers_only_the_addressed_database(
+    step: Step, requested: u128, bound: u128, epoch: Option<u64>, serving: u64,
+) {
+    let accepted = match writer_lookup(step, requested, bound, epoch) {
+        WriterLookup::Rebound => false,
+        WriterLookup::Ask(asked) => is_asked(asked, serving),
+    };
+    assert(accepted <==> requested == bound && (step is Publish || epoch is None || epoch == Some(serving)));
+}
 
 /// Neither a change of writer nor a retired cut can turn unknown prior use into a settled refusal.
 pub(crate) fn a_successor_cannot_settle_unknown_use(named: u64, successor: u64)
