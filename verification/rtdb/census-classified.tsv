@@ -38705,7 +38705,6 @@ rust/crates/cell/src/control/act_sends.rs	undecided	shell	Applies the retry rout
 rust/crates/cell/src/control/revocation_carry.rs	due	shell	Waits for the next tick, and a pass is due at each.
 rust/crates/cell/src/control/revocation_carry.rs	pass	shell	Carries the revocations once, and logs what Unfinished says has failed for too long. A shell rule holds its text.
 rust/crates/cell/src/control/revocation_carry.rs	run_revocation_carry	shell	Builds the job over its ticks and runs it until it is cancelled.
-rust/crates/cell/src/cut_views.rs	new	shell	Installs the cache size and semaphore capacity selected together by cut_views_step::limits.
 rust/crates/cell/src/cut_views.rs	into_hosted	shell	Wraps the read handle with its budget and returns the held permit alongside it.
 rust/crates/cell/src/cut_views.rs	live_seat	shell	Passes the checked reader and its scope through cut_views_step::live_seat.
 rust/crates/cell/src/head_access/fired_databases.rs	places	shell	asks at_database of each listed database

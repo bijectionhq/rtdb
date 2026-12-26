@@ -228,10 +228,10 @@ pub(super) enum Resume {
 
 /// Validate the cursor before honoring a zero limit. Only a read needs a successor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Read <==> starts_read_spec(after as nat, floor as nat, tip as nat, limit as nat),
     (out is Expired) == (after + 1 < floor),
     (out is Ahead) == (floor <= after + 1 && after > tip),
     (out is Empty) == (floor <= after + 1 && after <= tip && (after == tip || limit == 0)),
-    (out is Read) == starts_read_spec(after as nat, floor as nat, tip as nat, limit as nat),
     out matches Resume::Read(first) ==> floor <= first <= tip && first == after + 1 && limit > 0,
 ))]
 pub(super) fn resume(after: u64, floor: u64, tip: u64, limit: usize) -> Resume {
