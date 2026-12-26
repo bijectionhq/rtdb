@@ -56,6 +56,41 @@
     "theorem": "link_resume_allowed"
   },
   {
+    "name": "lease_a_retired_child",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "out == (active && live_parent)",
+    "replace": "out == (live_parent)",
+    "theorem": "link_needs_lease"
+  },
+  {
+    "name": "inherit_a_retired_cut",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "{ floor <= cut && cut <= head }",
+    "replace": "{ cut <= head }",
+    "theorem": "link_covers"
+  },
+  {
+    "name": "omit_inherited_restore",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "{ birth == cut && inherited }",
+    "replace": "{ birth == cut }",
+    "theorem": "link_linked"
+  },
+  {
+    "name": "move_parentless_birth",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "match parent { Some(cap) => cap, None => 0 }",
+    "replace": "match parent { Some(cap) => cap, None => 1 }",
+    "theorem": "link_birth"
+  },
+  {
+    "name": "open_a_partial_roster",
+    "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "find": "out == (count > 0 && same_ids)",
+    "replace": "out == (count > 0)",
+    "theorem": "link_full_roster"
+  },
+  {
     "name": "admit_a_later_birth",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "member <= intake && intake <= epoch",

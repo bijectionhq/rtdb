@@ -53,4 +53,32 @@ theorem link_resume_allowed (sameRequest : Bool) (issued revision intake epoch m
 #print axioms link_resume_allowed
 #print axioms RTDB.Read.FamilyIntake.stable_intake
 
+theorem link_needs_lease (active liveParent : Bool) :
+    needs_lease active liveParent ↔ RTDB.Read.FamilyIntake.needsLease active liveParent := by
+  simp [needs_lease, RTDB.Read.FamilyIntake.needsLease]
+
+theorem link_covers (floor head cut : Nat) :
+    covers floor head cut ↔ RTDB.Read.FamilyIntake.retainsCut floor head cut := by
+  simp [covers, RTDB.Read.FamilyIntake.retainsCut]
+
+theorem link_linked (cut born : Nat) (inherited : Bool) :
+    linked cut born inherited ↔ RTDB.Read.FamilyIntake.inheritedBirth cut born inherited := by
+  simp [linked, RTDB.Read.FamilyIntake.inheritedBirth]
+
+theorem link_birth (parent : Option Nat) :
+    birth parent = RTDB.Read.FamilyIntake.birthPosition parent := by
+  cases parent <;> simp [birth, RTDB.Read.FamilyIntake.birthPosition]
+
+theorem link_full_roster (count : Nat) (sameIds : Bool) :
+    full_roster count sameIds ↔ RTDB.Read.FamilyIntake.fullRoster count sameIds := by
+  simp [full_roster, RTDB.Read.FamilyIntake.fullRoster]
+
+#print axioms link_needs_lease
+#print axioms link_covers
+#print axioms link_linked
+#print axioms link_birth
+#print axioms link_full_roster
+#print axioms RTDB.Read.FamilyIntake.reopened_lease
+#print axioms RTDB.Read.FamilyIntake.full_image_needs_keys
+
 end RTDB.Link.family_member

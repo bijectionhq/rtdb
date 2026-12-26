@@ -106,7 +106,7 @@ impl Families {
         let input = &mut rest;
         let directory: Vec<u8> = snapshot_read!(input);
         let index = Self::reopen(&directory)?;
-        if !index.members.keys().eq(keys.keys()) { return Err(invalid()); }
+        if !image_step::full_roster(keys.len(), index.members.keys().eq(keys.keys())) { return Err(invalid()); }
         let mut live = Members::new();
         index.read_families(keys, input, &mut live)?;
         if !input.is_empty() { return Err(invalid()); }
@@ -148,12 +148,12 @@ impl Families {
     ) -> Result<(), Anomaly> {
         let mut parents = BTreeMap::new();
         for (id, parent, active) in ledger.snapshot_parents() {
-            if active {
-                if self.root(id.0) != Some(root) { return Err(invalid()); }
-            } else if self.retired.get(&id.0) != Some(&root) {
+            if !image_step::image_origin(
+                active, self.root(id.0) == Some(root), self.retired.get(&id.0) == Some(&root),
+                parent.is_some(), id.0 == root,
+            ) {
                 return Err(invalid());
             }
-            if !image_step::parent_shape(parent.is_some(), id.0 == root) { return Err(invalid()); }
             parents.insert(id.0, parent);
         }
         self.validate_members(&parents, live)?;
@@ -176,8 +176,7 @@ impl Families {
             let ancestors = ancestor_set(parents, parent)?;
             let Some(entry) = self.members.get(&id) else { continue };
             let db = live(id).ok_or_else(invalid)?;
-            if entry.ancestors != ancestors || db.member.is_none()
-                || image_step::birth_position(parent.map(|(_, cap)| cap.0)) != db.birth
+            if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
                     self.head_at(id, self.epoch), db.head, entry.heads.front().map(|(_, pos)| *pos), db.retained_floor().0,
                 )

@@ -102,4 +102,28 @@ theorem grant_idempotent (v r h vc rc hc : Nat) :
 #print axioms granted_hits
 #print axioms grant_idempotent
 
+def needsLease (active liveParent : Bool) : Prop := active = true ∧ liveParent = true
+
+def retainsCut (floor head cut : Nat) : Prop := floor ≤ cut ∧ cut ≤ head
+
+def inheritedBirth (cut born : Nat) (inherited : Bool) : Prop :=
+  born = cut ∧ inherited = true
+
+def birthPosition (parent : Option Nat) : Nat := parent.getD 0
+
+def fullRoster (count : Nat) (sameIds : Bool) : Prop := 0 < count ∧ sameIds = true
+
+/-- Every reopened direct lease names a live pair and a retained birth cut.
+Shrinking the retained window past that cut prevents rebuilding the lease. -/
+theorem reopened_lease {active liveParent inherited : Bool} {floor head cut born later : Nat}
+    (live : needsLease active liveParent) (kept : retainsCut floor head cut)
+    (child : inheritedBirth cut born inherited) (trim : born < later) :
+    active = true ∧ liveParent = true ∧ inherited = true ∧
+      birthPosition (some cut) = born ∧ floor ≤ born ∧ born ≤ head ∧ ¬ retainsCut later head cut := by
+  obtain ⟨rfl, restore⟩ := child
+  exact ⟨live.1, live.2, restore, rfl, kept.1, kept.2, fun bad => Nat.not_le.mpr trim bad.1⟩
+
+theorem full_image_needs_keys {count : Nat} {sameIds : Bool} (opening : fullRoster count sameIds) :
+    count ≠ 0 ∧ sameIds = true := ⟨Nat.ne_of_gt opening.1, opening.2⟩
+
 end RTDB.Read.FamilyIntake

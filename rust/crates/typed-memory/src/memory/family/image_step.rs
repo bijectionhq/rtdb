@@ -8,22 +8,26 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.retainsCut
 pub open spec fn covers(floor: u64, head: u64, cut: u64) -> bool { floor <= cut && cut <= head }
 
+// lean-link: family_member = RTDB.Read.FamilyIntake.inheritedBirth
 pub open spec fn linked(cut: u64, birth: u64, inherited: bool) -> bool { birth == cut && inherited }
 
 pub open spec fn body_size(total: usize, tags: usize) -> Option<usize> {
     if tags <= total { Some((total - tags) as usize) } else { None }
 }
 
+// lean-link: family_member = RTDB.Read.FamilyIntake.birthPosition
 pub open spec fn birth(parent: Option<u64>) -> u64 {
     match parent { Some(cap) => cap, None => 0 }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (active && live_parent),
+    ensures out == (active && live_parent),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.needsLease
 pub(crate) fn needs_lease(active: bool, live_parent: bool) -> bool {
     active && live_parent
 }
@@ -43,8 +47,9 @@ pub(crate) fn birth_matches(cut: u64, born: u64, inherited: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (count > 0 && same_ids),
+    ensures out == (count > 0 && same_ids),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.fullRoster
 pub(crate) fn full_roster(count: usize, same_ids: bool) -> bool {
     count != 0 && same_ids
 }
@@ -77,11 +82,27 @@ pub(crate) fn parent_shape(has_parent: bool, root: bool) -> bool {
     has_parent != root
 }
 
+/// Retired ancestors remain in the lineage but must be looked up in the retired directory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((if active { live_root } else { retired_root }) && has_parent != root),
+))]
+pub(crate) fn image_origin(active: bool, live_root: bool, retired_root: bool, has_parent: bool, root: bool) -> bool {
+    let registered = if active { live_root } else { retired_root };
+    registered && parent_shape(has_parent, root)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == birth(parent),
 ))]
 pub(crate) fn birth_position(parent: Option<u64>) -> u64 {
     match parent { None => 0, Some(cut) => cut }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_ancestors && attached && born == birth(parent)),
+))]
+pub(crate) fn member_history(parent: Option<u64>, born: u64, same_ancestors: bool, attached: bool) -> bool {
+    attached && same_ancestors && birth_position(parent) == born
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -99,4 +120,26 @@ pub(crate) fn head_matches(recorded: Option<u64>, head: u64, oldest: Option<u64>
 ))]
 pub(crate) fn roster_complete(missing_live: bool, missing_retired: bool) -> bool {
     !missing_live && !missing_retired
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_reopened_member_must_recover_its_own_lineage_and_birth() {
+    assert!(full_roster(1, true));
+    assert!(!full_roster(1, false));
+    assert!(!full_roster(0, true));
+    assert!(image_origin(true, true, false, false, true));
+    assert!(image_origin(false, false, true, true, false));
+    assert!(!image_origin(true, false, true, true, false));
+    assert!(!image_origin(false, true, false, true, false));
+    assert!(!image_origin(false, false, true, true, true));
+    assert!(member_history(None, 0, true, true));
+    assert!(!member_history(None, 1, true, true));
+    assert!(member_history(Some(7), 7, true, true));
+    assert!(!member_history(Some(7), 7, false, true));
+    assert!(!member_history(Some(7), 7, true, false));
+    assert!(!member_history(Some(7), 8, true, true));
+    assert!(cut_retained(7, 7, 7));
+    assert!(!cut_retained(7, 9, 6));
+    assert!(!birth_matches(7, 7, false));
 }

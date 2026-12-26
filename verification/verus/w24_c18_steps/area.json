@@ -60,6 +60,8 @@
     "proof::image_step::parent_shape": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::birth_position": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::head_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "proof::image_step::image_origin": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+    "proof::image_step::member_history": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::roster_complete": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
     "proof::claim_step::at_capacity": "rust/crates/value/src/claim_step.rs",
@@ -78,6 +80,7 @@
     "proof::laws::persisted_clock_round_trips": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::the_first_missing_time_wins": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::a_linked_child_was_born_in_retained_history": "verification/verus/w24_c18_steps/laws.rs",
+    "proof::laws::history_and_lease_agree": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::tags_and_body_exhaust_the_image": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::a_full_claim_can_only_extend_a_known_table": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::an_invalid_region_cannot_survive_as_detail": "verification/verus/w24_c18_steps/laws.rs"
@@ -694,6 +697,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w24_c18_image_wrong_directory": {
+      "defect": "A retired ancestor reopens on the strength of the live directory alone.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "find": "let registered = if active { live_root } else { retired_root };", "replace": "let registered = live_root;"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "function": "image_origin", "category": "postcondition not satisfied"}]
+    },
+    "w24_c18_image_missing_ancestry": {
+      "defect": "A matching birth hides a missing ancestor.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "find": "attached && same_ancestors && birth_position(parent) == born", "replace": "attached && birth_position(parent) == born"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "function": "member_history", "category": "postcondition not satisfied"}]
     },
     "w24_c18_image_birth_matches": {
       "defect": "Accepts a child with the wrong inherited restore.",

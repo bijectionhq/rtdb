@@ -95102,6 +95102,8 @@
         "rtdb_typed_memory::memory::family::image::image_step::format_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::full_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::head_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+        "rtdb_typed_memory::memory::family::image::image_step::image_origin": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+        "rtdb_typed_memory::memory::family::image::image_step::member_history": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::needs_lease": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::parent_shape": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::roster_complete": "rust/crates/typed-memory/src/memory/family/image_step.rs",
@@ -96863,6 +96865,18 @@
           "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
           "find": "    resolved > 0\n",
           "replace": "    resolved > 1\n"
+        },
+        "w24_c18_image_wrong_directory": {
+          "function": "rtdb_typed_memory::memory::family::image::image_step::image_origin",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "let registered = if active { live_root } else { retired_root };",
+          "replace": "let registered = live_root;"
+        },
+        "w24_c18_image_missing_ancestry": {
+          "function": "rtdb_typed_memory::memory::family::image::image_step::member_history",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "attached && same_ancestors && birth_position(parent) == born",
+          "replace": "attached && birth_position(parent) == born"
         },
         "w24_c18_image_birth_matches": {
           "function": "rtdb_typed_memory::memory::family::image::image_step::birth_matches",
