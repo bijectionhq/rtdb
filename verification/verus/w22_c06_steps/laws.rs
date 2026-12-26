@@ -71,6 +71,39 @@ proof fn a_fraction_is_a_number(fraction: f64)
     float::ordered_are_numbers(0.0f64, fraction);
 }
 
+/// The suffix starting at the first excess score, including every tie, consumes no slots.
+proof fn cutoff_bounds_the_prefix(scores: Seq<f64>, rank: nat, n: nat)
+    requires
+        rank < scores.len(), n <= scores.len(),
+        forall|i: int| rank <= i < scores.len() ==> (#[trigger] scores[i]).ieee_le(scores[rank as int]),
+    ensures
+        trajectory::kept_prefix(scores, scores[rank as int], n).len() <= n,
+        trajectory::kept_prefix(scores, scores[rank as int], n).len() <= rank,
+    decreases n,
+{
+    if n > 0 {
+        cutoff_bounds_the_prefix(scores, rank, (n - 1) as nat);
+        if rank < n {
+            assert(!float::above(scores[n - 1], scores[rank as int]));
+        }
+    }
+}
+
+/// Counting and emitting indices agree on the same scores at the selected tolerance.
+fn first_excess_score_fits(scores: &[f64], rank: usize)
+    requires
+        float::ieee(), rank < scores@.len() <= u32::MAX,
+        forall|i: int| rank <= i < scores@.len() ==> (#[trigger] scores@[i]).ieee_le(scores@[rank as int]),
+{
+    let tolerance = scores[rank];
+    let count = trajectory::significant_count(scores, tolerance);
+    let kept = trajectory::retained_indices(scores, tolerance);
+    proof {
+        cutoff_bounds_the_prefix(scores@, rank as nat, scores@.len());
+        assert(count == kept@.len() && count <= rank);
+    }
+}
+
 /// The fence of a credential is no later than the end of its certificate, and less than a microsecond before it.
 proof fn a_fence_never_outlives_its_certificate(seconds: u64, nanos: u32)
     ensures

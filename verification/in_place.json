@@ -49380,7 +49380,9 @@
         "rtdb_geometry::topology::topology_step::shares_edge": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::topology::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::trajectory::trajectory_step::is_on_step": "rust/crates/geometry/src/trajectory_step.rs",
+        "rtdb_geometry::trajectory::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
         "rtdb_geometry::trajectory::trajectory_step::shorter_arc": "rust/crates/geometry/src/trajectory_step.rs",
+        "rtdb_geometry::trajectory::trajectory_step::significant_count": "rust/crates/geometry/src/trajectory_step.rs",
         "rtdb_geometry::union::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
@@ -51383,6 +51385,18 @@
           "file": "rust/crates/geometry/src/predicates/evaluation_step.rs",
           "find": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(!accurate),\n",
           "replace": "        Subject::Geometry => Some(false),\n        Subject::Position(accurate) => Some(accurate),\n"
+        },
+        "trajectory_counts_ties": {
+          "function": "rtdb_geometry::trajectory::trajectory_step::significant_count",
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "find": "if is_above(scores[at], tolerance)",
+          "replace": "if at_most(tolerance, scores[at])"
+        },
+        "trajectory_repeats_first_index": {
+          "function": "rtdb_geometry::trajectory::trajectory_step::retained_indices",
+          "file": "rust/crates/geometry/src/trajectory_step.rs",
+          "find": "kept.push(at as u32);",
+          "replace": "kept.push(0u32);"
         },
         "w22_c06_trajectory_is_on_step": {
           "function": "rtdb_geometry::trajectory::trajectory_step::is_on_step",

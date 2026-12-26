@@ -1,4 +1,4 @@
-//! The shorter way round in longitude, and which fractions lie on a step of a trajectory.
+//! Trajectory interpolation and selection of significant positions.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -24,6 +24,18 @@ pub(crate) open spec fn half_turn_west(west: f64) -> bool { less(0.0f64, 180.0f6
 
 pub(crate) open spec fn on_step(fraction: f64) -> bool { 0.0f64.ieee_le(fraction) && fraction.ieee_le(1.0f64) }
 
+/// Original indices in source order. A tie with the cutoff takes no slot.
+pub(crate) open spec fn kept_prefix(values: Seq<f64>, tolerance: f64, n: nat) -> Seq<u32>
+    recommends n <= values.len(),
+    decreases n,
+{
+    if n == 0 { Seq::empty() }
+    else {
+        let prior = kept_prefix(values, tolerance, (n - 1) as nat);
+        if above(values[n - 1], tolerance) { prior.push((n - 1) as u32) } else { prior }
+    }
+}
+
 }
 
 /// The displacement `delta` between two longitudes, along the shorter arc.
@@ -48,4 +60,58 @@ pub(crate) fn shorter_arc(delta: f64) -> f64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == on_step(fraction)))]
 pub(crate) fn is_on_step(fraction: f64) -> bool {
     at_most(0.0, fraction) && at_most(fraction, 1.0)
+}
+
+/// Count the scores that would survive the requested tolerance before choosing a cutoff.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the score index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        out == kept_prefix(scores@, tolerance, scores@.len()).len(),
+        out <= scores@.len(),
+))]
+pub(crate) fn significant_count(scores: &[f64], tolerance: f64) -> usize {
+    let mut at = 0usize;
+    let mut count = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ieee(),
+            count <= at <= scores@.len(),
+            count == kept_prefix(scores@, tolerance, at as nat).len(),
+        decreases scores@.len() - at,
+    ))]
+    while at < scores.len() {
+        if is_above(scores[at], tolerance) {
+            count += 1;
+        }
+        at += 1;
+    }
+    count
+}
+
+/// The request bound of 10,000 points covers every source index, including both endpoints.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the source index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(), run@.len() <= u32::MAX,
+    ensures
+        out@ == kept_prefix(run@, tolerance, run@.len()),
+        out@.len() <= run@.len(),
+))]
+pub(crate) fn retained_indices(run: &[f64], tolerance: f64) -> Vec<u32> {
+    let mut kept = Vec::new();
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ieee(),
+            kept@.len() <= at <= run@.len() <= u32::MAX,
+            kept@ == kept_prefix(run@, tolerance, at as nat),
+        decreases run@.len() - at,
+    ))]
+    while at < run.len() {
+        if is_above(run[at], tolerance) {
+            kept.push(at as u32);
+        }
+        at += 1;
+    }
+    kept
 }

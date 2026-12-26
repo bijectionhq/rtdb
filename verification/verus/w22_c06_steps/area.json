@@ -4,6 +4,7 @@
     "rust/crates/typed/src/submit/envelope.rs",
     "rust/crates/deploy/src/secret.rs",
     "rust/crates/geometry/src/trajectory.rs",
+    "rust/crates/geometry/src/trajectory/simplify.rs",
     "rust/crates/identity/src/network_caps/cell.rs",
     "rust/crates/writer/src/pipeline/fork/boundary.rs",
     "rust/crates/typed/src/judge/bounds.rs"
@@ -51,6 +52,10 @@
     "proof::secret_step::secret_length": "rust/crates/deploy/src/secret_step.rs",
     "proof::trajectory_step::shorter_arc": "rust/crates/geometry/src/trajectory_step.rs",
     "proof::trajectory_step::is_on_step": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::significant_count": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::trajectory_step::retained_indices": "rust/crates/geometry/src/trajectory_step.rs",
+    "proof::laws::cutoff_bounds_the_prefix": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::laws::first_excess_score_fits": "verification/verus/w22_c06_steps/laws.rs",
     "proof::cell_step::fence_micros": "rust/crates/identity/src/network_caps/cell_step.rs",
     "proof::boundary_step::is_seated": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
     "proof::boundary_step::later": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
@@ -441,6 +446,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "trajectory_counts_ties": {
+      "defect": "A point tied with the requested tolerance consumes a slot.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/trajectory_step.rs",
+        "find": "if is_above(scores[at], tolerance)",
+        "replace": "if at_most(tolerance, scores[at])"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/trajectory_step.rs",
+        "function": "significant_count",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "trajectory_repeats_first_index": {
+      "defect": "Surviving positions all refer to the first point in the run.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/trajectory_step.rs",
+        "find": "kept.push(at as u32);",
+        "replace": "kept.push(0u32);"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/trajectory_step.rs",
+        "function": "retained_indices",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "trajectory_ignores_the_cutoff": {
+      "defect": "The emission pass retains every positive score after counting at the cutoff.",
+      "mutate": [{
+        "file": "verification/verus/w22_c06_steps/laws.rs",
+        "find": "trajectory::retained_indices(scores, tolerance)",
+        "replace": "trajectory::retained_indices(scores, 0.0)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c06_steps/laws.rs",
+        "function": "first_excess_score_fits",
+        "category": "assertion failed"
+      }]
     },
     "w22_c06_cell_fence_micros": {
       "defect": "Sets no fence for the last microsecond that an i64 holds.",

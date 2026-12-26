@@ -6,6 +6,7 @@ use serde::{
     Serialize,
 };
 
+use super::trajectory_step::{retained_indices, significant_count};
 use crate::{
     admission_step,
     arcs,
@@ -135,7 +136,7 @@ pub fn simplify(
             .saturating_mul(interior.len().max(2).ilog2() as usize + 1),
     )?;
     interior.sort_by(|a, b| b.total_cmp(a));
-    let above = interior.iter().filter(|v| **v > tolerance_m).count();
+    let above = significant_count(&interior, tolerance_m);
     let tolerance_m = match admission_step::tolerance_rank(above, slots) {
         Some(rank) => *interior.get(rank).ok_or_else(|| {
             crate::invalid("Invalid trajectory simplification allowance or tolerance")
@@ -144,12 +145,7 @@ pub fn simplify(
     };
     let kept = values
         .into_iter()
-        .map(|run| {
-            run.into_iter()
-                .enumerate()
-                .filter_map(|(i, value)| (value > tolerance_m).then_some(i as u32))
-                .collect()
-        })
+        .map(|run| retained_indices(&run, tolerance_m))
         .collect();
     Ok(Simplification { tolerance_m, kept })
 }
@@ -157,6 +153,18 @@ pub fn simplify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tied_cutoff_drops_both_equal_scores_without_moving_endpoints() -> anyhow::Result<()> {
+        let run = vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]];
+        let result = simplify(&[run.clone(), run], 1.0, 5, &mut GeometryWork::default())?;
+        assert!(result.tolerance_m > 1.0);
+        assert_eq!(result.kept, vec![vec![0, 2], vec![0, 2]]);
+        let scores = [f64::INFINITY, -0.0, 0.0, f64::from_bits(1), f64::NAN, f64::INFINITY];
+        assert_eq!(significant_count(&scores, -0.0), 3);
+        assert_eq!(retained_indices(&scores, -0.0), vec![0, 3, 5]);
+        Ok(())
+    }
 
     #[test]
     fn empty_runs_reserve_space_and_retain_the_exact_admitted_tolerance() -> anyhow::Result<()> {
