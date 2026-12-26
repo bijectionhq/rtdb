@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs"]
+mod expiry_carries_step;
+
 #[path = "../../../rust/crates/writer/src/pipeline/lineage_masks_step.rs"]
 mod lineage_masks_step;
 #[path = "../../../rust/crates/format/src/ipc/flight_step.rs"]

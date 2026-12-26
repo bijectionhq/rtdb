@@ -23,14 +23,16 @@
     "proof::lineage_masks_step::evidence_room": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::overflows": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::erased_after": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
-    "proof::expiry_carries_step::is_past": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::folds": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::written_rows": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::changes_width": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::origin": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::expiry_carries_step::boundary": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
+    "proof::expiry_carries_step::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::folds": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::contributes": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::boundary": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::write_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::read_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::expiry_carries_step::write_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
@@ -72,6 +74,142 @@
     "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
   },
   "controls": {
+    "admit_empty_checkpoint": {
+      "defect": "Accept an empty checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    nonempty && all_included\n",
+          "replace": "    all_included\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "admits_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_live_erase": {
+      "defect": "Fold a live erase below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    !live_erase && admitted < floor\n",
+          "replace": "    admitted < floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "folds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_at_valid_end": {
+      "defect": "Include an admission at the exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    admitted < valid_until\n",
+          "replace": "    admitted <= valid_until\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "contributes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_valid_boundary": {
+      "defect": "Remember the latest pending admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "Some(previous) if previous < next => previous,",
+          "replace": "Some(previous) if previous > next => previous,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_reverse_order": {
+      "defect": "Read the same order twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "expiry_carries_step::included(b, a)",
+          "replace": "expiry_carries_step::included(a, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "two_coordinates_are_ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_later_position": {
+      "defect": "Reset the version of the later cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "expiry_carries_step::included(at, late)",
+          "replace": "expiry_carries_step::included(at, (late.0, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "an_earlier_cut_reads_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_giver": {
+      "defect": "Lose a giver on read.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "expiry_carries_step::read_origin(giver, version)",
+          "replace": "expiry_carries_step::read_origin(None, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "an_origin_survives_its_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_left_boundary": {
+      "defect": "Forget the first pending admission in one ordering.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "find": "expiry_carries_step::boundary(Some(left), b)",
+          "replace": "expiry_carries_step::boundary(None, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c07_steps/laws.rs",
+          "function": "a_boundary_ignores_the_order_of_admissions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c07_lineage_is_foreign": {
       "defect": "Takes the erases of this database for inherited ones.",
       "mutate": [

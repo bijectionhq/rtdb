@@ -23599,7 +23599,11 @@
         "rtdb_fold_persisted::history::erasure::open::last_erase": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::last_reflection": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::erasure::open::with_name": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::boundary": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::contributes": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::folds": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -24533,6 +24537,30 @@
         "rtdb_fold_persisted::typed_columns::visibility::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs"
       },
       "controls": {
+        "admit_empty_checkpoint": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    nonempty && all_included\n",
+          "replace": "    all_included\n"
+        },
+        "forget_live_erase": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::folds",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    !live_erase && admitted < floor\n",
+          "replace": "    admitted < floor\n"
+        },
+        "count_at_valid_end": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::contributes",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    admitted < valid_until\n",
+          "replace": "    admitted <= valid_until\n"
+        },
+        "later_valid_boundary": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::boundary",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "Some(previous) if previous < next => previous,",
+          "replace": "Some(previous) if previous > next => previous,"
+        },
         "registry_alone_is_sufficient": {
           "function": "rtdb_fold_persisted::typed_columns::visibility::can_define",
           "file": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",

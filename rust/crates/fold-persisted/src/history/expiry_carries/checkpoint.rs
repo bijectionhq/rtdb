@@ -13,6 +13,37 @@ pub(super) fn included(at: (i64, u64), cut: (i64, u64)) -> bool {
     if at.0 == cut.0 { at.1 <= cut.1 } else { at.0 < cut.0 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nonempty && all_included))]
+pub(super) fn admits_checkpoint(nonempty: bool, all_included: bool) -> bool {
+    nonempty && all_included
+}
+
+/// A live erase has its own valid-time boundary, even below the compaction floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !live_erase && admitted < floor))]
+pub(super) fn folds(live_erase: bool, admitted: i64, floor: i64) -> bool {
+    !live_erase && admitted < floor
+}
+
+/// A contribution at the exclusive end is the next boundary, outside the sum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted < valid_until))]
+pub(super) fn contributes(admitted: i64, valid_until: i64) -> bool {
+    admitted < valid_until
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= next,
+    match held {
+        None => out == next,
+        Some(previous) => out <= previous && (out == previous || out == next),
+    },
+))]
+pub(super) fn boundary(held: Option<i64>, next: i64) -> i64 {
+    match held {
+        Some(previous) if previous < next => previous,
+        _ => next,
+    }
+}
+
 /// The accumulator is wide but a checkpoint count must fit a positive signed word.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> 0 < rows <= i64::MAX,
@@ -69,6 +100,25 @@ pub(super) fn consistent_width(previous: Option<usize>, width: usize) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checkpoint_needs_at_least_one_admission_and_all_must_fit() {
+        assert!(admits_checkpoint(true, true));
+        assert!(!admits_checkpoint(false, true));
+        assert!(!admits_checkpoint(true, false));
+    }
+
+    #[test]
+    fn live_erases_and_the_floor_keep_their_own_boundaries() {
+        assert!(!folds(true, -1, 0));
+        assert!(folds(false, -1, 0));
+        assert!(!folds(false, 0, 0));
+        assert!(contributes(-1, 0));
+        assert!(!contributes(0, 0));
+        assert_eq!(boundary(None, i64::MAX), i64::MAX);
+        assert_eq!(boundary(Some(0), 1), 0);
+        assert_eq!(boundary(Some(1), 0), 0);
+    }
 
     #[test]
     fn log_version_breaks_only_system_time_ties() {

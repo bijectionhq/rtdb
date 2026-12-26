@@ -10965,6 +10965,7 @@ rust/crates/fold-persisted/src/history/expiry_carries.rs	invalid	shell	attaches 
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_erased_contribution	shell	gives back what `settle_erased_contribution_at`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_expiry_contribution	shell	gives back what `settle_expiry_contribution_at`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/expiry_carries.rs	through	shell	Copies only admissions accepted by checkpoint::included at the selected cut.
+rust/crates/fold-persisted/src/history/expiry_carries.rs	validate	shell	Maps the per-admission cut checks and nonempty status through admits_checkpoint to a typed refusal.
 rust/crates/fold-persisted/src/history/fence_edits.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/fence_edits.rs	stamp_to_wire	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/fence_floors.rs	issuer_to_wire	shell	puts each value in the field that names it; every field is written and none has a default

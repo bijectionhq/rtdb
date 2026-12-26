@@ -72,7 +72,7 @@ impl GroupedExpiryCarries {
     /// its valid-time boundary and is never folded.
     pub(crate) fn compact_below(&mut self, floor: Timestamp) {
         let mut runs: BTreeMap<(SectionKey, Vec<u8>, GroupedOrigin), Vec<Admission>> = BTreeMap::new();
-        for (key, _) in self.0.iter().filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor) {
+        for (key, _) in self.0.iter().filter(|((_, _, at, live_erase, _), _)| checkpoint::folds(*live_erase, at.0.0, floor.0)) {
             runs.entry((key.0.clone(), key.1.clone(), key.4)).or_default().push(key.clone());
         }
         for keys in runs.values() {
@@ -90,7 +90,8 @@ impl GroupedExpiryCarries {
 
     pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {
         let through = (cut.system_time.0, cut.basis.version().0);
-        if self.is_empty() || self.0.iter().any(|((_, _, (time, version), _, _), _)| !checkpoint::included((time.0, version.0), through)) {
+        let all_included = self.0.iter().all(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through));
+        if !checkpoint::admits_checkpoint(!self.is_empty(), all_included) {
             return Err(invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"));
         }
         Ok(())
@@ -237,10 +238,11 @@ impl DbHead {
             .take_while(|((held, group, _, _, _), _)| held == section && group.starts_with(prefix))
             .filter(|((_, _, (time, version), _, _), _)| checkpoint::included((time.0, version.0), through))
             .try_fold((WideSummary::zero(measure_count), None), |(total, boundary), ((_, _, at, _, _), next)| {
-                if at.0 < valid_until {
+                if checkpoint::contributes(at.0.0, valid_until.0) {
                     Ok((total.add_expiry(next)?, boundary))
                 } else {
-                    Ok((total, boundary.into_iter().chain([at.0]).min()))
+                    let first = checkpoint::boundary(boundary.map(|time: Timestamp| time.0), at.0.0);
+                    Ok((total, Some(Timestamp(first))))
                 }
             })
     }

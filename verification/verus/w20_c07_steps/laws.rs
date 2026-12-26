@@ -27,11 +27,34 @@ proof fn an_ancestor_comes_before_a_stranger(place: usize)
     ensures lineage_masks_step::rank_of(Some(place)) <= lineage_masks_step::rank_of(None),
 {
 }
+/// Exactly one coordinate is later, unless both name the same cut.
+fn two_coordinates_are_ordered(a: (i64, u64), b: (i64, u64)) -> (out: (bool, bool))
+    ensures out.0 || out.1, (out.0 && out.1) == (a == b),
+{
+    (expiry_carries_step::included(a, b), expiry_carries_step::included(b, a))
+}
 
+fn an_earlier_cut_reads_no_more(at: (i64, u64), early: (i64, u64), late: (i64, u64)) -> (out: (bool, bool))
+    requires early.0 < late.0 || (early.0 == late.0 && early.1 <= late.1),
+    ensures out.0 ==> out.1,
+{
+    (expiry_carries_step::included(at, early), expiry_carries_step::included(at, late))
+}
 
+fn an_origin_survives_its_checkpoint(origin: Option<(u32, u64)>) -> (out: Result<Option<(u32, u64)>, ()>)
+    ensures out == Ok(origin),
+{
+    let (giver, version) = expiry_carries_step::write_origin(origin);
+    expiry_carries_step::read_origin(giver, version)
+}
 
-
-
+fn a_boundary_ignores_the_order_of_admissions(held: Option<i64>, a: i64, b: i64) -> (out: (i64, i64))
+    ensures out.0 == out.1, out.0 <= a, out.0 <= b,
+{
+    let left = expiry_carries_step::boundary(held, a);
+    let right = expiry_carries_step::boundary(held, b);
+    (expiry_carries_step::boundary(Some(left), b), expiry_carries_step::boundary(Some(right), a))
+}
 
 
 /// A longer body, header or buffer never lowers what a message is charged.
