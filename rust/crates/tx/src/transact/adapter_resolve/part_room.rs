@@ -229,6 +229,14 @@ pub open spec fn may_limit_history_spec(changed: bool, system: bool) -> bool {
     !changed && !system
 }
 
+// lean-link: erase_part = RTDB.Erase.PartRead.removePosting
+pub open spec fn remove_posting_spec(remaining: Option<bool>) -> bool {
+    match remaining {
+        Some(carried) => !carried,
+        None => false,
+    }
+}
+
 // lean-link: erase_part = RTDB.Erase.PartRead.rowComplete
 pub open spec fn row_complete_spec(named: usize, loaded: usize, beyond: usize) -> bool {
     named == loaded && beyond == 0
@@ -248,6 +256,12 @@ pub(super) fn may_limit_history(changed: bool, system: bool) -> bool {
     !system && !changed
 }
 
+/// Only a known absence of later carriers permits removing the posting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == remove_posting_spec(remaining)))]
+pub(super) fn remove_posting(remaining: Option<bool>) -> bool {
+    matches!(remaining, Some(false))
+}
+
 /// A full prefix can still leave versions for the next part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == row_complete_spec(named, loaded, beyond)))]
 pub(super) fn row_complete(named: usize, loaded: usize, beyond: usize) -> bool {
@@ -257,6 +271,13 @@ pub(super) fn row_complete(named: usize, loaded: usize, beyond: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_carrier_number_never_retires_a_posting() {
+        assert!(!remove_posting(None));
+        assert!(!remove_posting(Some(true)));
+        assert!(remove_posting(Some(false)));
+    }
 
     #[test]
     fn history_reads_one_past_a_full_part_and_saturates() {

@@ -19,5 +19,12 @@
     "find": "    named == loaded && beyond == 0",
     "replace": "    named == loaded && beyond <= 1",
     "theorem": "link_row_complete_spec"
+  },
+  {
+    "name": "a_missing_number_counts_as_absence",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "find": "        Some(carried) => !carried,\n        None => false,",
+    "replace": "        Some(carried) => !carried,\n        None => true,",
+    "theorem": "link_remove_posting_spec"
   }
 ]

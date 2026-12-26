@@ -19,4 +19,10 @@ theorem a_completed_row_names_all_versions {named loaded beyond : Nat}
 theorem a_prefix_can_leave_work : ¬ rowComplete 1 1 1 := by
   simp [rowComplete]
 
+def removePosting (remaining : Option Bool) : Prop := remaining = some false
+
+theorem uncertain_or_carried_stays (remaining : Option Bool)
+    (protectedUnit : remaining = none ∨ remaining = some true) : ¬ removePosting remaining := by
+  rcases protectedUnit with rfl | rfl <;> simp [removePosting]
+
 end RTDB.Erase.PartRead

@@ -20,7 +20,8 @@
     "proof::laws::the_parts_name_every_version": "verification/verus/erase_part/laws.rs",
     "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
     "proof::part_room::charge_versions": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
-    "proof::part_room::history_probe": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
+    "proof::part_room::history_probe": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::remove_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
     "wrong_image_required": {
@@ -274,6 +275,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
           "function": "history_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_number_retires_a_posting": {
+      "defect": "A missing carrier number is mistaken for proof that no version carries the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    matches!(remaining, Some(false))",
+          "replace": "    !matches!(remaining, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "remove_posting",
           "category": "postcondition not satisfied"
         }
       ]

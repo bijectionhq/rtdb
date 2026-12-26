@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, row_complete, rows_to_read, units_left, versions_that_fit}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, remove_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
@@ -268,7 +268,7 @@ impl PartRoom {
         let left = units_left(&carried, &rest, room, numbers.len());
         let named: BTreeSet<VersionAt> = versions.keys().take(room).copied().collect();
         self.spent = charge_versions(self.spent, row, version, named.len() as u64);
-        let postings = numbers.into_iter().filter(|(_, (_, number))| left.get(*number) == Some(&false)).map(|(digest, _)| digest).collect();
+        let postings = numbers.into_iter().filter(|(_, (_, number))| remove_posting(left.get(*number).copied())).map(|(digest, _)| digest).collect();
         Some((named, postings, whole))
     }
 }
