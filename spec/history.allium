@@ -1648,7 +1648,13 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- Once the relation is established, refuse the candidate's suspension before checking its first frame and outstanding duties.
     -- The writer register supplies each suspension receipt. Refusal returns the exact selected receipt without sealing either member.
     -- Bind the writer identity of each serving or suspended register to its own member before constructing a seal request.
-    -- The two borrowed members either both have registers or both explicitly belong to standalone operation.
+    -- One writer discipline belongs to the family directory, including its offline image and durable journal.
+    -- A standalone opening cannot recover a registered family or acquire an engine that belonged to it, even after its lease ends.
+    -- Both successor loans and the parent loan of a split must match the directory's writer discipline.
+    -- A registered loan compares the ordered writer to the standing database and epoch under the host's exclusive register borrow.
+    -- The embedding supplies the authoritative register, including the current writer when succession names only a database.
+    -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
+    -- A registered member cannot freeze itself through the raw standalone operation.
     -- Admission requires the successor still at its first frame.
     -- A row branch requires no live deadline or reaction. A continuation rebinds ordinary duties at birth.
     -- Neither proves keyed cursor reconstruction. Such an enrollment blocks single succession.

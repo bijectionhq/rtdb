@@ -16,11 +16,11 @@ use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use sha2::{Digest as _, Sha256};
 
-use super::{Authority, Families, Id, MemoryDatabase, Origin};
+use super::{Authority, FamilySet, FamilyWriters, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 12;
+const FORMAT: u16 = 13;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -52,7 +52,7 @@ pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Ano
     Ok(())
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// Capture all live databases, including sealed members. The owner must
     /// quiesce the directory and protect the plaintext image as database data.
     /// Keep each live token key separately. No retired token key is required.
@@ -144,7 +144,7 @@ impl Families {
                     id, *keys.get(&id).ok_or_else(invalid)?, &mut record.as_slice(),
                     Arc::clone(&lineage), Arc::clone(&ledger), history,
                 )?;
-                self.members.get_mut(&id).ok_or_else(invalid)?.authority = Authority::bind(&db)?;
+                self.members.get_mut(&id).ok_or_else(invalid)?.authority = Authority::bind(&db, A::MODE)?;
                 if live.insert(id, db).is_some() { return Err(invalid()); }
             }
             let ledger = ledger.lock().expect("new memory erase ledger");
@@ -330,7 +330,7 @@ impl MemoryDatabase {
     }
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// The directory authenticates this stream together with its independently
     /// addressable records. Offline exports carry their own per-member tags.
     pub(crate) fn journal_controls(

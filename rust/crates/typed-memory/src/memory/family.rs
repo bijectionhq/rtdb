@@ -43,7 +43,7 @@ enum ForkKind {
 
 type StoredFork = (bool, Option<[u8; 32]>, Option<[u8; 32]>, i64, Option<Timestamp>);
 type StoredOrigin<Fork> = (Option<[u8; 32]>, Option<(Id, u64, Option<Timestamp>, Option<Fork>)>);
-type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<(Id, Id, u64, Vec<Id>, Heads, StoredOrigin<StoredFork>)>);
+type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<(Id, Id, u64, Vec<Id>, Heads, StoredOrigin<StoredFork>)>, WriterMode);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
 /// another member to that root, since the WAL has no family journal.
@@ -55,6 +55,14 @@ enum Binding {
     Directory(std::sync::Arc<()>),
 }
 
+/// An engine keeps its original writer discipline even if its directory
+/// goes away. A fresh lease for the same discipline may then be acquired.
+#[derive(Clone)]
+struct Membership {
+    writers: WriterMode,
+    lease: Weak<()>,
+}
+
 /// Only the directory can advance this identity. A detached snapshot takes
 /// the current identity by value so publishing its sibling makes it stale.
 /// No serialized or caller-supplied sequence can confer this authority.
@@ -63,7 +71,7 @@ pub(crate) struct Publication {
     binding: Mutex<Binding>,
     // Advancing a directory generation and replacing a WAL root preserve
     // this lease. An ordinary detached copy must acquire its own lease.
-    member: Mutex<Weak<()>>,
+    member: Mutex<Option<Membership>>,
 }
 
 impl Clone for Publication {
@@ -99,11 +107,23 @@ impl Publication {
             Binding::Independent(_) | Binding::Free => Binding::Free,
             Binding::Directory(generation) => Binding::Directory(generation.clone()),
         };
-        Self { binding: Mutex::new(binding), ..Self::default() }
+        let member = self.member.lock().expect("membership identity").as_ref()
+            .map(|current| Membership { writers: current.writers, lease: Weak::new() });
+        Self { binding: Mutex::new(binding), member: Mutex::new(member) }
     }
 
     pub(crate) fn membership(&self) -> Weak<()> {
-        self.member.lock().expect("membership identity").clone()
+        self.member.lock().expect("membership identity").as_ref()
+            .map(|current| current.lease.clone()).unwrap_or_default()
+    }
+
+    pub(super) fn require_standalone(&self) -> Result<(), Anomaly> {
+        if self.member.lock().expect("membership identity").as_ref()
+            .is_some_and(|current| current.writers == WriterMode::Registered)
+        {
+            return Err(invalid("The database requires its registered writer"));
+        }
+        Ok(())
     }
 
     pub(crate) fn matches(&self, generation: Option<&std::sync::Arc<()>>) -> bool {
@@ -119,8 +139,54 @@ impl Publication {
     }
 }
 
+/// One directory has one writer discipline for its entire life, including
+/// authenticated snapshots, journal recovery and detached simulations.
+#[derive(Clone, Copy, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum WriterMode {
+    Standalone,
+    Registered,
+}
+
+mod sealed {
+    pub trait Writers {}
+}
+
+pub trait FamilyWriters: sealed::Writers + Clone + Default {
+    const MODE: WriterMode;
+}
+
 #[derive(Clone, Default)]
-pub struct Families {
+pub struct Standalone;
+impl sealed::Writers for Standalone {}
+impl FamilyWriters for Standalone {
+    const MODE: WriterMode = WriterMode::Standalone;
+}
+
+#[derive(Clone, Default)]
+pub struct Registered;
+impl sealed::Writers for Registered {}
+impl FamilyWriters for Registered {
+    const MODE: WriterMode = WriterMode::Registered;
+}
+
+/// Standalone directories have no suspension registers.
+pub type Families = FamilySet<Standalone>;
+/// Managed directories require a live register at every terminal routing decision.
+/// Even *two* standalone writers cannot authorize a managed succession.
+///
+/// ```compile_fail
+/// use rtdb_typed_memory::memory::{MemoryDatabase, family::{ManagedFamilies, transition::TerminalRetention}};
+/// fn wrong_authority(directory: &mut ManagedFamilies, parent: &MemoryDatabase, child: &MemoryDatabase) {
+///     directory.seal_successor(
+///         parent.standalone_writer(), parent.family_cut(), child.standalone_writer(), TerminalRetention::NONE,
+///     ).unwrap();
+/// }
+/// ```
+pub type ManagedFamilies = FamilySet<Registered>;
+
+#[derive(Clone, Default)]
+pub struct FamilySet<A: FamilyWriters> {
+    writers: std::marker::PhantomData<A>,
     pub(crate) publication: Publication,
     epoch: u64,
     members: BTreeMap<Id, Member>,
@@ -222,7 +288,7 @@ pub enum ForkWindowRefusal {
     Spent,
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// Resolve a keyed order under the same borrow as its birth or close.
     /// A caller must first match the host-specific terms of the order.
     pub fn fork_window(&self, id: Id, key: [u8; 32]) -> Result<rtdb_value::lapse::ForkWindow, ForkWindowRefusal> {
@@ -402,18 +468,21 @@ enum Authority {
 }
 
 impl Authority {
-    fn bind(db: &MemoryDatabase) -> Result<Self, Anomaly> {
+    fn bind(db: &MemoryDatabase, writers: WriterMode) -> Result<Self, Anomaly> {
         db.require_live()?;
         let mut current = db.publication.member.lock().expect("membership identity");
-        if current.upgrade().is_some() { return Err(invalid("The database already belongs to a family")); }
+        if let Some(prior) = current.as_ref() {
+            if prior.writers != writers { return Err(invalid("Changed family writer authority")); }
+            if prior.lease.upgrade().is_some() { return Err(invalid("The database already belongs to a family")); }
+        }
         let lease = Arc::new(());
-        *current = Arc::downgrade(&lease);
+        *current = Some(Membership { writers, lease: Arc::downgrade(&lease) });
         Ok(Self::Bound(lease))
     }
 
     fn holds(&self, db: &MemoryDatabase) -> bool {
         let Self::Bound(lease) = self else { return false };
-        db.publication.member.lock().expect("membership identity").ptr_eq(&Arc::downgrade(lease))
+        db.publication.membership().ptr_eq(&Arc::downgrade(lease))
     }
 }
 
@@ -443,13 +512,13 @@ fn invalid(message: &'static str) -> Anomaly {
 
 /// All heads observed through one turn, including those changed by a linked purge
 /// and a restore's optional retained copy, get the same intake epoch.
-pub struct Turn<'a> {
-    families: &'a mut Families,
+pub struct Turn<'a, A: FamilyWriters> {
+    families: &'a mut FamilySet<A>,
     epoch: u64,
     added: bool,
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn simulate_remaining_turns(&mut self, remaining: u64) {
         self.epoch = self.epoch.max(u64::MAX - remaining);
@@ -554,7 +623,7 @@ impl Families {
     }
 
     /// Reserve the next epoch, publishing it only at a birth or a changed head.
-    pub(super) fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
+    pub(super) fn begin(&mut self) -> Result<Turn<'_, A>, Anomaly> {
         let epoch = self.next_turn()?;
         Ok(Turn { families: self, epoch, added: false })
     }
@@ -651,7 +720,7 @@ impl Families {
 
     fn bind(&mut self, db: &MemoryDatabase) -> Result<(), Anomaly> {
         let member = self.members.get_mut(&db.id).ok_or_else(super::snapshot::invalid)?;
-        member.authority = Authority::bind(db)?;
+        member.authority = Authority::bind(db, A::MODE)?;
         Ok(())
     }
 
@@ -668,14 +737,15 @@ impl Families {
         let retired = self.retired.iter().map(|(&id, &entry)| (id, entry.store())).collect();
         let image: Snapshot = (self.epoch, retired, self.members.iter().map(|(&id, member)| {
             (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone(), member.origin.stored())
-        }).collect());
+        }).collect(), A::MODE);
         bincode::serialize(&image).map_err(|_| invalid("Cannot encode family membership"))
     }
 
     pub(crate) fn reopen(bytes: &[u8]) -> Result<Self, Anomaly> {
         let bad = || invalid("Invalid family membership image");
-        let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
+        let (epoch, retired, members, writers): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
             .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
+        if writers != A::MODE { return Err(invalid("Family writer authority does not match the opening")); }
         let born = retired.iter().filter(|(_, entry)| entry.0.is_some()).count();
         if !family_step::roster_fits(born as u64, members.len() as u64, epoch) { return Err(bad()); }
         let mut index = Self { epoch, ..Self::default() };
@@ -761,7 +831,7 @@ impl Families {
     }
 }
 
-impl Turn<'_> {
+impl<A: FamilyWriters> Turn<'_, A> {
     #[cfg(test)]
     fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
         let origin = match parent {
@@ -772,7 +842,7 @@ impl Turn<'_> {
     }
 
     fn register(&mut self, db: &MemoryDatabase, origin: Origin) -> Result<(), Anomaly> {
-        self.insert(db.id, db.head, origin, Authority::bind(db)?)
+        self.insert(db.id, db.head, origin, Authority::bind(db, A::MODE)?)
     }
 
     fn insert(&mut self, id: Id, head: u64, origin: Origin, authority: Authority) -> Result<(), Anomaly> {
@@ -868,6 +938,7 @@ impl MemoryDatabase {
     // A raw birth would add a lease and ledger edge without registering
     // either the child or its expiry with the directory that owns the parent.
     pub(super) fn require_detached_birth(&self) -> Result<(), Anomaly> {
+        self.publication.require_standalone()?;
         if self.publication.membership().upgrade().is_some() {
             return Err(invalid("Reserve a linked child through its family directory"));
         }
@@ -961,7 +1032,7 @@ pub struct FamilyPage {
     pub custody_edep: Option<u64>,
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// Start at the current cohort, then use that exact epoch across every page.
     /// The caller admits each selected member under its own policy before any rows are read.
     /// A removed member's continuation can never become a position in the next member.
@@ -1131,7 +1202,7 @@ mod tests {
                 (root, root, 1, vec![], Heads::from([(1, 0)]), (None, None)),
                 (parent, root, 3, vec![root], Heads::from([(3, 1)]), attached.stored()),
                 (child, root, born, ancestors, Heads::from([(at, 2)]), reserved.stored()),
-            ]);
+            ], WriterMode::Standalone);
             Families::reopen(&bincode::serialize(&image).unwrap())
         };
         assert!(reopen(4, 5, vec![root, parent]).is_ok());
@@ -1499,7 +1570,7 @@ mod tests {
         assert!(opened.retire(child));
         assert_eq!(opened.revisions.get(&root), Some(&2));
         assert_eq!(opened.epoch(), 2);
-        let bad: Snapshot = (1, opened.retired.into_iter().map(|(id, entry)| (id, entry.store())).collect(), vec![]);
+        let bad: Snapshot = (1, opened.retired.into_iter().map(|(id, entry)| (id, entry.store())).collect(), vec![], WriterMode::Standalone);
         assert!(Families::reopen(&bincode::serialize(&bad).unwrap()).is_err());
     }
 

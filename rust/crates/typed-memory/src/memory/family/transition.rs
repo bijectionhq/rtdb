@@ -10,7 +10,7 @@ use rtdb_history::{
 };
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{Birth, Families, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
+use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -300,7 +300,7 @@ fn claim_parent(claim: ForkClaim) -> FamilyCut {
     }
 }
 
-fn matches_live(claim: ForkClaim, directory: &Families, id: Id) -> bool {
+fn matches_live(claim: ForkClaim, directory: &FamilySet<impl FamilyWriters>, id: Id) -> bool {
     directory.fork_source(id) == Some(claim_parent(claim))
         && directory.feed_key(id) == claim.feed_key
         && directory.filter_digest(id).is_some() == claim.source.filtered
@@ -459,7 +459,7 @@ pub enum Discard {
     Spent,
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// A different operation learns only that the identity is spent.
     pub fn fork_closure(&self, id: Id, claim: Option<ForkClaim>) -> Option<ForkClosure> {
         let closed = self.retired.get(&id)?.closure()?;
@@ -785,7 +785,7 @@ impl MemoryDatabase {
     }
 }
 
-impl Turn<'_> {
+impl<A: FamilyWriters> Turn<'_, A> {
     /// Re-drive from the live ledger even after a redacted answer, a lost reply,
     /// or the retirement of an issuer. A failed member cannot block its siblings.
     pub fn settle<K: Ord + From<Id>, T: FamilyMember>(
@@ -836,32 +836,33 @@ pub trait MemberWriter: rtdb_typed::suspension::Writer {
     fn database(self) -> [u8; 16];
 }
 
-/// An exclusive family owner lends a member and its suspension evidence
-/// together. A registered writer and a standalone writer cannot be mixed
-/// in a succession.
-pub struct SealWriter<'a, F = std::convert::Infallible> {
+/// An exclusive family owner lends the live member and writer together.
+/// The authority parameter must match the directory, even when both
+/// supplied writers agree with one another.
+pub struct SealWriter<'a, A: FamilyWriters, F> {
+    authority: std::marker::PhantomData<A>,
     database: &'a MemoryDatabase,
     suspended: Option<F>,
 }
 
 impl MemoryDatabase {
-    /// Explicitly lend a standalone member with no suspension register.
-    /// Hosts retaining a register must use [`SealWriter::from_standing`].
-    pub fn standalone_writer(&self) -> SealWriter<'_> {
-        SealWriter { database: self, suspended: None }
+    /// This loan can only be used by a standalone directory.
+    pub fn standalone_writer(&self) -> SealWriter<'_, Standalone, std::convert::Infallible> {
+        SealWriter { database: self, suspended: None, authority: std::marker::PhantomData }
     }
 }
 
-impl<'a, S> SealWriter<'a, &'a S> {
+impl<'a, S> SealWriter<'a, Registered, &'a S> {
     /// Reject a swapped register before borrowing either its active status
     /// or its fence. Hold both borrows through the seal decision.
     pub fn from_standing<W: MemberWriter, R>(
-        database: &'a MemoryDatabase, standing: &'a rtdb_typed::suspension::Standing<W, S, R>,
+        database: &'a MemoryDatabase, standing: &'a rtdb_typed::suspension::Standing<W, S, R>, expected: W,
     ) -> Result<Self, Anomaly> {
         if standing.writer().database() != database.id {
             return Err(invalid("The suspension register belongs to another database"));
         }
-        Ok(Self { database, suspended: standing.held() })
+        standing.require_writer(expected).map_err(|_| invalid("The ordered family writer has been replaced"))?;
+        Ok(Self { database, suspended: standing.held(), authority: std::marker::PhantomData })
     }
 }
 
@@ -893,7 +894,7 @@ impl ForkKind {
     }
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     fn fork_kind(&self, id: Id) -> Option<ForkKind> {
         match self.members.get(&id)?.origin {
             Origin::Fork { kind, .. } => Some(kind),
@@ -954,10 +955,10 @@ impl Families {
     /// Hosts with a suspension register lend both writers through
     /// [`SealWriter::from_standing`] so a refusal carries the applicable fence.
     pub fn seal_successor<'a, F>(
-        &mut self, parent: SealWriter<'a, F>, expected: FamilyCut,
-        child: impl Into<Option<SealWriter<'a, F>>>, retention: TerminalRetention,
+        &mut self, parent: SealWriter<'a, A, F>, expected: FamilyCut,
+        child: impl Into<Option<SealWriter<'a, A, F>>>, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
-        let SealWriter { database: parent, suspended } = parent;
+        let SealWriter { database: parent, suspended, .. } = parent;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         let candidate = child.into();
@@ -1006,15 +1007,19 @@ impl Families {
 
     /// Replacement or split, in caller-specified interval order. Nothing is
     /// sealed until every fork is attached and ancestry and filters agree.
-    pub fn seal_split(
-        &mut self, parent: &mut MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
+    /// Only the parent lends authority. The children contribute their recorded
+    /// birth commitments, never writer authority for the parent.
+    pub fn seal_split<F>(
+        &mut self, writer: SealWriter<'_, A, F>, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
         retention: TerminalRetention,
-    ) -> Result<TimedCut, SealError> {
+    ) -> Result<TimedCut, SealError<F>> {
+        let SealWriter { database: parent, suspended, .. } = writer;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         let mut family = parent.erasures.lock().expect("memory erase ledger");
         let id = DatabaseId(parent.id);
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
+        if let Some(fence) = suspended { return Err(SealError::Suspended(fence)); }
         let head = parent.family_cut();
         if !closing.agrees(head) { return Err(SealError::HeadMoved(head)); }
         let explicit_source = source.is_some();

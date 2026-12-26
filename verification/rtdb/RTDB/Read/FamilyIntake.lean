@@ -542,4 +542,34 @@ theorem late_preparation (retry reservation now : Int) (closed : retry ≤ now)
   refine ⟨fun h => h.1 ⟨retry, now, rfl, rfl, closed⟩, ?_⟩
   simp [lapsed, Int.not_le.mpr held]
 
+/-- A family authenticates its writer discipline on recovery.
+A registered order borrows the live register under the embedding's exclusive turn. -/
+inductive WriterMode where
+  | standalone
+  | registered
+  deriving DecidableEq
+
+inductive SealLoan where
+  | standalone
+  | registered (member epoch : Nat) (suspended : Bool)
+
+/-- Apply this predicate to the parent of a split and both members of succession. -/
+def permitsSeal (stored opened : WriterMode) (member epoch : Nat) (loan : SealLoan) : Prop :=
+  stored = opened ∧ match loan with
+    | .standalone => opened = .standalone
+    | .registered owner standing held =>
+      opened = .registered ∧ owner = member ∧ standing = epoch ∧ held = false
+
+theorem registered_seal_requires_live_writer
+    (opened : WriterMode) (member epoch : Nat) (loan : SealLoan) :
+    permitsSeal .registered opened member epoch loan ↔
+      opened = .registered ∧ loan = .registered member epoch false := by
+  cases opened <;> cases loan <;> simp [permitsSeal]
+
+theorem resume_invalidates_prior_split
+    (opened : WriterMode) (member epoch : Nat) (held : Bool) :
+    ¬ permitsSeal .registered opened member epoch (.registered member (epoch + 1) held) := by
+  rw [registered_seal_requires_live_writer]
+  simp
+
 end RTDB.Read.FamilyIntake

@@ -36,7 +36,7 @@ mod maintenance;
 pub use maintenance::{ExpiryPage, SweepFailure, Swept};
 mod local;
 pub use local::LocalDatabase;
-pub use local::family::{FamilyDirectory, FamilyMetadata, FamilyState, LocalFamily};
+pub use local::family::{FamilyDirectory, FamilyMetadata, FamilyState, LocalFamily, ManagedFamilyDirectory};
 
 // IEEE CRC-32. Protect the length independently so a flipped length cannot
 // turn a complete record into an apparently incomplete final write.

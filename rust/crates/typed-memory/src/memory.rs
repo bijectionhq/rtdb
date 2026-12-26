@@ -1774,6 +1774,7 @@ impl MemoryDatabase {
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.
     pub fn seal(&mut self) -> Result<TimedCut> {
         self.require_live()?;
+        self.publication.require_standalone()?;
         let record = family::transition::Terminal { cut: self.cut(), route: family::transition::TerminalRoute::Frozen, expired: false };
         Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), record))
     }

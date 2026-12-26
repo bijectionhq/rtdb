@@ -19,7 +19,7 @@ use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, Fork
 use rtdb_value::lapse::WitnessedLower;
 use crate::memory::{
     ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
-    family::{Birth, Families, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
+    family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,7 +27,7 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v11\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v12\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -45,8 +45,8 @@ pub struct FamilyMetadata {
 impl FamilyMetadata {
     /// Freeze inserts, replacements and removals against the exact
     /// predecessor that produced them. Use None only to remove a key.
-    pub fn changes(
-        families: &Families, directory: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>,
+    pub fn changes<A: FamilyWriters>(
+        families: &FamilySet<A>, directory: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>,
     ) -> Self {
         Self { predecessor: families.publication.clone(), directory, edits }
     }
@@ -55,8 +55,8 @@ impl FamilyMetadata {
 /// Each database and the host projection at exactly the same committed turn.
 /// The metadata is opaque to RTDB. Use a host schema version in it.
 #[derive(Default)]
-pub struct FamilyState {
-    pub(crate) families: Families,
+pub struct FamilyState<A: FamilyWriters = Standalone> {
+    pub(crate) families: FamilySet<A>,
     pub(crate) members: Members,
     pub metadata: Vec<u8>,
     timeline: BTreeMap<(Id, u64), Arc<[u8]>>,
@@ -64,17 +64,19 @@ pub struct FamilyState {
     identity: Arc<()>,
 }
 
-impl FamilyState {
+impl<A: FamilyWriters> FamilyState<A> {
     /// Rebuild the enclosing installation once, consuming the entire recovered
     /// image. An ordinary transaction cannot mutate the raw member map.
-    pub fn into_parts(self) -> (Families, Members, Vec<u8>, BTreeMap<(Id, u64), Arc<[u8]>>) {
+    pub fn into_parts(self) -> (FamilySet<A>, Members, Vec<u8>, BTreeMap<(Id, u64), Arc<[u8]>>) {
         (self.families, self.members, self.metadata, self.timeline)
     }
 
     fn projection(&self) -> FamilyMetadata {
         FamilyMetadata::changes(&self.families, self.metadata.clone(), BTreeMap::new())
     }
+}
 
+impl FamilyState<Standalone> {
     /// A published memory view. Use this state's erase_status for durable evidence.
     pub fn member(&self, id: Id) -> Option<&MemoryDatabase> {
         self.members.get(&id).filter(|_| self.families.published(id))
@@ -179,9 +181,9 @@ impl FamilyState {
     pub fn seal_split(
         &mut self, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget], retention: TerminalRetention,
     ) -> Result<TimedCut, SealError> {
-        let parent = self.members.get_mut(&closing.database)
+        let parent = self.members.get(&closing.database)
             .ok_or_else(|| rtdb_value::error::Anomaly::gone("Missing split parent"))?;
-        self.families.seal_split(parent, closing, source, children, retention)
+        self.families.seal_split(parent.standalone_writer(), closing, source, children, retention)
     }
 
     pub fn next_reservation(&self) -> Option<Timestamp> { self.families.next_reservation() }
@@ -262,7 +264,7 @@ fn identified((id, db): (&Id, &MemoryDatabase)) -> bool {
     family_step::is_identified(u128::from_be_bytes(*id), u128::from_be_bytes(db.cut().basis.database_id()))
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     /// The lineage of a database that has pending work, with the member that takes the work on.
     fn pending_root(&self, database: &MemoryDatabase) -> io::Result<Option<(Id, Id)>> {
         self.check_member(database).map_err(io::Error::other)?;
@@ -290,7 +292,8 @@ impl Families {
 /// For hosts that already own an exclusive transaction lock and their own
 /// projections. Keep this value under that lock. Never expose a candidate
 /// before publish returns. After an error discard that candidate and reopen.
-pub struct FamilyDirectory {
+pub struct FamilyJournal<A: FamilyWriters> {
+    writers: std::marker::PhantomData<A>,
     journal: journal::Journal,
     generation: Arc<()>,
     roster: Published,
@@ -318,7 +321,7 @@ struct Published {
 }
 
 impl Published {
-    fn capture(families: &Families, members: &[&MemoryDatabase]) -> io::Result<Self> {
+    fn capture<A: FamilyWriters>(families: &FamilySet<A>, members: &[&MemoryDatabase]) -> io::Result<Self> {
         let mut live = BTreeMap::new();
         for db in members {
             let (id, key) = db.family_opening();
@@ -421,12 +424,15 @@ fn admission_error(error: io::Error) -> io::Error {
     }
 }
 
-impl FamilyDirectory {
+pub type FamilyDirectory = FamilyJournal<Standalone>;
+pub type ManagedFamilyDirectory = FamilyJournal<Registered>;
+
+impl<A: FamilyWriters> FamilyJournal<A> {
     /// A generation is minted only after the commit marker and any
     /// replacement receipt are durable. Every detached copy retains its
     /// own predecessor. A reopen issues a fresh identity even at the
     /// same sequence, so a candidate cannot survive a writer handoff.
-    fn admit_generation(&mut self, families: &Families, members: &[&MemoryDatabase]) {
+    fn admit_generation(&mut self, families: &FamilySet<A>, members: &[&MemoryDatabase]) {
         self.generation = Arc::new(());
         families.publication.install(&self.generation);
         for db in members { db.publication.install(&self.generation); }
@@ -436,7 +442,7 @@ impl FamilyDirectory {
     /// namespace and secret on open, independently of any member or founder.
     pub fn create<'a>(
         path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32],
-        families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
+        families: &FamilySet<A>, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
     ) -> io::Result<Self> {
         let cipher = cipher(scope, storage_key)?;
@@ -448,7 +454,7 @@ impl FamilyDirectory {
         let sequence = family_step::next_sequence(family_step::first_sequence()).ok_or_else(|| invalid("missing initial sequence"))?;
         let directory = Locked::create(path.as_ref())?;
         let journal = journal::Journal::create(directory, scope, cipher, sequence, image)?;
-        let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
+        let mut owner = Self { writers: std::marker::PhantomData, journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         for db in &members { db.journal_baseline(Default::default()); }
         owner.date_removals(families, &members, metadata, now)?;
         owner.admit_generation(families, &members);
@@ -458,14 +464,14 @@ impl FamilyDirectory {
 
     /// The encrypted commit marker selects exactly one checkpoint and its
     /// consecutive changes. No other file can complete a damaged generation.
-    pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState)> {
+    pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState<A>)> {
         let cipher = cipher(scope, storage_key)?;
         let directory = Locked::acquire(path.as_ref(), false)?;
         let journal = journal::Journal::open(directory, scope, cipher)?;
-        let state = journal.image().restore()?;
+        let state = journal.image().restore::<A>()?;
         let live: Vec<_> = state.members.values().collect();
         let roster = Published::capture(&state.families, &live)?;
-        let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
+        let mut owner = Self { writers: std::marker::PhantomData, journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         owner.date_removals(&state.families, &live, &state.projection(), now)?;
         owner.admit_generation(&state.families, &live);
         owner.stopped = family_step::stops_at(Moment::Opened);
@@ -524,7 +530,7 @@ impl FamilyDirectory {
     /// Commit all member effects and host metadata as one journal turn.
     /// The caller names the slots from its authoritative installation map.
     pub fn publish<'a>(
-        &mut self, families: &Families, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
+        &mut self, families: &FamilySet<A>, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
     ) -> io::Result<()> {
         let sequence = match family_step::begin_family(&mut self.stopped, self.journal.sequence()) {
@@ -555,7 +561,7 @@ impl FamilyDirectory {
     /// A crash before committing this same-generation receipt leaves an
     /// undated base, which the opener repairs only after its own barrier.
     fn date_removals(
-        &mut self, families: &Families, members: &[&MemoryDatabase], metadata: &FamilyMetadata, now: impl FnOnce() -> Timestamp,
+        &mut self, families: &FamilySet<A>, members: &[&MemoryDatabase], metadata: &FamilyMetadata, now: impl FnOnce() -> Timestamp,
     ) -> io::Result<()> {
         let retired: Vec<_> = members.iter().filter_map(|db| {
             let positions = db.ready_for_publication();
@@ -655,7 +661,38 @@ impl LocalFamily {
 
 #[cfg(test)]
 mod tests {
+    use crate::memory::family::{Families, ManagedFamilies};
     use super::*;
+
+    #[test]
+    fn registered_members_cannot_reopen_or_rebind_as_standalone() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let (root, key, token) = ([1; 16], [2; 32], [3; 32]);
+        let mut families = ManagedFamilies::default();
+        let mut db = MemoryDatabase::create(root, token);
+        families.register_root(&db, None).unwrap();
+        let bytes = families.export_full_snapshot_bytes([&db]).unwrap();
+        let keys = BTreeMap::from([(root, token)]);
+        assert!(Families::from_full_snapshot_bytes(&keys, &bytes).is_err());
+        assert!(ManagedFamilies::from_full_snapshot_bytes(&keys, &bytes).is_ok());
+        let mut owner = ManagedFamilyDirectory::create(
+            &path, root, &key, &families, [(root, &db)], &FamilyMetadata::default(), || Timestamp(0),
+        )?;
+        owner.checkpoint()?;
+        drop(owner);
+        assert!(FamilyDirectory::open(&path, root, &key, || Timestamp(1)).is_err());
+        let (owner, state) = ManagedFamilyDirectory::open(&path, root, &key, || Timestamp(2))?;
+        let (opened, members, _, _) = state.into_parts();
+        assert!(opened.check_member(&members[&root]).is_ok());
+        drop(owner);
+        fs::remove_dir_all(path)?;
+        drop(families);
+        assert!(db.seal().is_err());
+        assert!(!db.is_terminal());
+        assert!(Families::default().register_root(&db, None).is_err());
+        assert!(Families::default().register_root(&db.fork_snapshot(), None).is_err());
+        Ok(())
+    }
 
     #[test]
     fn successor_hold_survives_the_journal_and_checkpoint_and_ends_at_its_bound() -> io::Result<()> {

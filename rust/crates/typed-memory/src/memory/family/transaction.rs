@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::durable::LocalSubmission;
-use super::{Families, Id, LocalClock, MemoryDatabase, invalid, transition::{FamilyMember, SettlementReport}};
+use super::{FamilySet, FamilyWriters, Id, LocalClock, MemoryDatabase, invalid, transition::{FamilyMember, SettlementReport}};
 use super::super::{StampRefusal, SubmitOrder, purge};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -203,7 +203,7 @@ impl MemoryDatabase {
     }
 }
 
-impl Families {
+impl<A: FamilyWriters> FamilySet<A> {
     fn participant<'a, K: Ord + From<Id>, T: FamilyMember>(
         &self, id: Id, members: &'a BTreeMap<K, T>,
     ) -> Result<&'a T, Anomaly> {

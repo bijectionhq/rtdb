@@ -6,7 +6,7 @@ use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
 
 use crate::durable::stored::FamilyRecordHeader;
 
-use super::{Families, FamilyMetadata, FamilyState, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
+use super::{FamilySet, FamilyWriters, FamilyMetadata, FamilyState, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
 
 #[path = "manifest_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -166,8 +166,8 @@ impl Image {
         Ok(())
     }
 
-    pub(super) fn capture(
-        families: &Families, members: &[&MemoryDatabase], metadata: &FamilyMetadata, previous: Option<&Self>,
+    pub(super) fn capture<A: FamilyWriters>(
+        families: &FamilySet<A>, members: &[&MemoryDatabase], metadata: &FamilyMetadata, previous: Option<&Self>,
     ) -> io::Result<Self> {
         let keys: Opening = members.iter().map(|db| db.family_opening()).collect();
         require!(family_step::roster_is_whole(members.len(), keys.len(), families.len()), "incomplete family roster");
@@ -196,17 +196,17 @@ impl Image {
 
     /// The opener recovers opaque host evidence and uses the ordinary
     /// family decoder to validate the ledger, leases and every native cut.
-    pub(super) fn restore(&self) -> io::Result<FamilyState> {
+    pub(super) fn restore<A: FamilyWriters>(&self) -> io::Result<FamilyState<A>> {
         let bytes = self.get(&DIRECTORY).ok_or_else(|| invalid("missing family directory"))?;
         let (keys, directory, projection) = decode_directory(bytes)?;
         let parts = self.parts(&keys)?;
         let (families, members) = match family_step::roster_form(keys.len()) {
             Roster::Directory => {
-                let families = Families::reopen(&directory).map_err(io::Error::other)?;
+                let families = FamilySet::<A>::reopen(&directory).map_err(io::Error::other)?;
                 require!(family_step::needs_no_key(families.len()), "missing member tokens");
                 (families, Members::new())
             }
-            Roster::Members => Families::from_journal(&keys, &directory, parts.records).map_err(io::Error::other)?,
+            Roster::Members => FamilySet::<A>::from_journal(&keys, &directory, parts.records).map_err(io::Error::other)?,
         };
         let mut read = 0usize;
         for (&id, db) in &members { read += self.baseline(id, db)?; }
@@ -314,7 +314,8 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, io, sync::Arc};
-    use super::{CUT, DIRECTORY, Families, FamilyMetadata, HOST, Image, MemoryDatabase, key};
+    use crate::memory::family::{Families, Standalone};
+    use super::{CUT, DIRECTORY, FamilyMetadata, HOST, Image, MemoryDatabase, key};
 
     #[test]
     fn capacity_is_measured_after_removals_and_only_preflight_can_refuse() -> io::Result<()> {
@@ -381,7 +382,7 @@ mod tests {
         let patch = after.changes(&same);
         let replayed = Image::read(&patch, Some(&same))?;
         assert_eq!(replayed.digest(), after.digest());
-        let (_, members, projection, timeline) = replayed.restore()?.into_parts();
+        let (_, members, projection, timeline) = replayed.restore::<Standalone>()?.into_parts();
         assert_eq!(members[&id].cut(), db.cut());
         assert_eq!(projection, [2]);
         assert!(timeline.is_empty());
