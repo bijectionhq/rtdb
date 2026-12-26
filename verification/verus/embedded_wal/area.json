@@ -48,6 +48,10 @@
     "proof::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "proof::laws::manifest_expansion": "verification/verus/embedded_wal/laws.rs",
     "proof::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::literal_marker": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::family_step::delta_span": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "proof::laws::literal_replay": "verification/verus/embedded_wal/laws.rs",
+    "proof::laws::copy_replay": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::capture_ready": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
@@ -199,6 +203,26 @@
       "defect": "A present empty checkpoint record is removed like a zero-length edit.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"encoded == 0 && edit","replace":"encoded == 0"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"drops_record","category":"postcondition not satisfied"}]
+    },
+    "empty_literal_marker": {
+      "defect": "A zero-byte gap emits a forbidden empty literal.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"if count == 0 { None } else { Some(u32::MAX) }","replace":"Some(u32::MAX)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"literal_marker","category":"postcondition not satisfied"}]
+    },
+    "copy_from_start": {
+      "defect": "A shifted member also copies its predecessor prefix.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","find":"DeltaSpan::Copy(start, start + count)","replace":"DeltaSpan::Copy(0, start + count)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/local/family/family_step.rs","function":"delta_span","category":"postcondition not satisfied"}]
+    },
+    "literal_reads_predecessor": {
+      "defect": "The marker spends predecessor room instead of the unread input.",
+      "mutate": [{"file":"verification/verus/embedded_wal/laws.rs","find":"delta_span(marker, count, prior, remaining)","replace":"delta_span(marker, count, remaining, prior)"}],
+      "expect": [{"file":"verification/verus/embedded_wal/laws.rs","function":"literal_replay","category":"assertion failed"}]
+    },
+    "copy_reuses_output_room": {
+      "defect": "A copy borrows the entire output limit after earlier runs.",
+      "mutate": [{"file":"verification/verus/embedded_wal/laws.rs","find":"delta_extent(used, count, length)","replace":"delta_extent(0, count, length)"}],
+      "expect": [{"file":"verification/verus/embedded_wal/laws.rs","function":"copy_replay","category":"assertion failed"}]
     },
     "forget_copied_bytes": {
       "defect": "Every delta run receives the entire output capacity.",

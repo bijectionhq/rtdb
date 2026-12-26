@@ -213,6 +213,20 @@ theorem link_delta_extent (used count length : Nat) :
     delta_extent used count length ↔ EmbeddedWal.deltaExtent used count length := by
   simp [delta_extent, EmbeddedWal.deltaExtent]
 
+theorem link_literal_marker_spec (count : Nat) :
+    literal_marker_spec count = EmbeddedWal.literalMarker count := by
+  simp [literal_marker_spec, EmbeddedWal.literalMarker]
+
+theorem link_delta_source_spec (offset count prior remaining : Nat) :
+    delta_source_spec offset count prior remaining ↔ EmbeddedWal.deltaSource offset count prior remaining := by
+  by_cases literal : offset = 4294967295 <;>
+    simp [delta_source_spec, EmbeddedWal.deltaSource, EmbeddedWal.deltaExtent, literal]
+
+#print axioms link_literal_marker_spec
+#print axioms link_delta_source_spec
+#print axioms EmbeddedWal.literal_source
+#print axioms EmbeddedWal.FamilyJournal.checked_span
+
 #print axioms link_journal_generation
 #print axioms link_journal_lengths
 #print axioms link_receipt_due

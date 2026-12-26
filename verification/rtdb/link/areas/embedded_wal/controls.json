@@ -154,6 +154,20 @@
     "theorem": "link_receipt_due"
   },
   {
+    "name": "misdirect_literal_marker",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "if count > 0 { Some(4294967295) }",
+    "replace": "if count > 0 { Some(4294967294) }",
+    "theorem": "link_literal_marker_spec"
+  },
+  {
+    "name": "use_delta_as_predecessor",
+    "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+    "find": "offset as nat + count as nat <= prior as nat",
+    "replace": "offset as nat + count as nat <= remaining as nat",
+    "theorem": "link_delta_source_spec"
+  },
+  {
     "name": "empty_delta_run",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "count > 0 && used as nat + count as nat",

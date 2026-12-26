@@ -3,6 +3,8 @@
     {
       "paths": ["rust/crates/typed-memory/src/durable/local/family/delta.rs"],
       "require": {
+        "a literal writes exactly the bytes covered by the issued marker": "if let Some\\(marker\\) = family_step::literal_marker\\(data\\.len\\(\\)\\) \\{\\s+run\\(bytes, marker, data\\.len\\(\\)\\);\\s+bytes\\.fixed\\(data\\);\\s+\\}",
+        "each span spends only its designated source bytes": "let span = match family_step::delta_span\\(at, count, old\\.len\\(\\), bytes\\.len\\(\\)\\) \\{\\s+DeltaSpan::Literal\\(width\\) => \\{\\s+let \\(literal, rest\\) = bytes\\.split_at\\(width\\);\\s+bytes = rest;\\s+literal\\s+\\}\\s+DeltaSpan::Copy\\(start, end\\) => &old\\[start\\.\\.end\\],\\s+DeltaSpan::ShortLiteral => return Err\\(invalid\\(\"short family literal\"\\)\\),\\s+DeltaSpan::BadCopy => return Err\\(invalid\\(\"family copy outside predecessor\"\\)\\),\\s+\\};\\s+new\\.extend_from_slice\\(span\\);",
         "the delta starts with the decoded output size": "let mut bytes = Framing::new\\(&\\[\\]\\);\\s+FamilyDeltaSize \\{ decoded: \\(new\\.len\\(\\) as u32\\)\\.to_le_bytes\\(\\) \\}\\.commit\\(&mut bytes\\);",
         "a delta run commits the little endian source and count": "FamilyDeltaRun \\{ source: at\\.to_le_bytes\\(\\), count: \\(length as u32\\)\\.to_le_bytes\\(\\) \\}\\.commit\\(bytes\\);",
         "replay reads the actual decoded size before allocation": "let \\(size, mut bytes\\) = FamilyDeltaSize::restore\\(bytes\\)\\.map_err\\([^;]+;\\s+let length = u32::from_le_bytes\\(size\\.decoded\\) as usize;\\s+require!\\(length <= limit, [^;]+;",

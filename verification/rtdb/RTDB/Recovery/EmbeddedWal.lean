@@ -202,6 +202,22 @@ def receiptDue (sequence base : Nat) (dated : Bool) : Prop :=
 def deltaExtent (used count length : Nat) : Prop :=
   0 < count ∧ used + count ≤ length
 
+def literalMarker (count : Nat) : Option Nat :=
+  if 0 < count then some 4294967295 else none
+
+def deltaSource (offset count prior remaining : Nat) : Prop :=
+  if offset = 4294967295 then deltaExtent 0 count remaining else deltaExtent offset count prior
+
+theorem literal_source {count marker : Nat} (written : literalMarker count = some marker)
+    (prior remaining : Nat) :
+    deltaSource marker count prior remaining ↔ count ≤ remaining := by
+  unfold literalMarker at written
+  split at written
+  · rename_i positive
+    cases Option.some.inj written
+    simp [deltaSource, deltaExtent, positive]
+  · contradiction
+
 theorem journal_receipt_at_base {base sequence turns : Nat} {dated : Bool}
     (generation : journalGeneration base sequence turns) (due : receiptDue sequence base dated) :
     familyPublished sequence ∧ sequence - base = 0 ∧ dated = false ∧ ¬ receiptDue sequence base true := by
@@ -685,6 +701,16 @@ def materialize (base : List UInt8) : List Span → List UInt8
   | [] => []
   | .literal bytes :: rest => bytes ++ materialize base rest
   | .copy start size :: rest => (base.drop start).take size ++ materialize base rest
+
+/-- A source check rules out a short take. The output check charges exactly the bytes obtained. -/
+theorem checked_span {base pending : List UInt8} {offset count used length : Nat}
+    (source : deltaSource offset count base.length pending.length)
+    (room : deltaExtent used count length) :
+    let span := if offset = 4294967295 then Span.literal (pending.take count) else Span.copy offset count
+    let bytes := materialize base [span]
+    bytes.length = count ∧ used < used + bytes.length ∧ used + bytes.length ≤ length := by
+  by_cases literal : offset = 4294967295 <;>
+    simp [deltaSource, deltaExtent, literal, materialize] at source room ⊢ <;> omega
 
 theorem moved_member (before member after fresh extra : List UInt8) :
     materialize (before ++ member ++ after)

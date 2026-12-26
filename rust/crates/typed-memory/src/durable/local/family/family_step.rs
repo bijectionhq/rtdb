@@ -77,6 +77,20 @@ pub open spec fn manifest_fits_spec(extent: Option<usize>, limit: usize) -> bool
     }
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.literalMarker
+pub open spec fn literal_marker_spec(count: usize) -> Option<u32> {
+    if count > 0 { Some(4294967295) } else { None }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.deltaSource
+pub open spec fn delta_source_spec(offset: u32, count: usize, prior: usize, remaining: usize) -> bool {
+    if offset == 4294967295 {
+        count > 0 && count <= remaining
+    } else {
+        count > 0 && offset as nat + count as nat <= prior as nat
+    }
+}
+
 }
 
 /// Whether a scope names a family. The zero scope would let two families share one key.
@@ -233,6 +247,43 @@ pub(super) fn drops_record(edit: bool, encoded: usize) -> bool {
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.deltaExtent
 pub(super) fn delta_extent(used: usize, count: usize, length: usize) -> bool {
     count != 0 && used <= length && count <= length - used
+}
+
+/// An empty unmatched gap emits no run, even between two predecessor copies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == literal_marker_spec(count)))]
+pub(super) fn literal_marker(count: usize) -> Option<u32> {
+    if count == 0 { None } else { Some(u32::MAX) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeltaSpan {
+    Literal(usize),
+    Copy(usize, usize),
+    ShortLiteral,
+    BadCopy,
+}
+
+/// Only a literal spends bytes of the unread delta. A copy always indexes the predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Literal || out is Copy) == delta_source_spec(offset, count, prior, remaining),
+    (out is Literal || out is ShortLiteral) == (offset == u32::MAX),
+    out matches DeltaSpan::Literal(width) ==> width == count && width <= remaining,
+    out matches DeltaSpan::Copy(start, end) ==> start as nat == offset as nat && end as nat == start as nat + count as nat && end <= prior,
+))]
+pub(super) fn delta_span(offset: u32, count: usize, prior: usize, remaining: usize) -> DeltaSpan {
+    if offset == u32::MAX {
+        return if delta_extent(0, count, remaining) {
+            DeltaSpan::Literal(count)
+        } else {
+            DeltaSpan::ShortLiteral
+        };
+    }
+    let start = offset as usize;
+    if delta_extent(start, count, prior) {
+        DeltaSpan::Copy(start, start + count)
+    } else {
+        DeltaSpan::BadCopy
+    }
 }
 
 /// Whether the owner stops at `moment`. It stops before it touches the disk, so an error on the way leaves it stopped.

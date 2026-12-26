@@ -153,6 +153,12 @@ class StorageShellTests(ShellCase):
 
     def test_embedded_wal_effects(self):
         for law, original, mutant in (
+            ("a literal writes exactly the bytes covered by the issued marker",
+             "run(bytes, marker, data.len())", "run(bytes, 0, data.len())"),
+            ("each span spends only its designated source bytes",
+             "delta_span(at, count, old.len(), bytes.len())", "delta_span(at, count, bytes.len(), old.len())"),
+            ("each span spends only its designated source bytes",
+             "=> &old[start..end]", "=> &old[..end]"),
             ("the delta starts with the decoded output size",
              "decoded: (new.len() as u32)", "decoded: (old.len() as u32)"),
             ("a delta run commits the little endian source and count",

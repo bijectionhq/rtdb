@@ -3,6 +3,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An issued literal spends exactly its own length, independently of predecessor coverage.
+fn literal_replay(count: usize, prior: usize, remaining: usize) {
+    match crate::family_step::literal_marker(count) {
+        None => assert(count == 0),
+        Some(marker) => {
+            let span = crate::family_step::delta_span(marker, count, prior, remaining);
+            assert(span is Literal || span is ShortLiteral);
+            assert((span is Literal) == (count <= remaining));
+        },
+    }
+}
+
+/// Output space and predecessor space are independent. Neither can authorize the other.
+fn copy_replay(offset: u32, count: usize, prior: usize, remaining: usize, used: usize, length: usize)
+    requires offset < u32::MAX,
+{
+    let fits = crate::family_step::delta_extent(used, count, length);
+    let span = crate::family_step::delta_span(offset, count, prior, remaining);
+    assert((fits && span is Copy) == (count > 0
+        && used as nat + count as nat <= length as nat
+        && offset as nat + count as nat <= prior as nat));
+}
+
 /// An image bound below saturation admits exactly the pair replay can decode.
 fn manifest_pair(room: usize, first: usize, second: usize) {
     let low = crate::family_step::manifest_extent(29, first);

@@ -111149,6 +111149,8 @@
         "rtdb_typed_memory::durable::local::family::family_step::manifest_fits": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::drops_record": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::delta_extent": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::literal_marker": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+        "rtdb_typed_memory::durable::local::family::family_step::delta_span": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::file_covers": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::first_sequence": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
         "rtdb_typed_memory::durable::local::family::family_step::is_identified": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
@@ -113474,6 +113476,18 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "encoded == 0 && edit",
           "replace": "encoded == 0"
+        },
+        "family_empty_literal_marker": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::literal_marker",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "if count == 0 { None } else { Some(u32::MAX) }",
+          "replace": "Some(u32::MAX)"
+        },
+        "family_copy_from_start": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::delta_span",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "DeltaSpan::Copy(start, start + count)",
+          "replace": "DeltaSpan::Copy(0, start + count)"
         },
         "family_journal_ignores_prior_run": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::delta_extent",
