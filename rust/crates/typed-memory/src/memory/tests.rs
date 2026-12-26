@@ -13272,9 +13272,13 @@ fn an_embedded_pin_released_before_acquire_stays_closed_and_refuses_late_acquire
     db.pin_feed(placed, b"holder", armed, Timestamp(102)).unwrap();
     db.refuse_pin_request(&[4; 32], &perpetual_key(9));
     assert!(db.pin_request_refused(&[4; 32], &perpetual_key(9)));
-    let late_sibling = db.pin_feed(FeedPinRequest { until: Timestamp(300), ..hold(3) }, b"holder", armed, Timestamp(103)).unwrap_err();
+    let late_sibling = db.pin_feed(FeedPinRequest { until: Timestamp(400), ..hold(3) }, b"holder", armed, Timestamp(103)).unwrap_err();
     assert_eq!(late_sibling.code.name, rtdb_value::error::PIN_CONFLICT);
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none());
+    db.witness_time(Timestamp(399));
+    assert!(db.pin_request_refused(&[4; 32], &perpetual_key(9)));
+    db.witness_time(Timestamp(400));
+    assert!(!db.retention.has_settlements(), "the expired fence no longer occupies the register");
 }
 
 #[test]

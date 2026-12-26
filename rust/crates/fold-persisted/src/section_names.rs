@@ -22,6 +22,7 @@ carried_by! {
     HistoryPin => crate::sections::HistoryPin,
     HistoryPinReleased => crate::sections::HistoryPinReleased,
     HistoryPinRequestRefused => crate::sections::HistoryPinRequestRefused,
+    HistoryPinRejected => crate::sections::HistoryPinRejected,
     HistoryWindow => crate::sections::HistoryWindow,
     HistoryFloorRaised => crate::sections::HistoryFloorRaised,
     Punctured => crate::sections::Punctured,

@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
         ("HISTORY_PIN_REQUEST_REFUSED", "retention.proto", "HistoryPinRequestRefused"),
+        ("HISTORY_PIN_REJECTED", "pin_rejection.proto", "HistoryPinRejected"),
         ("HISTORY_WINDOW", "retention.proto", "HistoryWindow"),
         ("HISTORY_FLOOR_RAISED", "retention.proto", "HistoryFloorRaised"),
         ("PUNCTURED", "erasure.proto", "Punctured"),
@@ -78,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("INSTANT_SERIES_MANIFEST", "instant_series.proto", "InstantSeriesManifest"),
         ("INSTANT_SERIES_DELTA", "instant_series.proto", "InstantSeriesDelta"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "reaction_retirement.proto", "structural_epochs.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
+    let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "reaction_retirement.proto", "structural_epochs.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto", "../catalog/proto"])?;
     let mut schemas = String::new();

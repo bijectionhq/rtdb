@@ -1307,6 +1307,46 @@ pub fn refused_request_refusal(name: &str) -> Anomaly {
     Anomaly::from_code(CONFLICT, "The pin's settling request was already refused").with_context("pin", name.into())
 }
 
+/// A late placement can add evidence to exactly one existing fence.
+/// It cannot install a pin, settle an unrelated request or create a missing fence.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PinExpiry {
+    Closed { name: String, expires: Timestamp },
+    Refused { request: [u8; 32], expires: Timestamp },
+}
+
+impl PinExpiry {
+    /// Apply a strict extension to a surviving fence. A stale record must not
+    /// bring a lapsed fence back to life, even when replaying after restart.
+    pub fn apply<'a>(
+        self, closed: &mut ClosedPins, lo: Option<WitnessedLower>,
+        refused: impl FnOnce(&[u8; 32]) -> Option<&'a mut Timestamp>,
+    ) -> bool {
+        match self {
+            Self::Closed { name, expires } => {
+                let Some(end) = closed.0.get_mut(&name) else { return false };
+                if !closed_pin_holds(*end, lo) || end.is_some_and(|known| expires <= known) { return false; }
+                *end = Some(expires);
+                if rtdb_value::lapse::lapsed(expires, lo) { closed.0.remove(&name); }
+            }
+            Self::Refused { request, expires } => {
+                let Some(end) = refused(&request) else { return false };
+                if rtdb_value::lapse::lapsed(*end, lo) || expires <= *end { return false; }
+                *end = expires;
+            }
+        }
+        true
+    }
+}
+
+/// The conflict can be answered only after its evidence is durable.
+/// A record must precede both the old fence's expiry and any requested arm fence.
+pub struct PinRejection {
+    pub answer: Anomaly,
+    pub record: Option<PinExpiry>,
+    pub before: Option<Timestamp>,
+}
+
 /// Early closes shared by both pin registers. Only a genuinely new name can displace a survivor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClosedPins(imbl::OrdMap<String, Option<Timestamp>>);
@@ -1323,6 +1363,35 @@ impl ClosedPins {
 
     pub fn holds(&self, name: &str, lo: Option<WitnessedLower>) -> bool {
         history_pin_rule_step::is_closed(self.0.get(name).map(|until| closed_pin_holds(*until, lo)))
+    }
+
+    /// One judgment for hosted and local admission. A closed name takes
+    /// precedence over a refused request. Equal and shorter repeats write nothing.
+    pub fn rejection(
+        &self, name: &str, expires: Timestamp, settling: Option<PinSettling>, lo: Option<WitnessedLower>,
+        refused: impl FnOnce(&[u8; 32]) -> Option<Timestamp>,
+    ) -> Result<Option<PinRejection>> {
+        check_arm(settling, lo)?;
+        if let Some(&known) = self.0.get(name).filter(|known| closed_pin_holds(**known, lo)) {
+            return Ok(Some(PinRejection {
+                answer: closed_refusal(name),
+                record: known.is_none_or(|end| expires > end)
+                    .then(|| PinExpiry::Closed { name: name.to_owned(), expires }),
+                before: known.into_iter().chain(settling.map(|arm| arm.fence)).min(),
+            }));
+        }
+        if let Some(arm) = settling
+            && let Some(end) = refused(&arm.request).filter(|end| history_pin_rule_step::pin_feed_refused_check(
+                arm.on == SettlesOn::Refusal, !rtdb_value::lapse::lapsed(*end, lo),
+            ))
+        {
+            return Ok(Some(PinRejection {
+                answer: refused_request_refusal(name),
+                record: (expires > end).then_some(PinExpiry::Refused { request: arm.request, expires }),
+                before: Some(end.min(arm.fence)),
+            }));
+        }
+        Ok(None)
     }
 
     pub fn prune(&mut self, lo: Option<WitnessedLower>) {

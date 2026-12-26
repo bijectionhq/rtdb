@@ -6229,6 +6229,55 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
 }
 
 #[tokio::test]
+async fn late_feed_conflicts_survive_writer_restart_and_end_at_the_latest_rejected_expiry() {
+    use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+
+    for refused_request in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let first = writer.apply_transaction(&put(1, 1, "basis")).await.unwrap();
+        let after = first.basis.position();
+        let end = |seconds: i64| Timestamp(first.system_time.0 + seconds * 1_000_000);
+        let class = PinClass::Durable;
+        let terms = PinTerms {
+            account: None,
+            settling: refused_request.then(|| PinSettling {
+                request: settling_key(b"refused"), on: SettlesOn::Refusal, fence: end(120),
+            }),
+        };
+        if refused_request {
+            writer.forks().pin_feed("placement", after, end(40), class, terms).await.unwrap();
+            assert!(writer.forks().refuse_pin_request(b"refused").await.unwrap());
+        } else {
+            writer.forks().release_pin("late").await.unwrap();
+        }
+        for until in [50, 80, 50] {
+            let conflict = writer.forks().pin_feed("late", after, end(until), class, terms).await.unwrap_err();
+            assert_eq!(conflict.code.name, rtdb_value::error::PIN_CONFLICT);
+            assert!(writer.head().meta.pin("late").is_none());
+        }
+        drop(writer);
+        let mut reopened = cell.writer(DATABASE, 2).await;
+        for (until, expected) in [(79, true), (80, false)] {
+            let head = reopened.head().meta.witnessed(end(until));
+            assert_eq!(head.pin_closed("late", None), !refused_request && expected);
+            assert_eq!(head.pin_request_refused(b"refused", None), refused_request && expected);
+        }
+        let before = reopened.head().cut();
+        let conflict = reopened.forks().pin_feed("late", after, end(80), class, terms).await.unwrap_err();
+        assert_eq!(conflict.code.name, rtdb_value::error::PIN_CONFLICT);
+        assert_eq!(reopened.head().cut(), before);
+        cell.at(end(81).0 + CLOCK_BOUND);
+        let epoch = reopened.authority().unwrap();
+        reopened.writes().append_control(epoch, Record::Beacon).await.unwrap();
+        reopened.forks().pin_feed("late", after, end(150), class, terms).await.unwrap();
+        assert_eq!(reopened.head().meta.pin("late").unwrap().expires, end(150));
+    }
+}
+
+#[tokio::test]
 async fn a_feed_hold_pins_the_cursors_batch_and_is_recorded_after_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

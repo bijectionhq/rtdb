@@ -149,6 +149,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::HistoryPin>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPinReleased>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryPinRequestRefused>().expect("unique schema family");
+    inventory.add_lazy::<crate::sections::HistoryPinRejected>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryWindow>().expect("unique schema family");
     inventory.add::<crate::sections::HistoryFloorRaised>().expect("unique schema family");
     inventory.add::<crate::sections::Punctured>().expect("unique schema family");

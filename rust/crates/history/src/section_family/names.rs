@@ -34,6 +34,7 @@ names! {
     HistoryPin => "rtdb.fold.HistoryPin",
     HistoryPinReleased => "rtdb.fold.HistoryPinReleased",
     HistoryPinRequestRefused => "rtdb.fold.HistoryPinRequestRefused",
+    HistoryPinRejected => "rtdb.fold.HistoryPinRejected",
     HistoryWindow => "rtdb.fold.HistoryWindow",
     HistoryFloorRaised => "rtdb.fold.HistoryFloorRaised",
     Punctured => "rtdb.fold.Punctured",

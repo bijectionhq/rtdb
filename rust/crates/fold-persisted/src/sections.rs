@@ -40,6 +40,7 @@ use crate::{
         CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
         HISTORY_PIN_REQUEST_REFUSED_ID, HISTORY_PIN_REQUEST_REFUSED_NAME,
+        HISTORY_PIN_REJECTED_ID, HISTORY_PIN_REJECTED_NAME,
         HISTORY_FLOOR_RAISED_ID, HISTORY_FLOOR_RAISED_NAME, HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME,
         PUNCTURED_ID, PUNCTURED_NAME,
     },
@@ -175,6 +176,37 @@ impl Schema for HistoryPinRequestRefused {
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.payload()) }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> { Self::read_payload(bytes).map_err(unread) }
+}
+
+/// Expiry evidence alone. No version, charge or placement can be reconstructed from a rejection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryPinRejected(pub rtdb_history::history_pin::PinExpiry);
+
+impl Schema for HistoryPinRejected {
+    const NAME: &'static str = HISTORY_PIN_REJECTED_NAME;
+    const ID: SchemaId = HISTORY_PIN_REJECTED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        use rtdb_history::history_pin::PinExpiry;
+        let (name, request, expires) = match &self.0 {
+            PinExpiry::Closed { name, expires } => (Some(name.clone()), None, expires.0),
+            PinExpiry::Refused { request, expires } => (None, Some(request.to_vec()), expires.0),
+        };
+        Ok(proto::HistoryPinRejected { name, request, expires: Some(expires) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        use rtdb_history::history_pin::PinExpiry;
+        let record = proto::HistoryPinRejected::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let expires = Timestamp(record.expires.ok_or_else(|| invalid("A rejected pin requires its expiry"))?);
+        Ok(Self(match (record.name, record.request) {
+            (Some(name), None) => PinExpiry::Closed { name, expires },
+            (None, Some(key)) => PinExpiry::Refused {
+                request: key.try_into().map_err(|_| invalid("A refused request has a 32-byte digest"))?, expires,
+            },
+            _ => return Err(invalid("A rejected pin extends exactly one fence")),
+        }))
+    }
 }
 
 impl Schema for HistoryWindow {
@@ -415,6 +447,17 @@ mod tests {
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
+
+    #[test]
+    fn rejection_evidence_requires_a_single_fence_and_an_end() {
+        let rejected = |name, request, expires| HistoryPinRejected::try_decode(
+            &proto::HistoryPinRejected { name, request, expires }.encode_to_vec(),
+        );
+        assert!(rejected(None, None, Some(40)).is_err());
+        assert!(rejected(Some("closed".into()), Some(vec![1; 32]), Some(40)).is_err());
+        assert!(rejected(None, Some(vec![1; 31]), Some(40)).is_err());
+        assert!(rejected(Some("closed".into()), None, None).is_err());
+    }
 
     #[test]
     fn a_cursorless_history_pin_requires_its_exact_current_descriptor() -> Result<()> {

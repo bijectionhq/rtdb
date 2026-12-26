@@ -820,3 +820,191 @@ example : record 2 List.tail (some 40) full 3 none = [(3, none), (2, some 50)] :
 example : (2, some 50) ∉ (survivors (some 40) full).tail := by decide
 
 end RTDB.Core.PinSettlement.Closed
+
+namespace RTDB.Core.PinSettlement.Rejection
+
+/-! The two registers consulted before pin placement, projected to one name and one settling key.
+Admission has already checked the database and arm fence.
+A successful lookup here permits the remaining basis, quota and expiry checks.
+Only a closed name can have an unknown deadline.
+The request component is the latest end among its live fences in `State.fences`.
+The writer logs a strict extension and the embedded journal stores the postimage.
+The log carrier and the embedded journal sequence have independent positions. -/
+
+structure Register where
+  lo : Time
+  closed : Option (Option Time)
+  refused : Option Time
+  deriving DecidableEq, Repr
+
+inductive Gate where
+  | closed
+  | refused
+  | eligible
+  deriving DecidableEq, Repr
+
+def gate (s : Register) (placement : Bool) : Gate :=
+  if s.closed.isSome then .closed
+  else if placement && s.refused.isSome then .refused
+  else .eligible
+
+def witness (s : Register) (t : Time) : Register :=
+  let floor := max s.lo t
+  ⟨floor, s.closed.filter (Closed.holds (some floor)), s.refused.filter (Logkeeper.Lease.liveAt floor)⟩
+
+inductive Record where
+  | boundClose (untilTime : Time)
+  | extendRefusal (untilTime : Time)
+  | clock (lo : Time)
+  deriving DecidableEq, Repr
+
+def replay (s : Register) : Option Record → Register
+  | none => s
+  | some (.clock t) => witness s t
+  | some (.boundClose t) =>
+    { s with closed := if Logkeeper.Lease.liveAt s.lo t then some (some t) else none }
+  | some (.extendRefusal t) => { s with refused := some t }
+
+def extendsEnd (old : Option Time) (asked : Time) : Bool :=
+  match old with
+  | none => true
+  | some t => decide (t < asked)
+
+def delta (s : Register) (g : Gate) (asked : Time) : Option Record :=
+  match g with
+  | .closed => if extendsEnd s.closed.join asked then some (.boundClose asked) else none
+  | .refused => if extendsEnd s.refused asked then some (.extendRefusal asked) else none
+  | .eligible => none
+
+/-- The reference directly merges the end with the stored deadline.
+The production rejection only writes a record if the end changes. -/
+def merged (s : Register) (g : Gate) (asked : Time) : Register :=
+  match g with
+  | .closed =>
+    let bound := Closed.merge s.closed.join (some asked)
+    { s with closed := if Closed.holds (some s.lo) bound then some bound else none }
+  | .refused => { s with refused := Closed.merge s.refused (some asked) }
+  | .eligible => s
+
+/-- A witness has already removed expired tombstones before an admission. -/
+def Pruned (s : Register) : Prop :=
+  ∀ old, s.closed = some (some old) → s.lo < old
+
+theorem replay_merges (s : Register) (g : Gate) (asked : Time) (pruned : Pruned s) :
+    replay s (delta s g asked) = merged s g asked := by
+  cases g with
+  | eligible => rfl
+  | closed =>
+    cases s with
+    | mk lo closed refused =>
+      cases closed with
+      | none => rfl
+      | some old =>
+        cases old with
+        | none => rfl
+        | some t =>
+          by_cases more : t < asked
+          · simp [delta, extendsEnd, replay, merged, Closed.merge, Closed.holds,
+              more, Int.max_eq_right (Int.le_of_lt more)]
+          · have le : asked ≤ t := by omega
+            have live := (Logkeeper.Lease.liveAt_iff lo t).mpr (pruned t rfl)
+            simp [delta, extendsEnd, replay, merged, Closed.merge, Closed.holds,
+              more, Int.max_eq_left le, live]
+  | refused =>
+    cases s with
+    | mk lo closed refused =>
+      cases refused with
+      | none => rfl
+      | some t =>
+        by_cases more : t < asked
+        · simp [delta, extendsEnd, replay, merged, Closed.merge, more, Int.max_eq_right (Int.le_of_lt more)]
+        · have le : asked ≤ t := by omega
+          simp [delta, extendsEnd, replay, merged, Closed.merge, more, Int.max_eq_left le]
+
+inductive Input where
+  | attempt (placement : Bool) (asked : Time)
+  | clock (t : Time)
+
+/-- Normalize the input as a freshly opened register at its own folded floor. -/
+def opened (s : Register) := witness s s.lo
+
+theorem opened_pruned (s : Register) : Pruned (opened s) := by
+  intro t h
+  have same : max s.lo s.lo = s.lo := Int.max_eq_left (Int.le_refl _)
+  simp only [opened, witness, same] at h ⊢
+  cases hc : s.closed with
+  | none => simp [hc] at h
+  | some old =>
+    by_cases held : Closed.holds (some s.lo) old = true
+    · simp [hc, Option.filter, held] at h
+      subst old
+      exact (Logkeeper.Lease.liveAt_iff _ _).mp held
+    · simp [hc, Option.filter, held] at h
+
+def decideRecord (s : Register) : Input → Option Gate × Option Record
+  | .clock t => (none, some (.clock t))
+  | .attempt placement asked =>
+    let g := gate s placement
+    (some g, delta s g asked)
+
+def ordered (s : Register) (e : Input) : Option Gate × Register :=
+  let d := decideRecord (opened s) e
+  (d.1, replay (opened s) d.2)
+
+def embedded (s : Register) : Input → Option Gate × Register
+  | .clock t => (none, witness (opened s) t)
+  | .attempt placement asked =>
+    let g := gate (opened s) placement
+    (some g, merged (opened s) g asked)
+
+theorem one_decision (s : Register) (e : Input) : ordered s e = embedded s e := by
+  cases e with
+  | clock => rfl
+  | attempt placement asked =>
+    simp only [ordered, embedded, decideRecord, replay_merges _ _ _ (opened_pruned s)]
+
+def trace (next : Register → Input → Option Gate × Register) (s : Register) :
+    List Input → List (Option Gate × Register)
+  | [] => []
+  | e :: es => next s e :: trace next (next s e).2 es
+
+theorem same_trace (s : Register) (es : List Input) :
+    trace ordered s es = trace embedded s es := by
+  have same : ordered = embedded := by
+    funext a e
+    exact one_decision a e
+  rw [same]
+
+/-- Recover any log prefix, then compare both the next decision and its residual state. -/
+def recover (s : Register) : List (Option Record) → Register
+  | [] => s
+  | d :: ds => recover (replay (opened s) d) ds
+
+def journal (s : Register) : List Input → List (Option Record)
+  | [] => []
+  | e :: es => (decideRecord (opened s) e).2 :: journal (embedded s e).2 es
+
+def finalState (s : Register) : List Input → Register
+  | [] => s
+  | e :: es => finalState (embedded s e).2 es
+
+theorem reopen (s : Register) (es : List Input) :
+    recover s (journal s es) = finalState s es := by
+  induction es generalizing s with
+  | nil => rfl
+  | cons e es ih =>
+    have stepEq := congrArg Prod.snd (one_decision s e)
+    simp only [ordered] at stepEq
+    simp only [journal, recover, finalState, stepEq, ih]
+
+theorem next_after_reopen (s : Register) (es : List Input) (e : Input) :
+    ordered (recover s (journal s es)) e = embedded (finalState s es) e := by
+  rw [reopen, one_decision]
+
+def late : List Input := [.attempt true 50, .attempt true 80, .attempt true 50, .clock 79]
+example : finalState ⟨0, some none, some 40⟩ late = ⟨79, some (some 80), none⟩ := by decide
+example : finalState ⟨0, none, some 40⟩ late = ⟨79, none, some 80⟩ := by decide
+example : ordered (finalState ⟨0, some none, none⟩ (late ++ [.clock 80])) (.attempt true 120) =
+    (some .eligible, ⟨80, none, none⟩) := by decide
+
+end RTDB.Core.PinSettlement.Rejection

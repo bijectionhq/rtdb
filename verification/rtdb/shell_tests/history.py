@@ -104,7 +104,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pin-floor", "embedded feed refuses through the same close register",
-            "self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound())", ("false",),
+            "self.retention.closed.rejection(", ("false",),
         )
 
     def test_a_top_page_hides_behind_its_own_salt(self):

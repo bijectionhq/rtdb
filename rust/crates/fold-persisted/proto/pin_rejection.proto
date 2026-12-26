@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Strict extension of a surviving fence by a rejected placement.
+// The name is present for an early close and the settling digest for a refused request.
+message HistoryPinRejected {
+  optional string name = 1;
+  optional bytes request = 2;
+  optional sint64 expires = 3;
+}

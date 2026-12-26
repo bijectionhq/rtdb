@@ -142,7 +142,7 @@ use rtdb_history::{
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
-        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryPinRequestRefused, HistoryWindow, Punctured, Removed,
+        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryPinRequestRefused, HistoryPinRejected, HistoryWindow, Punctured, Removed,
         KeyedRowAddress, RootCovered, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
@@ -218,6 +218,7 @@ enum IndexFamily {
     HistoryPin(HistoryPin),
     HistoryPinReleased(HistoryPinReleased),
     HistoryPinRequestRefused(HistoryPinRequestRefused),
+    HistoryPinRejected(HistoryPinRejected),
     HistoryWindow(HistoryWindow),
     HistoryFloorRaised(HistoryFloorRaised),
     Punctured(Punctured),
@@ -260,6 +261,7 @@ impl IndexFamily {
     fn decode_history_catalog(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
         match family {
             SectionFamily::HistoryPinRequestRefused => Ok(Some(Self::HistoryPinRequestRefused(section.decode()?))),
+            SectionFamily::HistoryPinRejected => Ok(Some(Self::HistoryPinRejected(section.decode()?))),
             SectionFamily::HistoryWindow => Ok(Some(Self::HistoryWindow(section.decode()?))),
             SectionFamily::HistoryFloorRaised => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
             SectionFamily::Punctured => Ok(Some(Self::Punctured(section.decode()?))),
@@ -337,6 +339,7 @@ impl IndexHead {
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
         HistoryPinRequestRefused::NAME,
+        HistoryPinRejected::NAME,
         HistoryWindow::NAME,
         HistoryFloorRaised::NAME,
         Punctured::NAME,
@@ -748,6 +751,7 @@ impl IndexHead {
             IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witnessed_lower()),
             IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witnessed_lower()),
+            IndexFamily::HistoryPinRejected(record) => self.retention.reject_pin(record.0, self.witnessed_lower())?,
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
             other => return Ok(Some(other)),
         }

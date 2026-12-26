@@ -4,8 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
 use rtdb_history::history_pin::{
     CursorPinWindow, DEFAULT_PIN_LIMITS, FeedPinRequest, FloorClamp, FloorHolder, HistoryPinState, RaisedFloor, PinAccount, PinAccountAsked, PinClass,
-    PinRegister, PinSettling, PinTerms, SettlesOn, check_arm, check_window, ClosedPins,
-    closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence, refused_request_refusal,
+    PinRegister, PinSettling, PinTerms, check_window, ClosedPins,
+    closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence,
     settle_pin, settling_key,
 };
 use rtdb_history::restored_claims::pin_stays;
@@ -362,7 +362,12 @@ impl Retention {
             }
         }
         for name in expired { self.remove(&name); }
-        self.closed.prune(self.lapse_bound());
+        let bound = self.lapse_bound();
+        self.closed.prune(bound);
+        // Keep the shared root when the witness moves without crossing a fence.
+        if self.refused.values().any(|until| rtdb_value::lapse::lapsed(*until, bound)) {
+            self.refused.retain(|_, until| !rtdb_value::lapse::lapsed(*until, bound));
+        }
         for request in past { self.settle_refused(&request); }
     }
 
@@ -774,15 +779,18 @@ impl MemoryDatabase {
         if request.database != DatabaseId(self.id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The hold names another database"));
         }
-        check_arm(terms.settling, self.retention.lapse_bound())?;
-        if self.retention.closed.rejects(name, request.until, self.retention.lapse_bound()) {
-            return Err(closed_refusal(name));
-        }
-        if let Some(settling) = terms.settling
-            && retention_step::pin_feed_refused_check(settling.on == SettlesOn::Refusal, self.retention.is_request_refused(&settling.request))
-        {
-            self.retention.extend_refused(settling.request, request.until);
-            return Err(refused_request_refusal(name));
+        let lo = self.retention.lapse_bound();
+        if let Some(rejection) = self.retention.closed.rejection(
+            name, request.until, terms.settling, lo, |key| self.retention.refused.get(key).copied(),
+        )? {
+            if let Some(record) = rejection.record {
+                let retention = &mut self.retention;
+                let refused = &mut retention.refused;
+                if !record.apply(&mut retention.closed, lo, move |key| refused.get_mut(key)) {
+                    return Err(super::snapshot::invalid());
+                }
+            }
+            return Err(rejection.answer);
         }
         Ok(())
     }

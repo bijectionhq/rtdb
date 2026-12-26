@@ -993,7 +993,7 @@ rule PinRegisterBudget {
     -- A request naming another class than its live key's is refused PinConflict.
     -- A full class refuses CapacityExceeded naming that class and the requesting holder only.
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
-    -- Out-of-order `[close, acquire]`: releasing a key that is not currently live records a bounded closed tombstone (capped at MAX_CLOSED_PINS) rather than dropping the close as a no-op; a late acquire for a closed key is refused (PinConflict) on admission and ignored on fold, never holds a slot, and bounds the tombstone to the rejected pin's expiry so it compacts at witnessed expiry.
+    -- Out-of-order `[close, acquire]`: releasing a key that is not currently live records a bounded closed tombstone (capped at MAX_CLOSED_PINS) rather than dropping the close as a no-op; a late acquire for a closed key is refused (PinConflict), takes no slot and bounds the tombstone to the rejected pin's expiry so it compacts at witnessed expiry.
     -- ClosedPins prunes only bounded entries at or below a witnessed floor before testing capacity.
     -- The first absent feed close orders a control cut before publishing the tombstone.
     -- Repeating a still-closed token consumes no position or slot.
@@ -1116,7 +1116,7 @@ rule PinFenceSettlement {
     -- The writer judges a pin when its request runs, under the keeper witness that the pin's own record will carry, since the fold takes that witness before the pin.
     -- The record is sealed only while its witness is below the pin's expiry, the expiry of the live pin that it renews, and every fence that its admission counts on.
     -- Below them a later witness never raises the charged count, so the fold admits what the writer ordered.
-    -- A pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
+    -- After the arm, name and refusal checks, a pin that the newest witness has passed is refused rtdb/pin-expiry and orders nothing.
     -- The refusal names an end after the refused one and after the newest witness, and no earlier end could be admitted (rtdb_history::pin_charge::earliest_end).
     -- Late means late by that witness and not by true time.
     -- An ordered placement that its own record's witness has passed folds to a pin that is not held, on every node alike, and its caller is told rtdb/pin-expiry.
@@ -1162,7 +1162,15 @@ rule PinRefusalFence {
     -- The writer logs HistoryPinRequestRefused for the key's settling digest when a pin is armed on it.
     -- Its fold settles the pins as a refusal does and fences the key until the latest expiry among the live placements it freed.
     -- A fresh attempt under a fenced key is refused (rtdb.writer/pin-request-refused) and never applied.
-    -- A late placement armed on refusal for a key whose refusal fence is already active is likewise refused (PinConflict) on admission and ignored on fold, never held.
+    -- A late placement armed on refusal for a key whose refusal fence is already active is likewise refused (PinConflict) and never held.
+    -- The shared PinRejection decision checks the arm fence, then a closed name, then the refusal fence, before consulting feed history.
+    -- A conflict binds an unbounded close or extends exactly one earlier deadline to the requested end, taking no slot.
+    -- The writer durably logs HistoryPinRejected before answering such a conflict.
+    -- The embedded journal durably stores the corresponding register image at its existing cut.
+    -- A shorter or equal repeat adds no record.
+    -- The writer rejudges after lazy schema admission or if the witness would reach the old deadline or arm fence before the record.
+    -- Replay rejects a missing, expired or non-extending target and never resurrects a lapsed fence.
+    -- Lean RTDB.Core.PinSettlement.Rejection: replay_merges, same_trace, next_after_reopen.
     -- If a receipt of the key recorded its placements before the refusal folded, the key applied after all: the adapter answers MayHaveApplied.
     -- If the writer cannot be reached the refusal stands and the pins wait, armed.
     -- Past the fence the freed placements would have expired anyway; the fence lapses with them and leaves the retention snapshot.

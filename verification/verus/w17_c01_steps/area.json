@@ -18,6 +18,7 @@
   "required_functions": {
     "proof::history_pin_rule_step::window_of": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::history_pin_rule_step::notice_of": "rust/crates/history/src/history_pin_rule_step.rs",
+    "proof::history_pin_rule_step::pin_feed_refused_check": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::history_pin_rule_step::is_closed": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::history_pin_rule_step::is_one_tombstone": "rust/crates/history/src/history_pin_rule_step.rs",
     "proof::file_step::is_plain_name": "rust/crates/keys/src/bucket/file_step.rs",
@@ -95,6 +96,23 @@
         {
           "file": "rust/crates/history/src/history_pin_rule_step.rs",
           "function": "notice_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c01_rule_ignores_on_refusal": {
+      "defect": "Refuses pins settled on commit when request_refused is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    settles_on_refusal && request_refused\n}",
+          "replace": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    request_refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "function": "pin_feed_refused_check",
           "category": "postcondition not satisfied"
         }
       ]

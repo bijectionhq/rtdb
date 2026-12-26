@@ -26,6 +26,7 @@ pub enum SectionFamily {
     HistoryPin,
     HistoryPinReleased,
     HistoryPinRequestRefused,
+    HistoryPinRejected,
     HistoryWindow,
     HistoryFloorRaised,
     Punctured,
@@ -88,7 +89,7 @@ verus! {
 
 pub open spec fn controls(family: SectionFamily) -> bool {
     family is ForkPinned || family is ForkReleased || family is ForkMaterialized || family is HistoryPin
-        || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryWindow
+        || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected || family is HistoryWindow
         || family is HistoryFloorRaised || family is StagingRootEdit || family is TextSamplePublished
         || family is FencesEnrolled
 }
@@ -110,7 +111,7 @@ pub open spec fn commits(family: SectionFamily) -> bool {
 /// A family that a record outside any transaction can carry without changing what a read of the database answers.
 pub open spec fn silent(family: SectionFamily) -> bool {
     family is SchemaAdmitted || family is ForkPinned || family is ForkReleased || family is ForkMaterialized
-        || family is HistoryPin || family is HistoryPinReleased || family is HistoryPinRequestRefused
+        || family is HistoryPin || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected
         || family is Punctured || family is CensusSnapshot || family is CatalogPublish || family is RootPublish
         || family is RootCovered || family is Removed || family is FlushCut || family is SketchesDropped
         || family is StagingRootEdit || family is FencesEnrolled
@@ -194,7 +195,7 @@ impl SectionFamily {
     pub fn is_control(self) -> bool {
         match self {
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
-            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished
             | Self::FencesEnrolled => true,
             Self::SchemaAdmitted | Self::Restored | Self::Punctured | Self::CensusRegisterEdit
@@ -214,7 +215,7 @@ impl SectionFamily {
             Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish | Self::RootPublish
             | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::CensusRegisterEdit | Self::CensusSnapshot | Self::TxBatch
             | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
@@ -230,7 +231,7 @@ impl SectionFamily {
         match self {
             Self::Restored | Self::Punctured | Self::LineageMask => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusRegisterEdit | Self::CensusSnapshot
             | Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
             | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
@@ -247,7 +248,7 @@ impl SectionFamily {
         match self {
             Self::Restored | Self::HistoryWindow | Self::CensusRegisterEdit => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -265,7 +266,7 @@ impl SectionFamily {
     pub fn changes_answers(self) -> bool {
         match self {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::Punctured
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit
             | Self::FencesEnrolled => false,
@@ -285,7 +286,7 @@ impl SectionFamily {
     pub fn decides_nothing(self) -> bool {
         match self {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
@@ -304,7 +305,7 @@ impl SectionFamily {
         match self {
             Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => true,
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::Restored | Self::HistoryPin
-            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -321,7 +322,7 @@ impl SectionFamily {
         match self {
             Self::EventAdmission | Self::DecisionBinding | Self::ReactionRetirements | Self::CustodyEdep => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
@@ -338,7 +339,7 @@ impl SectionFamily {
         match self {
             Self::CatalogPublish | Self::RootPublish => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
             | Self::CensusSnapshot | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -358,7 +359,7 @@ impl SectionFamily {
             Self::HistoryPinReleased | Self::LineageMask => LogWork::Settlement,
             Self::HistoryWindow | Self::CensusRegisterEdit => LogWork::Deferrable,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryFloorRaised
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryFloorRaised
             | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
@@ -375,7 +376,7 @@ impl SectionFamily {
             Self::TxBatch | Self::EventAdmission | Self::DecisionBinding | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta | Self::ReactionRetirements => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::RowAddresses
@@ -391,7 +392,7 @@ impl SectionFamily {
         match self {
             Self::SchemaAdmitted | Self::Restored | Self::CensusRegisterEdit | Self::LineageMask => true,
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
-            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
@@ -411,7 +412,7 @@ impl SectionFamily {
             Self::EventAdmission => Some(BoundSection::EventAdmission),
             Self::DecisionBinding => Some(BoundSection::DecisionBinding),
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
-            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::TextWriteUpdates

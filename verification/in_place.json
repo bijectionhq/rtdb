@@ -57596,6 +57596,7 @@
         "rtdb_history::history_pin::history_pin_order_step::first_record": "rust/crates/history/src/history_pin_order_step.rs",
         "rtdb_history::history_pin::history_pin_order_step::is_enrollment": "rust/crates/history/src/history_pin_order_step.rs",
         "rtdb_history::history_pin::history_pin_order_step::records_release": "rust/crates/history/src/history_pin_order_step.rs",
+        "rtdb_history::history_pin::history_pin_rule_step::pin_feed_refused_check": "rust/crates/history/src/history_pin_rule_step.rs",
         "rtdb_history::history_pin::history_pin_rule_step::is_closed": "rust/crates/history/src/history_pin_rule_step.rs",
         "rtdb_history::history_pin::history_pin_rule_step::is_one_tombstone": "rust/crates/history/src/history_pin_rule_step.rs",
         "rtdb_history::history_pin::history_pin_rule_step::notice_of": "rust/crates/history/src/history_pin_rule_step.rs",
@@ -58928,6 +58929,12 @@
           "file": "rust/crates/history/src/history_pin_slot_step.rs",
           "find": "        Ordering::Less\n",
           "replace": "        Ordering::Greater\n"
+        },
+        "w17_c01_rule_ignores_on_refusal": {
+          "function": "rtdb_history::history_pin::history_pin_rule_step::pin_feed_refused_check",
+          "file": "rust/crates/history/src/history_pin_rule_step.rs",
+          "find": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    settles_on_refusal && request_refused\n}",
+          "replace": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    request_refused\n}"
         },
         "w17_c01_rule_is_closed": {
           "function": "rtdb_history::history_pin::history_pin_rule_step::is_closed",
@@ -116970,7 +116977,6 @@
         "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
-        "rtdb_typed_memory::memory::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::refused_pin_record": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -119428,12 +119434,6 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "pub fn cursor_pin_ordinal_valid(ordinal: Option<u64>, feed_len: usize) -> bool {\n    match ordinal {\n        Some(ord) => ord <= feed_len as u64,\n        None => true,\n    }\n}",
           "replace": "pub fn cursor_pin_ordinal_valid(ordinal: Option<u64>, feed_len: usize) -> bool {\n    match ordinal {\n        Some(_) => true,\n        None => true,\n    }\n}"
-        },
-        "w7_retention_pin_refused_ignores_on_refusal": {
-          "function": "rtdb_typed_memory::memory::retention_step::pin_feed_refused_check",
-          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "find": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    settles_on_refusal && request_refused\n}",
-          "replace": "pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {\n    request_refused\n}"
         },
         "w7_retention_reclaim_allows_past_head": {
           "function": "rtdb_typed_memory::memory::retention_step::reclaim_requested_valid",

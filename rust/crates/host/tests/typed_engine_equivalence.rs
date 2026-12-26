@@ -249,3 +249,85 @@ fn an_erase_tells_nothing_of_a_place_without_a_grant() {
 fn an_at_least_read_never_answers_a_cut_that_a_restore_undid() {
     engine_equivalence::an_at_least_read_never_answers_a_cut_that_a_restore_undid::<Embedded>();
 }
+
+/// Replay the hosted control sections and reopen the same register from the embedded WAL.
+/// A conflict alone cannot distinguish a lost extension from a correct decision.
+#[test]
+fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
+    use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinRejected, HistoryPinReleased}};
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name};
+    use rtdb_typed_memory::durable::LocalDatabase;
+    use rtdb_value::{coord::DatabaseId, error::PIN_CONFLICT, schema::Framed};
+
+    let id = [1; 16];
+    let key = [9; 32];
+    let principal = b"reader";
+    let name = feed_pin_name(principal, 7);
+    for refused_request in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("pins");
+        let mut local = LocalDatabase::create(&path, id, key).unwrap();
+        let mut hosted = DbHead::genesis(id);
+        let class = PinClass::Durable;
+        let arm = |end| PinSettling { request: [8; 32], on: SettlesOn::Refusal, fence: Timestamp(end) };
+        let request = |client_id, end| FeedPinRequest {
+            database: DatabaseId(id), client_id, after: Version(1), until: Timestamp(end), class,
+        };
+        let placement = |client_id, expires, settling| Framed::encode(&HistoryPin {
+            name: feed_pin_name(principal, client_id), time: 1, expires, after: Some(Version(1)),
+            original_at: None, cursor_started: None, class, settling, account: None,
+        }).unwrap();
+        // An absent close both orders the first cursor and, in the first case, closes our test name.
+        let token = if refused_request { 6 } else { 7 };
+        local.release_feed_pin(token, principal, Timestamp(1)).unwrap().unwrap();
+        hosted = hosted.fold_control(&Framed::encode(&HistoryPinReleased { name: feed_pin_name(principal, token) }).unwrap(), 1).unwrap();
+        if refused_request {
+            let terms = PinTerms { settling: Some(arm(20)), account: None };
+            local.pin_feed(request(8, 40), principal, terms, Timestamp(2)).unwrap().unwrap();
+            hosted = hosted.fold_control(&placement(8, 40, terms.settling), 2).unwrap();
+        }
+        local.witness_time(Timestamp(20)).unwrap();
+        hosted = hosted.witnessed(Timestamp(20));
+        let terms = PinTerms { settling: refused_request.then(|| arm(150)), account: None };
+        let base = hosted.clone();
+        let mut log = Vec::new();
+        for (until, changed) in [(50, true), (80, true), (50, false), (80, false)] {
+            let answer = local.pin_feed(request(7, until), principal, terms, Timestamp(21)).unwrap().unwrap_err();
+            let rejection = hosted.pin_rejection(&name, Timestamp(until), terms.settling).unwrap().unwrap();
+            assert_eq!(answer.code.name, PIN_CONFLICT);
+            assert_eq!(rejection.answer.code, answer.code);
+            assert_eq!(rejection.record.is_some(), changed);
+            if let Some(record) = rejection.record {
+                let frame = Framed::encode(&HistoryPinRejected(record)).unwrap();
+                hosted = hosted.fold_control(&frame, 3 + log.len() as u64).unwrap();
+                log.push(frame);
+            }
+            assert_eq!(hosted.pin_register(&[], None), local.snapshot().unwrap().pin_register(&[]));
+            assert!(hosted.pin(&name).is_none());
+        }
+        drop(local);
+        local = LocalDatabase::open(&path, id, key, || Timestamp(22)).unwrap();
+        hosted = log.iter().enumerate().fold(base, |head, (index, frame)| head.fold_control(frame, 3 + index as u64).unwrap());
+        for witness in [79, 80] {
+            local.witness_time(Timestamp(witness)).unwrap();
+            hosted = hosted.witnessed(Timestamp(witness));
+            let decision = hosted.pin_rejection(&name, Timestamp(80), terms.settling).unwrap();
+            let local_answer = local.pin_feed(request(7, 80), principal, terms, Timestamp(81)).unwrap().unwrap_err();
+            if witness == 79 {
+                assert_eq!(local_answer.code, decision.unwrap().answer.code);
+                assert_eq!(local_answer.code.name, PIN_CONFLICT);
+                local.checkpoint(|| Timestamp(79)).unwrap();
+                drop(local);
+                local = LocalDatabase::open(&path, id, key, || Timestamp(79)).unwrap();
+            } else {
+                assert!(decision.is_none());
+                assert_eq!(local_answer.code, rtdb_history::history_pin::PIN_EXPIRY);
+            }
+        }
+        local.pin_feed(request(7, 200), principal, terms, Timestamp(82)).unwrap().unwrap();
+        assert!(hosted.pin_rejection(&name, Timestamp(200), terms.settling).unwrap().is_none());
+        hosted = hosted.fold_control(&placement(7, 200, terms.settling), 5).unwrap();
+        assert_eq!(hosted.pin_register(&[], None), local.snapshot().unwrap().pin_register(&[]));
+        assert_eq!(hosted.pin(&name).unwrap().expires, Timestamp(200));
+    }
+}

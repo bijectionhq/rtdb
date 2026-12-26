@@ -2723,8 +2723,8 @@ class WriterShellTests(ShellCase):
     def test_a_pin_is_judged_under_the_witness_of_its_own_record(self):
         for law, original, mutants in (
             ("a pin is judged under the witness that its record will carry",
-             "let meta = self.database.head_under_next_witness()?;\n                if meta.pin_closed(name, None)",
-             ("let meta = self.database.applied_head()?.meta;\n                if meta.pin_closed(name, None)",)),
+             "let meta = self.database.head_under_next_witness()?;\n            let Some(rejection) = meta.pin_rejection(name, requested, settling)?",
+             ("let meta = self.database.applied_head()?.meta;\n            let Some(rejection) = meta.pin_rejection(name, requested, settling)?",)),
             ("a feed pin that an earlier call set is not told as not applied when its next head cannot be read",
              "let next = self.database.head_under_next_witness().map_err(Anomaly::with_prior_use_unknown)?;",
              ("let next = self.database.head_under_next_witness()?;",)),

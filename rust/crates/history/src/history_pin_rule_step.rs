@@ -59,3 +59,11 @@ pub(super) fn is_closed(tombstone: Option<bool>) -> bool {
 pub(super) fn is_one_tombstone(same_name: bool, same_end: bool) -> bool {
     same_name && same_end
 }
+
+/// Checks whether a feed-pin acquire must be refused because its refusal-settled request is already fenced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (settles_on_refusal && request_refused),
+))]
+pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {
+    settles_on_refusal && request_refused
+}

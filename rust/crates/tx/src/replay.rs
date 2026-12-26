@@ -2288,7 +2288,7 @@ impl Committed {
                 SectionFamily::StagingRootEdit if carries(SectionFamily::TxBatch) || carries(SectionFamily::Restored) => {}
                 // The control sections, folded at the head's cut through the index's own routing.
                 SectionFamily::ForkPinned | SectionFamily::ForkReleased | SectionFamily::ForkMaterialized
-                | SectionFamily::HistoryPin | SectionFamily::HistoryPinReleased | SectionFamily::HistoryPinRequestRefused
+                | SectionFamily::HistoryPin | SectionFamily::HistoryPinReleased | SectionFamily::HistoryPinRequestRefused | SectionFamily::HistoryPinRejected
                 | SectionFamily::HistoryWindow | SectionFamily::HistoryFloorRaised | SectionFamily::StagingRootEdit
                 | SectionFamily::TextSamplePublished | SectionFamily::FencesEnrolled => {
                     if !self.rooted(frame_version) {

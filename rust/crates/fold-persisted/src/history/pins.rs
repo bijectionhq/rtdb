@@ -8,8 +8,9 @@
 //! fits its class budget. Both sides of a pending replacement hold until the request settles.
 //! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
 //! [`DbHead::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
-//! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
-//! is logged (`HistoryPinReleased`).
+//! that asks the keepers for a witness lets a parked database's expired pin go without a write.
+//! An early release logs `HistoryPinReleased`. A late placement that adds evidence logs `HistoryPinRejected`.
+//! A conflict that leaves the fences unchanged needs no record.
 //! A pin may name the submission whose receipt settles it ([`rtdb_history::history_pin::PinSettling`]): folding that
 //! receipt frees or records the pin ([`DbHead::settle_pins`]), on the writer and every replica alike. A definite refusal
 //! that folds no receipt (an answered refusal, or an error the adapter fixed as not applied) logs
@@ -21,7 +22,7 @@
 //! unarmed pin ends by its own expiry.
 
 use rtdb_history::history_pin::{
-    HistoryPinState, PinAccountAsked, PinLimits, PinRegister, PinSettling, check_window,
+    HistoryPinState, PinAccountAsked, PinExpiry, PinLimits, PinRegister, PinRejection, PinSettling, check_window,
     fold_cursor_pin, fold_pin, past_fence, placement_stands_until, settle_pin,
     settling_key,
 };
@@ -145,6 +146,12 @@ impl DbHead {
         self.index.retention.is_closed(name, self.furthest_lower(witnessed))
     }
 
+    /// The refusal and any expiry evidence owed before answering it, at this folded head.
+    pub fn pin_rejection(&self, name: &str, expires: Timestamp, settling: Option<PinSettling>) -> Result<Option<PinRejection>> {
+        let register = &self.index.retention;
+        register.closed.rejection(name, expires, settling, self.witnessed_lower(), |key| register.refused.get(key).copied())
+    }
+
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
@@ -161,6 +168,15 @@ impl Retention {
 
     pub(crate) fn is_request_refused(&self, request: &[u8; 32], witnessed_lo: Option<WitnessedLower>) -> bool {
         register_step::stays_fenced(self.refused.get(request).map(|until| rtdb_value::lapse::lapsed(*until, witnessed_lo)))
+    }
+
+    pub(crate) fn reject_pin(&mut self, record: PinExpiry, lo: Option<WitnessedLower>) -> Result<()> {
+        let refused = &mut self.refused;
+        if !record.apply(&mut self.closed, lo, move |key| refused.get_mut(key)) {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER,
+                "A rejected placement must extend an existing pin fence"));
+        }
+        Ok(())
     }
 
     pub(crate) fn apply_cursor_pin(
@@ -290,6 +306,30 @@ mod tests {
 
     fn release(meta: &DbHead, name: &str) -> Result<DbHead> {
         meta.fold_control(&control_section(&HistoryPinReleased { name: name.into() }), 1)
+    }
+
+    #[test]
+    fn a_rejected_placement_cannot_create_or_shorten_a_fence_on_replay() -> Result<()> {
+        use crate::sections::HistoryPinRejected;
+        use rtdb_history::history_pin::{PinSettling, SettlesOn};
+
+        let head = DbHead::genesis([1; 16]);
+        let extending = |expires| control_section(&HistoryPinRejected(PinExpiry::Closed {
+            name: "late".into(), expires: Timestamp(expires),
+        }));
+        assert!(head.fold_control(&extending(50), 1).is_err());
+        let closed = release(&head, "late")?.fold_control(&extending(50), 2)?;
+        assert!(closed.fold_control(&extending(49), 3).is_err());
+        assert!(closed.fold_control(&extending(50), 3).is_err());
+        assert!(closed.witnessed(Timestamp(50)).fold_control(&extending(90), 3).is_err());
+        let request = [8; 32];
+        let unknown = HistoryPinRejected(PinExpiry::Refused { request, expires: Timestamp(90) });
+        assert!(closed.fold_control(&control_section(&unknown), 3).is_err());
+        let arm = PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(40) };
+        let rejected = closed.pin_rejection("late", Timestamp(60), Some(arm))?.unwrap();
+        assert_eq!(rejected.before, Some(Timestamp(40)));
+        assert!(closed.witnessed(Timestamp(40)).pin_rejection("late", Timestamp(60), Some(arm)).is_err());
+        Ok(())
     }
 
     #[test]

@@ -133,6 +133,44 @@ impl Forks<'_> {
         self.pin_from(name, time, expires, None, PinClass::Durable, rtdb_history::history_pin::PinTerms::default()).await
     }
 
+    /// Judge at the witness carried by the next record. Even a conflict
+    /// can owe a durable end for a closed name or a refused request.
+    async fn placement_head(
+        &mut self, name: &str, requested: Timestamp, settling: Option<rtdb_history::history_pin::PinSettling>,
+    ) -> Result<rtdb_fold_persisted::history::DbHead> {
+        use rtdb_fold_persisted::sections::HistoryPinRejected;
+        use rtdb_value::schema::Schema;
+
+        loop {
+            let meta = self.database.head_under_next_witness()?;
+            let Some(rejection) = meta.pin_rejection(name, requested, settling)? else { return Ok(meta) };
+            let Some(record) = rejection.record else { return Err(rejection.answer) };
+            let epoch = self.database.authority()?;
+            let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+            if let Some(admission) = meta.admitted_schemas().lazy_admissions_for(&inventory, |family| family == HistoryPinRejected::NAME)? {
+                self.database.writes().append_sections(epoch, rtdb_history::Entry::single(&admission)?).await?;
+                // This append can advance the witness and expire the old fence.
+                continue;
+            }
+            let entry = rtdb_history::Entry::single(&HistoryPinRejected(record))?;
+            let appended = match rejection.before {
+                Some(before) => self.database.writes().append_sections_before(epoch, entry, before).await,
+                None => self.database.writes().append_sections(epoch, entry).await,
+            };
+            match appended {
+                Err(late) if late.code == crate::errors::SHARD_LATE => {
+                    let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
+                    let judged = meta.index().witnessed_lower();
+                    if backup_step::is_judged_again_in_vain(newest.map(|t| t.as_micros()), judged.map(|t| t.as_micros())) {
+                        return Err(late);
+                    }
+                }
+                Err(error) => return Err(error),
+                Ok(()) => return Err(rejection.answer),
+            }
+        }
+    }
+
     async fn pin_from(
         &mut self, name: &str, time: Timestamp, expires: Timestamp, feed: Option<(u64, Timestamp)>, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<HistoryPinState> {
@@ -162,17 +200,7 @@ impl Forks<'_> {
             if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
             loop {
                 // Judged when the control runs, however long it waited, under the witness that its record will carry.
-                let meta = self.database.head_under_next_witness()?;
-                if meta.pin_closed(name, None) {
-                    return Err(rtdb_history::history_pin::closed_refusal(name));
-                }
-                if let Some(settling) = terms.settling
-                    && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
-                    && meta.request_refused(&settling.request, None)
-                {
-                    return Err(rtdb_history::history_pin::refused_request_refusal(name));
-                }
-                rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lower())?;
+                let meta = self.placement_head(name, requested, terms.settling).await?;
                 rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
                 // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
                 let original_at = self.database.applied_head()?.meta.pin(name)
@@ -280,18 +308,9 @@ impl Forks<'_> {
     ) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         self.database.authority()?;
-        // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
+        // A late placement contributes its own end even if its cursor has already retired.
+        self.placement_head(name, until, terms.settling).await?;
         let witnessed = self.database.applied_head()?.meta.index().witnessed_lower();
-        rtdb_history::history_pin::check_arm(terms.settling, witnessed)?;
-        if self.database.applied_head()?.meta.pin_closed(name, None) {
-            return Err(rtdb_history::history_pin::closed_refusal(name));
-        }
-        if let Some(settling) = terms.settling
-            && settling.on == rtdb_history::history_pin::SettlesOn::Refusal
-            && self.database.applied_head()?.meta.request_refused(&settling.request, None)
-        {
-            return Err(rtdb_history::history_pin::refused_request_refusal(name));
-        }
         let existing = self.database.applied_head()?.meta.pin(name);
         rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;
         let held = match existing {

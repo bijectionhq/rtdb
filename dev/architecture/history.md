@@ -320,6 +320,14 @@ A fork filter's canonical form is the compact JSON of its sorted (table, place s
 `PinFeed` creates a named history pin in one database's retention register and logs its own `HistoryPin` control record.
 The adapter admits `PinFeed` and `ReleaseFeedPin` against that writer before applying the principal-scoped id.
 Ordering reads membership and the count together from the pin register at the keeper witness.
+A closed name takes precedence over a previously refused settling key after the arm fence check.
+A conflict can still supply the first known end of an early close or a later end for either fence.
+Both engines use the rejection decision in `rtdb_history::history_pin` and fold the same `PinExpiry` before answering.
+Hosted writers admit the separate `HistoryPinRejected` section lazily and judge the placement again under the new witness.
+The section carries only a name or a request digest and the requested end.
+The embedded WAL captures the changed register without advancing the data cut.
+Equal or shorter evidence leaves both logs alone.
+A witness reaching the greatest rejected expiry frees the name or key for ordinary admission even after restart.
 The register has three classes, each with its own budget (R45, `PinRegisterBudget` in `spec/history.allium`): `read` holds of live readers (every cursor enrollment, and every feed pin its holder names `read`), `durable` holds that outlive their requester's process (version pins, workflow-retained holds and named time pins, which record the time of the version that stands at the time asked), and `system` holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies).
 The `system` class is the host's reserve, so a holder that admits its application pins against its own quotas within the `durable` budget is never refused by the class.
 Each pin names its class on the request and records it in its `HistoryPin` record, so a renewal, acknowledgement, replay and restore count the key in the class that admitted it.

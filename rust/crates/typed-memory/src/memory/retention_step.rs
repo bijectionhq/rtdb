@@ -360,14 +360,6 @@ pub fn release_pin_action(was_live: bool, is_closed: bool) -> ReleasePinAction {
     }
 }
 
-/// Checks whether a feed-pin acquire must be refused because its refusal-settled request is already fenced.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (settles_on_refusal && request_refused),
-))]
-pub fn pin_feed_refused_check(settles_on_refusal: bool, request_refused: bool) -> bool {
-    settles_on_refusal && request_refused
-}
-
 /// A changed hold, completion or refusal root requires a clock register image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (holds && done && refused),
