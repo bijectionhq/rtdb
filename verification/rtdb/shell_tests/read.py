@@ -19,6 +19,39 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 
+    def test_mask_projection_and_staged_predecessors_follow_their_source(self):
+        mask = "projected reads borrow only missing mask columns and strip them only after judgment"
+        staged = "the staged batch is clipped to the snapshot before the live or filed predecessor lookup"
+        winner = "one predecessor search charges the winning row and takes its own put clock"
+        for shell, law, original, mutant in (
+            ("inherited-restore", mask, "extra_mask_column(requested, column)", "extra_mask_column(None, column)"),
+            ("inherited-restore", mask, "read_event_with_put_columns(row, source_columns)", "read_event_with_put_columns(row, put_columns)"),
+            ("inherited-restore", mask, "cells.remove(*column)", "cells.get(*column)"),
+            ("version-time", staged, "self.snapshot.staged_batch(through)", "self.snapshot.staged_batch(pos)"),
+            ("version-time", staged, "live.lookup_batch_time(flushed, pos)", "live.lookup_batch_time(flushed, flushed)"),
+            ("version-time", winner, "last.meet(number(event.iid),", "last.meet(number(upper),"),
+            ("version-time", winner, 'time_cell(cells.get("t"))', 'time_cell(cells.get("other"))'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_counts_keep_their_own_cut_and_dependencies(self):
+        occupied = "occupied place counts preserve their own generation and census cut"
+        prefix = "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant"
+        signed = "a count takes every holder from the same signed range and valid slice"
+        groups = "a grouped count records each distinct visible match before advancing the maximum"
+        for law, original, mutant in (
+            (occupied, "frontier.offer_run(entries, *generation)", "frontier.offer_run(entries, 0)"),
+            (occupied, "frontier.has_new(*since)", "frontier.has_new(0)"),
+            (occupied, "count_new(&sections.read(), &range, *generation, *since)", "count_new(&sections.read(), &range, *generation, 0)"),
+            (prefix, "count_slice(*valid_time, at.0)", "count_slice(false, at.0)"),
+            (signed, "read.entries_valid(&range, ScanDirection::Forward, window, now)", "read.entries(&range, ScanDirection::Forward)"),
+            (signed, "counted.extend_events(table, &events);", ""),
+            (groups, "candidates.insert(event.iid)", "true"),
+            (groups, "counted.extend_row(table, iid, cells);", ""),
+            (groups, "reader_step::add_counted(*group, largest)", "reader_step::add_counted(*group, 0)"),
+        ):
+            self.check_rejected_replacements("bound-judge", law, original, (mutant,))
+
     def test_seek_and_displacement_preserve_the_originating_block_and_slot(self):
         cursor = "a cursor reuses only the standing block and its own mask"
         result = "a seek returns the origin and sample of the checked slot after charging decode growth"

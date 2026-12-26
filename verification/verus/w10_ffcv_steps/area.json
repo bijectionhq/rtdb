@@ -15,6 +15,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::laws::no_neighbor_contributes_to_a_sliced_count": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::extra_mask_column": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::reader_step::staged_through": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+    "proof::laws::interleaved_groups_keep_their_maximum": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::a_staged_row_respects_every_cap": "verification/verus/w10_ffcv_steps/laws.rs",
+    "proof::laws::a_mask_column_stays_with_its_projection": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::admission_step::block_body_length_matches": "rust/crates/format/src/ipc/admission_step.rs",
     "proof::admission_step::block_header_fits": "rust/crates/format/src/ipc/admission_step.rs",
     "proof::admission_step::block_kind_matches": "rust/crates/format/src/ipc/admission_step.rs",
@@ -127,6 +135,26 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "a_sliced_count_is_always_empty": {
+      "defect": "The exclusive end of the count slice never advances.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","find":"Some((at, end))","replace":"Some((at, at))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","function":"count_slice","category":"postcondition not satisfied"}]
+    },
+    "a_later_group_forgets_a_larger_one": {
+      "defect": "The last group visited determines the count.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","find":"(next, if next > largest { next } else { largest })","replace":"(next, next)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","function":"add_counted","category":"postcondition not satisfied"}]
+    },
+    "a_request_loses_its_own_mask_column": {
+      "defect": "An explicitly selected column is stripped as temporary.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","find":"Some(true) | None => None,","replace":"Some(true) | None => Some(column),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","function":"extra_mask_column","category":"postcondition not satisfied"}]
+    },
+    "a_staged_batch_answers_after_the_requested_position": {
+      "defect": "A later snapshot cut replaces the requested predecessor bound.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","find":"if position < cut { position } else { cut }","replace":"cut"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","function":"staged_through","category":"postcondition not satisfied"}]
+    },
     "w10_adm_alloc_add_sub": {
       "defect": "Subtracts instead of adding allocation bounds.",
       "mutate": [

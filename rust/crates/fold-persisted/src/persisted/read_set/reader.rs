@@ -291,7 +291,10 @@ impl<'a> Reader<'a> {
     ) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let extra: Vec<_> = unit_mask_columns(erased, table).iter().copied()
-            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)))
+            .filter_map(|column| {
+                let requested = put_columns.map(|columns| columns.iter().any(|name| name.as_str() == column));
+                reader_step::extra_mask_column(requested, column)
+            })
             .collect();
         let with_units = put_columns.filter(|_| !extra.is_empty()).map(|columns| {
             let mut columns = columns.to_vec();
@@ -1760,7 +1763,7 @@ impl<'a> Reader<'a> {
             let range = rtdb_value::index_key::prefix_range(prefix.clone());
             let sections = repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),
                 Repair { memory: &self.memory, derivation: &NoIndexes }).await?;
-            let temporal = valid_time.then(|| (ValidSlice { from: at.0, to: at.0.saturating_add(1) }, at.0));
+            let temporal = reader_step::count_slice(*valid_time, at.0).map(|(from, to)| (ValidSlice { from, to }, from));
             let count = rtdb_index::derive::ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal).count() as u64;
             // The holders are the entities of the entries `ordered_keys` counts: the same window, every version of each.
             let holders: BTreeSet<Iid> = {
@@ -1795,7 +1798,7 @@ impl<'a> Reader<'a> {
             Ok(())
         }).await?;
         let valid_at = range.valid_at().unwrap_or(self.cut.system_time);
-        let mut total = 0u64;
+        let (mut total, mut largest) = (0u64, 0u64);
         let mut groups = BTreeMap::<Vec<u8>, u64>::new();
         for iid in candidates {
             let mut held = Vec::new();
@@ -1807,15 +1810,13 @@ impl<'a> Reader<'a> {
             let Some(cells) = visible_at(&events, valid_at).filter(|cells| range.matches(cells)) else { continue; };
             // Every counted row is a dependency, in every group: the largest group's size is judged against all of them.
             counted.extend_row(table, iid, cells);
-            match range.group(cells)? {
-                Some(key) => {
-                    let group = groups.entry(key.to_vec()).or_default();
-                    *group = group.saturating_add(1);
-                }
-                None => total = total.saturating_add(1),
-            }
+            let group = match range.group(cells)? {
+                Some(key) => groups.entry(key.to_vec()).or_default(),
+                None => &mut total,
+            };
+            (*group, largest) = reader_step::add_counted(*group, largest);
         }
-        Ok(groups.into_values().max().unwrap_or(0).max(total))
+        Ok(largest)
     }
 
     pub(super) async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
@@ -1836,7 +1837,8 @@ impl<'a> Reader<'a> {
 
     /// The last batch row at or below `pos` in the live index and the files, each under its cap. Only [`Self::batch`] asks.
     async fn stored_batch(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<(Iid, Timestamp)>> {
-        if let Some((position, time)) = self.snapshot.staged_batch(pos.min(self.cut.basis.position())) {
+        let through = reader_step::staged_through(pos, self.cut.basis.position());
+        if let Some((position, time)) = self.snapshot.staged_batch(through) {
             return Ok(Some((batch_iid(position), time)));
         }
         let live = head.snapshot().live();
@@ -2189,6 +2191,29 @@ fn offer<E: HistoryEvent>(history: &mut VisibleHistory<E>, event: E, charge: &mu
 #[cfg(test)]
 mod batch_tests {
     use super::*;
+
+    #[test]
+    fn a_mask_column_leaves_only_the_projection_that_borrowed_it() {
+        assert_eq!(reader_step::extra_mask_column(None, "owner"), None);
+        assert_eq!(reader_step::extra_mask_column(Some(true), "owner"), None);
+        assert_eq!(reader_step::extra_mask_column(Some(false), "owner"), Some("owner"));
+    }
+
+    #[test]
+    fn staged_batches_and_group_counts_keep_their_extrema() {
+        assert_eq!(reader_step::count_slice(false, 0), None);
+        assert_eq!(reader_step::count_slice(true, -1), Some((-1, 0)));
+        assert_eq!(reader_step::count_slice(true, i64::MAX), Some((i64::MAX, i64::MAX)));
+        assert_eq!(reader_step::staged_through(0, u64::MAX), 0);
+        assert_eq!(reader_step::staged_through(u64::MAX, 1), 1);
+        assert_eq!(reader_step::staged_through(7, 7), 7);
+        let (mut first, mut other, mut largest) = (0, 0, 0);
+        (first, largest) = reader_step::add_counted(first, largest);
+        (first, largest) = reader_step::add_counted(first, largest);
+        (other, largest) = reader_step::add_counted(other, largest);
+        assert_eq!((first, other, largest), (2, 1, 2));
+        assert_eq!(reader_step::add_counted(u64::MAX, u64::MAX), (u64::MAX, u64::MAX));
+    }
 
     #[test]
     fn page_cursor_preserves_unbounded_overlapping_and_regressing_pages() {

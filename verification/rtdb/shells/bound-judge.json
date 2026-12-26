@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/reader.rs"],
+      "require": {
+        "a count takes every holder from the same signed range and valid slice": "let count = rtdb_index::derive::ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)\\.count\\(\\) as u64;[\\s\\S]*?let holders: BTreeSet<Iid> = \\{\\s*let read = sections\\.read\\(\\);\\s*match temporal \\{\\s*None => read\\.entries\\(&range, ScanDirection::Forward\\)\\.map\\(\\|entry\\| Iid\\(entry\\.version\\.iid\\)\\)\\.collect\\(\\),\\s*Some\\(\\(window, now\\)\\) => read\\.entries_valid\\(&range, ScanDirection::Forward, window, now\\)\\s*\\.map\\(\\|entry\\| Iid\\(entry\\.version\\.iid\\)\\)\\.collect\\(\\),\\s*\\}\\s*\\};\\s*drop\\(sections\\);\\s*for iid in holders \\{[\\s\\S]*?self\\.events\\(table, \\(iid, iid\\),[\\s\\S]*?counted\\.extend_events\\(table, &events\\);\\s*\\}\\s*return Ok\\(count\\);",
+        "a grouped count records each distinct visible match before advancing the maximum": "if let StoredOperation::Put\\(cells\\) = &event\\.operation\\s*&& range\\.matches\\(cells\\)\\s*&& candidates\\.insert\\(event\\.iid\\)[\\s\\S]*?let valid_at = range\\.valid_at\\(\\)\\.unwrap_or\\(self\\.cut\\.system_time\\);\\s*let \\(mut total, mut largest\\) = \\(0u64, 0u64\\);\\s*let mut groups = BTreeMap::<Vec<u8>, u64>::new\\(\\);\\s*for iid in candidates \\{[\\s\\S]*?let events = self\\.events\\(table, \\(iid, iid\\),[\\s\\S]*?let Some\\(cells\\) = visible_at\\(&events, valid_at\\)\\.filter\\(\\|cells\\| range\\.matches\\(cells\\)\\) else \\{ continue; \\};[\\s\\S]*?counted\\.extend_row\\(table, iid, cells\\);\\s*let group = match range\\.group\\(cells\\)\\? \\{\\s*Some\\(key\\) => groups\\.entry\\(key\\.to_vec\\(\\)\\)\\.or_default\\(\\),\\s*None => &mut total,\\s*\\};\\s*\\(\\*group, largest\\) = reader_step::add_counted\\(\\*group, largest\\);\\s*\\}\\s*Ok\\(largest\\)",
+        "occupied place counts preserve their own generation and census cut": "if let CountRange::CensusPage \\{ generation, since, range \\} = range \\{\\s*let mut frontier = rtdb_index::occupancy::Frontier::for_guard\\(\\);\\s*crate::index::visit_occupancy_runs\\(\\s*&self\\.snapshot, self\\.storage, table, range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\|entries\\| frontier\\.offer_run\\(entries, \\*generation\\),\\s*\\)\\.await\\?;\\s*return frontier\\.has_new\\(\\*since\\)\\.map\\(u64::from\\);\\s*\\}\\s*if let CountRange::NewlyOccupiedPlaces \\{ generation, since \\} = range \\{\\s*let range = rtdb_index::occupancy::after\\(None\\);\\s*let sections = crate::index::occupancy_sections_at\\(\\s*&self\\.snapshot, self\\.storage, table, &range, self\\.cut\\.basis\\.position\\(\\), &self\\.memory,\\s*\\)\\.await\\?;\\s*return rtdb_index::occupancy::count_new\\(&sections\\.read\\(\\), &range, \\*generation, \\*since\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
@@ -26,7 +34,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range.*?prefix_range\\(prefix\\.clone\\(\\)\\).*?repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?let temporal = valid_time\\.then\\(\\|\\| \\(ValidSlice \\{ from: at\\.0, to: at\\.0\\.saturating_add\\(1\\) \\}.*?ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
+        "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range.*?let key = SectionKey \\{ table: table\\.clone\\(\\), identity: \\*identity, generation: \\*generation \\};\\s*let range = rtdb_value::index_key::prefix_range\\(prefix\\.clone\\(\\)\\);\\s*let sections = repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?let temporal = reader_step::count_slice\\(\\*valid_time, at\\.0\\)\\.map\\(\\|\\(from, to\\)\\| \\(ValidSlice \\{ from, to \\}, from\\)\\);\\s*let count = rtdb_index::derive::ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
       }
     },
     {

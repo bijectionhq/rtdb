@@ -12,6 +12,52 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A full read and a projection already naming this column both keep it in the answer.
+/// Only a column borrowed for masking goes back after judgment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if requested == Some(false) { Some(column) } else { None }),
+))]
+pub(super) fn extra_mask_column<C>(requested: Option<bool>, column: C) -> Option<C> {
+    match requested {
+        Some(false) => Some(column),
+        Some(true) | None => None,
+    }
+}
+
+/// A staged predecessor must satisfy both the caller's position and the snapshot cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= position, out <= cut, out == position || out == cut,
+))]
+pub(super) fn staged_through(position: u64, cut: u64) -> u64 {
+    if position < cut { position } else { cut }
+}
+
+/// A sliced prefix counts just the assigned instant.
+/// The exclusive endpoint cannot advance past the timestamp sentinel.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> sliced,
+        out matches Some((lo, hi)) ==> lo == at && hi == (if at == i64::MAX { at as int } else { at + 1 }),
+))]
+pub(super) fn count_slice(sliced: bool, at: i64) -> Option<(i64, i64)> {
+    if !sliced { return None; }
+    let end = if at == i64::MAX { at } else { at + 1 };
+    Some((at, end))
+}
+
+/// Count a distinct visible row once for its group, retaining the largest size reached by any group.
+/// An ungrouped count has a single group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == (if group == u64::MAX { group as int } else { group + 1 }),
+        out.1 >= out.0 && out.1 >= largest,
+        out.1 == out.0 || out.1 == largest,
+))]
+pub(super) fn add_counted(group: u64, largest: u64) -> (u64, u64) {
+    let next = if group == u64::MAX { group } else { group + 1 };
+    (next, if next > largest { next } else { largest })
+}
+
 /// Whether `range_history` uses a shared second pass instead of per-entity point reads.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (entry_count > 8usize),

@@ -15,6 +15,42 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The assigned instant is the only one in a sliced prefix, except at the exclusive sentinel.
+fn no_neighbor_contributes_to_a_sliced_count(at: i64, other: i64) {
+    let slice = reader_step::count_slice(true, at);
+    assert(slice is Some);
+    if let Some((lo, hi)) = slice {
+        assert(lo <= other < hi <==> other == at && at < i64::MAX);
+    }
+}
+
+/// Reading one more row from each of two groups gives the same maximum in either visit order.
+fn interleaved_groups_keep_their_maximum(left: u64, right: u64, largest: u64) {
+    let (a, first) = reader_step::add_counted(left, largest);
+    let (b, forward) = reader_step::add_counted(right, first);
+    let (c, second) = reader_step::add_counted(right, largest);
+    let (d, reverse) = reader_step::add_counted(left, second);
+    assert(a == d && b == c && forward == reverse);
+    assert(forward >= a && forward >= b && forward >= largest);
+    assert(forward == a || forward == b || forward == largest);
+}
+
+/// Clipping twice preserves exactly the staged positions satisfying all three bounds.
+fn a_staged_row_respects_every_cap(position: u64, cut: u64, cap: u64, staged: u64) {
+    let through = reader_step::staged_through(position, cut);
+    let clipped = reader_step::staged_through(through, cap);
+    assert(staged <= clipped <==> staged <= position && staged <= cut && staged <= cap);
+}
+
+/// A projected mask input is available to the judge, then hidden exactly when the caller did not ask for it.
+fn a_mask_column_stays_with_its_projection(asked: bool, column: u64) {
+    let extra = reader_step::extra_mask_column(Some(asked), column);
+    let whole = reader_step::extra_mask_column(None, column);
+    assert(asked || extra == Some(column));
+    assert(asked ==> extra is None);
+    assert(whole is None);
+}
+
 /// Cold manifest source consistency, time/count bounds, settlement monotonicity, and wire tags.
 fn cold_manifest_state_machine_invariants_hold(a: u64, b: u64, t: i64, n: usize) {
     let sme0 = cold_manifest_step::source_matches_entry(true, true, true, true, true);
