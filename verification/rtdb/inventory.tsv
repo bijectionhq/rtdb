@@ -5956,7 +5956,7 @@ rust/crates/tx/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core
 rust/crates/tx/src/values.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/tx/src/values/values_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/typed-memory/src/durable.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	inferred	active
-rust/crates/typed-memory/src/durable/checkpoint.rs	embedded_wal	verus	keep	r-w1-core	Standalone checkpoint metadata and snapshot ownership [spec/storage.allium; rtdb-typed-memory]	inferred	active
+rust/crates/typed-memory/src/durable/checkpoint.rs	embedded_wal	verus	keep	r-w1-core	Standalone checkpoint admission and mirror publication bind the recovery stream to the captured sequence [spec/storage.allium]	design	active
 rust/crates/typed-memory/src/durable/stored.rs	canonical_codec	verus	keep	r-w1-core	Preserve the fixed WAL and checkpoint prefixes and admit only the effects owned by each decision tag	design	active
 rust/crates/typed-memory/src/durable/wal.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	design	active
 rust/crates/typed-memory/src/durable/writer.rs	canonical_codec	verus	keep	r-w1-core	Decode the canonical tag and check its five borrowed WAL fields before installation [spec/storage.allium]	design	active

@@ -36,9 +36,20 @@
     "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::complete_publication": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "uncertain_rename_answers": {
+      "defect": "The writer keeps serving after publication may have replaced the recovery file.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {", "replace": "if !self.end_mirror(switch) {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
+    },
+    "cancelled_rotation_advances_checkpoint": {
+      "defect": "A failed copy retires decisions that still belong to the primary file.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(if switch { captured } else { previous })", "replace": "Some(captured)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
+    },
     "checkpoint_with_an_unrecorded_clock": {
       "defect": "A settled log permits rotation while a clock has yet to reach the journal.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.idle() && clock.is_none()", "replace": "self.idle()"}],

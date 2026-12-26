@@ -99,6 +99,10 @@ pub enum Stop<E> {
 /// A group has ended and its replies may leave.
 pub struct Ended(());
 
+/// Once a rename can take effect the mirror owns subsequent writes.
+/// Only successful publication changes the checkpoint sequence.
+pub(super) enum Publication { Copying, Uncertain, Settled }
+
 pub(super) enum FinishError<E> {
     UnfinishedClock,
     Log(Stop<E>),
@@ -421,6 +425,56 @@ impl<F: Medium> Log<F> {
             self.file = mirror;
         }
         true
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(), !final(self).has_mirror(),
+            final(self).decisions() == old(self).decisions(),
+            final(self).grouped() == old(self).grouped(),
+            final(self).accepted() == (if old(self).has_mirror() && !(publication is Copying) {
+                old(self).mirror_stream()
+            } else {
+                old(self).accepted()
+            }),
+            (out is Some) == (old(self).has_mirror() && !(publication is Uncertain)),
+            out matches Some(sequence) ==> sequence == (if publication is Settled { captured } else { previous }),
+            final(self).has_stopped() == (old(self).has_stopped() || (out is None)),
+    ))]
+    pub(super) fn complete_publication(&mut self, publication: Publication, previous: u64, captured: u64) -> Option<u64> {
+        let switch = !matches!(publication, Publication::Copying);
+        if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {
+            self.stop();
+            return None;
+        }
+        Some(if switch { captured } else { previous })
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn publication_chooses_the_recovery_file_and_the_checkpoint_together() {
+    struct Stream(u8);
+    impl Medium for Stream {
+        type Error = ();
+        fn append(&mut self, _: &[u8]) -> Result<(), ()> { unreachable!() }
+        fn barrier(&mut self) -> Result<(), ()> { unreachable!() }
+    }
+    for (publication, primary, checkpoint) in [
+        (Publication::Copying, 1, Some(2)),
+        (Publication::Uncertain, 2, None),
+        (Publication::Settled, 2, Some(7)),
+    ] {
+        let mut log = Log::opened(Stream(1), 9);
+        log.mirror_to(Stream(2));
+        assert_eq!(log.complete_publication(publication, 2, 7), checkpoint);
+        assert_eq!(log.file.0, primary);
+        assert_eq!(log.sequence(), 9);
+        assert_eq!(log.stopped(), checkpoint.is_none());
+        assert!(!log.mirrored());
+        assert_eq!(log.complete_publication(Publication::Settled, 7, 9), None);
+        assert!(log.stopped());
     }
 }
 

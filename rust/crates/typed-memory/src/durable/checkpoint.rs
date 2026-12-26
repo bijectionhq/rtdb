@@ -2,7 +2,7 @@
 //! and copy a materialized image without blocking subsequent decisions.
 use std::io;
 use crate::memory::{MaterializedSnapshot, MemoryDatabase};
-use super::{Checkpoint, Directory, SingleWriter, invalid, wal::{self, Log, Medium}};
+use super::{Checkpoint, Directory, SingleWriter, invalid, wal::{self, Log, Medium, Publication}};
 
 /// Full history uses an external key. An installation supplies its own private directory and retains the key in it.
 pub enum Opening {
@@ -67,8 +67,6 @@ pub trait MirrorDirectory: Directory {
     fn publish_mirror(&self, switching: impl FnOnce()) -> io::Result<()>;
 }
 
-enum Publication { Copying, Uncertain, Settled }
-
 /// Frozen database roots and WAL coverage from the same exclusive turn.
 pub struct Rotation {
     database: [u8; 16],
@@ -120,12 +118,8 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     /// Always called, including after a failure while copying the host projection.
     pub fn finish_rotation(&mut self, rotation: Rotation) -> io::Result<()> {
-        let switch = !matches!(rotation.publication, Publication::Copying);
-        if !self.log.end_mirror(switch) || matches!(rotation.publication, Publication::Uncertain) {
-            self.stop();
-            return Err(io::Error::other("uncertain WAL replacement, reopen database"));
-        }
-        if switch { self.checkpoint = rotation.sequence; }
+        self.checkpoint = self.log.complete_publication(rotation.publication, self.checkpoint, rotation.sequence)
+            .ok_or_else(|| io::Error::other("uncertain WAL replacement, reopen database"))?;
         Ok(())
     }
 }

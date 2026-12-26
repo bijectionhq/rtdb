@@ -77477,6 +77477,7 @@
         "rtdb_typed_memory::durable::stored::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
         "rtdb_typed_memory::durable::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::between_turns": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::durable::wal::Log::complete_publication": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::finish_turn": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -77670,6 +77671,18 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "uncertain_rename_answers": {
+          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {",
+          "replace": "if !self.end_mirror(switch) {"
+        },
+        "cancelled_rotation_advances_checkpoint": {
+          "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "Some(if switch { captured } else { previous })",
+          "replace": "Some(captured)"
+        },
         "checkpoint_with_an_unrecorded_clock": {
           "function": "rtdb_typed_memory::durable::wal::Log::between_turns",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
