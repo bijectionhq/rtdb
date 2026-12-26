@@ -341,9 +341,8 @@ impl ExpressionBinder<'_, '_> {
                         let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
                         with_negation(matched, negated)
                     }
-                    Lowering::Comparison => comparison(binary_operator(*op)?, left, rhs)?,
-                    Lowering::Arithmetic => {
-                        let op = binary_operator(*op)?;
+                    Lowering::Comparison(op) => comparison(op, left, rhs)?,
+                    Lowering::Arithmetic(op) => {
                         let (left, rhs) = arithmetic_operands(left, rhs)?;
                         Expr::operator(op, left, rhs)?
                     }
@@ -351,7 +350,7 @@ impl ExpressionBinder<'_, '_> {
                         reject_array_concat(&left.data_type(), &rhs.data_type())?;
                         Expr::operator(BinaryOp::Concat, left, rhs)?
                     }
-                    Lowering::Direct => Expr::operator(binary_operator(*op)?, left, rhs)?,
+                    Lowering::Direct(op) => Expr::operator(op, left, rhs)?,
                 }
             }
             ast::ExprKind::IsTest { expr, test } => {

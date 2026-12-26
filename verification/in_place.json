@@ -90657,16 +90657,22 @@
           "replace": "Plan::IsDistinctFrom"
         },
         "sql_infix_plan_comparison": {
-          "function": "rtdb_sql::infix_step::plan_operator",
+          "function": "rtdb_sql::infix_step::operator",
           "file": "rust/crates/sql/src/infix_step.rs",
-          "find": "BinaryOp::LtEq => Plan::LtEq,",
-          "replace": "BinaryOp::LtEq => Plan::GtEq,"
+          "find": "BinaryOp::LtEq => Lowering::Comparison(Plan::LtEq),",
+          "replace": "BinaryOp::LtEq => Lowering::Comparison(Plan::GtEq),"
+        },
+        "sql_infix_divide_as_modulo": {
+          "function": "rtdb_sql::infix_step::operator",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "BinaryOp::Div => Lowering::Arithmetic(Plan::Divide),",
+          "replace": "BinaryOp::Div => Lowering::Arithmetic(Plan::Modulo),"
         },
         "sql_infix_bind_special_as_concat": {
           "function": "rtdb_sql::infix_step::plan_operator",
           "file": "rust/crates/sql/src/infix_step.rs",
-          "find": "BinaryOp::JsonPathText => return None,",
-          "replace": "BinaryOp::JsonPathText => Plan::Concat,"
+          "find": "Lowering::Json(_) | Lowering::Regex { .. } => None,",
+          "replace": "Lowering::Json(_) | Lowering::Regex { .. } => Some(Plan::Concat),"
         },
         "sql_infix_comparison": {
           "function": "rtdb_sql::infix_step::operator",

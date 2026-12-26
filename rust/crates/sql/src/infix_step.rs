@@ -20,10 +20,10 @@ pub(crate) enum JsonAccess {
 pub(crate) enum Lowering {
     Json(JsonAccess),
     Regex { insensitive: bool, negated: bool },
-    Comparison,
-    Arithmetic,
+    Comparison(Plan),
+    Arithmetic(Plan),
     Concat,
-    Direct,
+    Direct(Plan),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -49,6 +49,24 @@ pub(crate) fn distinct_operator(negated: bool) -> Plan {
     out is Arithmetic <==> (op is Add || op is Sub || op is Mul || op is Div || op is Mod),
     out is Concat <==> (op is Concat),
     out is Direct <==> (op is BitAnd || op is BitOr || op is BitXor || op is ShiftLeft || op is ShiftRight || op is And || op is Or),
+    op is Eq ==> out == Lowering::Comparison(Plan::Eq),
+    op is NotEq ==> out == Lowering::Comparison(Plan::NotEq),
+    op is Lt ==> out == Lowering::Comparison(Plan::Lt),
+    op is LtEq ==> out == Lowering::Comparison(Plan::LtEq),
+    op is Gt ==> out == Lowering::Comparison(Plan::Gt),
+    op is GtEq ==> out == Lowering::Comparison(Plan::GtEq),
+    op is Add ==> out == Lowering::Arithmetic(Plan::Add),
+    op is Sub ==> out == Lowering::Arithmetic(Plan::Subtract),
+    op is Mul ==> out == Lowering::Arithmetic(Plan::Multiply),
+    op is Div ==> out == Lowering::Arithmetic(Plan::Divide),
+    op is Mod ==> out == Lowering::Arithmetic(Plan::Modulo),
+    op is BitAnd ==> out == Lowering::Direct(Plan::BitAnd),
+    op is BitOr ==> out == Lowering::Direct(Plan::BitOr),
+    op is BitXor ==> out == Lowering::Direct(Plan::BitXor),
+    op is ShiftLeft ==> out == Lowering::Direct(Plan::ShiftLeft),
+    op is ShiftRight ==> out == Lowering::Direct(Plan::ShiftRight),
+    op is And ==> out == Lowering::Direct(Plan::And),
+    op is Or ==> out == Lowering::Direct(Plan::Or),
 ))]
 pub(crate) fn operator(op: BinaryOp) -> Lowering {
     match op {
@@ -60,11 +78,25 @@ pub(crate) fn operator(op: BinaryOp) -> Lowering {
         BinaryOp::RegexIMatch => Lowering::Regex { insensitive: true, negated: false },
         BinaryOp::RegexNotMatch => Lowering::Regex { insensitive: false, negated: true },
         BinaryOp::RegexNotIMatch => Lowering::Regex { insensitive: true, negated: true },
-        BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => Lowering::Comparison,
-        BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => Lowering::Arithmetic,
+        BinaryOp::Eq => Lowering::Comparison(Plan::Eq),
+        BinaryOp::NotEq => Lowering::Comparison(Plan::NotEq),
+        BinaryOp::Lt => Lowering::Comparison(Plan::Lt),
+        BinaryOp::LtEq => Lowering::Comparison(Plan::LtEq),
+        BinaryOp::Gt => Lowering::Comparison(Plan::Gt),
+        BinaryOp::GtEq => Lowering::Comparison(Plan::GtEq),
+        BinaryOp::Add => Lowering::Arithmetic(Plan::Add),
+        BinaryOp::Sub => Lowering::Arithmetic(Plan::Subtract),
+        BinaryOp::Mul => Lowering::Arithmetic(Plan::Multiply),
+        BinaryOp::Div => Lowering::Arithmetic(Plan::Divide),
+        BinaryOp::Mod => Lowering::Arithmetic(Plan::Modulo),
         BinaryOp::Concat => Lowering::Concat,
-        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight
-        | BinaryOp::And | BinaryOp::Or => Lowering::Direct,
+        BinaryOp::BitAnd => Lowering::Direct(Plan::BitAnd),
+        BinaryOp::BitOr => Lowering::Direct(Plan::BitOr),
+        BinaryOp::BitXor => Lowering::Direct(Plan::BitXor),
+        BinaryOp::ShiftLeft => Lowering::Direct(Plan::ShiftLeft),
+        BinaryOp::ShiftRight => Lowering::Direct(Plan::ShiftRight),
+        BinaryOp::And => Lowering::Direct(Plan::And),
+        BinaryOp::Or => Lowering::Direct(Plan::Or),
     }
 }
 
@@ -93,34 +125,21 @@ pub(crate) fn operator(op: BinaryOp) -> Lowering {
         || op is JsonArrow || op is JsonArrowText || op is JsonPath || op is JsonPathText),
 ))]
 pub(crate) fn plan_operator(op: BinaryOp) -> Option<Plan> {
-    Some(match op {
-        BinaryOp::Add => Plan::Add,
-        BinaryOp::Sub => Plan::Subtract,
-        BinaryOp::Mul => Plan::Multiply,
-        BinaryOp::Div => Plan::Divide,
-        BinaryOp::Mod => Plan::Modulo,
-        BinaryOp::Eq => Plan::Eq,
-        BinaryOp::NotEq => Plan::NotEq,
-        BinaryOp::Lt => Plan::Lt,
-        BinaryOp::LtEq => Plan::LtEq,
-        BinaryOp::Gt => Plan::Gt,
-        BinaryOp::GtEq => Plan::GtEq,
-        BinaryOp::And => Plan::And,
-        BinaryOp::Or => Plan::Or,
-        BinaryOp::Concat => Plan::Concat,
-        BinaryOp::BitAnd => Plan::BitAnd,
-        BinaryOp::BitOr => Plan::BitOr,
-        BinaryOp::BitXor => Plan::BitXor,
-        BinaryOp::ShiftLeft => Plan::ShiftLeft,
-        BinaryOp::ShiftRight => Plan::ShiftRight,
-        BinaryOp::RegexMatch | BinaryOp::RegexIMatch | BinaryOp::RegexNotMatch | BinaryOp::RegexNotIMatch
-        | BinaryOp::JsonArrow | BinaryOp::JsonArrowText | BinaryOp::JsonPath | BinaryOp::JsonPathText => return None,
-    })
+    match operator(op) {
+        Lowering::Comparison(plan) | Lowering::Arithmetic(plan) | Lowering::Direct(plan) => Some(plan),
+        Lowering::Concat => Some(Plan::Concat),
+        Lowering::Json(_) | Lowering::Regex { .. } => None,
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn plan_operators_preserve_direction_and_exclude_special_lowerings() {
+    assert!(matches!(operator(BinaryOp::LtEq), Lowering::Comparison(Plan::LtEq)));
+    assert!(matches!(operator(BinaryOp::Div), Lowering::Arithmetic(Plan::Divide)));
+    assert!(matches!(operator(BinaryOp::ShiftRight), Lowering::Direct(Plan::ShiftRight)));
+    assert!(matches!(operator(BinaryOp::And), Lowering::Direct(Plan::And)));
+    assert!(matches!(operator(BinaryOp::Concat), Lowering::Concat));
     assert_eq!(distinct_operator(true), Plan::IsNotDistinctFrom);
     assert_eq!(distinct_operator(false), Plan::IsDistinctFrom);
     assert_eq!(plan_operator(BinaryOp::Lt), Some(Plan::Lt));

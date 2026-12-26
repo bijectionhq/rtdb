@@ -29,12 +29,17 @@
     },
     "reverse_plan_comparison": {
       "defect": "The bound comparison reverses the requested inclusive upper bound.",
-      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::LtEq => Plan::LtEq,", "replace": "BinaryOp::LtEq => Plan::GtEq,"}],
-      "expect": [{"file": "rust/crates/sql/src/infix_step.rs", "function": "plan_operator", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::LtEq => Lowering::Comparison(Plan::LtEq),", "replace": "BinaryOp::LtEq => Lowering::Comparison(Plan::GtEq),"}],
+      "expect": [{"file": "rust/crates/sql/src/infix_step.rs", "function": "operator", "category": "postcondition not satisfied"}]
+    },
+    "sql_infix_divide_as_modulo": {
+      "defect": "Arithmetic conversion is retained but the plan takes the remainder instead of the quotient.",
+      "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"BinaryOp::Div => Lowering::Arithmetic(Plan::Divide),","replace":"BinaryOp::Div => Lowering::Arithmetic(Plan::Modulo),"}],
+      "expect": [{"file":"rust/crates/sql/src/infix_step.rs","function":"operator","category":"postcondition not satisfied"}]
     },
     "bind_special_as_concat": {
       "defect": "JSON and regex operators reach an ordinary concatenation.",
-      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "BinaryOp::JsonPathText => return None,", "replace": "BinaryOp::JsonPathText => Plan::Concat,"}],
+      "mutate": [{"file": "rust/crates/sql/src/infix_step.rs", "find": "Lowering::Json(_) | Lowering::Regex { .. } => None,", "replace": "Lowering::Json(_) | Lowering::Regex { .. } => Some(Plan::Concat),"}],
       "expect": [{"file": "rust/crates/sql/src/infix_step.rs", "function": "plan_operator", "category": "postcondition not satisfied"}]
     },
     "wrong_infix": {
