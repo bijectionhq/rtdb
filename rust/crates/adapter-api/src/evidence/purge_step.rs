@@ -85,3 +85,34 @@ pub(super) fn receipt_image(bytes: &[u8]) -> [u8; 32] {
     }
     digest
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if activation == selected { Some(receipt) } else { None },
+))]
+pub(super) fn signed_receipt(activation: u64, selected: u64, receipt: [u8; 32]) -> Option<[u8; 32]> {
+    if activation == selected { Some(receipt) } else { None }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Fault {
+    Content,
+    KeyHome,
+}
+
+/// Check the signed content before interpreting the key home it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Err(Fault::Content) <==> signed != computed,
+        out == Err(Fault::KeyHome) <==> signed == computed && required is Some && required != Some(home),
+        out is Ok <==> signed == computed && (required is None || required == Some(home)),
+))]
+pub(super) fn check(signed: [u8; 32], computed: [u8; 32], required: Option<i32>, home: i32) -> Result<(), Fault> {
+    let same = signed == computed;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(signed =~= computed); } }
+    if !same { return Err(Fault::Content); }
+    if let Some(expected) = required {
+        if home != expected { return Err(Fault::KeyHome); }
+    }
+    Ok(())
+}

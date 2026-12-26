@@ -234,12 +234,16 @@ pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<Pu
 /// [`verify`] with the caller's own choice of key homes.
 pub fn verify_accepting(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot, homes: AcceptedKeyHomes) -> Result<PurgeSeal> {
     let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
-    if statement.activation != slot.version() || statement.receipt != receipt_digest(receipt) {
-        return Err(Anomaly::from_code(PURGE_SEAL, "The purge receipt's seal does not bind its content"));
-    }
-    if homes == AcceptedKeyHomes::Attested && receipt.key_home != proto::KeyHomeKind::AttestedBuckets as i32 {
-        return Err(Anomaly::from_code(PURGE_KEY_HOME, "The purge does not rest on two attested key buckets"));
-    }
+    let unbound = || Anomaly::from_code(PURGE_SEAL, "The purge receipt's seal does not bind its content");
+    let signed = step::signed_receipt(statement.activation, slot.version(), statement.receipt).ok_or_else(unbound)?;
+    let required = match homes {
+        AcceptedKeyHomes::Attested => Some(proto::KeyHomeKind::AttestedBuckets as i32),
+        AcceptedKeyHomes::Any => None,
+    };
+    step::check(signed, receipt_digest(receipt), required, receipt.key_home).map_err(|fault| match fault {
+        step::Fault::Content => unbound(),
+        step::Fault::KeyHome => Anomaly::from_code(PURGE_KEY_HOME, "The purge does not rest on two attested key buckets"),
+    })?;
     Ok(statement)
 }
 
@@ -350,6 +354,13 @@ mod tests {
     fn a_purge_over_local_or_unstated_keys_is_refused_unless_the_verifier_takes_any() {
         use proto::KeyHomeKind::{AttestedBuckets, LocalFiles, Unspecified};
         let signer = PoolSigner::new(1, &[7; 32]);
+        let mut unknown = receipt();
+        unknown.key_home = i32::MAX;
+        seal(&mut unknown, "cell", "pool", &signer).unwrap();
+        assert_eq!(verify(&unknown, &signer.slot()).unwrap_err().code, PURGE_KEY_HOME);
+        assert!(verify_accepting(&unknown, &signer.slot(), AcceptedKeyHomes::Any).is_ok());
+        unknown.key_home = i32::MIN;
+        assert_eq!(verify(&unknown, &signer.slot()).unwrap_err().code, PURGE_SEAL);
         for (home, admitted) in [(AttestedBuckets, true), (LocalFiles, false), (Unspecified, false)] {
             let mut sealed = receipt();
             sealed.key_home = home as i32;

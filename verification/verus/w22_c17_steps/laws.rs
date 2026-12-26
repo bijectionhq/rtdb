@@ -25,6 +25,26 @@ proof fn a_complete_seal_has_no_room_for_an_extra_digest_byte(items: u64, size: 
 {
 }
 
+fn purge_requires_the_signed_home(activation: u64, selected: u64, digest: [u8; 32], home: i32, attested: i32) {
+    match purge_step::signed_receipt(activation, selected, digest) {
+        Some(signed) => {
+            assert(activation == selected);
+            let strict = purge_step::check(signed, digest, Some(attested), home);
+            let any = purge_step::check(signed, digest, None, home);
+            assert(strict is Ok <==> home == attested);
+            assert(any is Ok);
+        },
+        None => assert(activation != selected),
+    }
+}
+
+fn changed_content_precedes_key_home(signed: [u8; 32], computed: [u8; 32], home: i32, required: Option<i32>)
+    requires signed != computed,
+{
+    let refused = purge_step::check(signed, computed, required, home);
+    assert(refused == Err(purge_step::Fault::Content));
+}
+
 proof fn absent_time_and_epoch_have_distinct_tags()
     ensures purge_step::mark(false) != purge_step::mark(true),
 {

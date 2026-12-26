@@ -115,6 +115,7 @@
         "rtdb_adapter_api::evidence::publication::publication_step::manifest_span": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::part_location": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::span_bounds": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::is_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
@@ -123,6 +124,7 @@
         "rtdb_adapter_api::evidence::purge::purge_step::presence_byte": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::receipt_image": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -2437,6 +2439,18 @@
           "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
           "find": "    ordinal as u64\n",
           "replace": "    0\n"
+        },
+        "purge_previous_activation": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "if activation == selected { Some(receipt) } else { None }\n}",
+          "replace": "if activation <= selected { Some(receipt) } else { None }\n}"
+        },
+        "purge_unbound_content": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::check",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "    if !same { return Err(Fault::Content); }",
+          "replace": ""
         },
         "w22_c17_purge_complete_tail": {
           "function": "rtdb_adapter_api::evidence::purge::purge_step::complete_tail",

@@ -24,6 +24,10 @@
     "proof::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::receipt_image": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::laws::purge_requires_the_signed_home": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::changed_content_precedes_key_home": "verification/verus/w22_c17_steps/laws.rs",
     "proof::keeper_releases_step::first_row": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::take_rows": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::window": "rust/crates/cell/src/keeper_releases_step.rs",
@@ -78,6 +82,16 @@
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {
+    "purge_previous_activation": {
+      "defect": "A receipt from an older activation passes.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if activation == selected { Some(receipt) } else { None }\n}","replace":"if activation <= selected { Some(receipt) } else { None }\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"signed_receipt","category":"postcondition not satisfied"}]
+    },
+    "purge_home_without_attestation": {
+      "defect": "An explicit home requirement accepts any stated home.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if home != expected { return Err(Fault::KeyHome); }","replace":"if home == 0 { return Err(Fault::KeyHome); }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"check","category":"postcondition not satisfied"}]
+    },
     "w22_c17_purge_seal_items": {
       "defect": "Writes an array that omits one seal field.",
       "mutate": [

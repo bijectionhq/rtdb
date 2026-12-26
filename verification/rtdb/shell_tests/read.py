@@ -319,8 +319,11 @@ class ReadShellTests(ShellCase):
             ("the purge signature binds the mask digest after the physical settlement",
              "hash.update(receipt.key_home.to_be_bytes());", ("",)),
             ("a verifier takes a purge over attested key buckets alone unless its caller says otherwise",
-             "receipt.key_home != proto::KeyHomeKind::AttestedBuckets as i32",
-             ("receipt.key_home == proto::KeyHomeKind::Unspecified as i32",)),
+             "AcceptedKeyHomes::Attested => Some(proto::KeyHomeKind::AttestedBuckets as i32)",
+             ("AcceptedKeyHomes::Attested => None", "AcceptedKeyHomes::Attested => Some(proto::KeyHomeKind::LocalFiles as i32)")),
+            ("a verifier takes a purge over attested key buckets alone unless its caller says otherwise",
+             "step::check(signed, receipt_digest(receipt), required, receipt.key_home)",
+             ("step::check(signed, signed, required, receipt.key_home)", "step::check(signed, receipt_digest(receipt), None, receipt.key_home)")),
             ("a receipt states the key home that the settling store opened",
              "evidence.key_home = self.store.keys().lineages().home_kind();", ("",)),
         ):
