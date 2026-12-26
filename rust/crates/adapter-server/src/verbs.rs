@@ -303,7 +303,8 @@ fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
         (None, _) => Reach::Whole,
         (Some(_), None) => Reach::Part,
         (Some(through), Some(after)) => {
-            if (through.event_key.as_ref(), through.interest) >= (after.event_key.as_ref(), after.interest) { Reach::Reaches } else { Reach::Short }
+            use rtdb_typed::changes::assembly::DeliveryPosition;
+            if through.precedes(after) { Reach::Short } else { Reach::Reaches }
         }
     }
 }
@@ -338,12 +339,12 @@ impl PendingInvalidations {
         self.0.retain(|&(_, id), _| live(id));
     }
 
-    fn drain(&mut self, mut ready: impl FnMut(InterestId, u64) -> bool) -> BTreeMap<InterestId, proto::WitnessInvalidated> {
+    fn drain(&mut self, mut ready: impl FnMut(InterestId, u64) -> bool) -> BTreeMap<(u64, InterestId), proto::WitnessInvalidated> {
         let mut delivered = BTreeMap::new();
         while let Some(next) = self.0.first_entry() {
             let &(at, id) = next.key();
             if !ready(id, at) { break; }
-            delivered.insert(id, next.remove());
+            delivered.insert((at, id), next.remove());
         }
         delivered
     }
@@ -716,18 +717,21 @@ pub fn change_feed<P: ChangeFeedPort>(
                             let Some(Target::Witnessed(witness)) = interests.target(id) else { return true; };
                             witness.interest.drained(position, after_event.is_some(), observed)
                         });
-                        for invalidated in advances.invalidated {
+                        for mut invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
                             let id = invalidated.id;
                             let observed = invalidated.observed.as_ref().and_then(|cut| cut.told().ok())
                                 .ok_or_else(|| internal_status("a witness advance names no cut", RefusalEffect::NotApplied))?.position;
                             let drained = match interests.target(id) {
-                                Some(Target::Witnessed(witness)) => Ok(witness.interest.drained(position, after_event.is_some(), observed)),
+                                Some(Target::Witnessed(witness)) => {
+                                    invalidated.drains_rows = Some(witness.interest.rows().is_some());
+                                    Ok(witness.interest.drained(position, after_event.is_some(), observed))
+                                }
                                 _ => Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied)),
                             }?;
                             if !interests.witness_invalidated(id) { continue; }
                             if drained {
-                                delivered.insert(id, invalidated);
+                                delivered.insert((observed, id), invalidated);
                             } else {
                                 pending_invalidations.insert(observed, invalidated);
                             }
@@ -736,7 +740,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             progress, end: open.through, through, whole_commit: after_event.is_none(),
                             draining: pending_invalidations.through().is_some(),
                         });
-                        for (id, invalidated) in delivered {
+                        for ((_, id), invalidated) in delivered {
                             if interests.unregister(id) {
                                 released.push(reply(Reply::WitnessInvalidated(invalidated)));
                             }

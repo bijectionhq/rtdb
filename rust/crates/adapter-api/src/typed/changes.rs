@@ -55,6 +55,21 @@ impl InterestChange {
     }
 }
 
+/// A range is a redacted erase with a storage-key bound.
+pub fn row_action(action: &proto::row_event::Event) -> rtdb_typed::changes::page::ChangeActionTag {
+    use proto::row_event::Event;
+    use rtdb_typed::changes::page::ChangeActionTag as Tag;
+    match action {
+        Event::Put(_) => Tag::Put,
+        Event::Delete(_) => Tag::Delete,
+        Event::ErasedAddress(_) => Tag::ErasedAddress,
+        Event::Touched(_) => Tag::Touched,
+        Event::Erased(_) | Event::ErasedRange(_) => Tag::Erased,
+        Event::Schema(_) => Tag::Schema,
+        Event::InstantSeries(_) => Tag::InstantSeries,
+    }
+}
+
 /// What the statements beside an event depend on.
 fn kind(event: &proto::RowEvent) -> Kind {
     use proto::row_event::Event;
@@ -87,7 +102,7 @@ fn replaced_to_wire(replaced: Replaced) -> proto::Replaced {
 }
 
 /// What the event says of the images that it replaces. A statement that this reader does not know states nothing to it.
-fn replaced(event: &proto::RowEvent) -> Replaced {
+pub fn replaced(event: &proto::RowEvent) -> Replaced {
     match proto::Replaced::try_from(event.replaced) {
         Ok(proto::Replaced::Unspecified) | Err(_) => Replaced::NotStated,
         Ok(proto::Replaced::Nothing) => Replaced::Nothing,
@@ -146,6 +161,31 @@ pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::Chang
         + rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
 }
 
+impl rtdb_typed::changes::assembly::DeliveryPosition for proto::ChangeEventPosition {
+    fn precedes(&self, next: &Self) -> bool {
+        (&self.event_key, self.interest) < (&next.event_key, next.interest)
+    }
+}
+
+/// Bind a released notice to a live witness and the consumer's exact
+/// cursor. A captured selection may have no destinations. The authenticated
+/// server states that fact, so even an indexed selection with rows must
+/// finish its invalidating commit before the notice can be admitted.
+pub fn admit_invalidation(
+    notice: &proto::WitnessInvalidated, database: &[u8], registered_since: Option<u64>,
+    row_cursor: Option<(u64, bool)>,
+) -> bool {
+    let (Some(since), Some(cut), Some(drains)) = (registered_since, &notice.observed, notice.drains_rows) else {
+        return false;
+    };
+    let Ok(named) = cut.told() else { return false; };
+    let at = named.position;
+    if named.database.as_slice() != database || at < since || (at != 0 && named.time_micros.is_none()) {
+        return false;
+    }
+    !drains || row_cursor.is_some_and(|(cursor, partial)| rtdb_typed::interest::told_through(cursor, partial, at))
+}
+
 /// Check the cursor, ordering, receipt fragments and bounds before a client
 /// decodes images or a server publishes the page. Interest authority, seal
 /// verification and the hard framed transport limit belong to the caller.
@@ -172,13 +212,33 @@ pub fn admit_page(
     let admitted = window.admit(page.after, through, order, page.groups.iter().map(|group| {
         let at = group.at.ok_or(InvalidPage::Group)?;
         let partial = partly_shown(after_event.is_some(), page.after, page.through_event.is_some(), through, at);
+        let mut writer_time = None;
+        let mut previous = None::<&proto::RowEvent>;
         Ok((at, group.events.iter().map(move |event| {
+            let action = row_action(event.event.as_ref().ok_or(InvalidPage::Group)?);
+            action.admit_delivery(limits.is_some(), event.writer_receipt.is_some(),
+                event.writer_receipt.as_ref().is_some_and(|receipt| receipt.write_admission.is_some()),
+                (&event.place, &event.id), event.before.len())?;
+            if event.table.is_none() || (matches!(event.event, Some(proto::row_event::Event::Erased(_))) && event.id.is_empty()) {
+                return Err(InvalidPage::PartialEvidence);
+            }
             if !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event) {
                 return Err(InvalidPage::PartialEvidence);
             }
             let interest = event.interest.ok_or(InvalidPage::Receipt)?;
             let Some(receipt) = &event.writer_receipt else { return Ok(None); };
+            if limits.is_some() && previous.replace(event).is_some_and(|prior|
+                prior.interest == event.interest
+                    && prior.writer_receipt.as_ref().is_some_and(|prior| prior.event_key == receipt.event_key)
+                    && (prior.table != event.table || prior.place != event.place || prior.id != event.id))
+            {
+                return Err(InvalidPage::Receipt);
+            }
             let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
+            let time = commit.time_micros.ok_or(InvalidPage::Receipt)?;
+            if *writer_time.get_or_insert(time) != time || (at == through && cut.time_micros != Some(time)) {
+                return Err(InvalidPage::Receipt);
+            }
             let delivery = changes_step::page_delivery(
                 receipt.event_key.as_ref().try_into().ok(), commit.database_id == cut.database_id, commit.position, at, interest,
             ).ok_or(InvalidPage::Receipt)?;
@@ -669,6 +729,31 @@ mod tests {
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
 
     #[test]
+    fn only_a_released_empty_capture_can_bypass_a_partial_cursor() {
+        let database = [9; 16];
+        let mut notice = proto::WitnessInvalidated {
+            observed: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(&database), position: Some(5), time_micros: Some(50),
+            }),
+            ..Default::default()
+        };
+        let valid = |notice: &proto::WitnessInvalidated, cursor| admit_invalidation(notice, &database, Some(4), cursor);
+        assert!(!valid(&notice, Some((5, false))));
+        notice.drains_rows = Some(true);
+        assert!(!valid(&notice, None));
+        assert!(!valid(&notice, Some((5, true))));
+        assert!(valid(&notice, Some((5, false))));
+        assert!(valid(&notice, Some((6, true))));
+        notice.drains_rows = Some(false);
+        assert!(valid(&notice, Some((4, true))));
+        assert!(!admit_invalidation(&notice, &database, None, None));
+        assert!(!admit_invalidation(&notice, &[8; 16], Some(4), None));
+        assert!(!admit_invalidation(&notice, &database, Some(6), None));
+        notice.observed.as_mut().unwrap().time_micros = None;
+        assert!(!valid(&notice, None));
+    }
+
+    #[test]
     fn a_delivery_keeps_its_database_commit_and_interest_across_fragments() {
         use rtdb_typed::changes::{ChangeLimits, page::{InvalidPage, Window}};
 
@@ -677,6 +762,8 @@ mod tests {
         let cut = proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: Some(4), time_micros: Some(41) };
         let event = proto::RowEvent {
             interest: Some(0), event: Some(proto::row_event::Event::Touched(proto::Empty {})),
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+            place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 commit: Some(cut.clone()), event_key: Bytes::from_static(&[2; 32]), write_admission: None,
             }),
@@ -688,6 +775,27 @@ mod tests {
         };
         let read = |page: &proto::RowChangePage| admit_page(page, window, None, Some(limits));
         assert_eq!(read(&page).unwrap().deliveries, 1);
+        let mut displaced = page.clone();
+        displaced.groups[0].events[1].id = Bytes::from_static(b"b");
+        assert_eq!(read(&displaced), Err(InvalidPage::Receipt));
+        let mut changed = page.clone();
+        changed.through.as_mut().unwrap().time_micros = Some(42);
+        assert_eq!(read(&changed), Err(InvalidPage::Receipt));
+        let mut earlier = page.clone();
+        earlier.through.as_mut().unwrap().position = Some(5);
+        earlier.groups[0].events[1].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().time_micros = Some(42);
+        assert_eq!(admit_page(&earlier, Window { through: Some(5), ..window }, None, None), Err(InvalidPage::Receipt));
+        let mut missing = page.clone();
+        missing.groups[0].events[0].writer_receipt = None;
+        assert_eq!(admit_page(&missing, window, None, None), Err(InvalidPage::Receipt));
+        let mut malformed = page.clone();
+        malformed.groups[0].events[1].before.push(1);
+        assert_eq!(read(&malformed), Err(InvalidPage::PartialEvidence));
+        let redacted = &mut malformed.groups[0].events[1];
+        redacted.before.clear();
+        redacted.event = Some(proto::row_event::Event::ErasedAddress(proto::Empty {}));
+        redacted.id = Bytes::from_static(b"private");
+        assert_eq!(read(&malformed), Err(InvalidPage::PartialEvidence));
         page.groups[0].events[1].interest = Some(1);
         assert_eq!(read(&page), Err(InvalidPage::ByteLimit));
         page.groups[0].events[1].interest = Some(0);

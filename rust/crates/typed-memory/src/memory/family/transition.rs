@@ -167,7 +167,7 @@ impl Families {
                     return Err(invalid("Expected the reserved fork child for discard"));
                 }
                 match self.route(id) {
-                    Some(MemberRoute::Reserved) => self.drop_member(child)?,
+                    Some(MemberRoute::Reserved) => self.retire_member(child)?,
                     Some(MemberRoute::Attached) => return Ok(Discard::AttachSelected),
                     Some(MemberRoute::Direct) | None => return Err(invalid("Expected a fork reservation")),
                 }
@@ -221,6 +221,12 @@ impl Families {
 
     /// Retire the intake identity and release the ledger's history lease together.
     pub fn drop_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
+        self.require_published(db.id)?;
+        self.retire_member(db)
+    }
+
+    // Only the reservation decision can retire an unpublished child.
+    fn retire_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
         self.check_member(db)?;
         if !self.retire(db.id) { return Err(invalid("Unknown database to retire")); }
         db.drop_database();

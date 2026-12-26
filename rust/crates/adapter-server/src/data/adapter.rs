@@ -3019,6 +3019,7 @@ mod tests {
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
             assert_eq!(advances.invalidated, [proto::WitnessInvalidated {
+                drains_rows: None,
                 edep_evidence: edep::encode(None, edep::Opening::SingleLog, progress.through.as_ref().unwrap().position.unwrap()).unwrap(),
                 id: 10, observed: progress.through,
             }]);

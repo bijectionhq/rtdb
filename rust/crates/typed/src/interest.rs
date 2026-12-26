@@ -2,6 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scan;
+pub use scan::told_through;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interest_step;
 

@@ -206,7 +206,6 @@ impl Journal {
     pub(super) fn scope(&self) -> Id { self.scope }
     pub(super) fn sequence(&self) -> u64 { self.head.sequence }
     pub(super) fn image(&self) -> &Image { &self.image }
-    pub(super) fn restore(&mut self) -> io::Result<(super::Families, super::Members, super::FamilyMetadata)> { self.image.restore() }
     pub(super) fn undated_base(&self) -> bool {
         family_step::receipt_due(self.head.sequence, self.head.base, self.head.dated)
     }

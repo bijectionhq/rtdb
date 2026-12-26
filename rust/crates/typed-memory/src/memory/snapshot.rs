@@ -392,22 +392,15 @@ impl TokenPayload for AnswerJournalDigest {
 }
 
 impl MemoryDatabase {
-    /// A read need not advance the head to issue durable guards. Capture only
-    /// the observations it returned, including those of fused inputs. The host
-    /// keeps these opaque plaintext bytes under its usual WAL custody policy.
-    pub fn journal_answers(&self, read: &MemoryRead) -> Result<Option<Vec<u8>>> {
+    /// One canonical record for the staged page, including its fused inputs.
+    pub(super) fn encode_answer_batch(&self, pending: Vec<(AnswerHandle, HeldAnswer)>) -> Result<Option<Vec<u8>>> {
+        if pending.is_empty() { return Ok(None); }
         let sealer = TokenSealer::new(self.id);
-        let mut handles = BTreeSet::new();
-        for observation in read.recorded_answers.iter().chain(read.fuse_records.values().flatten()).flatten() {
-            let bytes = sealer.open::<AnswerReadToken>(0, &self.key, &observation.sealed)?;
-            handles.insert(AnswerHandle::from_bytes(&bytes)?);
-        }
-        if handles.is_empty() { return Ok(None); }
-        let answers = self.answers.lock().expect("memory answer holds").clone();
+        let mut unique = BTreeMap::new();
+        for (handle, held) in pending { unique.entry(handle).or_insert(held); }
         let mut body = Vec::new();
-        snapshot_write!(&mut body, handles.len());
-        for handle in handles {
-            let held = answers.get(&handle).ok_or_else(invalid)?;
+        snapshot_write!(&mut body, unique.len());
+        for (handle, held) in unique {
             snapshot_write!(&mut body, (handle.position, &held.body, &held.erasure));
         }
         let tag = sealer.seal::<AnswerJournalDigest>(self.head, &self.key, &Sha256::digest(&body))?;
@@ -417,7 +410,7 @@ impl MemoryDatabase {
 
     /// Replay at the issuing head, before later guarded decisions. Authenticate
     /// the complete set and check retention and erasure before installing any.
-    pub fn restore_journal_answers(&mut self, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn restore_journal_answers(&mut self, bytes: &[u8]) -> Result<()> {
         self.require_live()?;
         let end = bytes.len().checked_sub(AnswerJournalDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
         let (body, tag) = bytes.split_at(end);
@@ -456,14 +449,6 @@ fn decode_history(input: &mut &[u8], opening: &Opening, lineage: &Lineage, row_i
 }
 
 impl MaterializedSnapshot {
-    /// A concurrent checkpoint must not silently collect past a cut the live
-    /// writer can still grant while the frozen roots are being copied.
-    pub(crate) fn require_collected(&self, retained: Version) -> Result<()> {
-        let head = self.history.get(&self.head).ok_or_else(invalid)?;
-        if self.pins.floor(self.head, &head.state) != retained.0 { return Err(invalid()); }
-        Ok(())
-    }
-
     /// Encode a standalone checkpoint. Linked families require coordinated recovery.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut bytes = MAGIC.to_vec();

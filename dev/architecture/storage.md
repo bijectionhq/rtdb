@@ -880,17 +880,22 @@ A `Submission` binds the record to the installed answer, including its log, time
 Use `MemoryDatabase::recorded_cut` before signing an old receipt. The host still checks retained headers and signer identity.
 The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
 The submission, any intervening clock update and its effective collection cut and clamp share one WAL entry.
-Use `register` for explicit pin and cursor operations, `fire` for deadline slots, `collect` for explicit collection and `answers` for recorded reads.
+Use `register` for explicit pin and cursor operations, `fire` for deadline slots and `collect` for explicit collection.
+For recorded reads use `DurableSession::read_with_options` outside a group.
+A shared journal view accepts inline or unasked witnesses only.
+The writer stages a complete batch of answer bodies and dependencies, installs it through the recovery decoder and syncs before releasing the page.
+An interrupted response can leave the authenticated record recoverable. A failed barrier stops the writer.
 Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
 Full and materialized snapshots use version 13 and preserve live grants through their warning interval.
 
 The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
-An installation uses a `MirrorDirectory` for a concurrent materialized checkpoint.
-After admitting a clock witness, ask `checkpoint_due` to evaluate reclamation on a detached root.
-Call `prepare_rotation` with a positive stride and an operation to trim host evidence through the returned floor, keeping the floor itself.
-Each advance is already journaled if the next copy fails.
-Repeat on a pending capture. A hold can end collection before the head.
+An installation uses a `MirrorDirectory` for a concurrent full checkpoint.
+Use `checkpoint_due` to poll WAL length and physical erase obligations.
+Offer a witnessed lower bound to `advance_retention` in a separate maintenance turn to enforce an age window. An idle probe with no collection leaves the live clock and WAL unchanged.
+The writer probes on a detached root and journals any necessary collection. A release can make a key eligible at the same floor.
+Call `prepare_rotation` on an idle writer. It preserves all retained cuts and does not consult the clock.
+Copy the host projection for the entire captured interval, including both endpoints. Allow space for this full image while the WAL is mirrored.
 The returned rotation retains the directory lock, identity, format and frozen checkpoint roots from the issuing session.
 Copy immutable host state and install the checkpoint outside the turn, then always call `finish_rotation` under the lock.
 Each decision after capture crosses both file barriers until the directory sync settles the new WAL name.
@@ -955,7 +960,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v5` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v6` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
@@ -973,7 +978,15 @@ A crash during receipt publication leaves either an undated checkpoint that reco
 The marker and frames authenticate all openings without a per-member WAL or background thread.
 
 The encoded family including metadata is limited to 128 MiB.
-Ordinary writes append differences plus a fixed-size marker, but each turn still encodes and compares the full retained image in memory.
+The [persistent radix tree](../../rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs) splits at the first differing bit of each fixed-width record key.
+Every node caches the record count, encoded extent and digest. A changed leaf replaces just its path to the root, with the same digest as rebuilding the checkpoint in sorted order.
+A native member tracks inserts, replacements at the same position and forgotten cuts since the previous durable marker.
+A detached candidate inherits that set privately. A new member contributes its complete history.
+The host supplies evidence edits against the same predecessor. Omitting a key preserves it, while retirement removes the member's whole range.
+The writer checks the retained interval by range counts and replays its changed keys against the old root before appending.
+An ordinary turn still visits the roster and serializes the mutable controls and lineage ledger.
+Unrelated immutable cuts and host evidence require no re-encoding, comparison or traversal.
+Recovery validates the complete decoded state and marks any normalized entries for the next turn. Compaction writes all live records.
 The writer caches the current image, and recovery and compaction need temporary space for multiple images.
 Use small directories with trusted local locking, atomic same-directory replacement and durable file and directory synchronization.
 Keep a random secret and unique nonzero scope outside each directory.

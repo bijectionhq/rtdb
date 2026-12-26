@@ -12,14 +12,15 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, labels::ReaderScope, timestamp::Timestamp};
 
-use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessChanges};
+use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
 
 pub enum Source<'a> {
     Rows(Selection),
-    Positioned(&'a RegisteredWitness),
+    /// The registration itself records whether the witness captured rows.
+    Witness(&'a RegisteredWitness),
 }
 
 pub struct Window<'a> {
@@ -36,7 +37,16 @@ pub struct Window<'a> {
 
 /// A registration is identified by its zero-based index in the window.
 /// Two registrations can name the same rows with different projections.
+pub enum Delivery<T> {
+    Page(Merged<T>),
+    /// Deliver only this notice, remove the registration and read again
+    /// from the same cursor. The source index breaks ties in caller order.
+    Invalidated { source: usize, observed: TimedCut },
+}
+
 pub struct Merged<T> {
+    /// Earliest time premise of any stable witness at this opening.
+    pub recheck_at: Option<Timestamp>,
     pub through: TimedCut,
     pub groups: Vec<ChangeGroup<T>>,
     pub ranges: Vec<(usize, RangeCompleteness)>,
@@ -45,6 +55,7 @@ pub struct Merged<T> {
 #[derive(Debug)]
 pub enum ReadError<E> {
     Source(Anomaly),
+    Witness { source: usize, reason: Anomaly },
     Admission(InvalidPage),
     Work(Refused),
     Projection(E),
@@ -117,10 +128,10 @@ impl MemoryDatabase {
     pub fn merged_changes<T, E>(
         &self, window: Window<'_>,
         mut project: impl FnMut(usize, TimedCut, ReceiptedChange) -> Result<Option<T>, E>,
-    ) -> Result<FeedSpan<Merged<T>>, ReadError<E>> {
+    ) -> Result<FeedSpan<Delivery<T>>, ReadError<E>> {
         let Window { after, through, limits, sources, scope, now, holds_nothing, mut work } = window;
         if !feed_step::open_window(after.0, through.0, self.head, sources.len())
-            || (holds_nothing && sources.iter().any(|source| matches!(source, Source::Positioned(_))))
+            || (holds_nothing && sources.iter().any(|source| matches!(source, Source::Witness(_))))
         {
             return Err(ReadError::Admission(InvalidPage::Window));
         }
@@ -134,32 +145,62 @@ impl MemoryDatabase {
         let mut merged = WholeWindow::new(through.0, limits);
         let mut restored = None;
         let mut ranges = RangeEvidence::default();
+        let mut recheck_at = None::<Timestamp>;
+        let mut ready = None::<(Version, usize)>;
+        let mut ended = None;
         for (index, source) in sources.iter().enumerate() {
             work.charge(0, 1).map_err(ReadError::Work)?;
             let mut cursor = start;
             let mut upper = through.0;
-            loop {
-                // A positioned witness reads to its first invalidation or
-                // the opening head. Admit that entire reply before clipping.
-                let (answer, limit) = match source {
-                    Source::Positioned(witness) => match self.positioned_witness_changes(
-                        witness, cursor, limits, scope, now,
-                    ).map_err(ReadError::Source)? {
-                        WitnessChanges::Page(page) => (page, self.head),
-                        WitnessChanges::Invalidated(at) => {
-                            work.charge(0, 1).map_err(ReadError::Work)?;
-                            merged.cover(feed_step::witness_end(after.0, at.0, upper));
-                            break;
+            if let Source::Witness(witness) = source {
+                // A witness with no captured destinations still depends on
+                // the whole interval. A restore can also retire the token.
+                // Establish continuity before treating that as a lapse.
+                match self.admit_feed_span(None, start, Some(upper), super::CHANGE_WINDOW,
+                    witness.0.rows(), scope).map_err(ReadError::Source)?
+                {
+                    FeedSpan::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
+                    FeedSpan::Restored(marker) => {
+                        if restored.is_some_and(|prior| prior != marker) {
+                            return Err(ReadError::Admission(InvalidPage::Window));
                         }
-                    },
-                    Source::Rows(selection) => {
-                        let page = self.ordinary_changes(
-                            holds_nothing.then_some(self.head), cursor, Some(upper), limits, selection, scope,
-                        ).map_err(ReadError::Source)?;
-                        (page, upper)
+                        restored = Some(marker);
+                        continue;
                     }
-                };
-                self.admit_change_page(self.id, cursor, limit, limits, &answer).map_err(ReadError::Admission)?;
+                    FeedSpan::Covered(end) => upper = end,
+                }
+                match self.witness_verdict(witness, scope, now) {
+                    Err(reason) => {
+                        ended.get_or_insert((index, reason));
+                        continue;
+                    }
+                    Ok(WitnessVerdict::Stable { recheck_at: Some(at) }) => {
+                        recheck_at = Some(recheck_at.map_or(at, |prior| prior.min(at)));
+                    }
+                    Ok(WitnessVerdict::Stable { recheck_at: None }) => {}
+                    Ok(WitnessVerdict::Invalidated(at)) => {
+                        if at.0 <= upper && witness.0.drained(after.0, false, at.0) {
+                            let candidate = (at, index);
+                            ready = Some(ready.map_or(candidate, |prior| prior.min(candidate)));
+                            continue;
+                        }
+                        upper = feed_step::witness_end(after.0, at.0, upper);
+                    }
+                }
+                if witness.0.rows().is_none() {
+                    merged.cover(upper);
+                    continue;
+                }
+            }
+            loop {
+                let answer = match source {
+                    Source::Witness(witness) => self.change_page(cursor, Some(upper), limits,
+                        witness.0.rows(), witness.0.evidence.selection().valid, scope),
+                    Source::Rows(selection) => self.ordinary_changes(
+                        holds_nothing.then_some(self.head), cursor, Some(upper), limits, selection, scope,
+                    ),
+                }.map_err(ReadError::Source)?;
+                self.admit_change_page(self.id, cursor, upper, limits, &answer).map_err(ReadError::Admission)?;
                 match answer {
                     Changes::Expired(feed) => return Ok(FeedSpan::Expired(feed)),
                     Changes::Restored { cap, at, cap_time } => {
@@ -193,6 +234,11 @@ impl MemoryDatabase {
             }
         }
         if let Some(marker) = restored { return Ok(FeedSpan::Restored(marker)); }
+        if let Some((source, reason)) = ended { return Err(ReadError::Witness { source, reason }); }
+        if let Some((at, source)) = ready {
+            let state = &self.history.get(&at.0).ok_or(ReadError::Admission(InvalidPage::Window))?.state;
+            return Ok(FeedSpan::Covered(Delivery::Invalidated { source, observed: self.timed_cut(at.0, state) }));
+        }
         if merged.through().is_none() { return Err(ReadError::Admission(InvalidPage::Window)); }
         let (stop, ordered) = merged.finish_receipts(|(ordinal, _)| Some(ordinal));
         let groups = ordered.into_iter().map(|(at, events)| ChangeGroup {
@@ -200,7 +246,7 @@ impl MemoryDatabase {
         }).collect();
         let ranges = ranges.release_ranges(stop);
         let end = self.history.get(&stop).ok_or(ReadError::Admission(InvalidPage::Window))?;
-        Ok(FeedSpan::Covered(Merged { through: self.timed_cut(stop, &end.state), groups, ranges }))
+        Ok(FeedSpan::Covered(Delivery::Page(Merged { through: self.timed_cut(stop, &end.state), groups, ranges, recheck_at })))
     }
 }
 

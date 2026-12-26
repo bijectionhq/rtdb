@@ -587,6 +587,11 @@ message WitnessInvalidated {
   reserved 4;
   reserved "edep_cover";
   EdepEvidence edep_evidence = 5;
+  // Required on delivery. The registration captured a positioned row source,
+  // so its entire invalidating commit must have been delivered first. An
+  // empty destination set owes no rows. This travels under the same release
+  // as the invalidation, never on a registration control.
+  optional bool drains_rows = 6;
 }
 
 // The restorable floors of the feed's database rose: its own floor, or the

@@ -360,7 +360,7 @@ pub struct DurableSession<F, D = ()> {
     /// Last checkpoint head. A later erase still needs a replacement to
     /// remove payload even while pins prevent its key settlement.
     pub(super) replaced: Version,
-    pub(super) outstanding: BTreeMap<Version, [u8; 16]>,
+    outstanding: BTreeMap<Version, [u8; 16]>,
 }
 
 fn record_erases(owed: &mut BTreeMap<Version, [u8; 16]>, at: Version, installed: &Installed) {
@@ -687,12 +687,27 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         Ok((reply, transition))
     }
 
-    pub fn answers(&mut self, read: &MemoryRead) -> io::Result<()> {
-        require!(!self.stopped(), "stopped WAL writer");
-        if let Some(record) = self.database.journal_answers(read).map_err(io::Error::other)? {
-            self.publish(Decision::Answers(&record), &[])?;
+    /// One exclusive read. A shared view cannot issue a durable guard.
+    /// No handles enter the live root across an await. Install the entire
+    /// staged batch through the replay decoder and sync before returning.
+    /// Grouped writes must finish first, even for an empty answer batch.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_with_options(
+        &mut self, queries: &[rtdb_typed::query::Query], at: Option<u64>,
+        scope: &rtdb_value::labels::ReaderScope, budget: usize, options: crate::memory::ReadOptions,
+        now: Timestamp, clock: Option<rtdb_typed::read::WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, rtdb_typed::read::ReadRefusal>> {
+        require!(writer_step::permits_reply(ReplyPath::Direct, self.grouping(), self.stopped()), "recorded reads require an exclusive WAL turn");
+        match self.database.stage_journal_read(queries, at, scope, budget, options, now, clock).await {
+            Err(refusal) => {
+                self.flush()?;
+                Ok(Err(refusal))
+            }
+            Ok((page, record)) => {
+                self.settle(record.as_deref().map(Decision::Answers))?;
+                Ok(Ok(page))
+            }
         }
-        Ok(())
     }
 
     pub fn fire(&mut self) -> io::Result<Result<(), Anomaly>> {

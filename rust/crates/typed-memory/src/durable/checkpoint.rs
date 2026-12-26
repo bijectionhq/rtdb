@@ -1,8 +1,8 @@
 //! A checkpoint owns the sequence it covers. A host may attach installation metadata
-//! and copy a materialized image without blocking subsequent decisions.
+//! and copy the retained history without blocking subsequent decisions.
 use std::{io, num::NonZeroU64, sync::Arc};
-use crate::memory::{MaterializedSnapshot, MemoryDatabase};
-use rtdb_value::{codec::CanonicalCodec, coord::{TimedCut, Version}, timestamp::Timestamp};
+use crate::memory::{MemoryDatabase, RetentionPolicy};
+use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
 use super::{
     Checkpoint, Directory, DurableSession, Recovery, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
     wal::{self, Log, Medium},
@@ -34,16 +34,17 @@ impl<'a> Restored<'a> {
         let checkpoint = Checkpoint::read(format, bytes)?;
         let (stamp, metadata) = CheckpointSequence::restore(checkpoint.metadata)
             .map_err(|_| invalid("missing checkpoint sequence"))?;
-        let mut database = match opening {
+        let key = match opening {
             Opening::Independent { id, key } => {
                 require!(
                     wal::local_checkpoint(checkpoint.database, id, checkpoint.host_key, metadata.len()),
                     "wrong local database"
                 );
-                MemoryDatabase::from_full_snapshot_bytes(key, checkpoint.image)
+                key
             }
-            Opening::Installation => MemoryDatabase::from_snapshot_bytes(checkpoint.host_key, checkpoint.image),
-        }.map_err(io::Error::other)?;
+            Opening::Installation => checkpoint.host_key,
+        };
+        let mut database = MemoryDatabase::from_full_snapshot_bytes(key, checkpoint.image).map_err(io::Error::other)?;
         require!(wal::same_database(database.cut().basis.database_id(), checkpoint.database), "wrong database image");
         database.publication = crate::memory::family::Publication::independent();
         Ok(Self { database, sequence: checkpoint_step::unstamped(stamp.sequence), metadata, host_key: checkpoint.host_key })
@@ -77,7 +78,7 @@ pub fn initialize(
         Err(error) => return Err(error),
     }
     require!(directory.open_wal()?.1 == 0, "cannot initialize over a nonempty WAL");
-    let image = MemoryDatabase::create(id, host_key).export_snapshot_bytes().map_err(io::Error::other)?;
+    let image = MemoryDatabase::create(id, host_key).export_full_snapshot_bytes().map_err(io::Error::other)?;
     save(directory, format, id, host_key, 0, host, &image)
 }
 
@@ -124,7 +125,7 @@ pub struct Rotation<D> {
     identity: Arc<()>,
     cut: TimedCut,
     sequence: u64,
-    snapshot: MaterializedSnapshot,
+    snapshot: MemoryDatabase,
     publication: Publication,
     eligible: Vec<rtdb_value::coord::Version>,
 }
@@ -137,7 +138,7 @@ impl<D: MirrorDirectory> Rotation<D> {
     pub fn install(&mut self, host: &[u8]) -> io::Result<()> {
         require!(Arc::strong_count(&self.identity) == 2, "checkpoint session closed");
         require!(checkpoint_step::may_install(self.publication), "checkpoint already published");
-        let image = self.snapshot.to_bytes().map_err(io::Error::other)?;
+        let image = self.snapshot.export_full_snapshot_bytes().map_err(io::Error::other)?;
         let Mirror { directory, format, key } = &*self.destination;
         save(directory, format, self.cut.basis.database_id(), *key, self.sequence, host, &image)?;
         directory.publish_mirror(|| self.publication = Publication::Uncertain)?;
@@ -167,51 +168,50 @@ impl<F: Medium<Error = io::Error>> DurableSession<F> {
 }
 
 impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<F, Arc<Mirror<D>>> {
-    /// The time witness, if any, has already been folded. Inspect a detached
-    /// candidate so polling the scheduler cannot shorten the live history.
-    pub fn checkpoint_due(&self, wal_limit: NonZeroU64, stride: NonZeroU64) -> io::Result<bool> {
+    /// Rotation can shorten the WAL or discharge a physical obligation.
+    /// A retained key alone cannot be released by another identical copy.
+    pub fn checkpoint_due(&self, wal_limit: NonZeroU64) -> io::Result<bool> {
         require!(!self.stopped(), "cannot inspect a stopped writer");
-        if self.since_checkpoint() >= wal_limit.get() || self.erase_checkpoint_due() {
-            return Ok(true);
-        }
-        let Some(newest) = self.newest_outstanding_erase() else { return Ok(false) };
+        Ok(self.since_checkpoint() >= wal_limit.get() || self.erase_checkpoint_due())
+    }
+
+    /// Probe the offered clock on a detached root. A blocked maintenance
+    /// poll issues no observation and must not grow the WAL with clock-only
+    /// entries. A released cursor can free keys at an unchanged floor.
+    pub fn advance_retention(
+        &mut self, policy: RetentionPolicy, lower: Option<rtdb_value::lapse::WitnessedLower>,
+    ) -> io::Result<()> {
+        require!(!self.stopped(), "cannot collect on a stopped writer");
         let mut candidate = self.database.fork_snapshot();
-        let target = self.collection_step(newest, stride);
+        if let Some(lower) = lower { candidate.witness_time(lower.as_timestamp()); }
+        let target = candidate.retention_target(policy);
         let raised = candidate.reclaim(target).map_err(io::Error::other)?;
-        if raised.floor.basis.version() == target && target < newest { return Ok(true); }
-        Ok(self.outstanding.values().any(|id| matches!(candidate.erase_status(id),
-            Ok(rtdb_typed::purge::ErasureState::Purged { .. }))))
-    }
-
-    fn collection_step(&self, limit: Version, stride: NonZeroU64) -> Version {
-        Version(self.database.retained_floor().0.saturating_add(stride.get()).min(limit.0))
-    }
-
-    /// Compact in bounded turns. Every observable collection precedes the
-    /// capture in the durable prefix even if the later copy is abandoned.
-    /// The host trims only its projection. The session opens the mirror.
-    pub fn prepare_rotation(
-        &mut self, stride: NonZeroU64, trim: impl FnOnce(Version) -> bool,
-    ) -> io::Result<Option<Rotation<D>>> {
-        require!(self.idle(), "rotation requires an idle writer");
-        let cut = self.database.cut();
-        let head = cut.basis.version();
-        let target = self.collection_step(head, stride);
-        // Releasing an in-commit hold can retire erase keys without moving the floor.
-        if self.database.retained_floor() < target || self.newest_outstanding_erase().is_some() {
+        let advances = raised.floor.basis.version() > self.database.retained_floor();
+        if advances || candidate.ready_for_publication() != self.database.ready_for_publication() {
+            drop(candidate);
+            if let Some(lower) = lower { self.witness(lower)?; }
             self.collect(target)?.map_err(io::Error::other)?;
         }
-        let floor = self.database.retained_floor();
-        if !checkpoint_step::capture_ready(trim(floor), floor.0, target.0, head.0) { return Ok(None); }
-        let snapshot = self.database.capture_snapshot();
-        snapshot.require_collected(floor).map_err(io::Error::other)?;
+        Ok(())
+    }
+
+    /// Physical compaction freezes the exact retained observation interval,
+    /// including unpinned cuts. No time, window or collection decision is made.
+    pub fn prepare_rotation(&mut self) -> io::Result<Rotation<D>> {
+        require!(self.idle(), "rotation requires an idle writer");
+        let cut = self.database.cut();
+        let snapshot = self.database.fork_snapshot();
+        require!(checkpoint_step::capture_ready(
+            self.database.retained_floor().0, cut.basis.position(),
+            snapshot.retained_floor().0, snapshot.cut().basis.position(),
+        ), "checkpoint changed the retained interval");
         let identity = Arc::new(());
         self.log.mirror_to(self.destination.directory.open_mirror()?);
         self.rotation = Some(Arc::clone(&identity));
-        Ok(Some(Rotation {
+        Ok(Rotation {
             destination: Arc::clone(&self.destination), identity, cut, sequence: self.sequence(), snapshot, publication: Publication::Copying,
             eligible: self.checkpointable_erases().collect(),
-        }))
+        })
     }
 
     /// Always called, including after a failure while copying the host projection.
@@ -229,5 +229,48 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
         self.checkpoint = checkpoint;
         // Decisions added during copying and keys released after capture still owe a replacement.
         self.record_barrier(retired, now).map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::changes::ChangeCursor;
+    use rtdb_value::coord::Version;
+
+    #[test]
+    fn installation_restores_the_unpinned_prefix_and_exact_cursor_beyond_it() -> io::Result<()> {
+        let id = [1; 16];
+        let key = [9; 32];
+        let mut db = MemoryDatabase::create(id, key);
+        db.witness_time(Timestamp(0));
+        db.release_feed_pin(1, b"reader", Timestamp(1)).map_err(io::Error::other)?;
+        let cursor = ChangeCursor::Commit(Version(1));
+        let pin = db.enroll_cursor(cursor, 2, b"reader", Timestamp(2), None).map_err(io::Error::other)?;
+        db.witness_time(Timestamp(3));
+        let image = db.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        let mut metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(4) });
+        metadata.extend_from_slice(b"host");
+        let encode = |host_key| -> io::Result<Vec<u8>> {
+            let mut bytes = Vec::new();
+            Checkpoint { database: id, host_key, metadata: &metadata, image: &image }.write(b"MIRROR01", &mut bytes)?;
+            Ok(bytes)
+        };
+        let bytes = encode(key)?;
+        let restored = Restored::read(b"MIRROR01", &bytes, Opening::Installation)?;
+        assert_eq!(restored.sequence, 4);
+        assert_eq!(restored.metadata, b"host");
+        let mut opened = restored.database;
+        assert_eq!(opened.storage_witness(), Some(Timestamp(3)));
+        assert_eq!(opened.cut(), db.cut());
+        assert_eq!(opened.retained_floor(), Version(0));
+        let resumed = opened.enroll_cursor(cursor, 2, b"reader", Timestamp(4), None).map_err(io::Error::other)?;
+        assert_eq!(resumed.enrollment(), pin.enrollment());
+        assert_eq!(opened.cut(), db.cut());
+        let raised = opened.reclaim(db.cut().basis.version()).map_err(io::Error::other)?;
+        assert_eq!(raised.floor.basis.version(), Version(1));
+        assert_eq!(raised.clamp.map(|reason| reason.at), Some(1));
+        assert!(Restored::read(b"MIRROR01", &encode([8; 32])?, Opening::Installation).is_err());
+        Ok(())
     }
 }

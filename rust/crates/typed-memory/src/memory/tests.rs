@@ -1799,7 +1799,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
         assert_eq!(stamp.basis, event.receipt.commit);
         Ok::<_, ()>(Some((event.receipt.ordinal.get(), source)))
     }).unwrap();
-    let FeedSpan::Covered(page) = merged else { panic!("whole prefix") };
+    let FeedSpan::Covered(feeds::Delivery::Page(page)) = merged else { panic!("whole prefix") };
     assert_eq!(page.through.basis.version(), Version(2));
     assert_eq!(page.groups.len(), 1);
     assert_eq!(page.groups[0].events, [(1, 0), (1, 1), (2, 0), (2, 1)]);
@@ -6646,14 +6646,19 @@ fn journaled_observations_require_the_issuing_head_and_an_intact_record() {
     apply(&mut db, 1, vec![definition()]);
     let mut recovered = db.fork_snapshot();
     let count = Query { shape: Shape::Count, ..text() };
-    let page = complete(db.read(&[count], None, &ReaderScope::Unrestricted, 1 << 26, Timestamp(2), None)).unwrap();
-    let record = db.journal_answers(&page).unwrap().unwrap();
+    let (page, batch) = complete(db.stage_journal_read(
+        &[count], None, &ReaderScope::Unrestricted, 1 << 26, ReadOptions::default(), Timestamp(2), None,
+    )).unwrap();
+    assert!(db.answers.lock().unwrap().is_empty());
+    let record = batch.unwrap();
     let mut torn = record.clone();
     torn[0] ^= 1;
     assert!(recovered.restore_journal_answers(&torn).is_err());
     assert!(recovered.answers.lock().unwrap().is_empty());
     recovered.restore_journal_answers(&record).unwrap();
-    assert_eq!(recovered.journal_answers(&page).unwrap(), Some(record.clone()));
+    let guard = page.recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = TokenSealer::new(recovered.id).open::<AnswerReadToken>(0, &recovered.key, &guard.sealed).unwrap();
+    assert!(recovered.answers.lock().unwrap().contains_key(&AnswerHandle::from_bytes(&sealed).unwrap()));
     apply(&mut recovered, 2, vec![put(1, "one", b"unit/one")]);
     assert!(recovered.restore_journal_answers(&record).is_err());
 }
@@ -9287,6 +9292,30 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     assert_eq!(cursor, ChangeCursor::Commit(Version(2)));
     assert!(matches!(page(cursor), WitnessChanges::Invalidated(Version(2))));
 
+    // A row source and a positioned interest must finish the same commit
+    // even when one native delivery exhausts a transport page.
+    let notice = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, false).unwrap();
+    let rows = || feeds::Source::Rows(Selection {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(),
+        filter: None, projection: ChangeProjection::Full,
+    });
+    let merged = |after, sources| db.merged_changes(feeds::Window {
+        after: Version(after), through: Version(2), sources, limits: one, scope: &scope,
+        now: Timestamp(2), holds_nothing: false, work: Default::default(),
+    }, |source, _, event| Ok::<_, ()>(Some((event.receipt.ordinal.get(), source)))).unwrap();
+    let FeedSpan::Covered(feeds::Delivery::Page(page)) = merged(1, vec![rows(), feeds::Source::Witness(&watch)])
+        else { panic!("the positioned witness still owes rows") };
+    assert_eq!(page.groups[0].events, [(1, 0), (1, 1), (2, 0), (3, 0), (3, 1)]);
+    assert_eq!(page.through.basis.version(), Version(2));
+    assert!(matches!(merged(2, vec![rows(), feeds::Source::Witness(&watch)]),
+        FeedSpan::Covered(feeds::Delivery::Invalidated { source: 1, observed }) if observed.basis.version() == Version(2)));
+    // Neither a witness without a row source nor a complete witness
+    // depends on the caller inferring emptiness from the target.
+    assert!(matches!(merged(1, vec![feeds::Source::Witness(&watch), rows(), feeds::Source::Witness(&notice)]),
+        FeedSpan::Covered(feeds::Delivery::Invalidated { source: 2, .. })));
+    assert!(matches!(merged(2, vec![feeds::Source::Witness(&watch), feeds::Source::Witness(&notice)]),
+        FeedSpan::Covered(feeds::Delivery::Invalidated { source: 0, .. })));
+
     db.reclaim(Version(2)).unwrap();
     assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
@@ -10350,7 +10379,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let direct = || IndexedSelection::new(Selection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), projection: rtdb_typed::interest::ChangeProjection::Ids,
     }).unwrap();
-    let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(2)), &scope, 1 << 20, Timestamp(2))).unwrap();
+    let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(2)), &scope, 1 << 20, Timestamp(2), true)).unwrap();
     let rows = raw.0.rows().unwrap();
     assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
     assert!(rows.projection == rtdb_typed::interest::ChangeProjection::Ids);
@@ -10396,7 +10425,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     }
     let before = read(&db);
     let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-    let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(4)), &scope, 1 << 20, Timestamp(4))).unwrap();
+    let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(4)), &scope, 1 << 20, Timestamp(4), true)).unwrap();
     apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1], units: Default::default() }, member(8, exact)]);
     let after = read(&db);
     assert_eq!(before.result.answers[0].answer, Answer::Count(4));
@@ -15393,6 +15422,7 @@ fn copying_and_reopening_rebind_fork_holds_without_rewinding_a_child_clock() {
     directory.begin().unwrap().observe(parent, db.head, db.retained_floor().0).unwrap();
     db.witness_time(Timestamp(100));
     branch.witness_time(Timestamp(200));
+    directory.attach_fork(&branch).unwrap();
     let live = BTreeMap::from([(parent, db), (child, branch)]);
     let bytes = directory.export_full_snapshot_bytes(live.values()).unwrap();
     let reopened = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();

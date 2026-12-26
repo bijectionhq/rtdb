@@ -1,5 +1,19 @@
 [
   {
+    "name": "partial_group_releases_its_own_invalidation",
+    "file": "rust/crates/typed/src/interest/scan.rs",
+    "find": "commit < position || (commit == position && !inside)",
+    "replace": "commit <= position",
+    "theorem": "link_has_told"
+  },
+  {
+    "name": "first_row_watch_owes_rows",
+    "file": "rust/crates/typed/src/interest/interest_step.rs",
+    "find": "out == (positioned && !watches_empty)",
+    "replace": "out == positioned",
+    "theorem": "link_delivers_rows"
+  },
+  {
     "name": "a_changed_range_end_retains_coverage",
     "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "find": "if same_end { Some(if prior < offered { offered } else { prior }) } else { None }",

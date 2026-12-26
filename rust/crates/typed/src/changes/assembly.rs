@@ -83,6 +83,11 @@ struct Tail<C, E, K, D> {
     work: Work,
 }
 
+/// Order of two admitted deliveries inside the same commit.
+pub trait DeliveryPosition {
+    fn precedes(&self, next: &Self) -> bool;
+}
+
 /// A consumer of admitted positioned pages. Only a committed prefix can
 /// move the public watermark. The private cursor may name a later event.
 pub struct Assembler<C, E, K, D> {
@@ -90,10 +95,16 @@ pub struct Assembler<C, E, K, D> {
     tail: Option<Tail<C, E, K, D>>,
 }
 
-impl<C: Eq + Clone, E, K: PartialEq, D: Copy> Assembler<C, E, K, D> {
+impl<C: Eq + Clone, E, K: DeliveryPosition, D: Copy> Assembler<C, E, K, D> {
     pub fn new(after: u64) -> Self { Self { covered: after, tail: None } }
 
     pub fn after_event(&self) -> Option<&K> { self.tail.as_ref().map(|tail| &tail.cursor) }
+
+    /// Read and register against the private event cursor. Only completed
+    /// prefixes are exposed to the consumer for acknowledgment.
+    pub fn position(&self, at: impl FnOnce(&C) -> u64) -> u64 {
+        self.tail.as_ref().map_or(self.covered, |tail| at(&tail.group.cut))
+    }
 
     /// Include this charge when reserving decode expansion, before
     /// duplicating shared values. A complete prefix does not pay off a tail.
@@ -111,9 +122,10 @@ impl<C: Eq + Clone, E, K: PartialEq, D: Copy> Assembler<C, E, K, D> {
         &mut self, mut page: Prefix<C, E, D>, end: Option<K>, cost: Work,
         position: impl Fn(&C) -> u64, join: impl FnOnce(D, D) -> D,
     ) -> Result<Option<Prefix<C, E, D>>, Refused> {
-        let opening = self.tail.as_ref().map_or(self.covered, |tail| position(&tail.group.cut));
+        let opening = self.position(&position);
         let high = position(&page.through);
-        if page.after != opening || high < opening || (high == opening && self.after_event() == end.as_ref()) {
+        if page.after != opening || high < opening || (high == opening
+            && !self.after_event().is_some_and(|prior| end.as_ref().is_none_or(|next| prior.precedes(next)))) {
             return Err(Refused::Continuation);
         }
         let mut charged = Work::default();
@@ -175,6 +187,10 @@ mod tests {
     type Cut = (u64, u64);
     type Pages = Assembler<Cut, u8, u8, u8>;
 
+    impl DeliveryPosition for u8 {
+        fn precedes(&self, next: &Self) -> bool { self < next }
+    }
+
     fn prefix(after: u64, through: Cut, groups: &[(Cut, &[u8])], evidence: u8) -> Prefix<Cut, u8, u8> {
         Prefix {
             after, through, evidence,
@@ -218,6 +234,8 @@ mod tests {
         let last = || prefix(4, (4, 8), &[((4, 8), &[3])], 4);
         assert!(matches!(take(&mut reader, last(), None, cost), Err(Refused::Bytes)));
         assert!(matches!(take(&mut reader, last(), Some(7), Work::default()), Err(Refused::Continuation)));
+        assert!(matches!(take(&mut reader, last(), Some(6), pieces(1)), Err(Refused::Continuation)));
+        assert_eq!(reader.position(|cut| cut.0), 4);
         let wrong = prefix(4, (5, 9), &[((4, 99), &[3])], 3);
         assert!(matches!(take(&mut reader, wrong, None, pieces(1)), Err(Refused::Commit)));
         assert_eq!(reader.after_event(), Some(&7));

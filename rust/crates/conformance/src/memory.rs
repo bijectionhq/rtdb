@@ -490,7 +490,7 @@ impl Runner for Memory {
         let registration = match interest {
             Interest::Selection(selection) => {
                 let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
-                self.parent.register_indexed_interest(indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now).await?
+                self.parent.register_indexed_interest(indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now, true).await?
             }
             Interest::HeldAnswer { sealed, recipe } => self.parent.register_held_witness(sealed, recipe.as_deref(), &scope, true)?,
         };

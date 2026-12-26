@@ -48,7 +48,7 @@
     "proof::laws::family_retry_needs_reopen": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::capture_ready": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::laws::capture_respects_clamp": "verification/verus/embedded_wal/laws.rs",
+    "proof::laws::capture_preserves_interval": "verification/verus/embedded_wal/laws.rs",
     "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",

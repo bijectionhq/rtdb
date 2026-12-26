@@ -25,28 +25,28 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v5\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v6\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
 
-/// The installation's current projection and immutable evidence per
-/// member and position. Only records in this exact generation are live.
+/// The installation's current directory and explicit edits to its
+/// per-position evidence. Omitted keys inherit their predecessor. Retiring
+/// a member also retires every host record under that member's identity.
 #[derive(Clone, Default)]
 pub struct FamilyMetadata {
     predecessor: crate::memory::family::Publication,
     directory: Vec<u8>,
-    timeline: BTreeMap<(Id, u64), Arc<[u8]>>,
+    edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>,
 }
 
 impl FamilyMetadata {
-    /// Freeze the opaque host projection against the directory that produced it.
-    pub fn capture(families: &Families, directory: Vec<u8>, timeline: BTreeMap<(Id, u64), Arc<[u8]>>) -> Self {
-        Self { predecessor: families.publication.clone(), directory, timeline }
-    }
-
-    pub fn into_parts(self) -> (Vec<u8>, BTreeMap<(Id, u64), Arc<[u8]>>) {
-        (self.directory, self.timeline)
+    /// Freeze inserts, replacements and removals against the exact
+    /// predecessor that produced them. Use None only to remove a key.
+    pub fn changes(
+        families: &Families, directory: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>,
+    ) -> Self {
+        Self { predecessor: families.publication.clone(), directory, edits }
     }
 }
 
@@ -65,13 +65,12 @@ pub struct FamilyState {
 impl FamilyState {
     /// Rebuild the enclosing installation once, consuming the entire recovered
     /// image. An ordinary transaction cannot mutate the raw member map.
-    pub fn into_parts(self) -> (Families, Members, FamilyMetadata) {
-        let metadata = FamilyMetadata::capture(&self.families, self.metadata, self.timeline);
-        (self.families, self.members, metadata)
+    pub fn into_parts(self) -> (Families, Members, Vec<u8>, BTreeMap<(Id, u64), Arc<[u8]>>) {
+        (self.families, self.members, self.metadata, self.timeline)
     }
 
     fn projection(&self) -> FamilyMetadata {
-        FamilyMetadata::capture(&self.families, self.metadata.clone(), self.timeline.clone())
+        FamilyMetadata::changes(&self.families, self.metadata.clone(), BTreeMap::new())
     }
 
     /// A published memory view. Use this state's erase_status for durable evidence.
@@ -311,6 +310,7 @@ impl FamilyDirectory {
         let directory = Locked::create(path.as_ref())?;
         let journal = journal::Journal::create(directory, scope, cipher, sequence, image)?;
         let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
+        for db in &members { db.journal_baseline(Default::default()); }
         owner.date_removals(families, &members, metadata, now)?;
         owner.admit_generation(families, &members);
         owner.stopped = family_step::stops_at(Moment::Opened);
@@ -322,15 +322,15 @@ impl FamilyDirectory {
     pub fn open(path: impl AsRef<Path>, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState)> {
         let cipher = cipher(scope, storage_key)?;
         let directory = Locked::acquire(path.as_ref(), false)?;
-        let mut journal = journal::Journal::open(directory, scope, cipher)?;
-        let (families, members, metadata) = journal.restore()?;
-        let live: Vec<_> = members.values().collect();
-        let roster = Published::capture(&families, &live)?;
+        let journal = journal::Journal::open(directory, scope, cipher)?;
+        let state = journal.image().restore()?;
+        let live: Vec<_> = state.members.values().collect();
+        let roster = Published::capture(&state.families, &live)?;
         let mut owner = Self { journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
-        owner.date_removals(&families, &live, &metadata, now)?;
-        owner.admit_generation(&families, &live);
+        owner.date_removals(&state.families, &live, &state.projection(), now)?;
+        owner.admit_generation(&state.families, &live);
         owner.stopped = family_step::stops_at(Moment::Opened);
-        Ok((owner, FamilyState { families, members, metadata: metadata.directory, timeline: metadata.timeline, identity: Arc::new(()) }))
+        Ok((owner, state))
     }
 
     pub fn scope(&self) -> Id { self.journal.scope() }
@@ -394,6 +394,7 @@ impl FamilyDirectory {
         let replace = roster.follows(&self.roster)? || members.iter().any(|db| !db.ready_for_publication().is_empty());
         let image = Image::capture(families, &members, metadata, Some(self.journal.image()))?;
         self.journal.publish(sequence, image, replace)?;
+        for db in &members { db.journal_baseline(Default::default()); }
         self.roster = roster;
         self.date_removals(families, &members, metadata, now)?;
         self.admit_generation(families, &members);
@@ -642,17 +643,17 @@ mod tests {
             let db = MemoryDatabase::create(scope, [3; 32]);
             let mut families = Families::default();
             families.register_root(&db).map_err(io::Error::other)?;
-            let empty = FamilyMetadata::capture(&families, vec![], BTreeMap::new());
+            let empty = FamilyMetadata::changes(&families, vec![], BTreeMap::new());
             let mut writer = FamilyDirectory::create(&path, scope, &key, &families, [(scope, &db)], &empty, || Timestamp(1))?;
             let old = families.clone();
             let detached = db.fork_snapshot();
-            let old_metadata = FamilyMetadata::capture(&families, vec![], BTreeMap::new());
+            let old_metadata = FamilyMetadata::changes(&families, vec![], BTreeMap::new());
             let record = Arc::<[u8]>::from(&b"receipt"[..]);
-            let update = FamilyMetadata::capture(&families, vec![1], [((scope, 0), record.clone())].into());
+            let update = FamilyMetadata::changes(&families, vec![1], [((scope, 0), Some(record.clone()))].into());
             writer.publish(&families, [(scope, &db)], &update, || Timestamp(2))?;
             let sequence = writer.sequence();
             assert_eq!(db.cut(), detached.cut());
-            let projection = FamilyMetadata::capture(&families, vec![2], BTreeMap::new());
+            let projection = FamilyMetadata::changes(&families, vec![2], BTreeMap::new());
             let rejected = match stale {
                 "directory" => writer.publish(&old, [(scope, &db)], &projection, || Timestamp(3)),
                 "member" => writer.publish(&families, [(scope, &detached)], &projection, || Timestamp(3)),
@@ -668,8 +669,7 @@ mod tests {
             drop(writer);
             let (owner, state) = FamilyDirectory::open(&path, scope, &key, || Timestamp(5))?;
             assert_eq!(owner.sequence(), sequence);
-            let (_, _, metadata) = state.into_parts();
-            let (directory, timeline) = metadata.into_parts();
+            let (_, _, directory, timeline) = state.into_parts();
             assert_eq!(directory, [1]);
             assert_eq!(timeline.get(&(scope, 0)), Some(&record));
             drop(owner);
@@ -686,7 +686,7 @@ mod tests {
         let mut directory = Families::default();
         directory.register_root(&db).map_err(io::Error::other)?;
         let mut owner = FamilyDirectory::create(&path, scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
-        assert!(owner.publish(&directory, [([8; 16], &db)], &FamilyMetadata::capture(&directory, vec![], BTreeMap::new()), || Timestamp(2)).is_err());
+        assert!(owner.publish(&directory, [([8; 16], &db)], &FamilyMetadata::changes(&directory, vec![], BTreeMap::new()), || Timestamp(2)).is_err());
         assert!(owner.stopped());
         drop(owner);
         let (mut owner, _) = FamilyDirectory::open(&path, scope, &key, || Timestamp(3))?;

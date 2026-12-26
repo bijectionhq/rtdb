@@ -271,9 +271,10 @@ def publicationOf : Publication → EmbeddedWal.Publication
   | .Uncertain => .uncertain
   | .Settled => .settled
 
-theorem link_capture_ready (trimmed : Bool) (floor target head : Nat) :
-    capture_ready trimmed floor target head ↔ EmbeddedWal.captureReady trimmed floor target head := by
-  simp [capture_ready, EmbeddedWal.captureReady, ge_iff_le]
+theorem link_capture_ready (floor head capturedFloor capturedHead : Nat) :
+    capture_ready floor head capturedFloor capturedHead ↔
+      EmbeddedWal.captureReady floor head capturedFloor capturedHead := by
+  simp [capture_ready, EmbeddedWal.captureReady]
 
 theorem link_may_install (phase : Publication) :
     may_install phase ↔ EmbeddedWal.mayInstall (publicationOf phase) := by

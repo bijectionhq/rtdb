@@ -67,9 +67,11 @@ impl Publication {
         matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(id) if std::sync::Arc::ptr_eq(id, turn))
     }
 
-    pub(super) fn may_link(&self) -> bool {
-        !matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(_))
+    pub(super) fn is_journaled(&self) -> bool {
+        matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(_))
     }
+
+    pub(super) fn may_link(&self) -> bool { !self.is_journaled() }
 
     pub(super) fn detached(&self) -> Self {
         if self.may_link() { self.clone() } else { Self::default() }
@@ -227,7 +229,7 @@ impl Families {
     }
 
     /// Remove one member, keeping descendants reachable even if a direct parent retires.
-    pub fn retire(&mut self, id: Id) -> bool {
+    pub(super) fn retire(&mut self, id: Id) -> bool {
         let std::collections::btree_map::Entry::Occupied(slot) = self.members.entry(id) else { return false };
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
@@ -717,6 +719,8 @@ mod tests {
         assert!(directory.published(root));
         assert!(!directory.published(child));
         assert!(directory.attach_fork(&db).is_err());
+        assert!(directory.drop_member(&mut branch).is_err());
+        assert_eq!(directory.route(child), Some(MemberRoute::Reserved));
         assert!(directory.control(&mut branch, |_| ()).is_err());
         let next_copy = || KeptCopy { id: next, token_key: [9; 32] };
         let cut = branch.family_cut();

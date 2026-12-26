@@ -171,7 +171,22 @@ struct Member {
 
 /// Weak access to the retained cuts while their database is alive.
 #[derive(Default)]
-pub(super) struct MemberHistory(Mutex<imbl::OrdMap<u64, RetainedCut>>);
+pub(super) struct MemberHistory(Mutex<PublishedCuts>);
+
+/// The positions changed since the enclosing directory's last publication.
+/// A detached copy inherits that exact set and records further edits privately.
+/// A new member owes a full first publication. Other profiles never track edits.
+#[derive(Clone, Default)]
+struct PublishedCuts {
+    cuts: imbl::OrdMap<u64, RetainedCut>,
+    changed: Option<imbl::OrdSet<u64>>,
+}
+
+impl PublishedCuts {
+    fn note(&mut self, position: u64) {
+        if let Some(changed) = &mut self.changed { changed.insert(position); }
+    }
+}
 
 type OpenCut = (Version, Arc<State>, Arc<Vec<StoredChange>>);
 
@@ -193,31 +208,44 @@ impl MemberHistory {
     }
 
     pub(super) fn remember(&self, position: u64, entry: &super::Entry) {
-        self.0.lock().expect("memory member history").insert(position, RetainedCut::of(entry));
+        let mut history = self.0.lock().expect("memory member history");
+        history.cuts.insert(position, RetainedCut::of(entry));
+        history.note(position);
     }
 
     fn replace(&self, position: u64, entry: &super::Entry) {
-        if let Some(cut) = self.0.lock().expect("memory member history").get_mut(&position) {
+        let mut history = self.0.lock().expect("memory member history");
+        if let Some(cut) = history.cuts.get_mut(&position) {
             *cut = RetainedCut::of(entry);
+            history.note(position);
         }
     }
 
     pub(super) fn forget_before(&self, floor: u64) {
         let mut cuts = self.0.lock().expect("memory member history");
-        let expired: Vec<_> = cuts.range(..floor).map(|(&at, _)| at).collect();
+        let expired: Vec<_> = cuts.cuts.range(..floor).map(|(&at, _)| at).collect();
         for position in expired {
-            cuts.remove(&position);
+            cuts.cuts.remove(&position);
+            cuts.note(position);
         }
+    }
+
+    pub(super) fn changed(&self) -> Option<imbl::OrdSet<u64>> {
+        self.0.lock().expect("memory member history").changed.clone()
+    }
+
+    pub(super) fn begin_publication(&self, changed: imbl::OrdSet<u64>) {
+        self.0.lock().expect("memory member history").changed = Some(changed);
     }
 
     fn latest(&self) -> Option<(Version, Arc<State>)> {
         let cuts = self.0.lock().expect("memory member history");
-        let (position, cut) = cuts.get_max()?;
+        let (position, cut) = cuts.cuts.get_max()?;
         Some((Version(*position), cut.state.upgrade()?))
     }
 
     fn newest_first(&self) -> Result<Vec<OpenCut>, Refusal> {
-        self.0.lock().expect("memory member history").iter().rev().map(|(&position, cut)| {
+        self.0.lock().expect("memory member history").cuts.iter().rev().map(|(&position, cut)| {
             Ok((Version(position), cut.state.upgrade().ok_or(Refusal::EvidenceUnavailable)?,
                 cut.feed.upgrade().ok_or(Refusal::EvidenceUnavailable)?))
         }).collect()
@@ -1510,5 +1538,30 @@ impl Family {
     /// The directory owns birth order and the erase ledger owns each member's physical parent cut.
     pub(super) fn snapshot_parents(&self) -> impl Iterator<Item = (DatabaseId, Option<(DatabaseId, Version)>, bool)> + '_ {
         self.members.iter().map(|(id, member)| (*id, member.parent, purge_step::history_retained(member.lease.strong_count())))
+    }
+}
+
+#[cfg(test)]
+mod journal_edit_tests {
+    use super::MemoryDatabase;
+
+    #[test]
+    fn detached_members_track_replacements_and_removals_at_stationary_positions() {
+        let db = MemoryDatabase::create([1; 16], [2; 32]);
+        let member = db.member.as_ref().unwrap();
+        let entry = db.history.get(&0).unwrap();
+        assert!(member.changed().is_none());
+        member.begin_publication(Default::default());
+        member.replace(0, entry);
+        let copy = member.snapshot_clone();
+        member.begin_publication(Default::default());
+        assert!(copy.changed().unwrap().contains(&0));
+        copy.remember(1, entry);
+        copy.begin_publication(Default::default());
+        copy.forget_before(1);
+        let changed = copy.changed().unwrap();
+        assert_eq!(changed.len(), 1);
+        assert!(changed.contains(&0));
+        assert!(member.changed().unwrap().is_empty());
     }
 }

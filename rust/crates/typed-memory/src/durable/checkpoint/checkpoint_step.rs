@@ -42,14 +42,14 @@ pub(super) fn after(size: usize, matching_format: bool) -> Option<usize> {
     if size < 68 || !matching_format { None } else { Some(size - 4) }
 }
 
-/// A held floor can end collection early. Reaching an intermediate
-/// stride requires another turn, even if all host frames are current.
+/// Rotation must reproduce the whole retained interval even if no pin
+/// protects the oldest surviving observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (trimmed && (floor != target || target >= head)),
+    out == (floor == captured_floor && head == captured_head),
 ))]
 // lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.captureReady
-pub(super) fn capture_ready(trimmed: bool, floor: u64, target: u64, head: u64) -> bool {
-    trimmed && (floor != target || target >= head)
+pub(super) fn capture_ready(floor: u64, head: u64, captured_floor: u64, captured_head: u64) -> bool {
+    floor == captured_floor && head == captured_head
 }
 
 /// Once a rename can take effect the mirror owns subsequent writes.

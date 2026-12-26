@@ -238,22 +238,26 @@ inductive Publication where
   | settled
   deriving DecidableEq
 
-/-- The caller reports whether it has discarded the projection below
-the native floor. The engine can freeze once a hold has clamped the
-request or the step has reached the head. -/
-def captureReady (trimmed : Bool) (floor target head : Nat) : Prop :=
-  trimmed = true ∧ (floor ≠ target ∨ head ≤ target)
+/-- Physical publication preserves the complete interval admitted by the
+last logical retention decision, including an oldest cut with no pin. -/
+def captureReady (floor head capturedFloor capturedHead : Nat) : Prop :=
+  floor = capturedFloor ∧ head = capturedHead
 
-theorem capture_stops_at_hold {floor target head : Nat}
-    (blocked : floor < target) : captureReady true floor target head :=
-  ⟨rfl, Or.inl (Nat.ne_of_lt blocked)⟩
+def retainedObservation {α : Type} (floor head : Nat) (image : Nat → α) (cut : Nat) : Option α :=
+  if floor ≤ cut ∧ cut ≤ head then some (image cut) else none
 
-theorem capture_progress {floor target head : Nat} (within : floor ≤ target)
-    (more : ¬ captureReady true floor target head) : floor = target ∧ floor < head := by
-  have eq : floor = target := by
-    by_contra differs
-    exact more ⟨rfl, Or.inl differs⟩
-  exact ⟨eq, Nat.lt_of_le_of_lt within (Nat.lt_of_not_ge (fun atHead => more ⟨rfl, Or.inr atHead⟩))⟩
+theorem checkpoint_transparent {α : Type} {floor head capturedFloor capturedHead : Nat}
+    {before restored : Nat → α} (captured : captureReady floor head capturedFloor capturedHead)
+    (faithful : ∀ i, floor ≤ i → i ≤ head → before i = restored i) :
+    retainedObservation floor head before = retainedObservation capturedFloor capturedHead restored := by
+  rw [← captured.1, ← captured.2]
+  funext i
+  by_cases h : floor ≤ i ∧ i ≤ head
+  · simp [retainedObservation, h, faithful i h.1 h.2]
+  · simp [retainedObservation, h]
+
+theorem capture_rejects_early_retirement {floor head later : Nat} (advanced : floor < later) :
+    ¬ captureReady floor head later head := fun captured => Nat.ne_of_lt advanced captured.1
 
 def mayInstall (phase : Publication) : Prop := phase = .copying
 
@@ -626,6 +630,25 @@ theorem collection_across_rotation {old new through number : Nat}
   ⟨barrier_prefix before applied (Nat.le_trans both (Nat.min_le_left _ _)),
    barrier_prefix after applied (Nat.le_trans both (Nat.min_le_right _ _))⟩
 
+/-- A recorded page is issued as a unit after the exclusive writer barrier.
+The prefix law assumes a valid recovered scan through the acknowledged number. -/
+def publishAnswers {α : Type} (stopped grouped : Bool) (number : Nat)
+    (synced : Option Nat) (batch : List α) : Option (List α) :=
+  match synced with
+  | none => none
+  | some through =>
+    if (stopped = false ∧ grouped = false) ∧ number ≤ through then some batch else none
+
+theorem released_observations_survive {α : Type} {stopped grouped : Bool}
+    {checkpoint through number : Nat} {last : Option Nat} {frames : List Nat} {page issued : List α}
+    (released : publishAnswers stopped grouped number (some through) page = some issued)
+    (scan : Scan checkpoint none frames last) (survived : through ≤ head last checkpoint) :
+    issued = page ∧ permitsReply .direct grouped stopped ∧ inPrefix checkpoint number frames := by
+  by_cases ok : (stopped = false ∧ grouped = false) ∧ number ≤ through
+  · have eq : page = issued := by simpa [publishAnswers, ok] using released
+    exact ⟨eq.symm, ok.1, barrier_prefix scan ok.2 survived⟩
+  · simp [publishAnswers, ok] at released
+
 namespace FamilyJournal
 
 /- Authentication, file barriers and the exact slot named by the marker
@@ -679,6 +702,21 @@ theorem record_local {left right : Manifest} {edit : Nat → Edit} {k : Nat}
 theorem intact_record {prior : Manifest} {edit : Nat → Edit} {k : Nat}
     (unchanged : edit k = .reuse) : patch prior edit k = prior k := by
   simp [patch, unchanged]
+
+/-- Sparse updates need no census of unchanged keys. The producer owes
+coverage of every difference and exact decoding at each reported key. -/
+theorem sparse_changes_exact {prior intended : Manifest} {edit : Nat → Edit}
+    (reported : List Nat)
+    (coverage : ∀ k, prior k ≠ intended k → k ∈ reported)
+    (untouched : ∀ k, k ∉ reported → edit k = .reuse)
+    (decoded : ∀ k, k ∈ reported → patch prior edit k = intended k) :
+    patch prior edit = intended := by
+  funext k
+  by_cases changed : k ∈ reported
+  · exact decoded k changed
+  · rw [intact_record (untouched k changed)]
+    by_contra differs
+    exact changed (coverage k differs)
 
 structure Image where
   sequence : Nat

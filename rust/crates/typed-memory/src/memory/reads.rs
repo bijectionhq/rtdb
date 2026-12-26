@@ -12,6 +12,13 @@ use rtdb_typed::erase::binding::{
     self, MemberSubjectPosition, SubjectPage, SubjectPart, SubjectScan, require_subject_routes,
 };
 
+/// Recorded answers either join a memory transaction under the family lock
+/// or leave the evaluator as an uninstalled batch owned by the WAL session.
+enum AnswerTarget<'a> {
+    Memory,
+    Journal(&'a mut Option<Vec<u8>>),
+}
+
 impl MemoryDatabase {
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
     /// statistics without exposing raw table counts or sketches outside the engine.
@@ -207,22 +214,26 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn read_at(
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
-        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
+        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
-        self.evaluate_at(queries, at, scope, budget, options, now, clock, report).await
+        self.evaluate_at(queries, at, scope, budget, options, now, clock, report, target).await
             .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ReaderScope::Unrestricted)))
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn evaluate_at(
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
-        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
+        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
         self.check_fault("read")?;
         let held = count_contributors::redemption(queries, at.is_some())?;
         let (unwitnessed, recorded) = (options.witness == AnswerWitness::Unasked, options.witness == AnswerWitness::Recorded);
+        if recorded && matches!(&target, AnswerTarget::Memory) && self.publication.is_journaled() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Recorded reads require the owning durable session"));
+        }
         if unwitnessed && held.is_some() {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
         }
@@ -317,7 +328,11 @@ impl MemoryDatabase {
             for (_, held) in &pending {
                 held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
             }
-            if !pending.is_empty() {
+            if let AnswerTarget::Journal(record) = target {
+                // No live answer exists until the authenticated record installs.
+                // Encoding a fused read includes every component, once per handle.
+                *record = self.encode_answer_batch(pending)?;
+            } else if !pending.is_empty() {
                 // A page cursor and a replay token have independent lifetimes. Even an exhausted
                 // page can issue a guard, and fetching it never consumes an earlier page's token.
                 let mut answers = self.answers.lock().expect("memory answer holds");
@@ -358,7 +373,19 @@ impl MemoryDatabase {
         options: ReadOptions, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
         let report = read::ReadReport::from(clock.is_some());
-        self.read_at(queries, at, scope, budget, options, now, clock, &report)
+        self.read_at(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Memory)
             .await.map_err(|reason| report.refusal(reason))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn stage_journal_read(
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        options: ReadOptions, now: Timestamp, clock: Option<read::WorkClock<'_>>,
+    ) -> Result<(MemoryRead, Option<Vec<u8>>), read::ReadRefusal> {
+        let report = read::ReadReport::from(clock.is_some());
+        let mut batch = None;
+        let page = self.read_at(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Journal(&mut batch))
+            .await.map_err(|reason| report.refusal(reason))?;
+        Ok((page, batch))
     }
 }

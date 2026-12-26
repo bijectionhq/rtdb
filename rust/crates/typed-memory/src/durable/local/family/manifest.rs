@@ -1,14 +1,15 @@
-//! The journal authenticates the manifest as a unit. Each record can be
-//! retained independently. Only a checkpoint materializes them together.
-use std::{collections::BTreeMap, io, sync::Arc};
-
+//! The journal authenticates the manifest as a unit. Only a checkpoint
+//! materializes every record. Changes and replay share the previous root.
+use std::{collections::{BTreeMap, BTreeSet}, io, sync::Arc};
 use bincode::Options;
 use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
-use sha2::{Digest as _, Sha256};
 
 use crate::durable::stored::FamilyRecordHeader;
-use crate::memory::family::image::HistoryRoot;
-use super::{Families, FamilyMetadata, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
+
+use super::{Families, FamilyMetadata, FamilyState, Id, Members, MemoryDatabase, Opening, Roster, delta, family_step, invalid, journal::IMAGE_LIMIT};
+
+mod tree;
+use tree::Node;
 
 type Digest = [u8; 32];
 type Key = [u8; 25];
@@ -16,6 +17,7 @@ const DIRECTORY: Key = [0; 25];
 const CONTROL: u8 = 1;
 const CUT: u8 = 2;
 const HOST: u8 = 3;
+const FIXED: usize = 25 + 4;
 
 fn key(kind: u8, id: Id, at: u64) -> Key {
     let mut bytes = [0; 25];
@@ -31,23 +33,88 @@ fn append_record(bytes: &mut Framing, index: Key, body: &[u8]) {
     bytes.fixed(body);
 }
 
-#[derive(Clone)]
-struct Part {
-    bytes: Arc<[u8]>,
-    digest: Digest,
-    root: Option<HistoryRoot>,
+/// The changed keys describe the transition from the immediate predecessor.
+/// A new candidate shares its root and starts a fresh set even after replay.
+#[derive(Default)]
+pub(super) struct Image {
+    root: Option<Arc<Node>>,
+    changed: BTreeSet<Key>,
 }
-
-impl Part {
-    fn new(bytes: Arc<[u8]>) -> Self {
-        Self { digest: Sha256::digest(&*bytes).into(), bytes, root: None }
-    }
-}
-
-#[derive(Default, Clone)]
-pub(super) struct Image(BTreeMap<Key, Part>);
 
 impl Image {
+    fn begin(previous: Option<&Self>) -> Self {
+        Self { root: previous.and_then(|image| image.root.clone()), changed: BTreeSet::new() }
+    }
+
+    fn get(&self, index: &Key) -> Option<&Arc<[u8]>> {
+        self.root.as_ref()?.get(index)
+    }
+
+    fn visit(&self, start: Key, end: Key, mut emit: impl FnMut(Key, &Arc<[u8]>)) {
+        if let Some(root) = &self.root { root.visit(&start, &end, &mut emit); }
+    }
+
+    fn edit(&mut self, index: Key, next: Option<Arc<[u8]>>) {
+        match next {
+            Some(data) => {
+                if self.get(&index).is_some_and(|prior| prior == &data) { return; }
+                self.root = Some(Node::put(self.root.as_ref(), index, data));
+            }
+            None => {
+                if self.get(&index).is_none() { return; }
+                self.root = self.root.as_ref().and_then(|tree| tree.without(&index));
+            }
+        }
+        self.changed.insert(index);
+    }
+
+    /// Retiring one member visits only its records and the control roster.
+    fn retire(&mut self, keys: &Opening) {
+        let mut retired = Vec::new();
+        self.visit(key(CONTROL, [0; 16], 0), key(CONTROL, [255; 16], 0), |index, _| {
+            let id: Id = index[1..17].try_into().expect("fixed record key");
+            if !keys.contains_key(&id) { retired.push(id); }
+        });
+        for id in retired {
+            self.edit(key(CONTROL, id, 0), None);
+            for kind in [CUT, HOST] {
+                let mut removed = Vec::new();
+                self.visit(key(kind, id, 0), key(kind, id, u64::MAX), |index, _| removed.push(index));
+                for index in removed { self.edit(index, None); }
+            }
+        }
+    }
+
+    fn cut(&mut self, db: &MemoryDatabase, at: u64) -> io::Result<()> {
+        let next = db.journal_entry(at).map_err(io::Error::other)?;
+        self.edit(key(CUT, db.cut().basis.database_id(), at), next.map(Arc::from));
+        Ok(())
+    }
+
+    fn history(&mut self, db: &MemoryDatabase, previous: Option<&Self>) -> io::Result<()> {
+        let cut = db.cut();
+        let id = cut.basis.database_id();
+        let floor = db.retained_floor().0;
+        let head = cut.basis.position();
+        let expected = head.checked_sub(floor).and_then(|n| n.checked_add(1))
+            .and_then(|n| usize::try_from(n).ok()).ok_or_else(|| invalid("invalid family history extent"))?;
+        // Only a member in the installed roster has a reusable baseline.
+        // An unsuccessful first installation can leave a private candidate
+        // with tracked positions but no predecessor in this directory.
+        if previous.is_some_and(|old| old.get(&key(CONTROL, id, 0)).is_some()) {
+            let dirty = db.journal_edits().map_err(io::Error::other)?
+                .ok_or_else(|| invalid("family member lacks a publication baseline"))?;
+            for &at in &dirty { self.cut(db, at)?; }
+        } else {
+            for at in floor..=head { self.cut(db, at)?; }
+        }
+        let root = self.root.as_ref().ok_or_else(|| invalid("empty family manifest"))?;
+        require!(root.count(&key(CUT, id, floor), &key(CUT, id, head)) == expected
+            && root.count(&key(CUT, id, 0), &key(CUT, id, u64::MAX)) == expected,
+            "noncontiguous family history");
+        Ok(())
+    }
+
     pub(super) fn capture(
         families: &Families, members: &[&MemoryDatabase], metadata: &FamilyMetadata, previous: Option<&Self>,
     ) -> io::Result<Self> {
@@ -60,68 +127,47 @@ impl Image {
         }.map_err(io::Error::other)?;
         let envelope = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(IMAGE_LIMIT as u64)
             .serialize(&(&keys, directory, &metadata.directory)).map_err(|_| invalid("oversize family directory"))?;
-        let mut parts = BTreeMap::new();
-        parts.insert(DIRECTORY, Part::new(envelope.into()));
+        let mut image = Self::begin(previous);
+        image.retire(&keys);
+        image.edit(DIRECTORY, Some(envelope.into()));
         for (id, bytes) in controls {
-            parts.insert(key(CONTROL, id, 0), Part::new(bytes.into()));
+            image.edit(key(CONTROL, id, 0), Some(bytes.into()));
         }
-        for (&(id, at), bytes) in &metadata.timeline {
+        for (&(id, at), update) in &metadata.edits {
             require!(keys.contains_key(&id), "host evidence outside roster");
-            let index = key(HOST, id, at);
-            let held = previous.and_then(|image| image.0.get(&index))
-                .filter(|prior| Arc::ptr_eq(&prior.bytes, bytes));
-            parts.insert(index, held.cloned().unwrap_or_else(|| Part::new(bytes.clone())));
+            image.edit(key(HOST, id, at), update.clone());
         }
-        for db in members {
-            let id = db.cut().basis.database_id();
-            let mut expected = db.retained_floor().0;
-            for (at, root) in db.history_roots() {
-                require!(at == expected, "noncontiguous family history");
-                expected = at.saturating_add(1);
-                let index = key(CUT, id, at);
-                let held = previous.and_then(|image| image.0.get(&index))
-                    .filter(|prior| prior.root.as_ref().is_some_and(|prior| root.same(prior)));
-                let part = match held {
-                    Some(part) => part.clone(),
-                    None => {
-                        let mut part = Part::new(root.encode().map_err(io::Error::other)?.into());
-                        part.root = Some(root);
-                        part
-                    }
-                };
-                parts.insert(index, part);
-            }
-            require!(parts.contains_key(&key(CUT, id, db.cut().basis.position())), "missing family head");
-        }
-        let image = Self(parts);
+        for db in members { image.history(db, previous)?; }
         image.bound()?;
         Ok(image)
     }
 
     /// The opener recovers opaque host evidence and uses the ordinary
     /// family decoder to validate the ledger, leases and every native cut.
-    pub(super) fn restore(&mut self) -> io::Result<(Families, Members, FamilyMetadata)> {
-        let bytes = &self.0.get(&DIRECTORY).ok_or_else(|| invalid("missing family directory"))?.bytes;
+    pub(super) fn restore(&self) -> io::Result<FamilyState> {
+        let bytes = self.get(&DIRECTORY).ok_or_else(|| invalid("missing family directory"))?;
         let (keys, directory, projection): (Opening, Vec<u8>, Vec<u8>) =
             bincode::DefaultOptions::new().with_fixint_encoding().with_limit(bytes.len() as u64).reject_trailing_bytes()
                 .deserialize(bytes).map_err(|_| invalid("invalid family directory"))?;
-        let mut metadata = FamilyMetadata { directory: projection, ..FamilyMetadata::default() };
+        let mut timeline = BTreeMap::new();
         let mut records = BTreeMap::new();
         let mut cuts = 0usize;
-        for (index, part) in &self.0 {
-            if *index == DIRECTORY { continue; }
+        let mut ordered = Vec::new();
+        self.visit(DIRECTORY, [255; 25], |index, part| ordered.push((index, part.clone())));
+        for (index, part) in ordered {
+            if index == DIRECTORY { continue; }
             let mut id = [0; 16];
             id.copy_from_slice(&index[1..17]);
             require!(keys.contains_key(&id), "record outside family roster");
             let at = u64::from_be_bytes(index[17..].try_into().expect("fixed record key"));
             match index[0] {
-                CONTROL if at == 0 => { records.insert(id, part.bytes.to_vec()); }
+                CONTROL if at == 0 => { records.insert(id, part.to_vec()); }
                 CUT => {
                     let record = records.get_mut(&id).ok_or_else(|| invalid("cut without controls"))?;
-                    record.extend_from_slice(&part.bytes);
+                    record.extend_from_slice(&part);
                     cuts += 1;
                 }
-                HOST => { metadata.timeline.insert((id, at), part.bytes.clone()); }
+                HOST => { timeline.insert((id, at), part); }
                 _ => return Err(invalid("unknown family record")),
             }
         }
@@ -129,47 +175,39 @@ impl Image {
             Roster::Directory => {
                 let families = Families::reopen(&directory).map_err(io::Error::other)?;
                 require!(family_step::needs_no_key(families.len()), "missing member tokens");
-                (families, BTreeMap::new())
+                (families, Members::new())
             }
             Roster::Members => Families::from_journal(&keys, &directory, records).map_err(io::Error::other)?,
         };
         for (&id, db) in &members {
-            for (at, root) in db.history_roots() {
-                let part = self.0.get_mut(&key(CUT, id, at)).ok_or_else(|| invalid("misplaced history record"))?;
+            let mut pending = imbl::OrdSet::new();
+            for at in db.retained_floor().0..=db.cut().basis.position() {
+                let part = self.get(&key(CUT, id, at)).ok_or_else(|| invalid("misplaced history record"))?;
                 // Reopening may shed ended rows at the retained floor. Such
                 // a root must publish its new encoding at the next turn.
-                if root.encode().map_err(io::Error::other)?.as_slice() == &*part.bytes {
-                    part.root = Some(root);
+                if db.journal_entry(at).map_err(io::Error::other)?.as_deref() != Some(&**part) {
+                    pending.insert(at);
                 }
                 cuts -= 1;
             }
+            db.journal_baseline(pending);
         }
         require!(cuts == 0, "orphan family cut");
-        Ok((families, members, metadata))
+        Ok(FamilyState { families, members, metadata: projection, timeline, identity: Arc::new(()) })
     }
 
     fn bound(&self) -> io::Result<()> {
-        let mut room = IMAGE_LIMIT;
-        for part in self.0.values() {
-            room = family_step::manifest_space(room, part.bytes.len()).ok_or_else(|| invalid("oversize family image"))?;
-        }
+        require!(self.root.as_ref().is_some_and(|node| node.extent <= IMAGE_LIMIT), "invalid family image extent");
         Ok(())
     }
 
     pub(super) fn digest(&self) -> Digest {
-        let mut hash = Sha256::new();
-        for (index, part) in &self.0 {
-            hash.update(index);
-            hash.update(part.digest);
-        }
-        hash.finalize().into()
+        self.root.as_ref().expect("family directory record").commitment
     }
 
     pub(super) fn checkpoint(&self) -> Vec<u8> {
         let mut bytes = Framing::new(&[]);
-        for (index, part) in &self.0 {
-            append_record(&mut bytes, *index, &part.bytes);
-        }
+        self.visit(DIRECTORY, [255; 25], |index, part| append_record(&mut bytes, index, part));
         bytes.into_bytes()
     }
 
@@ -177,14 +215,9 @@ impl Image {
     /// empty record starts with its four-byte decoded size.
     pub(super) fn changes(&self, before: &Self) -> Vec<u8> {
         let mut bytes = Framing::new(&[]);
-        let keys = self.0.keys().chain(before.0.keys()).collect::<std::collections::BTreeSet<_>>();
-        for index in keys {
-            let prior = before.0.get(index);
-            let change = match self.0.get(index) {
-                Some(part) => {
-                    if prior.is_some_and(|old| part.digest == old.digest) { continue; }
-                    delta::encode(prior.map_or(&[][..], |p| &*p.bytes), &part.bytes)
-                }
+        for index in &self.changed {
+            let change = match self.get(index) {
+                Some(part) => delta::encode(before.get(index).map_or(&[][..], |p| &**p), part),
                 None => Vec::new(),
             };
             append_record(&mut bytes, *index, &change);
@@ -193,7 +226,7 @@ impl Image {
     }
 
     pub(super) fn read(mut bytes: &[u8], previous: Option<&Self>) -> io::Result<Self> {
-        let mut image = previous.cloned().unwrap_or_default();
+        let mut image = Self::begin(previous);
         let mut prior = None;
         let mut room = IMAGE_LIMIT;
         while !bytes.is_empty() {
@@ -205,17 +238,18 @@ impl Image {
             let (body, rest) = rest.split_at_checked(u32::from_le_bytes(size) as usize).ok_or_else(|| invalid("short family record"))?;
             bytes = rest;
             if family_step::drops_record(previous.is_some(), body.len()) {
-                require!(image.0.remove(&index).is_some(), "missing removed family record");
+                require!(image.get(&index).is_some(), "missing removed family record");
+                image.edit(index, None);
                 continue;
             }
             let available = family_step::manifest_space(room, 0).ok_or_else(|| invalid("too many family records"))?;
             let data = if let Some(old) = previous {
-                delta::apply(old.0.get(&index).map_or(&[][..], |p| &*p.bytes), body, available)?
+                delta::apply(old.get(&index).map_or(&[][..], |p| &**p), body, available)?
             } else {
                 body.to_vec()
             };
             room = family_step::manifest_space(room, data.len()).ok_or_else(|| invalid("oversize family record"))?;
-            image.0.insert(index, Part::new(data.into()));
+            image.edit(index, Some(data.into()));
         }
         image.bound()?;
         Ok(image)
@@ -224,33 +258,14 @@ impl Image {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn an_empty_checkpoint_record_survives_replacement_until_an_explicit_deletion() -> io::Result<()> {
-        let index = key(HOST, [8; 16], 42);
-        let mut present = Image::default();
-        present.0.insert(index, Part::new(Arc::from([])));
-        let checkpoint = present.checkpoint();
-        assert_eq!(checkpoint.len(), 29);
-        assert!(Image::read(&checkpoint, None)?.0[&index].bytes.is_empty());
-        let absent = Image::default();
-        let edit = present.changes(&absent);
-        assert_eq!(edit.len(), 29 + 4);
-        let replayed = Image::read(&edit, Some(&absent))?;
-        assert!(replayed.0[&index].bytes.is_empty());
-        let deletion = absent.changes(&replayed);
-        assert_eq!(deletion, checkpoint);
-        assert!(Image::read(&deletion, Some(&replayed))?.0.is_empty());
-        assert!(Image::read(&deletion, Some(&absent)).is_err());
-        Ok(())
-    }
+    use std::{collections::BTreeMap, io, sync::Arc};
+    use super::{CUT, DIRECTORY, Families, FamilyMetadata, HOST, Image, MemoryDatabase, key};
 
     #[test]
     fn checkpoint_and_edits_share_the_exact_key_and_payload_boundary() -> io::Result<()> {
         let index = key(HOST, [7; 16], 0x0102);
         let mut image = Image::default();
-        image.0.insert(index, Part::new(Arc::from([9, 8, 7])));
+        image.edit(index, Some(Arc::from([9, 8, 7])));
         let mut expected = vec![HOST];
         expected.extend_from_slice(&[7; 16]);
         expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 2, 3, 0, 0, 0, 9, 8, 7]);
@@ -259,10 +274,13 @@ mod tests {
         for n in 1..expected.len() {
             assert!(Image::read(&expected[..n], None).is_err());
         }
-        let deletion = Image::default().changes(&image);
+        image.edit(DIRECTORY, Some(vec![1].into()));
+        let mut next = Image::begin(Some(&image));
+        next.edit(index, None);
+        let deletion = next.changes(&image);
         assert_eq!(&deletion[..25], &index);
         assert_eq!(&deletion[25..], &[0; 4]);
-        assert!(Image::read(&deletion, Some(&image))?.0.is_empty());
+        assert!(Image::read(&deletion, Some(&image))?.get(&index).is_none());
         assert!(Image::read(&[expected.as_slice(), &deletion].concat(), None).is_err());
         Ok(())
     }
@@ -274,25 +292,52 @@ mod tests {
         let mut families = Families::default();
         families.register_root(&db).map_err(io::Error::other)?;
         let record = Arc::<[u8]>::from(&b"receipt"[..]);
-        let metadata = FamilyMetadata::capture(&families, vec![1], [((id, 0), record)].into());
+        let metadata = FamilyMetadata::changes(&families, vec![1], [((id, 0), Some(record))].into());
         let before = Image::capture(&families, &[&db], &metadata, None)?;
+        db.journal_baseline(Default::default());
         let detached = db.fork_snapshot();
-        let same = Image::capture(&families, &[&detached], &metadata, Some(&before))?;
+        let unchanged = FamilyMetadata::changes(&families, vec![1], BTreeMap::new());
+        let same = Image::capture(&families, &[&detached], &unchanged, Some(&before))?;
         for kind in [CUT, HOST] {
             let index = key(kind, id, 0);
-            assert!(Arc::ptr_eq(&before.0[&index].bytes, &same.0[&index].bytes));
+            assert!(!same.changed.contains(&index));
+            assert!(Arc::ptr_eq(before.get(&index).unwrap(), same.get(&index).unwrap()));
         }
-        let clear = FamilyMetadata::capture(&families, vec![2], BTreeMap::new());
+        let clear = FamilyMetadata::changes(&families, vec![2], [((id, 0), None)].into());
         let after = Image::capture(&families, &[&db], &clear, Some(&same))?;
         let patch = after.changes(&same);
-        let mut replayed = Image::read(&patch, Some(&same))?;
+        let replayed = Image::read(&patch, Some(&same))?;
         assert_eq!(replayed.digest(), after.digest());
-        let (_, members, projection) = replayed.restore()?;
+        let (_, members, projection, timeline) = replayed.restore()?.into_parts();
         assert_eq!(members[&id].cut(), db.cut());
-        assert_eq!(projection.directory, [2]);
-        assert!(projection.timeline.is_empty());
+        assert_eq!(projection, [2]);
+        assert!(timeline.is_empty());
         assert!(Image::read(&patch, Some(&after)).is_err());
         assert!(Image::read(&patch[..patch.len()-1], Some(&same)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn checkpoints_and_sparse_edits_commit_the_same_canonical_tree() -> io::Result<()> {
+        let mut old = Image::default();
+        let index = |at: u64| key(HOST, [255; 16], at);
+        for at in (0..1024).rev() { old.edit(index(at), Some(at.to_be_bytes().to_vec().into())); }
+        old.edit(index(u64::MAX), Some(Vec::new().into()));
+        old.edit(DIRECTORY, Some(vec![1].into()));
+        let full = Image::read(&old.checkpoint(), None)?;
+        assert_eq!(old.digest(), full.digest());
+        assert_eq!(old.root.as_ref().unwrap().count(&index(511), &index(768)), 258);
+        let mut next = Image::begin(Some(&old));
+        next.edit(index(511), Some(Vec::new().into()));
+        next.edit(index(512), None);
+        next.edit(index(1024), Some(vec![7].into()));
+        assert_eq!(next.changed.len(), 3);
+        assert!(Arc::ptr_eq(old.get(&index(510)).unwrap(), next.get(&index(510)).unwrap()));
+        let replay = Image::read(&next.changes(&old), Some(&full))?;
+        assert_eq!(replay.digest(), Image::read(&next.checkpoint(), None)?.digest());
+        assert!(replay.get(&index(511)).unwrap().is_empty());
+        assert!(replay.get(&index(512)).is_none());
+        assert_eq!(old.digest(), full.digest());
         Ok(())
     }
 }

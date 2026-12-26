@@ -18,6 +18,7 @@
 -- Every family generation stores each route alongside the member's birth and lineage.
 -- Roots and kept restore copies publish directly.
 -- An embedded fork is reserved until the host matches the order and publishes its Attach receipt with the attached route.
+-- While a reservation stands, only the discard decision can retire it. Ordinary drop requires attachment.
 -- A reserved child participates in erasure and retention, but ordinary opens, submissions, controls, restores and further forks require publication.
 -- An attached route cannot return to reserved or be ended by reservation discard.
 -- The local directory fences the identity of a discarded fork even when it had no birth.
@@ -37,6 +38,8 @@
 -- A new member enters without an earlier publication binding. Removed members must have an explicit retirement.
 -- A detached candidate inherits its own copy of the old identity and cannot publish after another candidate commits.
 -- The manifest distinguishes deletion from an empty record and commits the ordered keys and record digests.
+-- An ordinary publication path-copies the authenticated tree for the changed records of the same predecessor.
+-- An omitted host key is unchanged. An explicit deletion differs from a present empty value.
 -- Unchanged immutable history records and host frames can be reused. A replacement checkpoint includes every surviving record.
 -- A family marker authenticates its checkpoint slot, generation interval, receipt flag, exact committed extent, final record and reconstructed image digest.
 -- A record authenticates its predecessor, scope, slot, kind and generation. Each copy span addresses the predecessor record of the same kind, member and cut.
@@ -59,8 +62,11 @@
 -- A detached memory snapshot can fork independently without changing the durable erasure ledger.
 -- A grouped turn may defer its reply once, before the next turn begins and only after folding its pending clock.
 -- Polling checkpoint eligibility never collects live history. The caller separately admits any incoming clock witness.
--- Each bounded floor advance during rotation is a journaled decision even when copying subsequently fails.
--- Capture requires a trimmed projection and either a binding hold or a request that has reached the head.
+-- A retention turn journals the policy target, effective floor and blocking hold independently of rotation.
+-- Physical capture keeps the complete retained interval, including unpinned versions, and never advances the floor.
+-- A recorded journal read stages all answer bodies before installation, including those of fused inputs.
+-- Only the exclusive writer returns the page, after its record and pending clock cross the sync barrier.
+-- No shared journal view issues recorded handles and a failed barrier fences the writer until recovery.
 -- Only the session that issued the outstanding rotation can retire its covered prefix.
 -- Single-database standalone and installation writers use one incremental decision format.
 -- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.

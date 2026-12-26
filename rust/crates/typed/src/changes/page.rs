@@ -19,6 +19,97 @@ pub enum InvalidPage {
     PartialEvidence,
 }
 
+pub use super::changes_step::ChangeActionTag;
+
+impl ChangeActionTag {
+    pub fn names_place(self) -> bool { !matches!(self, Self::Schema | Self::ErasedAddress) }
+
+    /// Erased ranges have the same disclosure rules as erased rows. The
+    /// range codec also binds the start and end to the named place.
+    pub fn admit_delivery(
+        self, positioned: bool, receipt: bool, admission: bool, address: (&[u8], &[u8]), before: usize,
+    ) -> Result<(), InvalidPage> {
+        if (!receipt && (positioned || !matches!(self, Self::Schema | Self::Erased)))
+            || (admission && matches!(self, Self::Erased | Self::ErasedAddress))
+        {
+            return Err(InvalidPage::Receipt);
+        }
+        let (place, id) = address;
+        let addressed = if self.names_place() {
+            // An erased range may start at the prefix of its place.
+            !place.is_empty() && place.len() <= crate::model::MAX_KEY_BYTES
+                && (!id.is_empty() || self == Self::Erased) && id.len() <= crate::model::MAX_KEY_BYTES
+        } else {
+            place.is_empty() && id.is_empty()
+        };
+        if !addressed || (before != 0 && !matches!(self, Self::Put | Self::Delete)) {
+            return Err(InvalidPage::PartialEvidence);
+        }
+        Ok(())
+    }
+
+    /// In addition to this wire shape the host must admit the actual
+    /// projected columns, row address, filter and reader authority.
+    pub fn admits_projection(self, ids_only: bool, valid_all: bool, unfiltered: bool, before: usize) -> bool {
+        if ids_only && before != 0 { return false; }
+        match self {
+            Self::InstantSeries => !ids_only && valid_all && unfiltered,
+            Self::Put => !ids_only,
+            Self::Touched => ids_only,
+            Self::Delete | Self::Erased | Self::Schema | Self::ErasedAddress => true,
+        }
+    }
+}
+
+impl RowChange {
+    /// Native rows arrive expanded. Check every image before a host can
+    /// strip predecessors or private units in a narrower projection.
+    pub fn admit_shape(&self) -> Result<(), InvalidPage> {
+        self.action.tag().admit_delivery(true, true, false,
+            (&self.place, &self.id), self.before.len())?;
+        if matches!(self.action, ChangeAction::Erased) && self.id.is_empty() {
+            return Err(InvalidPage::PartialEvidence);
+        }
+        let put = match &self.action {
+            ChangeAction::Put(row) => Some(row),
+            ChangeAction::InstantSeries(edit) => {
+                if edit.place != self.place || edit.table != self.table || edit.series_id != self.id
+                    || matches!(&edit.op, crate::instant::Op::Put(sample) if !sample.units.is_empty())
+                {
+                    return Err(InvalidPage::PartialEvidence);
+                }
+                None
+            }
+            _ => None,
+        };
+        if self.before.iter().chain(put).any(|row| row.place != self.place || row.id != self.id || !row.units.is_empty()) {
+            return Err(InvalidPage::PartialEvidence);
+        }
+        Ok(())
+    }
+}
+
+fn admit_evidence(entry: &ReceiptedChange, partial: bool) -> Result<(), InvalidPage> {
+    use super::Replaced;
+    entry.change.admit_shape()?;
+    let put = matches!(entry.change.action, ChangeAction::Put(_));
+    let before = entry.change.before.len();
+    let agrees = match entry.replaced {
+        Replaced::NotStated => true,
+        Replaced::Nothing | Replaced::PutAgain => put && before == 0,
+        Replaced::Shown => put && before > 0,
+        Replaced::Masked | Replaced::Expired | Replaced::Unselected => put,
+    };
+    if !agrees { return Err(InvalidPage::PartialEvidence); }
+    if let Some(transition) = entry.transition {
+        let eligible = put || (matches!(entry.change.action, ChangeAction::Delete) && before == 1);
+        if partial || !eligible || before > 1 || transition.matched as usize != before {
+            return Err(InvalidPage::PartialEvidence);
+        }
+    }
+    Ok(())
+}
+
 /// Bounds of the requested scan. A zero group limit selects RTDB's maximum.
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
@@ -152,9 +243,16 @@ pub fn native(
     let order = Order::Positioned { after: after.ordinal(), end: cursor.ordinal(), events: limits.events };
     let admitted = window.admit(window.after, cut.position(), order, groups.iter().map(|group| {
         let partial = partly_shown(after.ordinal().is_some(), window.after, cursor.ordinal().is_some(), cut.position(), group.at.0);
+        let mut previous = None::<&ReceiptedChange>;
         Ok((group.at.0, group.events.iter().map(move |entry| {
+            if previous.replace(entry).is_some_and(|prior|
+                prior.receipt == entry.receipt && (prior.change.table != entry.change.table
+                    || prior.change.place != entry.change.place || prior.change.id != entry.change.id))
+            {
+                return Err(InvalidPage::Receipt);
+            }
             if !entry.receipt.commit.is_at(database, group.at.0) { return Err(InvalidPage::Receipt); }
-            if partial && entry.transition.is_some() { return Err(InvalidPage::PartialEvidence); }
+            admit_evidence(entry, partial)?;
             Ok(Some(entry.receipt.ordinal))
         })))
     }))?;
@@ -239,6 +337,15 @@ mod tests {
         assert!(budget.reserve(1, bytes));
         assert!(!budget.reserve(1, 0));
         assert_eq!(check(group.clone(), limits, 9), Err(InvalidPage::PartialEvidence));
+        let mut malformed = group.clone();
+        malformed.events[1].change.action = ChangeAction::ErasedAddress;
+        assert_eq!(check(malformed, limits, 8), Err(InvalidPage::PartialEvidence));
+        let mut displaced = group.clone();
+        displaced.events[1].change.id = vec![2];
+        assert_eq!(check(displaced, limits, 8), Err(InvalidPage::Receipt));
+        let mut forged = group.clone();
+        forged.events[1].replaced = Replaced::Shown;
+        assert_eq!(check(forged, limits, 8), Err(InvalidPage::PartialEvidence));
         let mut wrong = group;
         wrong.events[0].receipt.commit = Cut::new([7; 16], 9);
         assert_eq!(check(wrong, limits, 8), Err(InvalidPage::Receipt));

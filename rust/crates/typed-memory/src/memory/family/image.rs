@@ -251,25 +251,23 @@ impl MemoryDatabase {
     pub(crate) fn family_opening(&self) -> ([u8; 16], [u8; 32]) { (self.id, self.key) }
 }
 
-/// Reuse immutable retained cuts without keeping the database's erasure
-/// leases alive. A rewrite at an unchanged position gets a different Arc.
-#[derive(Clone)]
-pub(crate) struct HistoryRoot(std::sync::Weak<super::super::Entry>);
-
-impl HistoryRoot {
-    pub(crate) fn same(&self, prior: &Self) -> bool { self.0.ptr_eq(&prior.0) }
-
-    pub(crate) fn encode(&self) -> Result<Vec<u8>, Anomaly> {
-        let held = self.0.upgrade().ok_or_else(invalid)?;
-        let mut bytes = Vec::new();
-        super::super::snapshot::encode_full_entry(&held, &mut bytes)?;
-        Ok(bytes)
-    }
-}
-
 impl MemoryDatabase {
-    pub(crate) fn history_roots(&self) -> impl Iterator<Item = (u64, HistoryRoot)> + '_ {
-        self.history.range(self.retention.floor..=self.head).map(|(&at, entry)| (at, HistoryRoot(Arc::downgrade(entry))))
+    /// Publication and recovery both use the same canonical per-position
+    /// encoder as offline snapshots. A missing position is a deletion.
+    pub(crate) fn journal_entry(&self, at: u64) -> Result<Option<Vec<u8>>, Anomaly> {
+        if at < self.retention.floor { return Ok(None); }
+        let entry = self.history.get(&at).ok_or_else(invalid)?;
+        let mut bytes = Vec::new();
+        super::super::snapshot::encode_full_entry(entry, &mut bytes)?;
+        Ok(Some(bytes))
+    }
+
+    pub(crate) fn journal_edits(&self) -> Result<Option<imbl::OrdSet<u64>>, Anomaly> {
+        Ok(self.member.as_ref().ok_or_else(invalid)?.changed())
+    }
+
+    pub(crate) fn journal_baseline(&self, pending: imbl::OrdSet<u64>) {
+        self.member.as_ref().expect("validated live family member").begin_publication(pending);
     }
 }
 

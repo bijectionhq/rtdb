@@ -11,7 +11,10 @@ use vstd::prelude::*;
 verus! {
 
 /// A feed that stands at `position` has told all of `commit`. A partial position lies inside its own commit.
-pub open spec fn has_told(position: u64, partial: bool, commit: u64) -> bool { commit < position || (commit == position && !partial) }
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.toldThrough
+pub open spec fn has_told(position: u64, inside: bool, commit: u64) -> bool {
+    commit < position || (commit == position && !inside)
+}
 
 }
 
@@ -31,9 +34,10 @@ pub(super) fn next(after: u64, compared: u64, through: u64, most: u64) -> Option
 
 /// Whether a feed at `position` owes nothing through the commit `observed`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (forall|commit: u64| commit <= observed ==> #[trigger] has_told(position, partial, commit)),
+    ensures out == has_told(position, partial, observed),
+        out == (forall|commit: u64| commit <= observed ==> #[trigger] has_told(position, partial, commit)),
 ))]
-pub(super) fn told_through(position: u64, partial: bool, observed: u64) -> bool {
+pub fn told_through(position: u64, partial: bool, observed: u64) -> bool {
     let out = position > observed || (position == observed && !partial);
     #[cfg(verus_keep_ghost)]
     proof! { assert(out == has_told(position, partial, observed)); }

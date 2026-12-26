@@ -10,6 +10,25 @@ namespace RTDB.Link.feed_delivery
 
 open RTDB.Read
 
+theorem link_has_told (position : Nat) (inside : Bool) (observed : Nat) :
+    has_told position inside observed ↔ FeedPage.Assembly.toldThrough position inside observed := by
+  cases inside <;> simp [has_told, FeedPage.Assembly.toldThrough, FeedPage.needsDrain] <;> omega
+
+theorem link_delivers_rows (positioned watchesEmpty : Bool) :
+    delivers_rows positioned watchesEmpty ↔ FeedPage.Assembly.offersRows positioned watchesEmpty := by
+  cases positioned <;> cases watchesEmpty <;> simp [delivers_rows, FeedPage.Assembly.offersRows]
+
+#print axioms link_has_told
+#print axioms link_delivers_rows
+#print axioms FeedPage.Assembly.captured_rows_exact
+#print axioms FeedPage.Assembly.resolution_distinguishes_empty
+#print axioms FeedPage.Assembly.told_iff_no_delivery_owed
+#print axioms FeedPage.Assembly.invalidating_group
+#print axioms FeedPage.Assembly.admission_exact
+#print axioms FeedPage.Assembly.posted_notice
+#print axioms FeedPage.Assembly.notice_requires_evidence
+#print axioms FeedPage.Assembly.same_group_notice
+
 theorem link_range_union (prior offered : Nat) (sameEnd : Bool) :
     range_union prior offered sameEnd = FeedPage.Assembly.rangeUnion prior offered sameEnd := by
   cases sameEnd <;> simp [range_union, FeedPage.Assembly.rangeUnion, Nat.max_def] <;> grind

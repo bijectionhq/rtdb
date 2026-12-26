@@ -62,14 +62,11 @@ fn selected_prefix(length: u64, committed: u64, limit: u64, checkpoint: u64,
     }
 }
 
-/// Collection either reaches a binding hold or advances to its target.
-/// A projection that still holds retired frames always needs another turn.
-fn capture_respects_clamp(trimmed: bool, floor: u64, target: u64, head: u64)
-    requires floor <= target, target <= head,
-{
-    let ready = crate::checkpoint_step::capture_ready(trimmed, floor, target, head);
-    assert(ready == (trimmed && (floor < target || target == head)));
-    assert(!ready && trimmed ==> floor == target && floor < head);
+/// A successful physical rotation cannot change cut admission.
+fn capture_preserves_interval(floor: u64, head: u64, captured_floor: u64, captured_head: u64, cut: u64) {
+    let ready = crate::checkpoint_step::capture_ready(floor, head, captured_floor, captured_head);
+    assert(ready ==> ((floor <= cut && cut <= head) == (captured_floor <= cut && cut <= captured_head)));
+    assert(floor < captured_floor ==> !ready);
 }
 
 /// A register accepted at the recorded instant precludes repeating that clock step.

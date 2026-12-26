@@ -31925,7 +31925,7 @@ rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the reques
 rust/crates/typed-memory/src/durable/local.rs	private_file	shell	opens a new private read-write file using platform permissions
 rust/crates/typed-memory/src/durable/local.rs	publish	shell	Forwards the prepared order to the journal or in-memory publisher and projects its submitted ordinals, propagating missing slots and epoch errors.
 rust/crates/typed-memory/src/durable/local.rs	read	shell	forwards the read with default options
-rust/crates/typed-memory/src/durable/local.rs	read_with_options	shell	reads the database and journals the answers of a read that succeeded; open callees: answers (typed-memory/src/durable/writer.rs)
+rust/crates/typed-memory/src/durable/local.rs	read_with_options	shell	Passes durable reads to the exclusive journal session and volatile reads to the in-memory evaluator.
 rust/crates/typed-memory/src/durable/local.rs	ready	shell	maps the WAL stopped verdict to the reopen error
 rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	dispatches the requested floor to the writer or the in-memory reclaim operation
 rust/crates/typed-memory/src/durable/local.rs	register	shell	Checks readiness and dispatches the same operation to the journal or the in-memory database.
@@ -31971,18 +31971,14 @@ rust/crates/typed-memory/src/durable/local/family/journal.rs	date	shell	Requests
 rust/crates/typed-memory/src/durable/local/family/journal.rs	encode	shell	Serializes the marker fields and seals them under the supplied scope and head label.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	publish	shell	Checks the supplied sequence against next_sequence and requests a turn from install.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	read	shell	Reads and authenticates a marker or frame under its supplied label. record_fits and sealed_size bound the reads, journal_generation and journal_lengths admit the marker.
-rust/crates/typed-memory/src/durable/local/family/journal.rs	restore	shell	Forwards the selected image to manifest recovery.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	retire	shell	Clears the named slot and requests a directory sync, propagating errors from both operations.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	seal	shell	Binds the frame to its supplied scope, slot name, kind label, sequence and predecessor in the cipher call.
 rust/crates/typed-memory/src/durable/local/family/journal.rs	write_record	shell	Writes the little-endian length and the sealed bytes, propagating each write failure.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	append_record	shell	Commits the ordered key and little-endian length with FamilyRecordHeader before appending the encoded body.
-rust/crates/typed-memory/src/durable/local/family/manifest.rs	bound	shell	Threads the remaining decoded image budget through manifest_space for each retained record.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	checkpoint	shell	Streams each ordered entry through append_record and returns the frame bytes.
-rust/crates/typed-memory/src/durable/local/family/manifest.rs	digest	shell	Feeds each ordered key and its record digest to the manifest hash.
+rust/crates/typed-memory/src/durable/local/family/manifest.rs	digest	shell	Returns the cached commitment of the authenticated root.
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	key	shell	Copies the kind byte, member identity and big-endian position into the fixed key.
-rust/crates/typed-memory/src/durable/local/family/manifest.rs	new	shell	Pairs immutable record bytes with their SHA-256 digest and no cached history root.
 rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
-rust/crates/typed-memory/src/durable/writer.rs	answers	shell	publishes the journal record of the newly recorded answers, if the engine gives one
 rust/crates/typed-memory/src/durable/writer.rs	begin_reply	shell	Requests the grouped path from permits_reply and installs the new turn allocation.
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	control	shell	Keeps an identical timed cut or requires register_advance followed by the same submission check.

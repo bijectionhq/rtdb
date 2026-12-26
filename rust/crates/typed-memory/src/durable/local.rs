@@ -205,11 +205,10 @@ impl LocalDatabase {
         options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
         self.ready()?;
-        let result = self.database().read_with_options(queries, at, scope, budget, options, now, clock).await;
-        if let Storage::Durable { journal, .. } = &mut self.storage && let Ok(read) = &result {
-            journal.answers(read)?;
+        match &mut self.storage {
+            Storage::Memory(db) => Ok(db.read_with_options(queries, at, scope, budget, options, now, clock).await),
+            Storage::Durable { journal, .. } => journal.read_with_options(queries, at, scope, budget, options, now, clock).await,
         }
-        Ok(result)
     }
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
@@ -907,6 +906,13 @@ mod tests {
             db.checkpoint(|| Timestamp(100))?;
             let scope = ReaderScope::Unrestricted;
             let inline = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
+            let writer = session(&mut db);
+            assert!(complete(writer.database().read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).is_err());
+            assert!(writer.begin_group());
+            assert!(complete(writer.read_with_options(
+                &queries, None, &scope, 1 << 20, ReadOptions::default(), Timestamp(2), None,
+            )).is_err());
+            drop(writer.end_group()?);
             let page = complete(db.read_with_options(&queries, None, &scope, 1 << 20, inline, Timestamp(2), None))?.unwrap();
             assert!(page.recorded_answers.is_empty());
             assert_eq!(fs::metadata(path.join("wal"))?.len(), 0);
@@ -928,6 +934,12 @@ mod tests {
             };
             let decision = db.submit(&guarded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3))?.unwrap();
             assert!(matches!(decision, Evidence::Applied { .. }));
+            let writer = session(&mut db);
+            writer.simulate_sync(0, true);
+            assert!(complete(writer.read_with_options(
+                &queries, None, &scope, 1 << 20, ReadOptions::default(), Timestamp(4), None,
+            )).is_err());
+            assert!(writer.stopped());
             drop(db);
             fs::remove_dir_all(path)?;
         }

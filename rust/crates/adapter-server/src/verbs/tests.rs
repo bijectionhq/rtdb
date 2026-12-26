@@ -1239,7 +1239,7 @@ impl FeedBackend {
         let invalidated = self.witness_invalidated_at.filter(|at| head >= *at).into_iter()
             .flat_map(|_| interests.active_authorities().flat_map(|(_, _, ids)| ids.iter().copied()))
             .filter(|id| matches!(interests.target(*id), Some(Target::Witnessed(_))))
-            .map(|id| proto::WitnessInvalidated { id, observed: Some(cut(head)), edep_evidence: None })
+            .map(|id| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(head)), edep_evidence: None })
             .collect();
         change_feed::WitnessAdvances { observed: Some(head), invalidated, stable: Vec::new() }
     }
@@ -1919,10 +1919,10 @@ async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
 }
 
 #[test]
-fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_id_order() {
+fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_observation_order() {
     let mut pending = PendingInvalidations::default();
-    let reply = |id, at| proto::WitnessInvalidated { id, observed: Some(cut(at)), edep_evidence: None };
-    for (id, at) in [(7, 3), (2, 4), (5, 4), (6, 8)] {
+    let reply = |id, at| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(at)), edep_evidence: None };
+    for (id, at) in [(7, 3), (2, 4), (5, 4), (6, 8), (1, 4)] {
         pending.insert(at, reply(id, at));
     }
     assert_eq!(pending.through(), Some(8));
@@ -1931,9 +1931,9 @@ fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_id_order
     assert!(pending.drain(|_, at| at < 3).is_empty());
     pending.keep(|id| id != 5);
     pending.insert(7, reply(5, 7));
-    assert_eq!(pending.drain(|_, at| at <= 4).into_keys().collect::<Vec<_>>(), [2, 7]);
+    assert_eq!(pending.drain(|_, at| at <= 4).into_keys().collect::<Vec<_>>(), [(3, 7), (4, 1), (4, 2)]);
     assert_eq!(pending.through(), Some(7));
-    assert_eq!(pending.drain(|_, _| true), BTreeMap::from([(5, reply(5, 7))]));
+    assert_eq!(pending.drain(|_, _| true), BTreeMap::from([((7, 5), reply(5, 7))]));
     assert_eq!(pending.through(), None);
 }
 
@@ -1957,7 +1957,7 @@ async fn a_bounded_feed_delivers_a_witness_invalidation_observed_at_its_limit_be
     let Outcome::WitnessInvalidated(invalidated) = next_outcome(&mut replies).await else {
         panic!("the invalidation observed at the limit is delivered")
     };
-    assert_eq!((invalidated.id, invalidated.observed), (1, Some(cut(5))));
+    assert_eq!((invalidated.id, invalidated.observed, invalidated.drains_rows), (1, Some(cut(5)), Some(false)));
     assert!(matches!(poll!(replies.next()), std::task::Poll::Ready(None)));
 }
 

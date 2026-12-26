@@ -273,10 +273,10 @@
     "theorem": "link_floor_agrees"
   },
   {
-    "name": "capture_without_trimming",
+    "name": "capture_drops_oldest_cut",
     "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "find": "out == (trimmed && (floor != target || target >= head))",
-    "replace": "out == (floor != target || target >= head)",
+    "find": "out == (floor == captured_floor && head == captured_head)",
+    "replace": "out == (floor <= captured_floor && head == captured_head)",
     "theorem": "link_capture_ready"
   },
   {

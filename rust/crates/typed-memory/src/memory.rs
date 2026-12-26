@@ -2173,7 +2173,7 @@ impl MemoryDatabase {
     }
 
     pub async fn register_indexed_interest(
-        &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ReaderScope, budget: usize, now: Timestamp,
+        &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ReaderScope, budget: usize, now: Timestamp, positioned: bool,
     ) -> Result<RegisteredWitness> {
         let at = cursor.version().0.checked_sub(u64::from(cursor.ordinal().is_some())).ok_or_else(DerivedReadToken::invalid)?;
         let state = self.retained(at)?;
@@ -2186,7 +2186,7 @@ impl MemoryDatabase {
         let definitions = state.definitions.as_ref();
         let source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let mut budget = source::Budget::new(budget);
-        let interest = selection.capture(&source, definitions, cut, self.state.incarnation, scope, now, true, &mut budget).await?;
+        let interest = selection.capture(&source, definitions, cut, self.state.incarnation, scope, now, positioned, &mut budget).await?;
         self.admit_witness_interest(interest, scope)
     }
 
