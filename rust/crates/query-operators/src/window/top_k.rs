@@ -136,15 +136,14 @@ impl TopKWindow {
             WindowNumericOrder::Single(order) => self.select(input, partitions, order).await,
             WindowNumericOrder::Pair(order) => self.select(input, partitions, order).await,
         };
-        Ok(match selected {
-            Ok(Some(output)) => {
+        let outcome = selected.map_err(|error| (error.is_memory_exhausted(), error));
+        Ok(match top_k_step::selection(outcome)? {
+            Some(output) => {
                 self.observation.set_value(crate::trace::OperatorCounter::InputOrderReused, 0);
                 self.observation.set_value(crate::trace::OperatorCounter::RowNumberLimit, self.limit.count as u64);
                 output
             }
-            Ok(None) => State::Ordinary(reopen().await?),
-            Err(error) if error.is_memory_exhausted() => State::Ordinary(reopen().await?),
-            Err(error) => return Err(error),
+            None => State::Ordinary(reopen().await?),
         })
     }
 
@@ -163,19 +162,16 @@ impl TopKWindow {
                 .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
-            let mut compatible = true;
+            let mut progress = Some(next);
             partitions.identify(&batch, self.shape, context, |row, group, first| {
-                if !compatible { return Ok(()); }
-                let Some(key) = row_key(&readers, row) else {
-                    compatible = false;
+                let Some(order) = top_k_step::candidate_order(&mut progress, seen, row, || row_key(&readers, row)) else {
                     return Ok(());
                 };
                 let heap = self.partition_heap(&mut groups, &mut inventory, group, first)?;
-                let order = (key, top_k_step::input_position(seen, row));
                 self.retain_candidate(heap, &mut inventory, order, &batch, row)
             })?;
-            if !compatible { return Ok(None); }
-            seen = next;
+            let Some(end) = progress else { return Ok(None); };
+            seen = end;
             rtdb_effects::consume_budget().await;
         }
         drop((input, partitions));

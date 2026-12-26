@@ -24869,6 +24869,8 @@ rust/crates/query-operators/src/window/top_k.rs	partial_cmp	shell	Delegates to t
 rust/crates/query-operators/src/window/top_k.rs	partition_heap	shell	Reserves a heap on the first row and looks up the identified partition
 rust/crates/query-operators/src/window/top_k.rs	retain_candidate	shell	Applies takes_candidate to the stable comparison, then reserves a push or replaces the cutoff row.
 rust/crates/query-operators/src/window/top_k.rs	row_key	shell	Collects one key from each reader and propagates an unavailable key
+rust/crates/query-operators/src/window/top_k.rs	select	shell	Polls pages, validates partitions and feeds candidate_order into the partition heaps, committing only the returned page progress.
+rust/crates/query-operators/src/window/top_k.rs	start_selection	shell	Dispatches the planned key width, records a completed selection or reopens the ordinary cursor on the selection decision.
 rust/crates/query-scan/src/bound_merge.rs	bound_order	shell	reads the keys and row ids of two bounds for `bounds_order`
 rust/crates/query-scan/src/bound_merge.rs	compare_bounds	shell	answers `bound_order` as an order of the library
 rust/crates/query-scan/src/bound_merge.rs	is_empty	shell	asks the heads whether one has a row, for `is_drained`

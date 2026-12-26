@@ -49,6 +49,52 @@ pub(crate) fn input_position(seen: usize, row: usize) -> usize {
     seen + row
 }
 
+/// A missing key invalidates the whole page.
+/// Later partition callbacks can neither reopen it nor add a row from it.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        (*old(progress) matches Some(end) ==> seen + row < end),
+        (*old(progress)) is Some ==> call_requires(read, ()),
+    ensures
+        out is Some <==> (*final(progress)) is Some,
+        out is None ==> ((*old(progress)) is None || call_ensures(read, (), Option::<K>::None)),
+        out matches Some((key, position)) ==> {
+            &&& *final(progress) == *old(progress)
+            &&& (*old(progress) matches Some(end) ==> position < end)
+            &&& call_ensures(read, (), Some(key))
+            &&& position == seen + row
+        },
+))]
+pub(super) fn candidate_order<K, F: FnOnce() -> Option<K>>(
+    progress: &mut Option<usize>, seen: usize, row: usize, read: F,
+) -> Option<(K, usize)> {
+    if progress.is_none() { return None; }
+    match read() {
+        Some(key) => Some((key, input_position(seen, row))),
+        None => {
+            *progress = None;
+            None
+        }
+    }
+}
+
+/// An incompatible layout or a memory refusal reopens the ordinary window.
+/// Every other refusal keeps its identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match outcome {
+        Ok(selected) => out == Ok::<Option<T>, E>(selected),
+        Err((memory, error)) => if memory { out == Ok::<Option<T>, E>(None) } else { out == Err::<Option<T>, E>(error) },
+    },
+))]
+pub(super) fn selection<T, E>(outcome: Result<Option<T>, (bool, E)>) -> Result<Option<T>, E> {
+    match outcome {
+        Ok(selected) => Ok(selected),
+        Err((true, _)) => Ok(None),
+        Err((false, error)) => Err(error),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires index < i64::MAX,
     ensures out == rank(index),
@@ -107,6 +153,26 @@ pub(crate) fn inventory(held: usize, extra: usize, budget: usize) -> Inventory {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_missing_key_prevents_all_further_selection_on_the_page() {
+        let mut progress = Some(13);
+        assert_eq!(candidate_order(&mut progress, 10, 0, || Some(42)), Some((42, 10)));
+        assert_eq!(progress, Some(13));
+        assert_eq!(candidate_order(&mut progress, 10, 1, || None::<u8>), None);
+        let mut read = false;
+        assert_eq!(candidate_order(&mut progress, 10, 2, || { read = true; Some(23) }), None);
+        assert!(!read);
+        assert_eq!(progress, None);
+    }
+
+    #[test]
+    fn a_completed_window_keeps_its_identity_and_only_memory_errors_reopen() {
+        assert_eq!(selection::<_, u8>(Ok(Some(15))), Ok(Some(15)));
+        assert_eq!(selection::<usize, u8>(Ok(None)), Ok(None));
+        assert_eq!(selection::<usize, _>(Err((true, 22))), Ok(None));
+        assert_eq!(selection::<usize, _>(Err((false, 31))), Err(31));
+    }
 
     #[test]
     fn inventory_distinguishes_a_full_budget_from_an_unrepresentable_charge() {

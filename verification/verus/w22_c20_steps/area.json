@@ -49,6 +49,8 @@
     "proof::trace_step::mark_replay": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::union_flag": "rust/crates/query-operators/src/trace_step.rs",
     "proof::trace_step::sort_flag": "rust/crates/query-operators/src/trace_step.rs",
+    "proof::top_k_step::candidate_order": "rust/crates/query-operators/src/window/top_k_step.rs",
+    "proof::top_k_step::selection": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::numeric_kind": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::nonempty": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::has_room": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -638,6 +640,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "window_top_k_ignores_missing_key": {
+      "defect": "A page stays eligible for output after a key could not be read.",
+      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "            *progress = None;", "replace": "            *progress = Some(seen);"}],
+      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
+    },
+    "window_top_k_uses_page_local_position": {
+      "defect": "The candidate loses the arrival offset of its batch.",
+      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "Some((key, input_position(seen, row)))", "replace": "Some((key, row))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "candidate_order", "category": "postcondition not satisfied"}]
+    },
+    "window_top_k_swallows_non_memory_error": {
+      "defect": "A cancellation or input failure is retried as an ordinary window.",
+      "mutate": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "find": "Err((false, error)) => Err(error),", "replace": "Err((false, _)) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/window/top_k_step.rs", "function": "selection", "category": "postcondition not satisfied"}]
     },
     "w22_c20_top_k_numeric_kind": {
       "defect": "Uses a numeric column of the wrong representation.",
