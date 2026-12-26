@@ -78208,10 +78208,13 @@
         "rtdb_typed_memory::memory::engine_step::told_before_opening": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+        "rtdb_typed_memory::memory::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -78344,6 +78347,30 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "scan_without_visits": {
+          "function": "rtdb_typed_memory::memory::family_step::scan_budget",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "visits != 0 && rows != 0 && bytes != 0",
+          "replace": "rows != 0 && bytes != 0"
+        },
+        "retired_member_cursor": {
+          "function": "rtdb_typed_memory::memory::family_step::resume_scan",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if issued != revision {",
+          "replace": "else if issued != revision && !positioned {"
+        },
+        "skip_member_suffix": {
+          "function": "rtdb_typed_memory::memory::family_step::after_visit",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if visits <= 1 || positioned {",
+          "replace": "if visits <= 1 {"
+        },
+        "reuse_member_visit": {
+          "function": "rtdb_typed_memory::memory::family_step::after_visit",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ScanStep::Visit(visits - 1)",
+          "replace": "ScanStep::Visit(visits)"
+        },
         "reuse_intake_epoch": {
           "function": "rtdb_typed_memory::memory::family_step::successor",
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",

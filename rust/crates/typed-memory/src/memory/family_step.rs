@@ -47,6 +47,84 @@ pub(super) fn retired_head(position: u64, floor: u64) -> bool {
     position < floor
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (visits > 0 && rows > 0 && bytes > 0),
+))]
+pub(super) fn scan_budget(visits: u32, rows: u32, bytes: usize) -> bool {
+    visits != 0 && rows != 0 && bytes != 0
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Resume { Invalid, Retired, Admit }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: family_member = RTDB.Read.FamilyIntake.admitted
+pub(super) open spec fn resume_allowed(
+    same_request: bool, issued: u64, revision: u64, intake: u64, epoch: u64, member: u64, positioned: bool,
+) -> bool {
+    same_request && issued == revision && member <= intake && intake <= epoch && (!positioned || member > 0)
+}
+}
+
+/// Check the request identity before revealing whether retirement changed the roster.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Retired) == (same_request && issued != revision),
+    (out is Invalid) == (!same_request || (issued == revision && (
+        intake > epoch || member > intake || (positioned && member == 0)))),
+    (out is Admit) == resume_allowed(same_request, issued, revision, intake, epoch, member, positioned),
+))]
+pub(super) fn resume_scan(
+    same_request: bool, issued: u64, revision: u64, intake: u64, epoch: u64, member: u64, positioned: bool,
+) -> Resume {
+    if !same_request {
+        Resume::Invalid
+    } else if issued != revision {
+        Resume::Retired
+    } else if intake > epoch || member > intake || (positioned && member == 0) {
+        Resume::Invalid
+    } else {
+        Resume::Admit
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ScanStep { Resume, CheckRoster, Visit(u32) }
+
+/// Visits count the member just read. An unfinished member owns the next position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Resume) == (visits <= 1 || positioned),
+    (out is CheckRoster) == (visits > 1 && !positioned && hits > 0),
+    (out is Visit) == (visits > 1 && !positioned && hits == 0),
+    out matches ScanStep::Visit(left) ==> 0 < left && left as int + 1 == visits,
+))]
+pub(super) fn after_visit(visits: u32, hits: usize, positioned: bool) -> ScanStep {
+    if visits <= 1 || positioned {
+        ScanStep::Resume
+    } else if hits > 0 {
+        ScanStep::CheckRoster
+    } else {
+        ScanStep::Visit(visits - 1)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_member_position_cannot_escape_its_request_revision_or_intake() {
+    assert!(!scan_budget(0, 3, 5));
+    assert!(!scan_budget(2, 0, 5));
+    assert!(!scan_budget(2, 3, 0));
+    assert!(matches!(resume_scan(false, 1, 2, 4, 5, 3, true), Resume::Invalid));
+    assert!(matches!(resume_scan(true, 1, 2, 4, 5, 3, true), Resume::Retired));
+    assert!(matches!(resume_scan(true, 2, 2, 4, 5, 0, true), Resume::Invalid));
+    assert!(matches!(resume_scan(true, 2, 2, 4, 5, 5, false), Resume::Invalid));
+    assert!(matches!(resume_scan(true, 2, 2, 4, 5, 4, true), Resume::Admit));
+    assert!(matches!(after_visit(2, 0, true), ScanStep::Resume));
+    assert!(matches!(after_visit(1, 0, false), ScanStep::Resume));
+    assert!(matches!(after_visit(2, 0, false), ScanStep::Visit(1)));
+    assert!(matches!(after_visit(2, 1, false), ScanStep::CheckRoster));
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RestoreTarget {
     Invalid,

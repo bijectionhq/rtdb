@@ -1,0 +1,16 @@
+[
+  {
+    "name": "retirement_preserves_the_cursor",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "same_request && issued == revision && member <= intake",
+    "replace": "same_request && member <= intake",
+    "theorem": "link_resume_allowed"
+  },
+  {
+    "name": "admit_a_later_birth",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "member <= intake && intake <= epoch",
+    "replace": "member <= epoch && intake <= epoch",
+    "theorem": "link_resume_allowed"
+  }
+]

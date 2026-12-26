@@ -14,7 +14,7 @@ use rtdb_typed::{
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope, timestamp::Timestamp};
 
 use super::{ForkShare, LocalClock, MemoryDatabase};
-use super::family_step::{self, HeadEdit};
+use super::family_step::{self, HeadEdit, Resume, ScanStep};
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
@@ -384,7 +384,7 @@ impl Families {
         let SubjectRequest { routes, subject, scope, after, visits, limit, member_bytes, cursor_bytes } = request;
         let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
             .ok_or_else(|| Database(invalid("The database is not a family root")))?;
-        if visits == 0 || limit == 0 || member_bytes == 0 {
+        if !family_step::scan_budget(visits, limit, member_bytes) {
             return Err(Database(invalid("Empty family scan budget")));
         }
         let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| InvalidCursor)?;
@@ -397,19 +397,17 @@ impl Families {
             let (given, issued, intake, current, position): ([u8; 32], u64, u64, u64, Option<Keyset>) =
                 bincode::DefaultOptions::new().with_fixint_encoding().with_limit(cursor_bytes as u64)
                     .deserialize(bytes.as_slice()).map_err(|_| InvalidCursor)?;
-            if given != context { return Err(InvalidCursor); }
-            if issued != revision { return Err(ScanError::Retired(root.id)); }
-            (intake, current, position)
+            match family_step::resume_scan(given == context, issued, revision, intake, self.epoch, current, position.is_some()) {
+                Resume::Invalid => return Err(InvalidCursor),
+                Resume::Retired => return Err(ScanError::Retired(root.id)),
+                Resume::Admit => (intake, current, position),
+            }
         } else { (self.epoch, 0, None) };
-        if intake > self.epoch || current > intake || current == 0 && position.is_some() {
-            return Err(InvalidCursor);
-        }
         let mut hits = Vec::new();
         let mut remaining = visits;
-        while remaining != 0 {
+        let resume = loop {
             let lower = if position.is_some() { Included(current) } else { Excluded(current) };
-            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break };
-            remaining -= 1;
+            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break position.is_some() };
             let ceiling = self.head_at(id, intake).ok_or(ScanError::Retired(id))?;
             let database = admit(id, ceiling).map_err(Member)?;
             if database.id != id { return Err(Database(invalid("Family read selected another database"))); }
@@ -434,9 +432,13 @@ impl Families {
             current = born;
             position = next;
             hits = found;
-            if !hits.is_empty() || position.is_some() { break; }
-        }
-        let next = if remaining == 0 || position.is_some() || roster.range((Excluded(current), Included(intake))).next().is_some() {
+            match family_step::after_visit(remaining, hits.len(), position.is_some()) {
+                ScanStep::Resume => break true,
+                ScanStep::CheckRoster => break roster.range((Excluded(current), Included(intake))).next().is_some(),
+                ScanStep::Visit(left) => remaining = left,
+            }
+        };
+        let next = if resume {
             let body = bincode::serialize(&(context, revision, intake, current, position)).map_err(|_| InvalidCursor)?;
             let bytes = sealer.seal::<SubjectCursor>(0, &root.key, &body).map_err(Database)?.into_bytes();
             if bytes.len() > cursor_bytes { return Err(Database(invalid("Family cursor exceeds its budget"))); }

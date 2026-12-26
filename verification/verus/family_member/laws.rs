@@ -5,6 +5,20 @@ use crate::member_reply::{answers, routed, Reply};
 
 verus! {
 
+/// A member continuation is admitted at the same intake even if the family's
+/// epoch has advanced. A retirement invalidates it before another member is read.
+fn resume_after_a_visit(
+    visits: u32, hits: usize, born: u64, intake: u64, epoch: u64, issued: u64, revision: u64,
+)
+    requires 0 < born, born <= intake, intake <= epoch,
+{
+    let step = crate::family_step::after_visit(visits, hits, true);
+    assert(step is Resume);
+    let status = crate::family_step::resume_scan(true, issued, revision, intake, epoch, born, true);
+    assert((status is Admit) == (issued == revision));
+    assert((status is Retired) == (issued != revision));
+}
+
 /// Appending produces an edge admitted on reopen. A second edit of that
 /// turn must replace its head, and the composed edge is still admitted.
 fn successive_observations_reopen(epoch: u64, prior: u64, first: u64, second: u64, floor: u64) {

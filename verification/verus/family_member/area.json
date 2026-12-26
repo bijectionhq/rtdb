@@ -12,6 +12,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::resume_after_a_visit": "verification/verus/family_member/laws.rs",
     "proof::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -44,6 +48,26 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "scan_without_visits": {
+      "defect": "A member is read with no visits left.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "visits != 0 && rows != 0 && bytes != 0", "replace": "rows != 0 && bytes != 0"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "scan_budget", "category": "postcondition not satisfied"}]
+    },
+    "retired_member_cursor": {
+      "defect": "A stale member position can resume on a different revision.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "else if issued != revision {", "replace": "else if issued != revision && !positioned {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "resume_scan", "category": "postcondition not satisfied"}]
+    },
+    "skip_member_suffix": {
+      "defect": "An empty page can spend a second visit while the first member has a suffix.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if visits <= 1 || positioned {", "replace": "if visits <= 1 {"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+    },
+    "reuse_member_visit": {
+      "defect": "Skipping an empty member does not consume its visit.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ScanStep::Visit(visits - 1)", "replace": "ScanStep::Visit(visits)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+    },
     "reuse_intake_epoch": {
       "defect": "A turn overwrites a head visible at a previous intake.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(epoch + 1)", "replace": "Some(epoch)"}],
