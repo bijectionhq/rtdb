@@ -4655,6 +4655,13 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
     assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
     assert!(super::data::applied(&answer, &database.0).is_err());
     assert!(super::data::fence_noop(&answer, &database.0).is_ok());
+    for extra in [
+        proto::Applied { commit: Some(Default::default()), ..answer.clone() },
+        proto::Applied { write_admission: Some(Default::default()), ..answer.clone() },
+        proto::Applied { replayed: true, ..answer },
+    ] {
+        assert!(super::data::fence_noop(&extra, &database.0).is_err());
+    }
 }
 
 #[test]

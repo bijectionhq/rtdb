@@ -11,7 +11,7 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
-use super::answer_step::{erased_evidence, outcome_position};
+use super::answer_step::{FenceExtras, erased_evidence, fence_only, outcome_position};
 use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
@@ -41,15 +41,21 @@ pub(crate) fn applied(
 }
 
 pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<(), Status> {
-    outcome_cut(applied.cut.as_ref(), database)?;
-    for fence in &applied.fences {
+    let proto::Applied {
+        cut, fences, batch_digest, sealed, frame, decision, commit, write_admission, replayed, took_alternative,
+        adds, condition_adds, row_deadlines, cancelled_deadlines, erasures, fit_denials,
+    } = applied;
+    outcome_cut(cut.as_ref(), database)?;
+    for fence in fences {
         rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
     }
-    if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
-        || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
-        || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
-        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.decision.is_some()
-    {
+    if !fence_only(FenceExtras {
+        digest: batch_digest.len(), sealed: sealed.is_some(), frame: frame.is_some(),
+        decision: decision.is_some(), commit: commit.is_some(), admission: write_admission.is_some(),
+        replayed: *replayed, alternative: *took_alternative,
+        adds: adds.len(), condition_adds: condition_adds.len(), deadlines: row_deadlines.len(),
+        cancelled: cancelled_deadlines.len(), erasures: erasures.len(), denials: fit_denials.len(),
+    }) {
         return Err(internal("a fence no-op must carry only the committed cut and fence values"));
     }
     Ok(())

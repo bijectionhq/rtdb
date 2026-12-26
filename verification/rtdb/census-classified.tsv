@@ -1954,6 +1954,7 @@ rust/crates/adapter-server/src/verbs.rs	watch_command_too_large	shell	thin verb 
 rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
+rust/crates/adapter-server/src/verbs/data.rs	fence_noop	shell	checks the cut and fence values with their decoders and projects all other Applied fields into fence_only
 rust/crates/adapter-server/src/verbs/data.rs	handoff_cut	shell	passes the handoff through outcome_cut and valid_read_cut
 rust/crates/adapter-server/src/verbs/data.rs	page_cut	shell	decodes the named cut and optional speculative header and projects evidence presence
 rust/crates/adapter-server/src/verbs/data.rs	recorded_refusal	shell	checks database identity and the timed position via outcome_cut and outcome_position

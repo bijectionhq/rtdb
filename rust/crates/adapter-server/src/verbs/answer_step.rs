@@ -150,6 +150,37 @@ pub(super) fn rose(previous: Option<u64>, next: u64) -> bool {
     }
 }
 
+/// Fields of an Applied reply other than the committed cut and the fence register.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct FenceExtras {
+    pub digest: usize,
+    pub sealed: bool,
+    pub frame: bool,
+    pub decision: bool,
+    pub commit: bool,
+    pub admission: bool,
+    pub replayed: bool,
+    pub alternative: bool,
+    pub adds: usize,
+    pub condition_adds: usize,
+    pub deadlines: usize,
+    pub cancelled: usize,
+    pub erasures: usize,
+    pub denials: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> e.digest == 0 && !(e.sealed || e.frame || e.decision || e.commit)
+        && !(e.admission || e.replayed || e.alternative)
+        && e.adds + e.condition_adds + e.deadlines + e.cancelled + e.erasures + e.denials == 0,
+))]
+pub(super) fn fence_only(e: FenceExtras) -> bool {
+    e.digest == 0 && !e.sealed && !e.frame && !e.decision && !e.commit
+        && !e.admission && !e.replayed && !e.alternative
+        && e.adds == 0 && e.condition_adds == 0 && e.deadlines == 0
+        && e.cancelled == 0 && e.erasures == 0 && e.denials == 0
+}
+
 /// A recorded outcome is never genesis. An erased outcome can omit the time only with the proof.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> position is Some && position->0 > 0 && timed == proved,

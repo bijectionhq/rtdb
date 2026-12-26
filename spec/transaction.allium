@@ -179,6 +179,7 @@
 -- Public Submit binds claims and the expected incarnation in its canonical request, and Publish binds the claims in all joined parts.
 -- Point-raise receipts expose their committed value and last-change version.
 -- A fence-only no-op reports its committed cut without allocating or attesting a frame.
+-- The adapter refuses a fence-only no-op carrying commit evidence, write admission or a replay claim.
 -- R77 Submit and Publish judge a retained place census witness at the ordered predecessor.
 -- MemoryDatabase Submit in rtdb-typed-memory uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.

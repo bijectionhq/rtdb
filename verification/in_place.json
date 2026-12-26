@@ -2226,6 +2226,7 @@
         "rtdb_adapter_server::data::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::verbs::answer_step::outcome_position": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::erased_evidence": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+        "rtdb_adapter_server::verbs::answer_step::fence_only": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::handed_on": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::key_claim": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -2360,6 +2361,24 @@
           "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
           "find": "&& sealed == frame && (!commit || frame)",
           "replace": "&& (!commit || frame)"
+        },
+        "noop_attests_commit": {
+          "function": "rtdb_adapter_server::verbs::answer_step::fence_only",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.decision && !e.commit",
+          "replace": "!e.decision"
+        },
+        "noop_claims_admission": {
+          "function": "rtdb_adapter_server::verbs::answer_step::fence_only",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.admission && !e.replayed",
+          "replace": "!e.replayed"
+        },
+        "noop_replays_write": {
+          "function": "rtdb_adapter_server::verbs::answer_step::fence_only",
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "!e.replayed && !e.alternative",
+          "replace": "!e.alternative"
         },
         "a_delegation_replaces_the_client": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",
