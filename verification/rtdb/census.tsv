@@ -514,6 +514,7 @@ rust/crates/cell-records/src/records/bounds_step.rs	rust/crates/cell-records	ker
 rust/crates/cell-records/src/records/claim_run.rs	rust/crates/cell-records	kernel	8	3	0	0	0	0	0	0	0	5	2	0	id_claim
 rust/crates/cell-records/src/records/control_family.rs	rust/crates/cell-records	kernel	5	2	0	0	0	0	0	0	0	3	2	0	control_family
 rust/crates/cell-records/src/records/control_members.rs	rust/crates/cell-records	kernel+test	24	0	0	1	0	7	0	9	6	1	0	0	-
+rust/crates/cell-records/src/records/control_members/control_members_step.rs	rust/crates/cell-records	kernel	12	8	0	0	0	0	0	0	0	4	8	0	w19_c13_steps;w20_c08_steps
 rust/crates/cell-records/src/records/create_row_run.rs	rust/crates/cell-records	kernel	8	3	0	0	0	0	0	0	0	5	2	0	create_row_run
 rust/crates/cell-records/src/records/cut_step.rs	rust/crates/cell-records	kernel	3	2	0	0	0	0	0	0	0	1	2	0	authority_cut
 rust/crates/cell-records/src/records/damaged.rs	rust/crates/cell-records	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
@@ -537,7 +538,7 @@ rust/crates/cell-records/src/records/kek_order_step.rs	rust/crates/cell-records	
 rust/crates/cell-records/src/records/key_page.rs	rust/crates/cell-records	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	whole_walk
 rust/crates/cell-records/src/records/life_step.rs	rust/crates/cell-records	kernel	8	8	0	0	0	0	0	0	0	0	8	0	record_life
 rust/crates/cell-records/src/records/loss.rs	rust/crates/cell-records	kernel	3	0	0	2	0	0	0	0	0	1	0	0	-
-rust/crates/cell-records/src/records/member_end_step.rs	rust/crates/cell-records	kernel	2	1	0	0	0	0	0	0	0	1	1	0	member_end
+rust/crates/cell-records/src/records/member_end_step.rs	rust/crates/cell-records	kernel	2	1	0	0	0	0	0	0	0	1	1	0	member_end;w19_c13_steps
 rust/crates/cell-records/src/records/members.rs	rust/crates/cell-records	kernel	30	0	0	0	0	0	0	27	0	3	0	0	-
 rust/crates/cell-records/src/records/members/members_step.rs	rust/crates/cell-records	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w16_c02_steps
 rust/crates/cell-records/src/records/move_claim.rs	rust/crates/cell-records	kernel	5	1	1	0	0	0	0	0	0	3	2	0	move_claim

@@ -39,16 +39,27 @@
     "proof::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
     "proof::syntax_walk_step::case_branch": "rust/crates/sql/src/syntax_walk_step.rs",
     "proof::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
-    "proof::control_members_step::live_seat": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::private_record": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::advertisement_key": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::named_instance": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::data_expectation": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::seat_result": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::end_evidence": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::write_target": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::settled_record": "rust/crates/cell-records/src/records/control_members_step.rs",
-    "proof::control_members_step::withdraw_record": "rust/crates/cell-records/src/records/control_members_step.rs",
+    "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::member_end_step::ending": "rust/crates/cell-records/src/records/member_end_step.rs",
+    "proof::standing::standing_place": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::write_route": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::names_instance": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::record_expectation": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::held_seat": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::roster_changed": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::end_answer": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::standing::withdrawal": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+    "proof::control_members_step::live_seat": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::private_record": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::advertisement_key": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::named_instance": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::data_expectation": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::seat_result": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::end_evidence": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::write_target": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::settled_record": "verification/verus/w19_c13_steps/control_members_step.rs",
+    "proof::control_members_step::withdraw_record": "verification/verus/w19_c13_steps/control_members_step.rs",
     "proof::trace_step::cursor_bytes": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::scan_bytes": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::name_bytes": "rust/crates/query/src/trace_step.rs",
@@ -90,6 +101,74 @@
     "proof::record_spans_step::width": "rust/crates/format/src/ipc/record_spans_step.rs"
   },
   "controls": {
+    "w19_c13_old_instance_names_successor": {
+      "defect": "A statement naming the previous process ends the next process at the same node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "find": "    same_node && held == stated\n",
+          "replace": "    same_node\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "function": "names_instance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c13_expiry_does_not_guarantee_admission": {
+      "defect": "The seating contract permits refusing a fresh registration when the old seat disappears from the live read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "out is Write <==> seat_admitted(held, names_one, now_millis)",
+          "replace": "out is Write ==> seat_admitted(held, names_one, now_millis)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c13_steps/control_members_step.rs",
+          "function": "live_seat",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "w19_c13_registration_on_conflict": {
+      "defect": "A failed roster write reports a registration to the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "find": "    if written { Some(registration) } else { None }\n",
+          "replace": "    Some(registration)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "function": "held_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c13_missing_endpoint_routes_to_record": {
+      "defect": "A control advertisement without an endpoint writes a private record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "find": "        None => WriteRoute::NoEndpoint,\n",
+          "replace": "        None => WriteRoute::Record,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_members/control_members_step.rs",
+          "function": "write_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c13_syntax_walk_binary": {
       "defect": "Visits right before left in binary.",
       "mutate": [
