@@ -3,7 +3,7 @@
 //! Covers dual-token cancellation checks, constant-evaluation error routing,
 //! vectorized-vs-fallback dispatch, numeric-list operand validation, outer-row
 //! frame length/reservation arithmetic, column bounds checks, and correlated
-//! lookup step routing.
+//! lookup step routing and typed sleep bounds.
 //!
 //! `verification/verus/w12_qtqtls_steps` mounts this file and `rust/crates/query-operators` verifies it in place.
 
@@ -56,6 +56,17 @@ pub(crate) enum CorrelatedLookupStep {
 ))]
 pub(crate) fn token_cancellation_active(query_cancelled: bool, owner_cancelled: bool) -> bool {
     query_cancelled || owner_cancelled
+}
+
+/// Typed durations arrive as exact signed nanoseconds from TimeUnit::nanos.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> nanos < 0,
+    out matches Some(count) ==> count == (if nanos > u64::MAX { u64::MAX as int } else { nanos as int }),
+))]
+pub(crate) fn sleep_nanos(nanos: i128) -> Option<u64> {
+    if nanos < 0 { None }
+    else if nanos > u64::MAX as i128 { Some(u64::MAX) }
+    else { Some(nanos as u64) }
 }
 
 /// Whether `constants_have_values` has any constant expressions to evaluate.

@@ -8,6 +8,7 @@
     "rust/crates/lang/src/value_ops.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/sql/src/bind.rs",
+    "rust/crates/query-operators/src/effect.rs",
     "rust/crates/query-operators/src/expression_execution.rs",
     "rust/crates/typed/src/maintained/fused_top_k.rs",
     "rust/crates/typed/src/query/group_page.rs",
@@ -100,6 +101,7 @@
     "proof::bind_step::insert_schema_width_matches": "rust/crates/sql/src/bind_step.rs",
     "proof::bind_step::ordinal_one_based_to_zero_based": "rust/crates/sql/src/bind_step.rs",
     "proof::expression_execution_step::token_cancellation_active": "rust/crates/query-operators/src/expression_execution_step.rs",
+    "proof::expression_execution_step::sleep_nanos": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::constants_have_work": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::constant_error_action": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::vector_eval_outcome": "rust/crates/query-operators/src/expression_execution_step.rs",
@@ -1426,6 +1428,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "sleep_refuses_zero": {
+      "defect": "A zero duration fails even though it needs no timer.",
+      "mutate": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "find": "if nanos < 0 { None }", "replace": "if nanos <= 0 { None }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "function": "sleep_nanos", "category": "postcondition not satisfied"}]
+    },
+    "sleep_resets_long_duration": {
+      "defect": "A duration above the nanosecond limit finishes immediately.",
+      "mutate": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "find": "nanos > u64::MAX as i128 { Some(u64::MAX) }", "replace": "nanos > u64::MAX as i128 { Some(0) }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "function": "sleep_nanos", "category": "postcondition not satisfied"}]
     },
     "w12_ee_cancel_ignores_owner": {
       "defect": "Ignores owner_cancelled in token cancellation check.",

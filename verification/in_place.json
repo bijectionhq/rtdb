@@ -72358,6 +72358,7 @@
         "rtdb_query_operators::expression_execution_step::outer_column_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::outer_rows_reservation_bytes": "rust/crates/query-operators/src/expression_execution_step.rs",
+        "rtdb_query_operators::expression_execution_step::sleep_nanos": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::token_cancellation_active": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expression_execution_step::vector_eval_outcome": "rust/crates/query-operators/src/expression_execution_step.rs",
         "rtdb_query_operators::expressions::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
@@ -74505,6 +74506,18 @@
           "file": "rust/crates/query-operators/src/mark_step.rs",
           "find": "    original_len < current_len\n}",
           "replace": "    original_len <= current_len\n}"
+        },
+        "sleep_refuses_zero": {
+          "function": "rtdb_query_operators::expression_execution_step::sleep_nanos",
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "if nanos < 0 { None }",
+          "replace": "if nanos <= 0 { None }"
+        },
+        "sleep_resets_long_duration": {
+          "function": "rtdb_query_operators::expression_execution_step::sleep_nanos",
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "nanos > u64::MAX as i128 { Some(u64::MAX) }",
+          "replace": "nanos > u64::MAX as i128 { Some(0) }"
         },
         "w12_ee_cancel_ignores_owner": {
           "function": "rtdb_query_operators::expression_execution_step::token_cancellation_active",

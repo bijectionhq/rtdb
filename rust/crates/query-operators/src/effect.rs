@@ -19,6 +19,7 @@ use rtdb_value::{
 
 use crate::{
     expression_execution::{ExpressionContext, ExpressionExecution},
+    expression_execution_step::sleep_nanos,
     invalid,
 };
 
@@ -77,6 +78,23 @@ impl BatchCursor for BatchEffect {
     }
 }
 
+fn sleep_duration(argument: &Value) -> Result<Duration> {
+    match argument {
+        Value::Null | Value::Undefined => Ok(Duration::ZERO),
+        Value::Duration { value, unit } => sleep_nanos(unit.nanos(*value))
+            .map(Duration::from_nanos)
+            .ok_or_else(|| invalid(crate::errors::INVALID_SLEEP_DURATION, "timeout value is negative")),
+        other => {
+            let seconds = number(other).ok_or_else(|| {
+                invalid(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "sleep expects a numeric or duration argument")
+            })?;
+            Duration::try_from_secs_f64(seconds).map_err(|_| {
+                invalid(crate::errors::INVALID_SLEEP_DURATION, "sleep duration must be finite, non-negative and representable")
+            })
+        }
+    }
+}
+
 async fn execute_effect(
     handle: EffectHandle,
     args: &[Value],
@@ -87,27 +105,7 @@ async fn execute_effect(
             let Some(arg) = args.first() else {
                 return Err(invalid(crate::errors::SLEEP_ARITY, "sleep requires 1 duration argument"));
             };
-            let duration = match arg {
-                Value::Null | Value::Undefined => return Ok(Value::Null),
-                Value::Duration { value, unit } => {
-                    if *value < 0 {
-                        return Err(invalid(crate::errors::INVALID_SLEEP_DURATION, "timeout value is negative"));
-                    } else {
-                        let sp = unit.units_per_second() as u128;
-                        let nanos = (*value as u128).saturating_mul(1_000_000_000 / sp);
-                        Duration::from_nanos(nanos.min(u64::MAX as u128) as u64)
-                    }
-                }
-                other => {
-                    let Some(secs) = number(other) else {
-                        return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "sleep expects a numeric or duration argument"));
-                    };
-                    if !secs.is_finite() || secs < 0.0 {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_SLEEP_DURATION, "sleep duration must be a finite non-negative number"));
-                    }
-                    Duration::from_secs_f64(secs)
-                }
-            };
+            let duration = sleep_duration(arg)?;
             if !duration.is_zero() {
                 let monotonic = context.monotonic().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::MISSING_MONOTONIC, "Effect sleep requires a monotonic clock on ExpressionContext")
@@ -125,5 +123,34 @@ async fn execute_effect(
             Ok(Value::Null)
         }
         EffectId::Extension(id) => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_EXTENSION_EFFECT, format!("Host extension effect {:?} is not installed", id))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::logical::TimeUnit;
+
+    #[test]
+    fn numeric_sleep_refuses_the_first_second_outside_duration_and_all_nonfinite_values() {
+        let boundary = 18_446_744_073_709_551_616.0_f64;
+        let previous = f64::from_bits(boundary.to_bits() - 1);
+        assert_eq!(sleep_duration(&Value::F64(previous)).unwrap(), Duration::from_secs(u64::MAX - 2047));
+        for seconds in [boundary, f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -0.5] {
+            assert_eq!(sleep_duration(&Value::F64(seconds)).unwrap_err().code, crate::errors::INVALID_SLEEP_DURATION);
+        }
+        assert_eq!(sleep_duration(&Value::F64(-0.0)).unwrap(), Duration::ZERO);
+        assert_eq!(sleep_duration(&Value::F64(0.125)).unwrap(), Duration::from_millis(125));
+    }
+
+    #[test]
+    fn typed_sleep_scales_before_clipping_and_preserves_null_and_type_refusals() {
+        let argument = |value, unit| Value::Duration { value, unit };
+        assert_eq!(sleep_duration(&argument(3, TimeUnit::Microsecond)).unwrap(), Duration::from_nanos(3000));
+        assert_eq!(sleep_duration(&argument(i64::MAX, TimeUnit::Second)).unwrap(), Duration::from_nanos(u64::MAX));
+        assert_eq!(sleep_duration(&argument(-1, TimeUnit::Nanosecond)).unwrap_err().code, crate::errors::INVALID_SLEEP_DURATION);
+        assert_eq!(sleep_duration(&Value::Null).unwrap(), Duration::ZERO);
+        assert_eq!(sleep_duration(&Value::Undefined).unwrap(), Duration::ZERO);
+        assert_eq!(sleep_duration(&Value::Bool(true)).unwrap_err().code, rtdb_lang::errors::FUNCTION_TYPE_MISMATCH);
     }
 }

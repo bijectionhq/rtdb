@@ -41,6 +41,10 @@
 -- A full interpreter restart may discard only private work that reached no such observation.
 -- Equal projected values alone do not equate elapsed time, memory charges or reader obligations.
 
+-- A numeric SLEEP argument is a count of seconds and is refused as an invalid sleep duration if negative, nonfinite or too large for the timer duration.
+-- SLEEP refuses a negative typed duration and caps a nonnegative one at the largest unsigned 64-bit count of nanoseconds.
+-- SLEEP returns null without consulting a clock for a null argument or a zero duration.
+
 -- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
 -- SQL LIKE over BINARY compares bytes: % stands for any number of bytes, _ for one byte, and every other byte for itself. There is no escape.
 -- XTQL like over BINARY applies the wildcard substitutions to the hexadecimal text.
