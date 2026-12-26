@@ -107620,6 +107620,7 @@
         "rtdb_value::decimal_arrow::decimal_arrow_step::is_stray": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::place_before": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::settles": "rust/crates/value/src/decimal_arrow_step.rs",
+        "rtdb_value::decimal_arrow::decimal_arrow_step::spell_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_arrow::decimal_arrow_step::split_digit": "rust/crates/value/src/decimal_arrow_step.rs",
         "rtdb_value::decimal_float::decimal_float_step::decimal_scale": "rust/crates/value/src/decimal_float_step.rs",
         "rtdb_value::decimal_float::decimal_float_step::exponent": "rust/crates/value/src/decimal_float_step.rs",
@@ -113158,6 +113159,12 @@
           "find": "    !narrow && stored == 1 && canonical\n}\n\n/// Whether a field stores",
           "replace": "    !narrow && canonical\n}\n\n/// Whether a field stores",
           "defect": "Admits an annotation beside a carrier that holds another value."
+        },
+        "w23_c08_decimal_arrow_short_chunk": {
+          "function": "rtdb_value::decimal_arrow::decimal_arrow_step::spell_chunk",
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "if ends_chunk(rest, last, end - at)",
+          "replace": "if ends_chunk(rest, true, end - at)"
         },
         "w23_c08_decimal_arrow_split_digit": {
           "function": "rtdb_value::decimal_arrow::decimal_arrow_step::split_digit",

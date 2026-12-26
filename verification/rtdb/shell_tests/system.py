@@ -301,6 +301,37 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("key-range", law, original, (mutant,))
 
+    def test_decimal_carrier_and_digit_handoffs(self):
+        for law, original, mutant in (
+            ("decimal storage reads both parameters and the physical width through dictionaries",
+             "DataType::Dictionary(_, value) => decimal_parameters(value)", "DataType::Dictionary(_, _) => None"),
+            ("decimal storage reads both parameters and the physical width through dictionaries",
+             "Some((*p, *s, 256))", "Some((*p, *s, 128))"),
+            ("decimal annotations are read against their own physical carrier before projecting scale",
+             "annotated(precision, i32::from(stored_precision), step::fits_precision)",
+             "annotated(precision, i32::from(stored_precision), step::fits_scale)"),
+            ("decimal annotations are read against their own physical carrier before projecting scale",
+             "map(|parameters| parameters.scale)", "map(|parameters| parameters.precision)"),
+            ("a decimal annotation must parse in full and settle with its original spelling",
+             "value.parse::<i32>()", "value.trim().parse::<i32>()"),
+            ("a decimal annotation must parse in full and settle with its original spelling",
+             "step::is_canonical(value.as_bytes(), parsed == 0)", "true"),
+            ("decimal writes validate width and replace both reserved annotations without clearing other metadata",
+             "metadata.remove(INTERNAL_DECIMAL_SCALE_KEY);", ""),
+            ("decimal writes validate width and replace both reserved annotations without clearing other metadata",
+             "precision, scale, parameters.bit_width)", "precision, scale, 128)"),
+            ("decimal metadata failures retain their typed refusal and message",
+             "crate::errors::DECIMAL_METADATA, message", "crate::errors::INVALID_VALUE, message"),
+            ("decimal display passes the original sign and scale with the full written suffix",
+             "write_decimal_digits(out, digits, negative, self.scale)", "write_decimal_digits(out, digits, false, self.scale)"),
+            ("the next magnitude is written before the previous suffix and only the leading chunk is unpadded",
+             "step::spell_chunk(digits, start, chunk, last)", "step::spell_chunk(digits, start, chunk, true)"),
+            ("the next magnitude is written before the previous suffix and only the leading chunk is unpadded",
+             "let divisor = arrow_buffer::i256::from(1_000_000_000_000_000_000i64);",
+             "let divisor = arrow_buffer::i256::from(1_000_000_000i64);"),
+        ):
+            self.check_rejected_replacements("value-fields", law, original, (mutant,))
+
     def test_value_field_adapters(self):
         for law, original, mutant in (
             ("field names lend their UTF8 bytes and values expose their own head",

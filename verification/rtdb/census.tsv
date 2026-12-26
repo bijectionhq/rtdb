@@ -5025,7 +5025,8 @@ rust/crates/value/src/cut_selection.rs	rust/crates/value	kernel+test	12	0	6	0	0	
 rust/crates/value/src/cut_tick.rs	rust/crates/value	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	cut_tick;interval_cut
 rust/crates/value/src/day_carry.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	interval_cut
 rust/crates/value/src/decimal20.rs	rust/crates/value	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	decimal20;root_name
-rust/crates/value/src/decimal_arrow.rs	rust/crates/value	kernel+test	9	0	0	1	0	7	0	0	1	0	0	0	-
+rust/crates/value/src/decimal_arrow.rs	rust/crates/value	kernel+test	12	0	0	1	0	1	0	7	3	0	0	0	-
+rust/crates/value/src/decimal_arrow_step.rs	rust/crates/value	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w23_c08_steps
 rust/crates/value/src/decimal_float.rs	rust/crates/value	kernel+test	6	0	0	0	0	2	0	3	1	0	0	0	-
 rust/crates/value/src/decimal_float_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c17_steps
 rust/crates/value/src/decimal_order.rs	rust/crates/value	kernel+test	12	1	7	0	0	0	0	0	4	0	8	0	decimal_order;w19_c14_steps;w20_c16_steps;w25_c10_steps

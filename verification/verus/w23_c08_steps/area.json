@@ -22,6 +22,8 @@
     "proof::decimal_arrow_step::place_before": "rust/crates/value/src/decimal_arrow_step.rs",
     "proof::decimal_arrow_step::split_digit": "rust/crates/value/src/decimal_arrow_step.rs",
     "proof::decimal_arrow_step::ends_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::spell_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::laws::one_digit_before_a_suffix": "verification/verus/w23_c08_steps/laws.rs",
     "proof::text_writes_step::admits_cut": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
     "proof::text_writes_step::has_evidence": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
     "proof::text_writes_step::has_entries": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
@@ -185,6 +187,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w23_c08_decimal_arrow_lost_digit": {
+      "defect": "Writes zero instead of the next digit of the magnitude.",
+      "mutate": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","find":"digits[at] = digit;","replace":"digits[at] = 48;"}],
+      "expect": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","function":"spell_chunk","category":"assertion failed"}]
+    },
+    "w23_c08_decimal_arrow_skipped_position": {
+      "defect": "Returns the old boundary after writing the last digit.",
+      "mutate": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","find":"if ends_chunk(rest, last, end - at) { return Some(at); }","replace":"if ends_chunk(rest, last, end - at) { return Some(start); }"}],
+      "expect": [{"file":"rust/crates/value/src/decimal_arrow_step.rs","function":"spell_chunk","category":"postcondition not satisfied"}]
+    },
+    "w23_c08_decimal_arrow_leading_padding": {
+      "defect": "Treats the leading digit as a padded inner chunk.",
+      "mutate": [{"file":"verification/verus/w23_c08_steps/laws.rs","find":"decimal::spell_chunk(digits, end, value, true)","replace":"decimal::spell_chunk(digits, end, value, false)"}],
+      "expect": [{"file":"verification/verus/w23_c08_steps/laws.rs","function":"one_digit_before_a_suffix","category":"assertion failed"}]
     },
     "w23_c08_decimal_arrow_ends_chunk": {
       "defect": "Drops the zeros in front of an inner chunk.",

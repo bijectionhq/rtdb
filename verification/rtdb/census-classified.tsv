@@ -35261,7 +35261,6 @@ rust/crates/value/src/decimal_arrow.rs	decimal_parameters	shell	names the width 
 rust/crates/value/src/decimal_arrow.rs	decimal_scale	shell	takes the scale of decimal_field_parameters
 rust/crates/value/src/decimal_arrow.rs	fmt	shell	hands the digits of spell_digits to write_decimal_digits, which lays them out
 rust/crates/value/src/decimal_arrow.rs	invalid	shell	puts the one error code of decimal metadata and a text together; its caller has already refused
-rust/crates/value/src/decimal_arrow.rs	spell_digits	shell	place_before, split_digit and ends_chunk decide; divides the coefficient into chunks of 18 digits
 rust/crates/value/src/decimal_arrow.rs	with_decimal_parameters	shell	carries, fits_precision and fits_scale decide; writes the annotations that the carrier needs
 rust/crates/value/src/decimal_text.rs	decimal_text	shell	unpacks the signed big-endian coefficient for decimal_parts_text
 rust/crates/value/src/decimal_text.rs	decimal_text_scale	shell	reads the scale of the validated spelling

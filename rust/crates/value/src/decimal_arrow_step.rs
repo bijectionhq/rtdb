@@ -38,6 +38,23 @@ pub open spec fn chunk_ended(chunk: int, last: bool, written: int) -> bool {
     chunk == 0 && (last || written == 18)
 }
 
+/// What remains after taking the low `n` digits, including zero padding.
+pub open spec fn remaining(value: int, n: int) -> int
+    decreases n,
+{
+    if n <= 0 { value } else { other_digits(remaining(value, n - 1)) }
+}
+
+pub open spec fn complete(value: int, last: bool, n: int) -> bool {
+    chunk_ended(remaining(value, n), last, n)
+}
+
+/// Only the indicated interval has changed, with the low digit nearest its right edge.
+pub open spec fn written(before: Seq<u8>, after: Seq<u8>, value: int, start: int, end: int) -> bool {
+    forall|i: int| 0 <= i < after.len() ==> ((#[trigger] after[i]) as int) ==
+        if start <= i < end { last_digit(remaining(value, end - 1 - i)) } else { before[i] as int }
+}
+
 }
 
 /// Whether a field that stores no decimal has a decimal annotation.
@@ -104,4 +121,53 @@ pub(crate) fn split_digit(chunk: u128) -> (u8, u128) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> chunk_ended(chunk as int, last, written as int)))]
 pub(crate) fn ends_chunk(chunk: u128, last: bool, written: usize) -> bool {
     chunk == 0 && (last || written == 18)
+}
+
+/// Write the shortest complete chunk immediately before the existing suffix.
+/// On exhaustion even the whole available prefix is too short.
+#[allow(clippy::indexing_slicing, reason = "Each place precedes the end of the available buffer.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires end <= 77,
+    ensures match out {
+        Some(start) => {
+            &&& start < end
+            &&& written(old(digits)@, final(digits)@, value as int, start as int, end as int)
+            &&& complete(value as int, last, end - start)
+            &&& forall|n: int| 0 < n < end - start ==> !#[trigger] complete(value as int, last, n)
+        },
+        None => {
+            &&& written(old(digits)@, final(digits)@, value as int, 0, end as int)
+            &&& forall|n: int| 0 < n <= end ==> !#[trigger] complete(value as int, last, n)
+        },
+    },
+))]
+pub(crate) fn spell_chunk(digits: &mut [u8; 77], end: usize, value: u128, last: bool) -> Option<usize> {
+    let mut start = end;
+    let mut chunk = value;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= end <= 77, digits@.len() == 77,
+            chunk == remaining(value as int, end - start),
+            written(old(digits)@, digits@, value as int, start as int, end as int),
+            forall|n: int| 0 < n <= end - start ==> !#[trigger] complete(value as int, last, n),
+        decreases start,
+    ))]
+    loop {
+        let at = place_before(start)?;
+        let (digit, rest) = split_digit(chunk);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prior = digits@; }
+        digits[at] = digit;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(remaining(value as int, end - at) == rest);
+            assert forall|i: int| 0 <= i < digits@.len() implies ((#[trigger] digits@[i]) as int) ==
+                (if at <= i < end { last_digit(remaining(value as int, end - 1 - i)) } else { old(digits)@[i] as int }) by {
+                if i != at { assert(digits@[i] == prior[i]); }
+            }
+        }
+        if ends_chunk(rest, last, end - at) { return Some(at); }
+        start = at;
+        chunk = rest;
+    }
 }

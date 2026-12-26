@@ -103,15 +103,8 @@ fn spell_digits(mut coefficient: arrow_buffer::i256, digits: &mut [u8; 77]) -> O
     loop {
         let quotient = coefficient / divisor;
         let last = quotient == arrow_buffer::i256::ZERO;
-        let mut chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
-        let end = start;
-        loop {
-            start = step::place_before(start)?;
-            let (digit, rest) = step::split_digit(chunk);
-            *digits.get_mut(start)? = digit;
-            chunk = rest;
-            if step::ends_chunk(chunk, last, end - start) { break; }
-        }
+        let chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
+        start = step::spell_chunk(digits, start, chunk, last)?;
         if last { return Some(start); }
         coefficient = quotient;
     }
@@ -134,7 +127,18 @@ mod tests {
         }
     }
 
-    /// Unrun.
+    #[test]
+    fn writing_a_chunk_preserves_both_neighbours_and_needs_room_for_every_inner_zero() {
+        let mut digits = [b'#'; 77];
+        assert_eq!(step::spell_chunk(&mut digits, 20, 37, false), Some(2));
+        assert_eq!(digits.get(..20), Some(b"##000000000000000037".as_slice()));
+        assert_eq!(step::spell_chunk(&mut digits, 2, 0, true), Some(1));
+        assert_eq!(digits.get(..20), Some(b"#0000000000000000037".as_slice()));
+        assert_eq!(step::spell_chunk(&mut digits, 1, 0, false), None);
+        assert_eq!(digits.get(..20), Some(b"00000000000000000037".as_slice()));
+        assert!(digits.iter().skip(20).all(|&b| b == b'#'));
+    }
+
     #[test]
     fn a_coefficient_keeps_the_zeros_inside_its_chunks() {
         for value in [0, 7, -10, 1_000_000_000_000_000_000, -1_000_000_000_000_000_007, i128::MAX, i128::MIN] {

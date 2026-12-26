@@ -38,6 +38,20 @@ proof fn an_inner_chunk_keeps_its_zeros(chunk: int, written: int)
 {
 }
 
+/// A one-digit leading chunk, including zero, changes exactly one byte before the existing suffix.
+fn one_digit_before_a_suffix(digits: &mut [u8; 77], end: usize, value: u128)
+    requires 1 <= end <= 77, value < 10,
+    ensures final(digits)@ == old(digits)@.update(end - 1, (48 + value) as u8),
+{
+    let start = decimal::spell_chunk(digits, end, value, true);
+    proof {
+        reveal_with_fuel(decimal::remaining, 2);
+        assert(decimal::complete(value as int, true, 1));
+        assert(start == Some((end - 1) as usize));
+        assert(digits@ =~= old(digits)@.update(end - 1, (48 + value) as u8));
+    }
+}
+
 /// The cut of written updates is read again as it was.
 proof fn a_written_cut_is_read(version: u64, clock: i64)
     ensures text::decoded_cut(text::encoded_cut(version, clock).0, text::encoded_cut(version, clock).1) == Some((version, clock)),
