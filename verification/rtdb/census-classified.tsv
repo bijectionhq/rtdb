@@ -12870,6 +12870,7 @@ rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_expiry_contribut
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_expiry_contribution_at	shell	Checks the elapsed grouped expiry projection before settling its contribution.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_grouped_contribution	shell	Checks section and place agreement and admits the partial within settle_kept.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	through	shell	Copies only admissions accepted by checkpoint::included at the selected cut.
+rust/crates/fold-persisted/src/history/expiry_carries.rs	try_decode	shell	Reads required fields and ordered group components, supplies Arrow comparisons to coefficient, then inserts each read_slot admission once.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	validate	shell	Maps the per-admission cut checks and nonempty status through admits_checkpoint to a typed refusal.
 rust/crates/fold-persisted/src/history/fence_edits.rs	decode_fence_operation	shell	Checks the ledger flag and dispatches the required wire kind to typed constructors
 rust/crates/fold-persisted/src/history/fence_edits.rs	decode_raise	shell	Opens the fixed key, optional issuer and required positive or sealed raise value

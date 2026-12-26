@@ -114,6 +114,50 @@ pub(super) fn consistent_width(previous: Option<usize>, width: usize) -> bool {
     match previous { None => true, Some(first) => first == width }
 }
 
+/// The signed coefficient is stored as all 32 bytes, including any leading sign extension.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+pub(super) fn write_coefficient(bytes: [u8; 32]) -> Vec<u8> {
+    bytes.as_slice().to_vec()
+}
+
+/// The caller compares the wide coefficient with the extrema for the decoded row count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if below || above { None } else { Some(value) },
+))]
+pub(super) fn coefficient<T>(value: T, below: bool, above: bool) -> Option<T> {
+    if below || above { None } else { Some(value) }
+}
+
+pub(super) enum SlotFault { Width, Origin }
+
+/// All groups in a section share one width.
+/// Both giver and place version must be present for an absorbed admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Err(SlotFault::Width) => previous is Some && previous != Some(width),
+        Err(SlotFault::Origin) => (previous is None || previous == Some(width)) && ((shard is Some) != (place is Some)),
+        Ok(key) => {
+            &&& (previous is None || previous == Some(width))
+            &&& (key.0, key.1, key.2, key.3) == admission
+            &&& match key.4 {
+                Some((giver, version)) => shard == Some(giver) && place == Some(version),
+                None => shard is None && place is None,
+            }
+        },
+    },
+))]
+pub(super) fn read_slot<S, G, C>(
+    admission: (S, G, C, bool), previous: Option<usize>, width: usize, shard: Option<u32>, place: Option<u64>,
+) -> Result<(S, G, C, bool, Option<(u32, u64)>), SlotFault> {
+    if !consistent_width(previous, width) { return Err(SlotFault::Width); }
+    let origin = match read_origin(shard, place) {
+        Ok(origin) => origin,
+        Err(()) => return Err(SlotFault::Origin),
+    };
+    let (section, group, at, live) = admission;
+    Ok((section, group, at, live, origin))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

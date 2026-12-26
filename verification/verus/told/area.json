@@ -63,6 +63,8 @@
     "--verify-module",
     "kept_fields",
     "--verify-module",
+    "checkpoint",
+    "--verify-module",
     "folded_fields",
     "--verify-module",
     "edits_step",
@@ -183,6 +185,8 @@
     "proof::kept_fields::guarded_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::holder": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::holder_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -304,6 +308,8 @@
     "proof::laws::a_feed_selects_what_was_named": "verification/verus/told/laws.rs",
     "proof::laws::a_footprint_keeps_what_was_read": "verification/verus/told/laws.rs",
     "proof::laws::a_holder_crosses_whole": "verification/verus/told/laws.rs",
+    "proof::laws::grouped_coefficient_round_trip": "verification/verus/told/laws.rs",
+    "proof::laws::grouped_coefficient_canonical": "verification/verus/told/laws.rs",
     "proof::laws::a_grouped_expiry_settles_where_it_did": "verification/verus/told/laws.rs",
     "proof::laws::a_counted_list_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
@@ -4091,6 +4097,57 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_holder_crosses_whole",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_grouped_coefficient_loses_its_bytes": {
+      "defect": "A signed coefficient is stored as an empty field.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    bytes.as_slice().to_vec()",
+          "replace": "    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "write_coefficient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grouped_coefficient_exceeds_the_maximum": {
+      "defect": "The reader checks the lower bound alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    if below || above { None } else { Some(value) }\n}",
+          "replace": "    if below { None } else { Some(value) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "coefficient",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grouped_expiry_forgets_the_measures": {
+      "defect": "The checkpoint loses every measure while preserving the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "sums, live_erase: Some(live_erase),",
+          "replace": "sums: Vec::new(), live_erase: Some(live_erase),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "carry_message",
+          "category": "postcondition not satisfied"
         }
       ]
     },

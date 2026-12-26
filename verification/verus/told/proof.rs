@@ -51,6 +51,8 @@ mod native_fields;
 pub mod said_limits;
 #[path = "../../../rust/crates/tx/src/family/kept_fields.rs"]
 mod kept_fields;
+#[path = "../../../rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs"]
+mod checkpoint;
 #[path = "../../../rust/crates/fold-persisted/src/history/folded_fields.rs"]
 mod folded_fields;
 #[path = "../../../rust/crates/fold-persisted/src/history/edits_step.rs"]

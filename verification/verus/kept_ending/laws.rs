@@ -55,6 +55,14 @@ fn grouped_round_trip(rows: i128, origin: Option<(u32, u64)>)
     assert(read == Ok(origin));
 }
 
+/// M59 keeps the section, group, coordinate, ending kind and both origin coordinates together.
+fn grouped_slot_round_trip<S, G, C>(section: S, group: G, at: C, live: bool, width: usize, origin: Option<(u32, u64)>) {
+    let ghost expected = (section, group, at, live, origin);
+    let (giver, version) = checkpoint::write_origin(origin);
+    let restored = checkpoint::read_slot((section, group, at, live), Some(width), width, giver, version);
+    assert(restored == Ok(expected));
+}
+
 fn grouped_canonical(count: u64, shard: Option<u32>, place: Option<u64>) {
     if let Some(rows) = checkpoint::read_rows(count) {
         let written = checkpoint::write_rows(rows as i128);

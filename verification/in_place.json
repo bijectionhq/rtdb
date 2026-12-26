@@ -37033,6 +37033,7 @@
         "rtdb_fold_persisted::history::erasure::open::with_name": "rust/crates/fold-persisted/src/history/erasure/open.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::boundary": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::contributes": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::fold_run": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -37041,6 +37042,8 @@
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_slot": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+        "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::accumulated": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::at_cut": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
@@ -39053,6 +39056,24 @@
           "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
           "find": "if keys.len() < 2 { return None; }",
           "replace": "if keys.len() < 3 { return None; }"
+        },
+        "a_grouped_coefficient_drops_below_the_minimum": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::coefficient",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    if below || above { None } else { Some(value) }\n}",
+          "replace": "    if above { None } else { Some(value) }\n}"
+        },
+        "a_grouped_coefficient_is_always_zero": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::write_coefficient",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "    bytes.as_slice().to_vec()",
+          "replace": "    [0u8; 32].as_slice().to_vec()"
+        },
+        "a_grouped_slot_ignores_the_first_width": {
+          "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::read_slot",
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "if !consistent_width(previous, width)",
+          "replace": "if !consistent_width(None, width)"
         },
         "a_section_gains_a_measure": {
           "function": "rtdb_fold_persisted::history::expiry_carries::checkpoint::consistent_width",

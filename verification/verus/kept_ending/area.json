@@ -14,6 +14,8 @@
     "proof::checkpoint::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::laws::grouped_cut": "verification/verus/kept_ending/laws.rs",
     "proof::checkpoint::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::checkpoint::read_slot": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::laws::grouped_slot_round_trip": "verification/verus/kept_ending/laws.rs",
     "proof::checkpoint::read_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::read_rows": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::write_origin": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -106,6 +108,40 @@
         {
           "file": "verification/verus/kept_ending/laws.rs",
           "function": "grouped_canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_checkpoint_flips_the_ending": {
+      "defect": "A restored admission has the wrong ending kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "Ok((section, group, at, live, origin))",
+          "replace": "Ok((section, group, at, !live, origin))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "read_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absorbed_group_returns_as_local": {
+      "defect": "The grouped round trip discards both origin fields.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "find": "Some(width), width, giver, version);",
+          "replace": "Some(width), width, None, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "function": "grouped_slot_round_trip",
           "category": "assertion failed"
         }
       ]

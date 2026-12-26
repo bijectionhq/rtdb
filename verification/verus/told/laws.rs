@@ -578,9 +578,34 @@ fn a_holder_crosses_whole(row: carried::HolderRow, stored: kept_fields::HolderRo
 fn a_grouped_expiry_settles_where_it_did(row: folded_fields::CarryRow) {
     let ghost sent = row;
     let told = folded_fields::carry(folded_fields::carry_message(row));
+    assert(told.schema == Some(sent.schema) && told.table == Some(sent.table));
+    assert(told.projection == Some(sent.projection) && told.ordered_group == Some(sent.ordered_group));
+    assert(told.sums == sent.sums);
     assert(told.generation == Some(sent.generation) && told.rows == Some(sent.rows) && told.live_erase == Some(sent.live_erase));
     assert(told.admitted_micros == Some(sent.admitted_micros) && told.admitted_version == Some(sent.admitted_version));
     assert(told.absorbed_place == sent.absorbed_place && told.absorbed_shard == sent.absorbed_shard);
+}
+
+/// M59 for each signed coefficient, between the two Arrow big-endian conversions.
+fn grouped_coefficient_round_trip(bytes: [u8; 32], below: bool, above: bool) {
+    let written = crate::checkpoint::write_coefficient(bytes);
+    let read = crate::record_field::fixed::<32>(written.as_slice());
+    assert(read is Some);
+    if let Some(value) = read {
+        let admitted = crate::checkpoint::coefficient(value, below, above);
+        assert(admitted is Some <==> !below && !above);
+        assert(admitted matches Some(kept) ==> kept@ == bytes@);
+    }
+}
+
+fn grouped_coefficient_canonical(field: &[u8]) {
+    match crate::record_field::fixed::<32>(field) {
+        Some(bytes) => {
+            let written = crate::checkpoint::write_coefficient(bytes);
+            assert(written@ == field@);
+        },
+        None => { assert(field@.len() != 32); },
+    }
 }
 
 /// A list whose loss would leave a duty undone arrives with the entries that its sender counted, or it is refused.

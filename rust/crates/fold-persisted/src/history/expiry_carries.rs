@@ -121,7 +121,7 @@ impl Schema for GroupedExpiryCarries {
                 admitted_micros: time.0,
                 admitted_version: version.0,
                 rows: checkpoint::write_rows(summary.rows).ok_or_else(|| invalid("Invalid grouped expiry row count"))?,
-                sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+                sums: summary.sums.iter().map(|sum| checkpoint::write_coefficient(sum.to_be_bytes())).collect(),
                 live_erase: *live_erase,
                 absorbed_shard,
                 absorbed_place,
@@ -162,16 +162,18 @@ impl Schema for GroupedExpiryCarries {
             let sum_min = i256::from_i128(i128::MIN) * i256::from_i128(i128::from(rows));
             let sum_max = i256::from_i128(i128::MAX) * i256::from_i128(i128::from(rows));
             let sums: Vec<_> = sums.into_iter().map(|sum| {
-                let coefficient = i256::from_be_bytes(sum.try_into().map_err(|_| invalid("Invalid grouped expiry coefficient width"))?);
-                (sum_min..=sum_max).contains(&coefficient).then_some(coefficient)
+                let bytes = rtdb_value::record_field::fixed::<32>(&sum).ok_or_else(|| invalid("Invalid grouped expiry coefficient width"))?;
+                let coefficient = i256::from_be_bytes(bytes);
+                checkpoint::coefficient(coefficient, coefficient < sum_min, coefficient > sum_max)
                     .ok_or_else(|| invalid("Invalid grouped expiry coefficient magnitude"))
             }).collect::<Result<_>>()?;
-            if !checkpoint::consistent_width(widths.insert(section.clone(), sums.len()), sums.len()) {
-                return Err(invalid("A grouped expiry checkpoint changes a section's measure width"));
-            }
-            let origin = checkpoint::read_origin(absorbed_shard, absorbed_place)
-                .map_err(|()| invalid("A grouped expiry absorption must name its giver and its Place version"))?;
-            let key = (section, ordered_group, admitted, live_erase, origin);
+            let previous = widths.insert(section.clone(), sums.len());
+            let key = checkpoint::read_slot(
+                (section, ordered_group, admitted, live_erase), previous, sums.len(), absorbed_shard, absorbed_place,
+            ).map_err(|fault| invalid(match fault {
+                checkpoint::SlotFault::Width => "A grouped expiry checkpoint changes a section's measure width",
+                checkpoint::SlotFault::Origin => "A grouped expiry absorption must name its giver and its Place version",
+            }))?;
             if carries.0.insert(key, WideSummary { rows: i128::from(rows), length: 0, sums }).is_some() {
                 return Err(invalid("A grouped expiry checkpoint admits the same group and coordinate twice"));
             }
@@ -306,6 +308,30 @@ mod tests {
             wire.admissions[absorbed].rows = Some(count);
             assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
         }
+    }
+
+    #[test]
+    fn grouped_measures_preserve_both_signed_extrema_and_reject_bad_widths_and_magnitudes() {
+        let section = SectionKey { table: TableRef::new("app", "events"), generation: 1, identity: [2; 32] };
+        let mut carries = GroupedExpiryCarries::default();
+        let lower = i256::from_i128(i128::MIN);
+        let upper = i256::from_i128(i128::MAX);
+        for at in [0, 1] {
+            let key = (section.clone(), ordered_place(b"home"), (Timestamp(-1), Version(at)), at == 1, None);
+            carries.0.insert(key, WideSummary { rows: 1, length: 0, sums: vec![lower, upper] });
+        }
+        let bytes = carries.encode().unwrap();
+        assert_eq!(GroupedExpiryCarries::try_decode(&bytes).unwrap().0, carries.0);
+        let mut wire = proto::GroupedExpiryCarries::decode(bytes.as_slice()).unwrap();
+        let one = i256::from_i128(1);
+        for broken in [vec![0; 31], vec![0; 33], (lower - one).to_be_bytes().to_vec(), (upper + one).to_be_bytes().to_vec()] {
+            wire.admissions[1].sums[0] = broken;
+            assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
+        }
+        wire.admissions[1].sums = vec![upper.to_be_bytes().to_vec()];
+        assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
+        wire.admissions[1] = wire.admissions[0].clone();
+        assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
     }
 
     #[test]
