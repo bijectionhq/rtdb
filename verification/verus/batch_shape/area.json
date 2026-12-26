@@ -1,5 +1,5 @@
 {
-  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds. A large batch can bypass gathering only if no earlier rows are buffered.",
+  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds. A large batch can bypass gathering only if no earlier rows are buffered. Arrow result pages check width, retain nonempty backing and reject overflow in schema, page and scratch sizes.",
   "caller_sources": [
     "rust/crates/query/src/operators.rs",
     "rust/crates/query-operators/src/batch_join.rs",
@@ -11,12 +11,19 @@
     "rust/crates/query-operators/src/cursors.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query-operators/src/materialized.rs",
+    "rust/crates/query-operators/src/result.rs",
     "rust/crates/query-operators/src/unnest.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::schema_bytes": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::page_bytes": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
     "proof::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
@@ -37,6 +44,84 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "release_borrowed_page": {
+      "defect": "Drop a reservation with borrowed buffers and no local bytes.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "bytes != 0 || backing != 0",
+        "replace": "bytes != 0 || backing > 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "needs_page_backing",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "short_output_row": {
+      "defect": "Allow an output batch that omits a declared field.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "columns == declared",
+        "replace": "columns <= declared"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "width_matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "uncharged_field_name": {
+      "defect": "Reserve schema copies for the logical type alone.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "logical.checked_add(name)",
+        "replace": "logical.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "schema_bound",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "settle_only_last_field": {
+      "defect": "Release the schema storage of every previous field.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "Some(charge) => prior.checked_add(charge),",
+        "replace": "Some(charge) => Some(charge),"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "schema_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "page_omits_header": {
+      "defect": "An empty projection retains no budget for its batch.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "columns.checked_add(header)",
+        "replace": "Some(columns)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "page_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "short_conformance_reservation": {
+      "defect": "Reserve only three copies of the output layout.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "find": "layout.checked_mul(4)",
+        "replace": "layout.checked_mul(3)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/result/funding.rs",
+        "function": "conform_scratch",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "gather_omits_incoming": {
       "defect": "Cover only the source pages buffered before this one arrived.",
       "mutate": [{

@@ -10,6 +10,9 @@ use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 use rtdb_columnar::{Column, ColumnBatch};
 use crate::invalid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod funding;
+
 pub struct ResultArrowSchema {
     schema: SchemaRef,
     reservation: Arc<MemoryReservation>,
@@ -35,10 +38,10 @@ impl ResultArrowSchema {
         page_reservation: Arc<MemoryReservation>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<FundedBatch> {
-        let retained = if page_reservation.bytes() == 0 && page_reservation.backing().is_empty() {
-            Arc::clone(&self.reservation)
-        } else {
+        let retained = if funding::needs_page_backing(page_reservation.bytes(), page_reservation.backing().len()) {
             memory.reserve_with_backing(0, [page_reservation, Arc::clone(&self.reservation)].into_iter())?
+        } else {
+            Arc::clone(&self.reservation)
         };
         Ok(FundedBatch::from_columns(Arc::clone(&self.schema), columns, count)?
             .with_schema_reservation(retained))
@@ -52,9 +55,7 @@ impl ResultArrowSchema {
         let bound = indices.clone().try_fold(256usize, |bytes, index| {
             let field = crate::field_at(logical, index)?;
             let ty = if defer(index) { 0 } else { field.data_type.retained_bytes()? };
-            ty.checked_add(field.name.len()).and_then(|size| size.checked_mul(8))
-                .and_then(|size| size.checked_add(1024))
-                .and_then(|size| size.checked_add(bytes)).ok_or_else(overflow)
+            funding::schema_bound(bytes, ty, field.name.len()).ok_or_else(overflow)
         })?;
         let mut reservation = memory.reserve(bound)?;
         let fields = indices.map(|index| {
@@ -64,7 +65,7 @@ impl ResultArrowSchema {
         }).collect::<Result<Vec<_>>>()?;
         let schema = Arc::new(ArrowSchema::new(fields));
         let bytes = schema.fields().iter().try_fold(256usize, |bytes, field| {
-            field.size().checked_add(32).and_then(|size| size.checked_add(bytes)).ok_or_else(overflow)
+            funding::schema_bytes(bytes, field.size()).ok_or_else(overflow)
         })?;
         crate::sole(&mut reservation)?.settle_to(bytes)?;
         Ok(Self { schema, reservation })
@@ -81,7 +82,9 @@ impl ResultArrowSchema {
 }
 
 pub fn check_output_width(schema: &Schema, batch: &ColumnBatch) -> Result<()> {
-    if batch.columns.len() != schema.len() { return Err(invalid(crate::errors::ROW_WIDTH, "Operator output differs from its declared schema")); }
+    if !funding::width_matches(batch.columns.len(), schema.len()) {
+        return Err(invalid(crate::errors::ROW_WIDTH, "Operator output differs from its declared schema"));
+    }
     Ok(())
 }
 
@@ -142,8 +145,9 @@ fn emit_result_page(
 ) -> Result<FundedBatch> {
     let overflow = || invalid(crate::errors::BATCH_SIZE, "Output batch allocation bound overflow");
     let fields = arrow.schema.fields();
-    let bytes = fields.len().checked_mul(std::mem::size_of::<FundedColumn>())
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<FundedBatch>() + 256)).ok_or_else(overflow)?;
+    let bytes = funding::page_bytes(
+        fields.len(), std::mem::size_of::<FundedColumn>(), std::mem::size_of::<FundedBatch>(),
+    ).ok_or_else(overflow)?;
     let mut reservation = memory.reserve(bytes)?;
     let page = crate::sole(&mut reservation)?;
     let columns = fields.iter().map(|field| emit(field, page)).collect::<Result<Vec<_>>>()?;
@@ -156,7 +160,7 @@ fn emit_result_column<'a>(
 ) -> Result<(ArrayRef, Arc<MemoryReservation>, EmittedFunding<'a>)> {
     let column = crate::column_at(batch, source)?;
     if let Column::Arrow { logical: Some(_), .. } = column {
-        let bound = layout.size().checked_mul(4).and_then(|bytes| bytes.checked_add(512))
+        let bound = funding::conform_scratch(layout.size())
             .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
         if let Some(array) = rtdb_columnar::conform_column(column, logical, layout) {

@@ -4,5 +4,7 @@
 mod batch_shape;
 #[path = "../../../rust/crates/query-operators/src/batches_step.rs"]
 mod batches_step;
+#[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
+mod funding;
 
 fn main() {}

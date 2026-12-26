@@ -22827,9 +22827,13 @@ rust/crates/query-operators/src/reduction.rs	vector_double	shell	thin reduction 
 rust/crates/query-operators/src/reduction.rs	vector_float	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	with_digits	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
 rust/crates/query-operators/src/reduction.rs	without_nullability	shell	thin reduction wrapper delegating filter mode, decimal matching, retained/fraction charges, square/duration scaling, variance divisors, and SUM factory matrix to reduction_step
+rust/crates/query-operators/src/result.rs	cached	shell	Returns the caller's cached schema or inserts the schema built by new for all columns. The caller owns cache identity.
 rust/crates/query-operators/src/result.rs	cached_column_batch	shell	Forwards all columns to emit_columns with no deferred fields
+rust/crates/query-operators/src/result.rs	check_output_width	shell	Attaches ROW_WIDTH to a mismatch reported by funding::width_matches.
 rust/crates/query-operators/src/result.rs	column_batch	shell	Checks width and builds the Arrow schema before forwarding to cached_column_batch
+rust/crates/query-operators/src/result.rs	emit_result_page	shell	Reserves funding::page_bytes, invokes the column emitter for each field and transfers the reservation to the funded batch.
 rust/crates/query-operators/src/result.rs	funded_batch	shell	Attaches the retained schema reservation to the batch built by FundedBatch::from_columns
+rust/crates/query-operators/src/result.rs	funded_batch_with_page_reservation	shell	Uses funding::needs_page_backing to attach the schema alone or retain both reservations through the memory budget.
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	types the argument, the filter and the order; reduction::aggregate_types decides
 rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	gives the types of an aggregation, and refuses another node
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule
