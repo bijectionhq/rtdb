@@ -6,8 +6,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum BirthFault {
+    ForeignRealm,
+    MissingStatement,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: loss_view = RTDB.System.RegionLoss.exportableBirth
+pub open spec fn birth_statement_spec(local_realm: bool, present: bool) -> bool {
+    local_realm && present
+}
+
+// lean-link: loss_view = RTDB.System.RegionLoss.servingCut
+pub open spec fn serving_cut_spec(own_database: bool, recorded: bool) -> bool {
+    recorded && own_database
+}
+
+// lean-link: loss_view = RTDB.System.RegionLoss.keepsSeat
+pub open spec fn still_seated_spec(same: bool, epoch: u64, wanted: u64, transient: bool) -> bool {
+    epoch == wanted && same && !transient
+}
+
 pub open spec fn bound(start: i64, width: u64) -> Option<i64> {
     if width > i64::MAX || start + width > i64::MAX { None } else { Some((start + width) as i64) }
 }
@@ -52,7 +73,9 @@ pub(crate) fn seat_can_lend(epoch: u64, wanted: u64, transient: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same && lends(epoch, wanted, transient)),
+    ensures
+        out <==> still_seated_spec(same, epoch, wanted, transient),
+        out <==> (same && lends(epoch, wanted, transient)),
 ))]
 pub(crate) fn still_seated(same: bool, epoch: u64, wanted: u64, transient: bool) -> bool {
     same && seat_can_lend(epoch, wanted, transient)
@@ -73,8 +96,28 @@ pub(crate) fn has_class(length: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (own_database && recorded),
+    ensures
+        out <==> serving_cut_spec(own_database, recorded),
+        out <==> (own_database && recorded),
 ))]
 pub(crate) fn serving_cut(own_database: bool, recorded: bool) -> bool {
     own_database && recorded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> birth_statement_spec(local_realm, statement is Some),
+        out == if !local_realm { Err(BirthFault::ForeignRealm) } else {
+            match statement {
+                Some(value) => Ok(value),
+                None => Err(BirthFault::MissingStatement),
+            }
+        },
+))]
+pub(crate) fn birth_statement<T>(local_realm: bool, statement: Option<T>) -> Result<T, BirthFault> {
+    if !local_realm { return Err(BirthFault::ForeignRealm); }
+    match statement {
+        Some(value) => Ok(value),
+        None => Err(BirthFault::MissingStatement),
+    }
 }

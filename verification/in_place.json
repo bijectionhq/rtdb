@@ -11652,6 +11652,7 @@
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::pass_failed": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::reaches_cut": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
         "rtdb_cell::lifecycle::region_recovery::shipping::ship_step::shipper_configured": "rust/crates/cell/src/lifecycle/region_recovery/shipping/ship_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::source::source_step::birth_statement": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_end": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_identity": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
         "rtdb_cell::lifecycle::region_recovery::source::source_step::has_class": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
@@ -15423,6 +15424,18 @@
           "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
           "find": "    match busy { Some(pending) => pending, None => false }\n",
           "replace": "    match busy { Some(pending) => pending, None => true }\n"
+        },
+        "capture_forgets_the_birth_realm": {
+          "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::birth_statement",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "if !local_realm { return Err(BirthFault::ForeignRealm); }",
+          "replace": "if local_realm { return Err(BirthFault::ForeignRealm); }"
+        },
+        "capture_loses_fault_precedence": {
+          "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::birth_statement",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "if !local_realm { return Err(BirthFault::ForeignRealm); }",
+          "replace": "if !local_realm { return Err(BirthFault::MissingStatement); }"
         },
         "w21_c12_source_bucket_end": {
           "function": "rtdb_cell::lifecycle::region_recovery::source::source_step::bucket_end",

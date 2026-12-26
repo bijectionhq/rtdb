@@ -4948,6 +4948,23 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_capture_binding(self):
+        for law, original, mutant in (
+            ("a captured birth binds the source realm and its own statement",
+             "step::birth_statement(local, binding.birth.statement)", "step::birth_statement(true, binding.birth.statement)"),
+            ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
+             "self.confirm_capture(at, &segment).await?;", ""),
+            ("a serving capture checks the recorded segment and its key then confirms the same tenure after assembly",
+             "writer.public_key().raw() != segment.genesis.segment_key.as_slice()", "false"),
+            ("a serving barrier supplies the bucket time and only a park reads the keeper floor",
+             "Some(time) => time,", "Some(_) => Timestamp(0),"),
+            ("only the same occupied writer seat can lend its signer after tenure recording",
+             "Arc::ptr_eq(&current.seat, &seated.seat)", "true"),
+            ("only the same occupied writer seat can lend its signer after tenure recording",
+             "|| !current.seat.writer().status().occupancy.holds(epoch.get())", ""),
+        ):
+            self.check_rejected_replacements("lost-regions", law, original, (mutant,))
+
     def test_an_erase_waits_for_every_lost_region(self):
         shell = "lost-regions"
         for law, original, mutants in (

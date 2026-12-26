@@ -38,6 +38,7 @@
     "proof::top_k_step::released": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::remaining_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::incoming_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::source_step::birth_statement": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
     "proof::source_step::bucket_end": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
     "proof::source_step::in_bucket": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
     "proof::source_step::bucket_identity": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
@@ -271,6 +272,40 @@
       "defect": "Supplies heights for a flat collection only.",
       "mutate": [{"file": "rust/crates/geometry/src/union_step.rs", "find": "if ground { None } else { Some(Vec::new()) }", "replace": "if !ground { None } else { Some(Vec::new()) }"}],
       "expect": [{"file": "rust/crates/geometry/src/union_step.rs", "function": "needs_heights", "category": "postcondition not satisfied"}]
+    },
+    "capture_forgets_the_birth_realm": {
+      "defect": "Exports a restricted birth from another Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "if !local_realm { return Err(BirthFault::ForeignRealm); }",
+          "replace": "if local_realm { return Err(BirthFault::ForeignRealm); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "birth_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capture_loses_fault_precedence": {
+      "defect": "Reports a missing statement for a birth from another Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "find": "if !local_realm { return Err(BirthFault::ForeignRealm); }",
+          "replace": "if !local_realm { return Err(BirthFault::MissingStatement); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+          "function": "birth_statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c12_source_bucket_end": {
       "defect": "Drops a bucket ending at the last timestamp.",

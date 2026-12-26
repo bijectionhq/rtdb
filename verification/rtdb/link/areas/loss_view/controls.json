@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_capture_omits_the_statement",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "find": "    local_realm && present",
+    "replace": "    local_realm || present",
+    "theorem": "link_birth_statement_spec"
+  },
+  {
+    "name": "a_capture_skips_the_recorded_tenure",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "find": "    recorded && own_database",
+    "replace": "    own_database",
+    "theorem": "link_serving_cut_spec"
+  },
+  {
+    "name": "a_replacement_seat_lends_the_old_signer",
+    "file": "rust/crates/cell/src/lifecycle/region_recovery/source_step.rs",
+    "find": "    epoch == wanted && same && !transient",
+    "replace": "    epoch == wanted && !transient",
+    "theorem": "link_still_seated_spec"
+  },
+  {
     "name": "a_partner_checks_another_bucket",
     "file": "rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs",
     "find": "    bucket && (installed == opened)",

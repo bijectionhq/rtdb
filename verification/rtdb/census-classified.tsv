@@ -6277,6 +6277,9 @@ rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	tell_kept	shell	asks 
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	tell_uncovered	shell	ship_step::missed_again decides which databases were missed before
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	unanswered	shell	constructs typed refusal anomaly
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	assemble	shell	Collects the birth, founder and lost region evidence into the exported image
+rust/crates/cell/src/lifecycle/region_recovery/source.rs	bind	shell	Reads the committed family and witness and passes the barrier time or keeper floor to covering
+rust/crates/cell/src/lifecycle/region_recovery/source.rs	birth	shell	Projects the binding into birth_statement and renders the selected fault or image fields
+rust/crates/cell/src/lifecycle/region_recovery/source.rs	capture	shell	Checks the local Cell, serving_cut and signer key around the export, then confirms the segment after assembly
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	capture_park	shell	Records park evidence and binds the export to the final through position
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	confirm_capture	shell	confirm_segment decides; open callees: confirm_segment (this file)
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	confirm_segment	shell	Asks the observed head to confirm the recorded tenure or reports supersession

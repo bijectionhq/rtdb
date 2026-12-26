@@ -97,6 +97,27 @@ theorem a_named_source_cannot_be_its_own_replacement {source database : Nat} {na
 
 #print axioms a_named_source_cannot_be_its_own_replacement
 
+def exportableBirth (localRealm statement : Bool) : Bool := statement && localRealm
+
+def servingCut (ownDatabase recorded : Bool) : Bool := ownDatabase && recorded
+
+def keepsSeat (same : Bool) (epoch wanted : Nat) (transient : Bool) : Bool :=
+  same && !transient && decide (epoch = wanted)
+
+theorem a_capture_bears_the_local_birth_of_the_recorded_writer
+    {localRealm statement ownDatabase recorded same transient : Bool} {epoch wanted : Nat}
+    (birth : exportableBirth localRealm statement = true)
+    (cut : servingCut ownDatabase recorded = true)
+    (held : keepsSeat same epoch wanted transient = true) :
+    localRealm = true ∧ statement = true ∧ ownDatabase = true ∧ recorded = true ∧
+      same = true ∧ transient = false ∧ epoch = wanted := by
+  simp [exportableBirth] at birth
+  simp [servingCut] at cut
+  simp [keepsSeat, and_assoc] at held
+  exact ⟨birth.2, birth.1, cut.1, cut.2, held⟩
+
+#print axioms a_capture_bears_the_local_birth_of_the_recorded_writer
+
 def acceptsEvidence (bucket installed opened sameRoot : Bool) : Bool :=
   if installed then bucket && opened && sameRoot else bucket && !opened
 

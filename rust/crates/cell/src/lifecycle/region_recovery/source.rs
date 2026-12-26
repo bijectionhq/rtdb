@@ -85,22 +85,21 @@ impl WriterImageSource {
         let binding = self.records.binding(&self.cell, Db(database)).await?
             .ok_or_else(|| fault("A barrier database has no birth record in its Cell"))?;
         let realm = CellName::try_from(self.cell.as_str().to_owned())?;
-        let access = match binding.access {
-            AttachmentAccess::Open => ImageAccess::Open,
-            AttachmentAccess::Closed => ImageAccess::Closed,
+        let (access, local) = match binding.access {
+            AttachmentAccess::Open => (ImageAccess::Open, true),
+            AttachmentAccess::Closed => (ImageAccess::Closed, true),
             AttachmentAccess::Restricted { realm: named, identities, ceilings } => {
-                if named != realm {
-                    return Err(fault("A birth record names another Cell's realm"));
-                }
-                ImageAccess::Restricted { identities, ceilings }
+                (ImageAccess::Restricted { identities, ceilings }, named == realm)
             }
         };
+        let statement = step::birth_statement(local, binding.birth.statement).map_err(|why| match why {
+            step::BirthFault::ForeignRealm => fault("A birth record names another Cell's realm"),
+            step::BirthFault::MissingStatement => fault("A barrier database's birth record names no birth statement"),
+        })?;
         let class = match binding.birth.class {
             DatabaseClass::Data => ImageClass::Data,
             DatabaseClass::Ledger => ImageClass::Ledger,
         };
-        let statement = binding.birth.statement
-            .ok_or_else(|| fault("A barrier database's birth record names no birth statement"))?;
         let audience_seed = binding.birth.seed(Db(database))?;
         Ok(ImageBirth { realm, class, custody: binding.birth.custody, access, statement, audience_seed })
     }
@@ -336,6 +335,27 @@ mod tests {
     use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     use super::*;
+
+    #[test]
+    fn only_a_local_birth_with_a_statement_can_be_exported() {
+        use step::BirthFault::{ForeignRealm, MissingStatement};
+
+        assert!(matches!(step::birth_statement(true, Some(17)), Ok(17)));
+        assert!(matches!(step::birth_statement::<u64>(true, None), Err(MissingStatement)));
+        assert!(matches!(step::birth_statement(false, Some(17)), Err(ForeignRealm)));
+        assert!(matches!(step::birth_statement::<u64>(false, None), Err(ForeignRealm)));
+    }
+
+    #[test]
+    fn a_capture_needs_its_own_segment_and_the_same_serving_seat_after_recording() {
+        assert!(step::serving_cut(true, true));
+        assert!(!step::serving_cut(false, true));
+        assert!(!step::serving_cut(true, false));
+        assert!(step::still_seated(true, 5, 5, false));
+        assert!(!step::still_seated(false, 5, 5, false));
+        assert!(!step::still_seated(true, 6, 5, false));
+        assert!(!step::still_seated(true, 5, 5, true));
+    }
 
     #[tokio::test]
     async fn a_shipment_cannot_return_the_old_cut_after_a_takeover() {

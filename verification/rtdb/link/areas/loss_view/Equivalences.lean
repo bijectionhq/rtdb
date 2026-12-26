@@ -52,4 +52,20 @@ theorem link_accepts_evidence (bucket installed opened sameRoot : Bool) :
 
 #print axioms link_accepts_evidence
 
+theorem link_birth_statement_spec (localRealm present : Bool) :
+    birth_statement_spec localRealm present ↔ exportableBirth localRealm present = true := by
+  cases localRealm <;> cases present <;> simp [birth_statement_spec, exportableBirth]
+
+theorem link_serving_cut_spec (ownDatabase recorded : Bool) :
+    serving_cut_spec ownDatabase recorded ↔ servingCut ownDatabase recorded = true := by
+  cases ownDatabase <;> cases recorded <;> simp [serving_cut_spec, servingCut]
+
+theorem link_still_seated_spec (same : Bool) (epoch wanted : Nat) (transient : Bool) :
+    still_seated_spec same epoch wanted transient ↔ keepsSeat same epoch wanted transient = true := by
+  cases same <;> cases transient <;> simp [still_seated_spec, keepsSeat]
+
+#print axioms link_birth_statement_spec
+#print axioms link_serving_cut_spec
+#print axioms link_still_seated_spec
+
 end RTDB.Link.loss_view
