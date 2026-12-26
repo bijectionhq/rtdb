@@ -15,7 +15,6 @@ use rtdb_index::{
     section::{SectionKey, WideSummary},
 };
 use rtdb_value::{
-    algebra::cut,
     coord::{TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
@@ -84,13 +83,11 @@ impl GroupedExpiryCarries {
             runs.entry((key.0.clone(), key.1.clone(), key.4)).or_default().push(key.clone());
         }
         for keys in runs.values() {
-            let (older, rest) = keys.split_at(cut::superseded(keys, |key| key.2.0 < floor));
-            let Some(newest) = rest.first() else { continue; };
-            // A run that is not folded keeps its separate admissions, which read the same.
-            let Some(held) = older.iter().chain([newest]).map(|key| self.0.get(key)).collect::<Option<Vec<_>>>() else { continue; };
-            let [first, rest @ ..] = held.as_slice() else { continue; };
-            if rest.is_empty() { continue; }
-            let Ok(summary) = rest.iter().try_fold(WideSummary::clone(first), |total, summary| total.add_expiry(summary)) else { continue; };
+            let Some((older, newest)) = checkpoint::fold_run(keys) else { continue; };
+            // Keep every original admission until the whole run fits in one checkpoint entry.
+            let mut held = keys.iter().map(|key| self.0.get(key));
+            let Some(first) = held.next().flatten() else { continue; };
+            let Some(summary) = held.try_fold(first.clone(), |total, next| total.add_expiry(next?).ok()) else { continue; };
             for key in older { self.0.remove(key); }
             self.0.insert(newest.clone(), summary);
         }
@@ -309,6 +306,30 @@ mod tests {
             wire.admissions[absorbed].rows = Some(count);
             assert!(GroupedExpiryCarries::try_decode(&wire.encode_to_vec()).is_err());
         }
+    }
+
+    #[test]
+    fn grouped_compaction_keeps_each_origin_and_leaves_an_overflowing_run_intact() {
+        let section = SectionKey { table: TableRef::new("app", "events"), generation: 1, identity: [2; 32] };
+        let key = |version, origin| (section.clone(), ordered_place(b"home"), (Timestamp(5), Version(version)), false, origin);
+        let absorbed = Some((0, 0));
+        let mut carries = GroupedExpiryCarries::default();
+        for (origin, first) in [(None, 2), (absorbed, i64::MAX)] {
+            for (at, count) in [(1, first), (2, 1), (3, 1)] {
+                carries.0.insert(key(at, origin), WideSummary { rows: i128::from(count), ..WideSummary::zero(0) });
+            }
+        }
+        let original = carries.0.clone();
+        carries.compact_below(Timestamp(5));
+        assert_eq!(carries.0, original);
+        carries.compact_below(Timestamp(6));
+        assert_eq!(carries.0.len(), 4);
+        assert_eq!(carries.0.get(&key(3, None)).unwrap().rows, 4);
+        for at in 1..=3 {
+            assert_eq!(carries.0.get(&key(at, absorbed)), original.get(&key(at, absorbed)));
+        }
+        let reopened = GroupedExpiryCarries::try_decode(&carries.encode().unwrap()).unwrap();
+        assert_eq!(reopened.0, carries.0);
     }
 
     #[test]

@@ -12854,6 +12854,7 @@ rust/crates/fold-persisted/src/history/evidence.rs	live_frame	shell	one read of 
 rust/crates/fold-persisted/src/history/evidence.rs	segment_frame	shell	one read of the retained frame; open callees: retained_frame (log/src/segment_log/commitment.rs), into_option_or_loss (log/src/database_scope.rs)
 rust/crates/fold-persisted/src/history/expiry_carries.rs	admit	shell	Adds a widened summary at the local key and propagates an accumulation failure before insertion.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	admitted	shell	splits the place key and retains the entries that the fork filter admits
+rust/crates/fold-persisted/src/history/expiry_carries.rs	compact_below	shell	Groups admissions selected by folds, adds every summary before removing the fold_run prefix and installs the total at its last coordinate.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	encode	shell	packs each carry with write_rows and write_origin, copying the signed wide coefficients in big-endian order
 rust/crates/fold-persisted/src/history/expiry_carries.rs	grouped_carries_at	shell	Reads one ordered prefix through its cut and folds qualifying summaries and the next boundary.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	invalid	shell	attaches the corrupt section code to the supplied refusal

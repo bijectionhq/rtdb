@@ -24,6 +24,23 @@ pub(super) fn folds(live_erase: bool, admitted: i64, floor: i64) -> bool {
     !live_erase && admitted < floor
 }
 
+/// The caller groups only foldable admissions in order.
+/// A run with at least two entries keeps the last coordinate and replaces the whole earlier prefix.
+#[allow(clippy::indexing_slicing, reason = "The length check and the Verus contract bound both slices.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> keys@.len() >= 2,
+    out matches Some((older, newest)) ==> {
+        &&& keys@.len() >= 2
+        &&& older@ == keys@.subrange(0, keys@.len() - 1)
+        &&& *newest == keys@.last()
+    },
+))]
+pub(super) fn fold_run<T>(keys: &[T]) -> Option<(&[T], &T)> {
+    if keys.len() < 2 { return None; }
+    let last = keys.len() - 1;
+    Some((&keys[..last], &keys[last]))
+}
+
 /// A contribution at the exclusive end is the next boundary, outside the sum.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> admitted < valid_until))]
 pub(super) fn contributes(admitted: i64, valid_until: i64) -> bool {

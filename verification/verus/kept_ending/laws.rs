@@ -29,6 +29,17 @@ fn grouped_cut(at: (i64, u64), cut: (i64, u64)) -> (out: bool)
     checkpoint::included(at, cut)
 }
 
+/// The compacted coordinate and its removed prefix account for every admission, in order.
+fn grouped_run<T>(keys: &[T]) {
+    match checkpoint::fold_run(keys) {
+        None => { assert(keys@.len() <= 1); },
+        Some((older, newest)) => {
+            assert(older@.len() > 0);
+            assert(older@.push(*newest) =~= keys@);
+        },
+    }
+}
+
 /// M59 over the grouped count and origin, including local and zero-valued origins.
 fn grouped_round_trip(rows: i128, origin: Option<(u32, u64)>)
     requires 0 < rows <= i64::MAX,

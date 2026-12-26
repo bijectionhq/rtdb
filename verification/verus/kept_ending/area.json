@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::checkpoint::fold_run": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+    "proof::laws::grouped_run": "verification/verus/kept_ending/laws.rs",
     "proof::checkpoint::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::laws::grouped_cut": "verification/verus/kept_ending/laws.rs",
     "proof::checkpoint::consistent_width": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -23,6 +25,23 @@
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "compaction_drops_the_latest_admission": {
+      "defect": "The last eligible admission is missing from the run represented by the compacted coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "find": "let last = keys.len() - 1;",
+          "replace": "let last = keys.len() - 2;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
+          "function": "fold_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_tied_admission": {
       "defect": "Exclude the admission at the pinned version.",
       "mutate": [
