@@ -1,6 +1,6 @@
 //! Reads the versions selected by an issuer or a member resolving a family erase.
 
-use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{image_required, may_limit_history, row_complete, rows_to_read, units_left, versions_that_fit}};
+use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
 use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
@@ -36,7 +36,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect::<BTreeSet<_>>());
     let changed: BTreeSet<_> = submit.rows().into_iter()
         .chain(submit.removable().into_iter().filter_map(|(table, key)| Some((table, key?)))).collect();
-    let part = usize::try_from(ERASE_PART_BYTES / VERSION_BYTES).unwrap_or(usize::MAX).saturating_add(1);
+    let part = history_probe(ERASE_PART_BYTES, VERSION_BYTES);
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
@@ -201,7 +201,7 @@ fn part_versions(
     let units = std::sync::Arc::new(sought);
     // No pass empties a copy before its removal, so there every version still tells its units.
     let emptied = matches!(names, Names::Units(_));
-    let most = usize::try_from(budget / rtdb_typed::erase::parts::VERSION_BYTES).unwrap_or(usize::MAX).saturating_add(1);
+    let most = history_probe(budget, rtdb_typed::erase::parts::VERSION_BYTES);
     let mut rows = Vec::new();
     for (name, _, keys) in carrying_keys(view, definitions, &dropped, &ranges)? {
         rows.extend(keys.into_iter().map(|(key, found)| (name, key, found.into_iter().filter_map(|at| digests.get(at).copied()).collect::<BTreeSet<_>>())));
@@ -267,7 +267,7 @@ impl PartRoom {
         let whole = row_complete(room, versions.len(), *beyond);
         let left = units_left(&carried, &rest, room, numbers.len());
         let named: BTreeSet<VersionAt> = versions.keys().take(room).copied().collect();
-        self.spent = self.spent.saturating_add(row).saturating_add(version.saturating_mul(named.len() as u64));
+        self.spent = charge_versions(self.spent, row, version, named.len() as u64);
         let postings = numbers.into_iter().filter(|(_, (_, number))| left.get(*number) == Some(&false)).map(|(digest, _)| digest).collect();
         Some((named, postings, whole))
     }

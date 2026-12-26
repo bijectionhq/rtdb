@@ -11,6 +11,34 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Read one version past the maximum affordable count so a full part can distinguish a longer history.
+/// An address-space limit caps the probe even when the byte budget can hold more.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires each > 0,
+    ensures
+        out > 0,
+        out as int == if budget / each < usize::MAX { budget / each + 1 } else { usize::MAX as int },
+))]
+pub(super) fn history_probe(budget: u64, each: u64) -> usize {
+    let count = budget / each;
+    if count >= usize::MAX as u64 { usize::MAX } else { count as usize + 1 }
+}
+
+/// Charge the row once, then every named version. Saturation keeps a large first row from reopening the budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out as int == if spent + row + each * named <= u64::MAX {
+            spent + row + each * named
+        } else { u64::MAX as int },
+))]
+pub(super) fn charge_versions(spent: u64, row: u64, each: u64, named: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0 <= each * named) by (nonlinear_arith) requires 0 <= each, 0 <= named;
+    }
+    spent.saturating_add(row).saturating_add(each.saturating_mul(named))
+}
+
 /// How many of a row's `versions` versions still fit a part of `budget` bytes that took `spent`, where the row takes `row`
 /// and each version `each`. `None` leaves the row to the next part. A part that took nothing yet always takes a version, and
 /// only such a part splits a row.
@@ -222,4 +250,25 @@ pub(super) fn may_limit_history(changed: bool, system: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == row_complete_spec(named, loaded, beyond)))]
 pub(super) fn row_complete(named: usize, loaded: usize, beyond: usize) -> bool {
     beyond == 0 && named == loaded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_reads_one_past_a_full_part_and_saturates() {
+        assert_eq!(history_probe(0, 32), 1);
+        assert_eq!(history_probe(63, 32), 2);
+        assert_eq!(history_probe(64, 32), 3);
+        assert_eq!(history_probe(u64::MAX, 1), usize::MAX);
+    }
+
+    #[test]
+    fn row_and_version_charges_cannot_wrap() {
+        assert_eq!(charge_versions(5, 6, 32, 2), 75);
+        assert_eq!(charge_versions(u64::MAX - 1, 2, 1, 1), u64::MAX);
+        assert_eq!(charge_versions(0, 0, u64::MAX, 2), u64::MAX);
+        assert_eq!(charge_versions(1, 2, u64::MAX - 2, 1), u64::MAX);
+    }
 }

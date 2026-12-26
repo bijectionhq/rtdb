@@ -48839,6 +48839,8 @@
         "rtdb_tx::transact::adapter_resolve::live_verdict::judged": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::names_in_order": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::history_probe": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::charge_versions": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::row_complete": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
@@ -49216,6 +49218,18 @@
         "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
       },
       "controls": {
+        "erase_part_erase_part_wrong_history_probe": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::history_probe",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "{ count as usize + 1 }",
+          "replace": "{ count as usize }"
+        },
+        "erase_part_erase_part_wrong_charge_versions": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::charge_versions",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    spent.saturating_add(row).saturating_add(each.saturating_mul(named))",
+          "replace": "    spent.saturating_add(each.saturating_mul(named))"
+        },
         "fence_gate_fence_gate_wrong_same_incarnation": {
           "function": "rtdb_tx::transact::fence_gate::same_incarnation",
           "file": "rust/crates/tx/src/transact/fence_gate.rs",

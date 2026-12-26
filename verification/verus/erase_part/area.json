@@ -18,7 +18,9 @@
     "proof::laws::the_units_of_the_rest_stand_for_it": "verification/verus/erase_part/laws.rs",
     "proof::laws::units_of": "verification/verus/erase_part/laws.rs",
     "proof::laws::the_parts_name_every_version": "verification/verus/erase_part/laws.rs",
-    "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
+    "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::charge_versions": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+    "proof::part_room::history_probe": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
     "wrong_image_required": {
@@ -221,6 +223,40 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
           "function": "rows_to_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_part_wrong_charge_versions": {
+      "defect": "A part omits the row overhead from its running charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    spent.saturating_add(row).saturating_add(each.saturating_mul(named))",
+          "replace": "    spent.saturating_add(each.saturating_mul(named))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "charge_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_part_wrong_history_probe": {
+      "defect": "A full part reads no further version and misses a continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "{ count as usize + 1 }",
+          "replace": "{ count as usize }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "function": "history_probe",
           "category": "postcondition not satisfied"
         }
       ]
