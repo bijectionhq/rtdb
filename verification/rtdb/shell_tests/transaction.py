@@ -5091,7 +5091,7 @@ class TransactionShellTests(ShellCase):
             ("duplicate full positions refuse through the first excluded key before cursor selection",
              "Ended::Repeated => return Err(", "Ended::Repeated => drop("),
             ("duplicate full positions refuse through the first excluded key before cursor selection",
-             "ranking: position.binding(self.generation, self.ranking)", "ranking: self.ranking"),
+             "ranking: position.binding(generation, ranking)", "ranking: ranking"),
             ("captured ranking binds the read scope mask and incarnation even without hits",
              "before_request(&generation, incarnation.to_be_bytes(), *scope, *erasures)", "generation"),
             ("only fusion inputs bypass the output ceiling",

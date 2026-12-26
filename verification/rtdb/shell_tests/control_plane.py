@@ -4456,9 +4456,9 @@ class ControlPlaneShellTests(ShellCase):
              "pub table: TableRef,\n}",
              ("pub table: TableRef,\n    pub receipt_payload: Vec<u8>,\n}",)),
             ("a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event",
-             "!access.governed || matches!(reader, ReaderScope::Unrestricted)",
-             ("!access.governed || !matches!(reader, ReaderScope::PublicOnly)",
-              "!access.governed || matches!(reader, ReaderScope::Unrestricted | ReaderScope::Scoped { .. })", "true")),
+             "super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted))",
+             ("super::changes_step::marker_visible(access.governed, !matches!(reader, ReaderScope::PublicOnly))",
+              "super::changes_step::marker_visible(access.governed, matches!(reader, ReaderScope::Unrestricted | ReaderScope::Scoped { .. }))", "true")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

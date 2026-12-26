@@ -5394,6 +5394,11 @@ rust/crates/columnar/src/apply.rs	retained_bytes	shell	adds each vector by kept_
 rust/crates/columnar/src/apply.rs	selected_vector	shell	owner_list gives the count and the charge of the owners; copies sources and owners
 rust/crates/columnar/src/apply.rs	uniform_child	shell	asks for one array of one layout, and passes on every error but a full budget
 rust/crates/columnar/src/apply.rs	unprojected	shell	refuses spans that are shared
+rust/crates/columnar/src/arguments.rs	check_limits	shell	projects the Arrow dimensions into check_shape
+rust/crates/columnar/src/arguments.rs	check_shape	shell	maps batch_step::admit_arguments outcomes to the corresponding typed anomalies
+rust/crates/columnar/src/arguments.rs	first_row	shell	passes the funded batch and logical types to first_query_row
+rust/crates/columnar/src/arguments.rs	require_one_row	shell	applies check_shape to the single-row statement limit
+rust/crates/columnar/src/arguments.rs	validate_columns	shell	passes the funded batch and logical types to validate_argument_columns
 rust/crates/columnar/src/batch.rs	accumulate_array_copy_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	admit_cell_read	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	all_columns_filter_sliceable	shell	batch_step decides
@@ -24636,6 +24641,15 @@ rust/crates/tx/src/values.rs	schema_bytes	shell	certified: grown adds what each 
 rust/crates/tx/src/values.rs	single_arrow_page	shell	reads the only chunk where it is an Arrow page
 rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
 rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
+rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	returns the advanced pin on success through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards cursor enrollment through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
+rust/crates/typed-memory/src/durable/local.rs	reclaim	shell	forwards the requested floor through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	release_cursor_pin	shell	forwards the pin release through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	snapshot	shell	forks a snapshot after the writer readiness check
+rust/crates/typed-memory/src/durable/local.rs	submit	shell	forwards the complete request through LocalDatabase::decide
+rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
+rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	forwards the lower bound through LocalDatabase::decide
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -27065,7 +27079,6 @@ rust/crates/typed/src/read.rs	attach_memberships	shell	thin variant projection o
 rust/crates/typed/src/read.rs	charge	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	check	shell	delegates page byte cap check to read_step::admits_page_byte_cap and primary ranges
 rust/crates/typed/src/read.rs	check_after	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed/src/read.rs	check_materialized_answer_bytes	shell	holds the parts of an answer against page_bytes
 rust/crates/typed/src/read.rs	code	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	context	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	coverage	shell	delegates unbounded coverage check to read_step::coverage_is_unbounded
@@ -27081,13 +27094,6 @@ rust/crates/typed/src/read.rs	fronts	shell	thin forwarding shell delegating to i
 rust/crates/typed/src/read.rs	generation	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	headroom	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed/src/read.rs	held_key_bytes	shell	sums the bytes of a key by select_step::together
-rust/crates/typed/src/read.rs	hold_answer	shell	names the parts of each kind of answer
-rust/crates/typed/src/read.rs	hold_each	shell	holds each part
-rust/crates/typed/src/read.rs	hold_fused	shell	the parts of a fused page
-rust/crates/typed/src/read.rs	hold_joined	shell	the parts of a joined page
-rust/crates/typed/src/read.rs	hold_nearest	shell	the parts of a nearest page
-rust/crates/typed/src/read.rs	hold_ranked	shell	the parts of a ranked page
-rust/crates/typed/src/read.rs	hold_rows	shell	the parts of rows
 rust/crates/typed/src/read.rs	index_entries	shell	thin collection traversal shell over bounded entries
 rust/crates/typed/src/read.rs	invalid_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	leaf_head	shell	thin projection, arithmetic or adapter shell within ceiling 8
