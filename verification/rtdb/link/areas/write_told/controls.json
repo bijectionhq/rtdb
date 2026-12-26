@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_used_key_settles_an_order",
+    "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "find": "    decided || (known is Settled && !used)",
+    "replace": "    decided || (known is Settled && used)",
+    "theorem": "link_order_settled_spec"
+  },
+  {
     "name": "a_forwarded_key_claims_no_append",
     "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "find": "    keyed && !sent\n}",

@@ -21,6 +21,44 @@ use vstd::prelude::*;
 
 use rtdb_value::ending::WriteState;
 
+/// What the refusing process knows about earlier attempts of this lifecycle order.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: write_told
+pub(crate) enum OrderKnowledge {
+    Nothing,
+    /// Only this attempt is known to have ordered nothing.
+    ThisOne,
+    Settled,
+}
+
+/// A spent fork id may name a fork that was born and later ended.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Nothing <==> spent, out is Settled <==> !spent,
+))]
+pub(crate) fn replay_knowledge(spent: bool) -> OrderKnowledge {
+    if spent { OrderKnowledge::Nothing } else { OrderKnowledge::Settled }
+}
+
+/// An answer about a used key overrides local evidence that no attempt was recorded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == order_settled_spec(known, decided, used),
+))]
+pub(crate) fn order_settled(known: OrderKnowledge, decided: bool, used: bool) -> bool {
+    match known {
+        OrderKnowledge::Nothing | OrderKnowledge::ThisOne => decided,
+        OrderKnowledge::Settled => decided || !used,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> known is ThisOne && may_have_applied,
+))]
+pub(crate) fn order_unappended(known: OrderKnowledge, may_have_applied: bool) -> bool {
+    matches!(known, OrderKnowledge::ThisOne) && may_have_applied
+}
+
 /// The state of the write that a refusal speaks for. `ended_submit`: a Submit refused because its basis generation ended;
 /// `order_open`: a lifecycle order is refused, and what an earlier attempt at it did is not known;
 /// `unknown_outcome`: the reason leaves a backend's outcome unknown.
@@ -50,6 +88,11 @@ pub(crate) fn write_behind(
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: write_told = RTDB.Core.WriteTold.orderSettled
+pub(crate) open spec fn order_settled_spec(known: OrderKnowledge, decided: bool, used: bool) -> bool {
+    decided || (known is Settled && !used)
+}
 
 /// Whether a refusal has to leave its write open. `RTDB.System.NotTaken.answer_settles` says what a refusal settles that does not.
 // lean-link: write_told = RTDB.Core.WriteTold.leftOpen

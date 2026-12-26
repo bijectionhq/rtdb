@@ -1764,6 +1764,9 @@
         "rust/crates/adapter-server/src/protocol/interests/held_keys.rs"
       ],
       "required": {
+        "rtdb_adapter_server::protocol::status::effect::replay_knowledge": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+        "rtdb_adapter_server::protocol::status::effect::order_settled": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+        "rtdb_adapter_server::protocol::status::effect::order_unappended": "rust/crates/adapter-server/src/protocol/status/effect.rs",
         "rtdb_adapter_server::admin::account_state_step::ordered": "rust/crates/adapter-server/src/admin/account_state_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_cell": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
         "rtdb_adapter_server::admin::cell_operator::order_step::names_expiry": "rust/crates/adapter-server/src/admin/cell_operator/order_step.rs",
@@ -2304,6 +2307,24 @@
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
       "controls": {
+        "spent_fork_settles_birth": {
+          "function": "rtdb_adapter_server::protocol::status::effect::replay_knowledge",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "if spent { OrderKnowledge::Nothing }",
+          "replace": "if spent { OrderKnowledge::Settled }"
+        },
+        "used_key_settled_by_the_desk": {
+          "function": "rtdb_adapter_server::protocol::status::effect::order_settled",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "OrderKnowledge::Settled => decided || !used",
+          "replace": "OrderKnowledge::Settled => true"
+        },
+        "unwitnessed_local_non_append": {
+          "function": "rtdb_adapter_server::protocol::status::effect::order_unappended",
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "matches!(known, OrderKnowledge::ThisOne) && may_have_applied",
+          "replace": "may_have_applied"
+        },
         "a_capability_of_another_pool_reads_the_feed": {
           "function": "rtdb_adapter_server::cell::heads::route::reach_step::pool_reach",
           "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",

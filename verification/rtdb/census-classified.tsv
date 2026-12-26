@@ -1860,6 +1860,9 @@ rust/crates/adapter-server/src/protocol/status.rs	unsettled_write_status	shell	g
 rust/crates/adapter-server/src/protocol/status.rs	unsupported_status	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	with_refusal	shell	gRPC status and refusal translation wrapper delegating handoff, effect, and relayed-evidence decisions to status_step and effect
 rust/crates/adapter-server/src/protocol/status.rs	write_of	shell	ingress_step::handed_on decides
+rust/crates/adapter-server/src/protocol/status/order.rs	of	shell	projects the desk's is_without_effect result to the corresponding refusal constructor
+rust/crates/adapter-server/src/protocol/status/order.rs	replayed	shell	projects the spent fork reason for replay_knowledge
+rust/crates/adapter-server/src/protocol/status/order.rs	told	shell	projects the terminal and key reasons for order_settled and passes write_behind's effect to order_unappended
 rust/crates/adapter-server/src/protocol/status/write.rs	answered	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/status/write.rs	before	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/adapter-server/src/protocol/status/write.rs	behind	shell	decides nothing: passes its values to unsettled

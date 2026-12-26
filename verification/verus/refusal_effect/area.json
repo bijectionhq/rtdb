@@ -14,6 +14,11 @@
     "laws"
   ],
   "required_functions": {
+    "proof::effect::replay_knowledge": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::order_settled": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::effect::order_unappended": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "proof::laws::a_replay_with_prior_use_cannot_settle_an_order": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_local_refusal_reports_only_its_own_attempt": "verification/verus/refusal_effect/laws.rs",
     "proof::effect::write_behind": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "proof::laws::a_keyed_write_refused_before_handoff_may_have_applied": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::an_ended_submit_may_have_applied_at_every_boundary": "verification/verus/refusal_effect/laws.rs",
@@ -58,6 +63,57 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "spent_fork_settles_birth": {
+      "defect": "A spent id rules out the very fork that could have been born under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "if spent { OrderKnowledge::Nothing }",
+          "replace": "if spent { OrderKnowledge::Settled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "replay_knowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "used_key_settled_by_the_desk": {
+      "defect": "A conflict or expired key is treated as proof the order was never recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "OrderKnowledge::Settled => decided || !used",
+          "replace": "OrderKnowledge::Settled => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "order_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwitnessed_local_non_append": {
+      "defect": "Every open order claims the current attempt appended nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "find": "matches!(known, OrderKnowledge::ThisOne) && may_have_applied",
+          "replace": "may_have_applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+          "function": "order_unappended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "keyed_write_settled_before_handoff": {
       "defect": "A keyed write refused before hand-off answers NOT_APPLIED although an earlier attempt under its key may have applied.",
       "mutate": [

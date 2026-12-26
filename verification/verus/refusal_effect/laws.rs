@@ -3,11 +3,38 @@
 // what `WriteState::effect` says of the state that `write_behind` gives.
 use crate::class::{number, outcome_unknown, retry_is_final, told, unbinds, Class, Told};
 use crate::effect::{behind_error, detail_leaves_key_open, ends_session, feed_write, write_behind, FeedPin};
+use crate::effect::{order_settled, order_unappended, replay_knowledge, OrderKnowledge};
 use crate::table::{is_keyed_write, is_mutating, is_order, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
 use vstd::prelude::*;
 
 verus! {
+
+/// Neither a used key nor a spent fork id excludes a previous successful attempt.
+pub(crate) fn a_replay_with_prior_use_cannot_settle_an_order(verb: Verb, spent: bool, used: bool, unknown: bool)
+    requires work(verb) is ChangesByOrder,
+{
+    let known = replay_knowledge(spent);
+    let settled = order_settled(known, false, used);
+    let open = order_is_open(verb, settled);
+    let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), true, unknown).effect();
+    let local = order_unappended(known, matches!(effect, OutcomeEffect::MayHaveApplied));
+    assert((effect is MayHaveApplied) == (spent || used || unknown));
+    assert(!local);
+}
+
+/// A pre-order refusal may exclude this attempt only while the whole order stays open.
+pub(crate) fn a_local_refusal_reports_only_its_own_attempt(verb: Verb, decided: bool, used: bool, unknown: bool)
+    requires work(verb) is ChangesByOrder,
+{
+    let known = OrderKnowledge::ThisOne;
+    let settled = order_settled(known, decided, used);
+    let open = order_is_open(verb, settled);
+    let effect = write_behind(false, open, is_keyed_write(verb), is_mutating(verb), true, unknown).effect();
+    let local = order_unappended(known, matches!(effect, OutcomeEffect::MayHaveApplied));
+    assert(local == (!decided || unknown));
+    assert(local ==> effect is MayHaveApplied);
+}
 
 /// A keyed write refused before hand-off never claims that nothing applied: no receipt of its key was compared.
 pub(crate) fn a_keyed_write_refused_before_handoff_may_have_applied(ended_submit: bool, mutating: bool, unknown: bool) {

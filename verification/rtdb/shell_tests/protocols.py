@@ -429,6 +429,19 @@ class ProtocolsShellTests(ShellCase):
             "adapter-controls", "a refusal takes from the error of the writer whether the write stands, and a bare reason leaves it open",
             "pub fn open(reason: Reason) -> Self { Self { reason, open: true } }", ("pub fn open(reason: Reason) -> Self { Self { reason, open: false } }",))
 
+    def test_order_refusal_uses_the_reason_and_the_attempt_it_knows(self):
+        for original, mutant in (
+            (" | Reason::KeyExpired(_)", ""),
+            ("order_settled(known, decided, used)", "order_settled(known, decided, false)"),
+            ("verb.order_is_open(settled)", "verb.order_is_open(true)"),
+            ("order_unappended(known, effect == RefusalEffect::MayHaveApplied)", "order_unappended(known, true)"),
+        ):
+            self.check_rejected_replacements(
+                "adapter-controls", "the order decides settlement from the terminal reason and any prior use", original, (mutant,))
+        self.check_rejected_replacements(
+            "adapter-controls", "a spent fork cannot settle a replay",
+            "replay_knowledge(matches!(reason, Reason::ForkIdSpent(_)))", ("replay_knowledge(false)",))
+
     def test_a_write_that_nobody_judged_stays_open(self):
         self.check_forbidden_replacements(
             "adapter-controls", "a write behind the data or the cell service that sets by hand whether it stands",

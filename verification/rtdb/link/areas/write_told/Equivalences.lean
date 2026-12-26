@@ -34,6 +34,16 @@ theorem link_key_claim_spec (keyed sent : Bool) :
     key_claim_spec keyed sent ↔ WriteTold.unappendedHere keyed sent = true := by
   cases keyed <;> cases sent <;> simp [key_claim_spec, WriteTold.unappendedHere]
 
+def knowledgeOf : OrderKnowledge → WriteTold.OrderKnowledge
+  | .Nothing => .nothing
+  | .ThisOne => .thisOne
+  | .Settled => .settled
+
+theorem link_order_settled_spec (known : OrderKnowledge) (decided used : Bool) :
+    order_settled_spec known decided used ↔ WriteTold.orderSettled (knowledgeOf known) decided used = true := by
+  cases known <;> cases decided <;> cases used <;> simp [knowledgeOf, order_settled_spec, WriteTold.orderSettled]
+
+#print axioms link_order_settled_spec
 #print axioms link_key_claim_spec
 #print axioms link_reason_leaves_open_spec
 #print axioms link_ends_session_spec

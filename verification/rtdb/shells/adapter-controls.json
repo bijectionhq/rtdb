@@ -29,6 +29,15 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/status/order.rs"
+      ],
+      "require": {
+        "the order decides settlement from the terminal reason and any prior use": "let decided = matches!\\(reason, Reason::BirthEndedUnborn\\(_\\) \\| Reason::RestoreGivenUp\\(_\\)\\);\\s*let used = matches!\\(reason, Reason::KeyConflict\\(_\\) \\| Reason::KeyExpired\\(_\\)\\);\\s*let settled = effect::order_settled\\(known, decided, used\\);\\s*let effect = told_of\\(effect::write_behind\\(\\s*false, verb\\.order_is_open\\(settled\\), verb\\.is_keyed_write\\(\\), verb\\.is_mutating\\(\\), true, outcome_unknown\\(&reason\\),\\s*\\)\\);\\s*let appended_nothing = effect::order_unappended\\(known, effect == RefusalEffect::MayHaveApplied\\);\\s*Refusal \\{ appended_nothing, \\.\\.Refusal::new\\(reason, effect\\) \\}",
+        "a spent fork cannot settle a replay": "let known = effect::replay_knowledge\\(matches!\\(reason, Reason::ForkIdSpent\\(_\\)\\)\\);\\s*Self \\{ reason, known \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {

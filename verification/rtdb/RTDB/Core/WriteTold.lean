@@ -65,6 +65,28 @@ theorem unappended_preserves_prior (keyed sent prior : Bool)
   revert localOnly
   cases keyed <;> cases sent <;> cases prior <;> decide
 
+/-- Evidence available when an order is refused. -/
+inductive OrderKnowledge where
+  | nothing
+  | thisOne
+  | settled
+  deriving DecidableEq
+
+/-- A durable decision that the order did nothing settles every attempt.
+Otherwise, evidence about all attempts must also exclude a used key. -/
+def orderSettled (known : OrderKnowledge) (decided used : Bool) : Bool :=
+  match known with
+  | .nothing | .thisOne => decided
+  | .settled => decided || !used
+
+/-- A definite answer to a nonterminal refusal excludes prior use as well as an unknown outcome. -/
+theorem order_answer_excludes_prior_use (known : OrderKnowledge) (used unknown : Bool)
+    (definite : told (!(orderSettled known false used)) unknown = true) :
+    known = .settled ∧ used = false ∧ unknown = false := by
+  revert definite
+  cases known <;> cases used <;> cases unknown <;> decide
+
+#print axioms order_answer_excludes_prior_use
 #print axioms unappended_preserves_prior
 #print axioms continuing_settles
 #print axioms told_iff
