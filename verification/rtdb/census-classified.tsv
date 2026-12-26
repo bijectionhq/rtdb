@@ -34974,25 +34974,12 @@ rust/crates/value/src/canonical_size.rs	float_json	shell	one number, or the text
 rust/crates/value/src/canonical_size.rs	no_number_text	shell	one wording for each answer of size_step::no_number
 rust/crates/value/src/canonical_size.rs	overflow	shell	builds one refusal with fixed wording
 rust/crates/value/src/canonical_size.rs	period_bound_json	shell	size_step::bound decides whether the period has the bound; then one rendering of an instant
-rust/crates/value/src/compat/type_edn.rs	column_type_data	shell	wraps a diagnostic JSON value
-rust/crates/value/src/compat/type_edn.rs	data_type_form	shell	packages string, binary and decimal fields
-rust/crates/value/src/compat/type_edn.rs	fmt	shell	dispatches form variants to their formatters
-rust/crates/value/src/compat/type_edn.rs	function_type_mismatch	shell	formats the type heads in the typed mismatch anomaly
-rust/crates/value/src/compat/type_edn.rs	identifier_form	shell	spells identifier types or reports the unsupported numeric type
-rust/crates/value/src/compat/type_edn.rs	list_form	shell	renders list metadata and visits only visible elements
-rust/crates/value/src/compat/type_edn.rs	nullable_form	shell	prepends the nullable marker and splices vector elements
-rust/crates/value/src/compat/type_edn.rs	quoted	shell	writes unchanged spans and the selected escapes
-rust/crates/value/src/compat/type_edn.rs	scalar_type_form	shell	spells simple numbers and dispatches other scalars
-rust/crates/value/src/compat/type_edn.rs	temporal_form	shell	packages unit and timestamp forms
-rust/crates/value/src/compat/type_edn.rs	timestamp_form	shell	selects the instant spelling or includes the unit and optional zone
-rust/crates/value/src/compat/type_edn.rs	to_edn	shell	formats a constructed type form
-rust/crates/value/src/compat/type_edn.rs	type_form	shell	collects borrowed names and delegates composite and scalar spellings
-rust/crates/value/src/compat/type_edn.rs	type_head	shell	reads a leading keyword or supplies the diagnostic name
-rust/crates/value/src/compat/type_edn.rs	type_json	shell	translates each form to the corresponding Transit JSON shape
-rust/crates/value/src/compat/type_edn.rs	validate_type_form	shell	visits the rendered children and asks the scalar renderer about unsupported numbers
-rust/crates/value/src/compat/type_edn.rs	vector_type_data	shell	wraps the diagnostic value with its type tag
-rust/crates/value/src/compat/type_edn.rs	write_map	shell	writes key and value pairs separated by commas
-rust/crates/value/src/compat/type_edn.rs	write_sequence	shell	frames the collection and emits separated elements
+rust/crates/value/src/compat/type_edn.rs	column_type_data	shell	diagnostic-forms checks the direct return of type_json
+rust/crates/value/src/compat/type_edn.rs	fmt	shell	diagnostic-forms checks each variant's output and delegation to the corresponding writer
+rust/crates/value/src/compat/type_edn.rs	to_edn	shell	diagnostic-forms checks propagation of type_form errors before formatting
+rust/crates/value/src/compat/type_edn.rs	vector_type_data	shell	diagnostic-forms checks the type tag around the original JSON form
+rust/crates/value/src/compat/type_edn.rs	write_map	shell	diagnostic-forms checks entry order and forwarding of the index to separator
+rust/crates/value/src/compat/type_edn.rs	write_sequence	shell	diagnostic-forms checks the set marker and forwarding to delimiters and separator
 rust/crates/value/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
 rust/crates/value/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
 rust/crates/value/src/coord.rs	hex	shell	spells the identity as a simple UUID
@@ -35011,22 +34998,15 @@ rust/crates/value/src/decimal_text.rs	signed_exponent	shell	passes lexical facts
 rust/crates/value/src/decimal_text.rs	write_decimal_digits	shell	writes the sign and dispatches to the layout selected by plain
 rust/crates/value/src/decimal_text.rs	write_plain	shell	splits digits at the computed point or emits the leading fractional zeroes
 rust/crates/value/src/decimal_text.rs	write_scientific	shell	writes the leading digit and exponent with the sign chosen by plus_sign
-rust/crates/value/src/diagnostics.rs	error_code	shell	projects the diagnostic code if its byte length permits
-rust/crates/value/src/diagnostics.rs	fmt	shell	writes the type marker and delegates the form
-rust/crates/value/src/diagnostics.rs	from	shell	projects anomaly fields and includes context by entry count
-rust/crates/value/src/diagnostics.rs	map_entry	shell	borrows both ends of a checked pair
-rust/crates/value/src/diagnostics.rs	map_key	shell	borrows text from a keyword, symbol or JSON string
-rust/crates/value/src/diagnostics.rs	projected	shell	validates a wrapper against its set, type or map representation
-rust/crates/value/src/diagnostics.rs	serialize	shell	drives the serializer over context entries and projected Transit values
-rust/crates/value/src/diagnostics.rs	serialize_entries	shell	streams text-keyed Transit entries to the serializer
-rust/crates/value/src/diagnostics.rs	serialize_plain	shell	streams plain JSON containers and preserves opaque wrappers
-rust/crates/value/src/diagnostics.rs	text_entry	shell	pairs the map key projection with the borrowed value
-rust/crates/value/src/diagnostics.rs	wrapped	shell	decodes Transit fields after checking wrapper arity
-rust/crates/value/src/diagnostics.rs	write_plain_type	shell	formats JSON primitives or delegates an array
-rust/crates/value/src/diagnostics.rs	write_str	shell	discards output during a type rendering check
-rust/crates/value/src/diagnostics.rs	write_type	shell	dispatches the bounded Transit form to the matching writer
-rust/crates/value/src/diagnostics.rs	write_type_map	shell	streams delimited keys and values at the child depth
-rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	streams delimited sequence elements at the child depth
+rust/crates/value/src/diagnostics.rs	error_code	shell	diagnostic-forms checks that include_code receives the length of the returned code
+rust/crates/value/src/diagnostics.rs	fmt	shell	diagnostic-forms checks the type marker and initial depth
+rust/crates/value/src/diagnostics.rs	from	shell	diagnostic-forms checks anomaly fields and the context count passed to include_context
+rust/crates/value/src/diagnostics.rs	map_entry	shell	diagnostic-forms checks pair order after entry_size
+rust/crates/value/src/diagnostics.rs	serialize_entries	shell	diagnostic-forms checks forwarding of each text entry with the supplied depth
+rust/crates/value/src/diagnostics.rs	text_entry	shell	diagnostic-forms checks that only the key goes to map_key
+rust/crates/value/src/diagnostics.rs	write_str	shell	diagnostic-forms checks that the rendering probe discards every span
+rust/crates/value/src/diagnostics.rs	write_type_map	shell	diagnostic-forms checks that key and value writers receive the child depth
+rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	diagnostic-forms checks framing and depth across the whole sequence
 rust/crates/writer/src/pipeline/bound_seed.rs	arm	shell	installs the armed walk and clears the retry clock
 rust/crates/writer/src/pipeline/bound_seed.rs	begins_seed	shell	reads each effect and asks writes_seed whether to arm the walk
 rust/crates/writer/src/pipeline/bound_seed.rs	ended	shell	loads the end key and folds its visibility with generation_ended

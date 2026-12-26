@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/compat/type_edn.rs"],
+      "require": {
+        "a column exposes the original form as JSON": "fn column_type_data\\([^{}]+\\{ Ok\\(type_json\\(form\\)\\) \\}",
+        "a vector tags the same JSON form as a type": "fn vector_type_data\\([^{}]+\\{\\s*Ok\\(serde_json::json!\\(\\{\"\\$transit/type\": \"tagged\", \"tag\": \"rtdb/type\", \"value\": type_json\\(form\\)\\}\\)\\)\\s*\\}",
+        "EDN rendering propagates an unsupported type before formatting": "fn to_edn\\(&self\\) -> Result<String> \\{ Ok\\(self\\.type_form\\(\\)\\?\\.to_string\\(\\)\\) \\}",
+        "the display formatter keeps keyword text and collection kinds distinct": "impl fmt::Display for TypeForm<'_> \\{\\s*fn fmt\\([^{}]+\\{\\s*match self \\{\\s*Self::Keyword\\(value\\) => write!\\(f, \":\\{value\\}\"\\),\\s*Self::Text\\(value\\) => quoted\\(value, f\\),\\s*Self::Integer\\(value\\) => write!\\(f, \"\\{value\\}\"\\),\\s*Self::Boolean\\(value\\) => write!\\(f, \"\\{value\\}\"\\),\\s*Self::Map\\(entries\\) => write_map\\(entries, f\\),\\s*Self::Vector\\(elements\\) => write_sequence\\(elements, false, f\\),\\s*Self::Set\\(elements\\) => write_sequence\\(elements, true, f\\),\\s*\\}\\s*\\}\\s*\\}",
+        "the EDN map writes the key before the value and separates successive entries": "fn write_map\\([^{}]+\\{\\s*f\\.write_str\\(\"\\{\"\\)\\?;\\s*for \\(index, \\(key, value\\)\\) in entries\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if step::separator\\(index\\) \\{ f\\.write_str\\(\", \"\\)\\?; \\}\\s*write!\\(f, \"\\{key\\} \\{value\\}\"\\)\\?;\\s*\\}\\s*f\\.write_str\\(\"\\}\"\\)\\s*\\}",
+        "the EDN sequence writes its own delimiters and marks only sets": "fn write_sequence\\([^{}]+\\{\\s*let \\(open, close\\) = step::delimiters\\(set\\);\\s*if set \\{ f\\.write_str\\(\"#\"\\)\\?; \\}\\s*write!\\(f, \"\\{open\\}\"\\)\\?;\\s*for \\(index, element\\) in elements\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if step::separator\\(index\\) \\{ f\\.write_str\\(\" \"\\)\\?; \\}\\s*write!\\(f, \"\\{element\\}\"\\)\\?;\\s*\\}\\s*write!\\(f, \"\\{close\\}\"\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/diagnostics.rs"],
+      "require": {
+        "the anomaly uses its own category code message and counted context": "fn from\\(error: &'a Anomaly\\) -> Self \\{\\s*Self \\{ category: error\\.category\\(\\), code: error_code\\(error\\), message: error\\.message\\.as_deref\\(\\),\\s*data: step::include_context\\(error\\.context\\.len\\(\\)\\)\\.then_some\\(JsonContext \\{ entries: &error\\.context \\}\\) \\}\\s*\\}",
+        "the inclusion decision receives the length of the code being returned": "fn error_code\\(error: &Anomaly\\) -> Option<&str> \\{\\s*let code = error\\.diagnostic_code\\(\\);\\s*step::include_code\\(code\\.len\\(\\)\\)\\.then_some\\(code\\)\\s*\\}",
+        "a checked map pair keeps the first and last values in order": "fn map_entry\\([^{}]+\\{\\s*let pair = value\\.as_array\\(\\)\\?;\\s*if !step::entry_size\\(pair\\.len\\(\\)\\) \\{ return None; \\}\\s*Some\\(\\(pair\\.first\\(\\)\\?, pair\\.last\\(\\)\\?\\)\\)\\s*\\}",
+        "only the key of a checked pair is converted to text": "fn text_entry\\([^{}]+\\{\\s*let \\(key, value\\) = map_entry\\(entry\\)\\?;\\s*Some\\(\\(map_key\\(key\\)\\?, value\\)\\)\\s*\\}",
+        "the serializer forwards every text entry at the supplied depth": "fn serialize_entries<[^{}]+\\{\\s*let mut map = serializer\\.serialize_map\\(Some\\(entries\\.len\\(\\)\\)\\)\\?;\\s*for entry in entries \\{\\s*let \\(key, value\\) = text_entry\\(entry\\)\\s*\\.ok_or_else\\(\\|\\| <S::Error as serde::ser::Error>::custom\\(\"A Transit map entry has no text key\"\\)\\)\\?;\\s*map\\.serialize_entry\\(key, &JsonValue \\{ value, depth \\}\\)\\?;\\s*\\}\\s*map\\.end\\(\\)\\s*\\}",
+        "the rendering probe discards every span without failing": "impl fmt::Write for Discard \\{ fn write_str\\(&mut self, _: &str\\) -> fmt::Result \\{ Ok\\(\\(\\)\\) \\} \\}",
+        "a vector type starts at depth zero after the type marker": "impl fmt::Display for VectorTypeDisplay<'_> \\{\\s*fn fmt\\([^{}]+\\{\\s*f\\.write_str\\(\"#xt/type \"\\)\\?;\\s*write_type\\(self\\.0, f, 0\\)\\s*\\}\\s*\\}",
+        "a displayed map forwards the child depth to both key and value": "fn write_type_map\\([^{}]+\\{\\s*output\\.write_str\\(\"\\{\"\\)\\?;\\s*for \\(index, entry\\) in entries\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if step::needs_separator\\(index\\) \\{ output\\.write_str\\(\", \"\\)\\?; \\}\\s*let \\(key, value\\) = map_entry\\(entry\\)\\.ok_or\\(fmt::Error\\)\\?;\\s*write_type\\(key, output, child\\)\\?;\\s*output\\.write_str\\(\" \"\\)\\?;\\s*write_type\\(value, output, child\\)\\?;\\s*\\}\\s*output\\.write_str\\(\"\\}\"\\)\\s*\\}",
+        "a displayed sequence keeps its framing and depth across all elements": "fn write_type_sequence\\([^{}]+\\{\\s*output\\.write_str\\(open\\)\\?;\\s*for \\(index, value\\) in values\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if step::needs_separator\\(index\\) \\{ output\\.write_str\\(\" \"\\)\\?; \\}\\s*write_type\\(value, output, depth\\)\\?;\\s*\\}\\s*output\\.write_str\\(close\\)\\s*\\}"
+      }
+    }
+  ]
+}

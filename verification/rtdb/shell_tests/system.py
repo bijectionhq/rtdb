@@ -67,6 +67,56 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("operator-names", law, original, (mutant,))
 
+    def test_diagnostic_form_adapters(self):
+        for law, original, mutant in (
+            ("a column exposes the original form as JSON",
+             "{ Ok(type_json(form)) }", "{ Ok(Value::Null) }"),
+            ("a vector tags the same JSON form as a type",
+             '"tag": "rtdb/type"', '"tag": "set"'),
+            ("EDN rendering propagates an unsupported type before formatting",
+             "self.type_form()?.to_string()", "self.type_head()"),
+            ("the display formatter keeps keyword text and collection kinds distinct",
+             "write_sequence(elements, true, f)", "write_sequence(elements, false, f)"),
+            ("the display formatter keeps keyword text and collection kinds distinct",
+             "quoted(value, f)", "f.write_str(value)"),
+            ("the EDN map writes the key before the value and separates successive entries",
+             '"{key} {value}"', '"{value} {key}"'),
+            ("the EDN map writes the key before the value and separates successive entries",
+             'step::separator(index) { f.write_str(", ")?;', 'step::separator(0) { f.write_str(", ")?;'),
+            ("the EDN sequence writes its own delimiters and marks only sets",
+             "step::delimiters(set)", "step::delimiters(!set)"),
+            ("the EDN sequence writes its own delimiters and marks only sets",
+             'if set { f.write_str("#")?; }', 'f.write_str("#")?;'),
+            ("the anomaly uses its own category code message and counted context",
+             "step::include_context(error.context.len())", "step::include_context(0)"),
+            ("the anomaly uses its own category code message and counted context",
+             "message: error.message.as_deref()", "message: None"),
+            ("the inclusion decision receives the length of the code being returned",
+             "step::include_code(code.len())", "step::include_code(1)"),
+            ("a checked map pair keeps the first and last values in order",
+             "step::entry_size(pair.len())", "step::entry_size(2)"),
+            ("a checked map pair keeps the first and last values in order",
+             "pair.first()?, pair.last()?", "pair.last()?, pair.first()?"),
+            ("only the key of a checked pair is converted to text",
+             "map_key(key)?, value", "map_key(value)?, key"),
+            ("the serializer forwards every text entry at the supplied depth",
+             "map.serialize_entry(key, &JsonValue { value, depth })?;\n    }",
+             "map.serialize_entry(key, &JsonValue { value, depth: 0 })?;\n    }"),
+            ("the rendering probe discards every span without failing",
+             "_: &str) -> fmt::Result { Ok(()) }", "_: &str) -> fmt::Result { Err(fmt::Error) }"),
+            ("a vector type starts at depth zero after the type marker",
+             "write_type(self.0, f, 0)", "write_type(self.0, f, 1)"),
+            ("a displayed map forwards the child depth to both key and value",
+             "write_type(key, output, child)?;", "write_type(key, output, 0)?;"),
+            ("a displayed map forwards the child depth to both key and value",
+             "write_type(value, output, child)?;", "write_type(key, output, child)?;"),
+            ("a displayed sequence keeps its framing and depth across all elements",
+             "write_type(value, output, depth)?;", "write_type(value, output, 0)?;"),
+            ("a displayed sequence keeps its framing and depth across all elements",
+             "output.write_str(close)", "output.write_str(open)"),
+        ):
+            self.check_rejected_replacements("diagnostic-forms", law, original, (mutant,))
+
     def test_spatial_evaluation_adapters(self):
         for law, original, mutant in (
             ("borrowing preserves the operand and both circle fields",
