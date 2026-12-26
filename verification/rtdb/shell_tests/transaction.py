@@ -663,7 +663,7 @@ class TransactionShellTests(ShellCase):
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
-             "let within = !changed.contains(&row) &&", ("let within =",)),
+             "let within = may_limit_history(changed.contains(&row),", ("let within = may_limit_history(false,",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "unerased_carriers(unmasked_generation(view, &table, 0, events))", ("unerased_carriers(unmasked(view, &table, events))",)),
             ("erased-units", "an erase by unit seeks its postings and versions from version zero, also below a drop",

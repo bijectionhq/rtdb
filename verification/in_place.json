@@ -48053,6 +48053,9 @@
         "rtdb_tx::transact::adapter_resolve::live_verdict::judged": "rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::names_in_order": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
         "rtdb_tx::transact::adapter_resolve::page_step::sweeps": "rust/crates/tx/src/transact/adapter_resolve/page_step.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::image_required": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+        "rtdb_tx::transact::adapter_resolve::part_room::row_complete": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::units_left": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
         "rtdb_tx::transact::adapter_resolve::part_room::versions_that_fit": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
@@ -48424,6 +48427,24 @@
         "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
       },
       "controls": {
+        "erase_part_wrong_row_complete": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::row_complete",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    beyond == 0 && named == loaded",
+          "replace": "    beyond <= 1 && named == loaded"
+        },
+        "erase_part_wrong_may_limit_history": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::may_limit_history",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    !system && !changed",
+          "replace": "    !system || !changed"
+        },
+        "erase_part_wrong_image_required": {
+          "function": "rtdb_tx::transact::adapter_resolve::part_room::image_required",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",
+          "find": "    hold || copies",
+          "replace": "    hold && copies"
+        },
         "candidate_step_column_name_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::column_name_valid",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -63037,6 +63058,7 @@
         "rtdb_writer::pipeline::erasure::cover_step::job_of": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::cover_step::needs_a_person": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+        "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::ancestry_probe_needed": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::family_erase_wrap_cause": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::fast_closure_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -63218,6 +63240,8 @@
         "rtdb_writer::pipeline::log_budget::LogBudget::taking": "rust/crates/writer/src/pipeline/log_budget.rs",
         "rtdb_writer::pipeline::log_headroom::limit": "rust/crates/writer/src/pipeline/log_headroom.rs",
         "rtdb_writer::pipeline::log_headroom::stock": "rust/crates/writer/src/pipeline/log_headroom.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::has_share": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+        "rtdb_writer::pipeline::log_pressure::relief_step::projected_relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::exhausted": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::quiet_probe_goes": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
         "rtdb_writer::pipeline::log_pressure::relief_step::relief": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -63833,6 +63857,30 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "log_relief_projected_relief_boundary": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::projected_relief",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "relief(LoadFacts { cut: false, ..load })",
+          "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
+        },
+        "log_relief_has_share_boundary": {
+          "function": "rtdb_writer::pipeline::log_pressure::relief_step::has_share",
+          "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+          "find": "Some(bytes) => segment != 0 && segment >= bytes / 16,",
+          "replace": "Some(bytes) => segment >= bytes / 16,"
+        },
+        "coord_engine_steps_missing_prefix": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "(Some(position), None) => Some(position),",
+          "replace": "(Some(_), None) => None,"
+        },
+        "coord_engine_steps_later_position": {
+          "function": "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase",
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "if position > through => Some(position),",
+          "replace": "if position < through => Some(position),"
+        },
         "acknowledged_frame_new_zeroes_charge": {
           "function": "rtdb_writer::acknowledged::Frame::new",
           "file": "rust/crates/writer/src/acknowledged.rs",
