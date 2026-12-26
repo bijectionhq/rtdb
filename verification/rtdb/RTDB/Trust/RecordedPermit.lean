@@ -12,6 +12,22 @@ Neither judgment grants a new write.
 
 namespace RTDB.Trust.RecordedPermit
 
+def coordinates (sourceNil incarnationNil : Bool) : Prop :=
+  sourceNil = false ∧ incarnationNil = false
+
+def wholeAudience (members valid : Nat) : Prop :=
+  0 < members ∧ valid ≤ members ∧ members - valid = 0
+
+theorem an_invalid_selector_blocks_the_audience {members valid : Nat} (missing : valid < members) :
+    ¬ wholeAudience members valid := by
+  unfold wholeAudience
+  omega
+
+theorem an_admitted_audience_has_a_valid_selector {members valid : Nat}
+    (admitted : wholeAudience members valid) : 0 < valid ∧ members = valid := by
+  unfold wholeAudience at admitted
+  omega
+
 def subject (blank nul : Bool) : Prop := blank = false ∧ nul = false
 
 def issuer (web host userInfo query fragment : Bool) : Prop :=
@@ -32,6 +48,12 @@ def supported (version : Nat) (unidentified : Bool) (origin : Origin) : Prop :=
     | .configured key valid => valid = true ∧ key = false
     | .chain valid => valid = true
     | .named blank nul => subject blank nul
+
+/-- A chain for a key of this cell cannot supply a missing authority coordinate. -/
+theorem a_chain_needs_both_coordinates (sourceNil incarnationNil : Bool) (version : Nat) (missing here : Bool) :
+    (coordinates sourceNil incarnationNil ∧ supported version missing (.chain true) ∧ inRealm true (some here)) ↔
+    sourceNil = false ∧ incarnationNil = false ∧ version = 1 ∧ missing = false ∧ here = true := by
+  cases here <;> simp [coordinates, supported, inRealm, and_assoc]
 
 theorem a_key_requires_a_chain_in_its_own_cell (version : Nat) (missing configured here : Bool) :
     (supported version missing (if configured then .configured true true else .chain true) ∧

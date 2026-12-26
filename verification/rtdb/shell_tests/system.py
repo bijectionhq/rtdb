@@ -619,6 +619,19 @@ class SystemShellTests(ShellCase):
 
     def test_write_admission_evidence_mutants(self):
         for law, original, mutant in (
+            ("every actor reopens in the requested realm and a mismatch refuses the provenance",
+             "origin_realm == realm", "true"),
+            ("every actor reopens in the requested realm and a mismatch refuses the provenance",
+             "actor.member_in(realm).is_some()", "actor.valid()"),
+            ("realm admission uses selector validity and the selector's own cell",
+             "self.cell().map(|cell| cell == realm)", "None"),
+            ("only an issued subject omits its home cell",
+             "Self::CapabilityKey { cell, .. } => Some(cell),", "Self::CapabilityKey { .. } => None,"),
+            ("the audience checks every selector and keeps exactly the admitted set",
+             "step::audience_stands(selectors.len(), valid)", "step::audience_stands(valid, valid)"),
+            ("local and issued names use their complete subject and issuer checks",
+             "Self::Oidc { issuer, subject } => names_issuer(issuer) && names_subject(subject),",
+             "Self::Oidc { issuer, subject } => names_issuer(issuer),"),
             ("every recorded position has a positive epoch and exact nonzero coordinates",
              "!tenant::position_stands(&source, &incarnation)", "false"),
             ("every recorded position has a positive epoch and exact nonzero coordinates",

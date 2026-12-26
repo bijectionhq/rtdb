@@ -10,6 +10,15 @@ def originOf : RecordedActor → RecordedPermit.Origin
   | .Capability valid => .chain valid
   | .Development blank nul => .named blank nul
 
+theorem link_position_stands_spec (sourceNil incarnationNil : Bool) :
+    position_stands_spec sourceNil incarnationNil ↔ RecordedPermit.coordinates sourceNil incarnationNil := by
+  simp [position_stands_spec, RecordedPermit.coordinates]
+
+theorem link_audience_stands (members valid : Nat) :
+    audience_stands members valid ↔ RecordedPermit.wholeAudience members valid := by
+  unfold audience_stands RecordedPermit.wholeAudience
+  omega
+
 theorem link_recordable_spec (version : Nat) (missing : Bool) (actor : RecordedActor) :
     recordable_spec version missing actor ↔ RecordedPermit.supported version missing (originOf actor) := by
   cases actor with
@@ -35,6 +44,8 @@ theorem link_admits_here (valid : Bool) (home : Option Bool) :
   | none => simp [admits_here, RecordedPermit.inRealm]
   | some here => cases here <;> simp [admits_here, RecordedPermit.inRealm]
 
+#print axioms link_position_stands_spec
+#print axioms link_audience_stands
 #print axioms link_recordable_spec
 #print axioms link_subject_stands
 #print axioms link_issuer_stands

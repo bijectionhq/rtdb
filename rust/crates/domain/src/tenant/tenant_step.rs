@@ -46,6 +46,11 @@ pub open spec fn within(asked: (bool, bool), kept: (bool, bool)) -> bool {
     (asked.0 ==> kept.0) && (asked.1 ==> kept.1)
 }
 
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.coordinates
+pub open spec fn position_stands_spec(source_nil: bool, incarnation_nil: bool) -> bool {
+    !source_nil && !incarnation_nil
+}
+
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.supported
 pub open spec fn recordable_spec(version: u32, unidentified: bool, actor: RecordedActor) -> bool {
     version == 1 && !unidentified && match actor {
@@ -142,8 +147,12 @@ pub(super) fn subject_stands(blank: bool, has_nul: bool) -> bool {
 
 /// Source and incarnation are independent. Neither can supply the other's missing identifier.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (exists|i: int| 0 <= i < source@.len() && #[trigger] source@[i] != 0)
-        && (exists|i: int| 0 <= i < incarnation@.len() && #[trigger] incarnation@[i] != 0),
+    ensures
+        out <==> (exists|i: int| 0 <= i < source@.len() && #[trigger] source@[i] != 0)
+            && (exists|i: int| 0 <= i < incarnation@.len() && #[trigger] incarnation@[i] != 0),
+        out == position_stands_spec(
+            (forall|i: int| 0 <= i < source@.len() ==> #[trigger] source@[i] == 0),
+            (forall|i: int| 0 <= i < incarnation@.len() ==> #[trigger] incarnation@[i] == 0)),
 ))]
 pub(crate) fn position_stands(source: &[u8; 32], incarnation: &[u8; 16]) -> bool {
     !is_nil(source) && !is_nil(incarnation)
@@ -189,9 +198,9 @@ pub(super) fn admits_here(valid: bool, home: Option<bool>) -> bool {
 
 /// Whether `members` selectors, `valid` of them valid, are a restricted audience.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires valid <= members,
     ensures out <==> valid > 0 && valid == members,
 ))]
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.wholeAudience
 pub(super) fn audience_stands(members: usize, valid: usize) -> bool {
     members > 0 && valid == members
 }

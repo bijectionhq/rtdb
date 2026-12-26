@@ -4,10 +4,20 @@
     {
       "paths": ["rust/crates/domain/src/admission.rs"],
       "require": {
+        "every actor reopens in the requested realm and a mismatch refuses the provenance": "pub fn require_realm\\(&self, realm: &CellName\\) -> Result<\\(\\)> \\{\\s*let matches = match &self\\.origin \\{\\s*PermitOrigin::Configured \\{ actor, \\.\\. \\} \\| PermitOrigin::Capability \\{ actor, \\.\\. \\} => actor\\.member_in\\(realm\\)\\.is_some\\(\\),\\s*PermitOrigin::Development \\{ realm: origin_realm, \\.\\. \\} => origin_realm == realm,\\s*\\};\\s*if matches \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_provenance\\(\\)\\) \\}\\s*\\}",
         "every recorded position has a positive epoch and exact nonzero coordinates": "pub fn from_coordinates\\(epoch: u64, source: Coordinate, incarnation: \\[u8; 16\\], version: u64\\) -> Result<Self> \\{\\s*let epoch = NonZeroU64::new\\(epoch\\)\\.ok_or_else\\(invalid_provenance\\)\\?;\\s*if !tenant::position_stands\\(&source, &incarnation\\) \\{\\s*return Err\\(invalid_provenance\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ epoch, source, incarnation, version \\}\\)\\s*\\}",
         "the permit checks each actor with its own authority identifier": "pub fn from_recorded_structure\\(version: u32, position: AuthorityPosition, origin: PermitOrigin\\) -> Result<Self> \\{\\s*let \\(identifier, actor\\) = match &origin \\{\\s*PermitOrigin::Configured \\{ actor, grant \\} => \\(grant, RecordedActor::Configured \\{\\s*key: matches!\\(actor, TenantSelector::CapabilityKey \\{ \\.\\. \\}\\), valid: actor\\.valid\\(\\),\\s*\\}\\),\\s*PermitOrigin::Capability \\{ actor, member \\} => \\(member, RecordedActor::Capability \\{ valid: actor\\.valid\\(\\) \\}\\),\\s*PermitOrigin::Development \\{ name, rule, \\.\\. \\} => \\(rule, RecordedActor::Development \\{\\s*blank: name\\.trim\\(\\)\\.is_empty\\(\\), has_nul: name\\.contains\\('\\\\0'\\),\\s*\\}\\),\\s*\\};\\s*if !tenant::recordable\\(version, identifier, actor\\) \\{\\s*return Err\\(invalid_provenance\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ position, origin \\}\\)\\s*\\}",
         "recording propagates both structural and realm refusal": "pub fn recorded\\(realm: &CellName, version: u32, position: AuthorityPosition, origin: PermitOrigin\\) -> Result<Self> \\{\\s*let opened = Self::from_recorded_structure\\(version, position, origin\\)\\?;\\s*opened\\.require_realm\\(realm\\)\\?;\\s*Ok\\(opened\\)\\s*\\}",
         "an opaque tag is distinct from typed authority provenance": "pub struct WriteAdmission \\{\\s*pub provenance: PermitProvenance,\\s*pub client_tag: Option<ClientAdmissionTag>,\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/domain/src/tenant.rs"],
+      "require": {
+        "realm admission uses selector validity and the selector's own cell": "pub fn member_in\\(&self, realm: &CellName\\) -> Option<TenantMember<'_>> \\{\\s*step::admits_here\\(self\\.valid\\(\\), self\\.cell\\(\\)\\.map\\(\\|cell\\| cell == realm\\)\\)\\.then\\(\\|\\| self\\.member\\(\\)\\)\\s*\\}",
+        "only an issued subject omits its home cell": "fn cell\\(&self\\) -> Option<&CellName> \\{\\s*match self \\{\\s*Self::Local \\{ realm, \\.\\. \\} => Some\\(realm\\),\\s*Self::Oidc \\{ \\.\\. \\} => None,\\s*Self::CapabilityKey \\{ cell, \\.\\. \\} => Some\\(cell\\),\\s*\\}\\s*\\}",
+        "the audience checks every selector and keeps exactly the admitted set": "fn try_from\\(selectors: BTreeSet<TenantSelector>\\) -> Result<Self> \\{\\s*let valid = selectors\\.iter\\(\\)\\.filter\\(\\|selector\\| selector\\.valid\\(\\)\\)\\.count\\(\\);\\s*if !step::audience_stands\\(selectors\\.len\\(\\), valid\\) \\{\\s*return Err\\(Anomaly::from_code\\(INVALID_TENANT_SELECTOR, \"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(selectors\\)\\)\\s*\\}",
+        "local and issued names use their complete subject and issuer checks": "pub\\(crate\\) fn valid\\(&self\\) -> bool \\{\\s*match self \\{\\s*Self::Local \\{ subject, \\.\\. \\} => names_subject\\(subject\\),\\s*Self::Oidc \\{ issuer, subject \\} => names_issuer\\(issuer\\) && names_subject\\(subject\\),\\s*Self::CapabilityKey \\{ \\.\\. \\} => true,\\s*\\}\\s*\\}"
       }
     },
     {

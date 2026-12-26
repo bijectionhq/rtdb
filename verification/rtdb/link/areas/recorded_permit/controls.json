@@ -1,5 +1,19 @@
 [
   {
+    "name": "either_coordinate_can_identify_a_position",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "!source_nil && !incarnation_nil",
+    "replace": "!source_nil || !incarnation_nil",
+    "theorem": "link_position_stands_spec"
+  },
+  {
+    "name": "a_partial_audience_opens",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "members > 0 && valid == members",
+    "replace": "members > 0 && valid > 0",
+    "theorem": "link_audience_stands"
+  },
+  {
     "name": "a_configured_key_needs_no_chain",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
     "find": "RecordedActor::Configured { key, valid } => valid && !key,",
