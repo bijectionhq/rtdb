@@ -131,10 +131,9 @@ impl NativeBudget {
 
     pub fn reserve(&mut self, group_count: usize, bytes: usize) -> bool {
         let used = self.bytes.saturating_add(bytes);
-        if used > super::MAX_BYTES { return false; }
         let Some(next) = delivery::native_charge(
             self.deliveries, self.limits.event_limit(), group_count, group_limit(self.limits.groups),
-            used, self.limits.byte_limit(),
+            used, self.limits.byte_limit(), super::MAX_BYTES,
         ) else { return false; };
         self.deliveries = next;
         self.bytes = used;
@@ -243,6 +242,16 @@ mod tests {
         let mut wrong = group;
         wrong.events[0].receipt.commit = Cut::new([7; 16], 9);
         assert_eq!(check(wrong, limits, 8), Err(InvalidPage::Receipt));
+    }
+
+    #[test]
+    fn first_delivery_can_reach_only_the_hard_native_boundary() {
+        let limits = ChangeLimits { groups: 1, events: 2, bytes: 1 };
+        let mut budget = NativeBudget::new(limits);
+        assert!(!budget.reserve(1, usize::MAX));
+        assert!(budget.reserve(1, super::super::MAX_BYTES));
+        assert!(!budget.reserve(1, 0));
+        assert_eq!((budget.deliveries, budget.bytes), (1, super::super::MAX_BYTES));
     }
 
     #[test]

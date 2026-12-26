@@ -54,8 +54,10 @@ pub open spec fn charged(used: usize, limit: usize, fragment: bool, accepted: bo
 }
 
 // lean-link: feed_delivery = RTDB.Read.FeedPage.nativeFits
-pub open spec fn native_fits(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> bool {
-    used < limit && groups <= cap && (used == 0 || bytes <= ceiling)
+pub open spec fn native_fits(
+    used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize, hard: usize,
+) -> bool {
+    used < limit && groups <= cap && (used == 0 || bytes <= ceiling) && bytes <= hard
 }
 
 // lean-link: feed_delivery = RTDB.Read.FeedPage.shortens
@@ -203,12 +205,15 @@ pub fn charge(used: usize, limit: usize, fragment: bool) -> Option<usize> {
     if fragment { Some(used) } else if used < limit { Some(used + 1) } else { None }
 }
 
-/// The first indivisible delivery may exceed the page target. The caller also enforces its hard ceiling.
+/// The first indivisible delivery may exceed the page target within the native hard limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> native_fits(used, limit, groups, cap, bytes, ceiling),
+    out is Some <==> native_fits(used, limit, groups, cap, bytes, ceiling, hard),
     out matches Some(next) ==> next == used + 1 && next <= limit,
 ))]
-pub(super) fn native_charge(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) -> Option<usize> {
+pub(super) fn native_charge(
+    used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize, hard: usize,
+) -> Option<usize> {
+    if bytes > hard { return None; }
     if groups > cap { return None; }
     match charge(used, limit, false) {
         Some(next) => if within_limits(next, limit, bytes, ceiling) { Some(next) } else { None },

@@ -95963,6 +95963,12 @@
           "find": "    limit <= kept",
           "replace": "    limit < kept"
         },
+        "native_change_hard_overflow": {
+          "function": "rtdb_typed::changes::delivery::native_charge",
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "if bytes > hard { return None; }",
+          "replace": "if used != 0 && bytes > hard { return None; }"
+        },
         "native_change_group_overflow": {
           "function": "rtdb_typed::changes::delivery::native_charge",
           "file": "rust/crates/typed/src/changes/delivery.rs",

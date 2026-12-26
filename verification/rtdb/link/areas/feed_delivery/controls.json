@@ -21,6 +21,13 @@
     "theorem": "link_would_truncate"
   },
   {
+    "name": "first_delivery_waives_the_hard_ceiling",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "(used == 0 || bytes <= ceiling) && bytes <= hard",
+    "replace": "(used == 0 || (bytes <= ceiling && bytes <= hard))",
+    "theorem": "link_native_fits"
+  },
+  {
     "name": "native_charge_ignores_the_group_cap",
     "file": "rust/crates/typed/src/changes/delivery.rs",
     "find": "used < limit && groups <= cap && (used == 0 || bytes <= ceiling)",

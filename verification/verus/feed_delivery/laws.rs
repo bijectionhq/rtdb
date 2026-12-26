@@ -19,11 +19,14 @@ use vstd::prelude::*;
 verus! {
 
 /// With the same measured size, a native reservation fits the reader's limits and spends one slot.
-fn funded_delivery_fits_both_counts(used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize) {
-    let reserved = crate::delivery::native_charge(used, limit, groups, cap, bytes, ceiling);
+fn funded_delivery_fits_both_counts(
+    used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize, hard: usize,
+) {
+    let reserved = crate::delivery::native_charge(used, limit, groups, cap, bytes, ceiling, hard);
     if let Some(next) = reserved {
         let fits = crate::delivery::within_limits(next, limit, bytes, ceiling);
         assert(fits && next == used + 1 && groups <= cap && (next == 1 || bytes <= ceiling));
+        assert(bytes <= hard);
     }
 }
 

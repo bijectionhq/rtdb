@@ -55,17 +55,22 @@ theorem charged_prefix {used limit next : Nat} {fragment accepted : Bool}
   cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
     simp [charge, room] at step ⊢ <;> omega
 
-def nativeFits (used limit groups cap bytes ceiling : Nat) : Prop :=
-  used < limit ∧ groups ≤ cap ∧ (used = 0 ∨ bytes ≤ ceiling)
+def nativeFits (used limit groups cap bytes ceiling hard : Nat) : Prop :=
+  used < limit ∧ groups ≤ cap ∧ (used = 0 ∨ bytes ≤ ceiling) ∧ bytes ≤ hard
+
+theorem first_native_delivery {limit groups cap bytes ceiling hard : Nat}
+    (room : 0 < limit) (allowed : groups ≤ cap) :
+    nativeFits 0 limit groups cap bytes ceiling hard ↔ bytes ≤ hard := by
+  simp [nativeFits, room, allowed]
 
 def wireFits (deliveries limit bytes ceiling : Nat) : Prop :=
   deliveries ≤ limit ∧ (deliveries = 1 ∨ bytes ≤ ceiling)
 
-theorem native_reservation_funds_wire_count {used limit groups cap bytes ceiling : Nat}
-    (fits : nativeFits used limit groups cap bytes ceiling) :
+theorem native_reservation_funds_wire_count {used limit groups cap bytes ceiling hard : Nat}
+    (fits : nativeFits used limit groups cap bytes ceiling hard) :
     charge used limit false true (used + 1) ∧ wireFits (used + 1) limit bytes ceiling := by
   refine ⟨by simp [charge, fits.1], Nat.succ_le_of_lt fits.1, ?_⟩
-  rcases fits.2.2 with first | small
+  rcases fits.2.2.1 with first | small
   · exact Or.inl (by simp [first])
   · exact Or.inr small
 

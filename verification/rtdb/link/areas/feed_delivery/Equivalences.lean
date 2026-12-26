@@ -48,8 +48,8 @@ theorem link_charged (used limit : Nat) (fragment accepted : Bool) (next : Nat) 
   cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
     simp [charged, FeedPage.charge, room, one]
 
-theorem link_native_fits (used limit groups cap bytes ceiling : Nat) :
-    native_fits used limit groups cap bytes ceiling ↔ FeedPage.nativeFits used limit groups cap bytes ceiling := by
+theorem link_native_fits (used limit groups cap bytes ceiling hard : Nat) :
+    native_fits used limit groups cap bytes ceiling hard ↔ FeedPage.nativeFits used limit groups cap bytes ceiling hard := by
   simp [native_fits, FeedPage.nativeFits, and_assoc]
 
 theorem link_within_limits (deliveries limit bytes ceiling : Nat) :
@@ -147,6 +147,8 @@ theorem link_replacement_complete (held selected live : Nat)
 #print axioms link_selection_omitted
 #print axioms link_charged
 #print axioms link_native_fits
+#print axioms FeedPage.first_native_delivery
+#print axioms FeedPage.native_reservation_funds_wire_count
 #print axioms link_within_limits
 #print axioms link_moves_on
 #print axioms link_is_owed

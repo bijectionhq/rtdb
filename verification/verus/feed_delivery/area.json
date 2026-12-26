@@ -168,6 +168,11 @@
       "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "    limit <= kept", "replace": "    limit < kept"}],
       "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "would_truncate", "category": "postcondition not satisfied"}]
     },
+    "native_charge_waives_the_first_hard_limit": {
+      "defect": "The first indivisible delivery can exceed the native representation's hard limit.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if bytes > hard { return None; }", "replace": "if used != 0 && bytes > hard { return None; }"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+    },
     "native_charge_waives_the_second_byte_limit": {
       "defect": "The producer grants a second delivery beyond the byte target.",
       "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if within_limits(next, limit, bytes, ceiling)", "replace": "if next == 2 || within_limits(next, limit, bytes, ceiling)"}],
