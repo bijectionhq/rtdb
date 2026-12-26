@@ -35,6 +35,17 @@ replacement holds what its image holds, which `RTDB.Recovery` and the tests of t
 
 namespace RTDB.System.RegionReturn
 
+/-- Even an empty set of deadlines or open erases has an encoding of its own. -/
+def completeBase (root deadlines erases : Nat) : Prop :=
+  0 < root ∧ 0 < deadlines ∧ 0 < erases
+
+theorem a_missing_deadline_or_erase_record_refuses_the_base {root deadlines erases : Nat}
+    (missing : deadlines = 0 ∨ erases = 0) : ¬ completeBase root deadlines erases := by
+  unfold completeBase
+  omega
+
+#print axioms a_missing_deadline_or_erase_record_refuses_the_base
+
 def manifestSlot : Except Nat Nat → Option Nat
   | .ok index => some index
   | .error _ => none

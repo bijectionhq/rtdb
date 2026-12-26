@@ -10,6 +10,37 @@ use vstd::prelude::*;
 verus! {
 pub(crate) open spec fn valid_extent(nil: bool, count: usize) -> bool { !nil && count > 0 }
 pub(crate) open spec fn canonical(finished: bool, valid: bool) -> bool { finished && valid }
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.completeBase
+pub(crate) open spec fn base_contents_spec(root: usize, deadlines: usize, erases: usize) -> bool {
+    root > 0 && deadlines > 0 && erases > 0
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (within != Some(false))))]
+pub(crate) fn audience_valid(within: Option<bool>) -> bool {
+    match within { Some(valid) => valid, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!nil && position > 0 && same_database && !minimum_time),
+))]
+pub(crate) fn base_coordinates(nil: bool, position: u64, same_database: bool, minimum_time: bool) -> bool {
+    !nil && position != 0 && same_database && !minimum_time
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == base_contents_spec(root, deadlines, erases)))]
+pub(crate) fn base_contents(root: usize, deadlines: usize, erases: usize) -> bool {
+    root != 0 && deadlines != 0 && erases != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed),
+))]
+pub(crate) fn base_catalog(
+    effects_ordered: bool, units_ordered: bool, empty_name: bool, birth_valid: bool, admits_destroyed: bool,
+) -> bool {
+    effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

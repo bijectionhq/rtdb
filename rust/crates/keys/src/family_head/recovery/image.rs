@@ -159,10 +159,10 @@ impl ImageBirth {
     }
 
     fn check(&self) -> bool {
-        match &self.access {
-            ImageAccess::Restricted { identities, ceilings } => ceilings.require_within(identities).is_ok(),
-            ImageAccess::Closed | ImageAccess::Hidden | ImageAccess::Open => true,
-        }
+        image_step::audience_valid(match &self.access {
+            ImageAccess::Restricted { identities, ceilings } => Some(ceilings.require_within(identities).is_ok()),
+            ImageAccess::Closed | ImageAccess::Hidden | ImageAccess::Open => None,
+        })
     }
 }
 
@@ -267,19 +267,16 @@ impl ImageBase {
     }
 
     fn check(&self) -> Result<()> {
-        if self.database.is_nil()
-            || self.position == 0
-            || self.cut.basis.database_id() != *self.database.as_bytes()
-            || self.cut.system_time == Timestamp::MIN
-            || !self.retired_effects.is_sorted_by(|a, b| a < b)
-            || !self.units.is_sorted_by(|a, b| a.name < b.name)
-            || self.units.iter().any(|unit| unit.name.is_empty())
-            || self.root_publish.is_empty()
-            || self.deadlines.is_empty()
-            || self.open_erases.is_empty()
-            || !self.birth.check()
-            || !self.replaced.admits(&self.destroyed)
-        {
+        if !image_step::base_coordinates(
+            self.database.is_nil(), self.position, self.cut.basis.database_id() == *self.database.as_bytes(),
+            self.cut.system_time == Timestamp::MIN,
+        ) || !image_step::base_contents(self.root_publish.len(), self.deadlines.len(), self.open_erases.len())
+            || !image_step::base_catalog(
+                self.retired_effects.is_sorted_by(|a, b| a < b),
+                self.units.is_sorted_by(|a, b| a.name < b.name),
+                self.units.iter().any(|unit| unit.name.is_empty()),
+                self.birth.check(), self.replaced.admits(&self.destroyed),
+            ) {
             return Err(fault("Recovery image base has invalid coordinates or ordering"));
         }
         Ok(())

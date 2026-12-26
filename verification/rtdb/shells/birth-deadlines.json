@@ -38,7 +38,7 @@
         "rust/crates/keys/src/family_head/recovery/image.rs"
       ],
       "require": {
-        "an image without its source's deadline slots is refused": "\\|\\| self\\.deadlines\\.is_empty\\(\\)"
+        "an image without its source's deadline slots is refused": "(?s)impl ImageBase \\{.*?self\\.check\\(\\)\\?;.*?decoded\\.check\\(\\)\\?;.*?if !image_step::base_coordinates\\(\\s*self\\.database\\.is_nil\\(\\), self\\.position, self\\.cut\\.basis\\.database_id\\(\\) == \\*self\\.database\\.as_bytes\\(\\),\\s*self\\.cut\\.system_time == Timestamp::MIN,\\s*\\) \\|\\| !image_step::base_contents\\(self\\.root_publish\\.len\\(\\), self\\.deadlines\\.len\\(\\), self\\.open_erases\\.len\\(\\)\\)\\s*\\|\\| !image_step::base_catalog\\(\\s*self\\.retired_effects\\.is_sorted_by\\(\\|a, b\\| a < b\\),\\s*self\\.units\\.is_sorted_by\\(\\|a, b\\| a\\.name < b\\.name\\),\\s*self\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| unit\\.name\\.is_empty\\(\\)\\),\\s*self\\.birth\\.check\\(\\), self\\.replaced\\.admits\\(&self\\.destroyed\\),\\s*\\) \\{\\s*return Err\\(fault"
       }
     },
     {

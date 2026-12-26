@@ -123,6 +123,24 @@ fn the_image_objects_round_trip_exactly_and_refuse_trailing_or_foreign_bytes() {
 }
 
 #[test]
+fn base_coordinates_and_inventory_are_checked_on_both_paths() {
+    let mut unnamed = base();
+    unnamed.units[0].name.clear();
+    for rejected in [
+        ImageBase { position: 0, ..base() },
+        ImageBase { cut: TimedCut { system_time: Timestamp::MIN, ..base().cut }, ..base() },
+        ImageBase { deadlines: Zeroizing::new(Vec::new()), ..base() },
+        ImageBase { open_erases: Zeroizing::new(Vec::new()), ..base() },
+        unnamed,
+    ] {
+        assert!(rejected.encode(&ImageSalt::FIXTURE).is_err());
+        let mut bytes = Writer::new();
+        rejected.write(&ImageSalt::FIXTURE, &mut bytes);
+        assert!(ImageBase::decode(&bytes.finish()).is_err());
+    }
+}
+
+#[test]
 fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside_its_audience() {
     for access in [ImageAccess::Closed, ImageAccess::Hidden, ImageAccess::Open] {
         let mut plain = base();

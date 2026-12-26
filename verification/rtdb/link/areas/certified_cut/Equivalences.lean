@@ -5,6 +5,12 @@ namespace RTDB.Link.certified_cut
 
 open RTDB.System.RegionReturn
 
+theorem link_base_contents_spec (root deadlines erases : Nat) :
+    base_contents_spec root deadlines erases ↔ completeBase root deadlines erases := by
+  simp [base_contents_spec, completeBase]
+
+#print axioms link_base_contents_spec
+
 theorem link_found (search : Except Nat Nat) :
     found search = manifestSlot search := by
   cases search <;> simp [found, selected, manifestSlot]

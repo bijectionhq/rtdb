@@ -57814,6 +57814,10 @@
         "rtdb_keys::family_head::recovery::cose::cose_step::rows_word": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
         "rtdb_keys::family_head::recovery::fence_step::closure_follows": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
         "rtdb_keys::family_head::recovery::fence_step::fence_step": "rust/crates/keys/src/family_head/recovery/fence_step.rs",
+        "rtdb_keys::family_head::recovery::image::image_step::audience_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+        "rtdb_keys::family_head::recovery::image::image_step::base_catalog": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+        "rtdb_keys::family_head::recovery::image::image_step::base_contents": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+        "rtdb_keys::family_head::recovery::image::image_step::base_coordinates": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
         "rtdb_keys::family_head::recovery::image::image_step::base_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
         "rtdb_keys::family_head::recovery::image::image_step::capture_version": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
         "rtdb_keys::family_head::recovery::image::image_step::certified_positions": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
@@ -58584,6 +58588,30 @@
           "find": "    domain_matches && db_matches && epoch_matches && start <= through && through < end\n",
           "replace": "    domain_matches && db_matches && epoch_matches && start <= through && through <= end\n",
           "defect": "tenure_covers_cut admits through == end (exclusive upper bound)."
+        },
+        "w13_c10_image_audience_valid": {
+          "function": "rtdb_keys::family_head::recovery::image::image_step::audience_valid",
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "match within { Some(valid) => valid, None => true }",
+          "replace": "match within { Some(valid) => valid, None => false }"
+        },
+        "w13_c10_image_base_catalog": {
+          "function": "rtdb_keys::family_head::recovery::image::image_step::base_catalog",
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed\n}",
+          "replace": "effects_ordered && units_ordered && !empty_name && birth_valid\n}"
+        },
+        "w13_c10_image_base_contents": {
+          "function": "rtdb_keys::family_head::recovery::image::image_step::base_contents",
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "root != 0 && deadlines != 0 && erases != 0",
+          "replace": "root != 0 && erases != 0"
+        },
+        "w13_c10_image_base_coordinates": {
+          "function": "rtdb_keys::family_head::recovery::image::image_step::base_coordinates",
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "!nil && position != 0 && same_database && !minimum_time",
+          "replace": "!nil && position != 0 && !minimum_time"
         },
         "w13_c10_image_base_entry": {
           "function": "rtdb_keys::family_head::recovery::image::image_step::base_entry",

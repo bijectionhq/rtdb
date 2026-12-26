@@ -103,6 +103,10 @@
     "proof::image_step::certified_positions": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::certified_source": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::inventory_size": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::audience_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_catalog": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_contents": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_coordinates": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::base_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::suffix_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
     "proof::image_step::record_advances": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
@@ -1348,6 +1352,74 @@
         {
           "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
           "function": "inventory_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_audience_valid": {
+      "defect": "An unrestricted birth is rejected without a ceiling verdict.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "match within { Some(valid) => valid, None => true }",
+          "replace": "match within { Some(valid) => valid, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "audience_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_base_catalog": {
+      "defect": "A catalog ignores a destroyed region outside its replacement history.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed\n}",
+          "replace": "effects_ordered && units_ordered && !empty_name && birth_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "base_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_base_contents": {
+      "defect": "A base may omit its deadline slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "root != 0 && deadlines != 0 && erases != 0",
+          "replace": "root != 0 && erases != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "base_contents",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w13_c10_image_base_coordinates": {
+      "defect": "A base admits the logical cut of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "find": "!nil && position != 0 && same_database && !minimum_time",
+          "replace": "!nil && position != 0 && !minimum_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "function": "base_coordinates",
           "category": "postcondition not satisfied"
         }
       ]

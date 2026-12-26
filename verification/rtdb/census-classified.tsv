@@ -18985,6 +18985,7 @@ rust/crates/keys/src/family_head/recovery/image.rs	apply_closure	shell	checks is
 rust/crates/keys/src/family_head/recovery/image.rs	birth_closures	shell	reads or writes canonical image fields in certificate order
 rust/crates/keys/src/family_head/recovery/image.rs	build	shell	decodes the inventory in order and advances only on a contiguous suffix record
 rust/crates/keys/src/family_head/recovery/image.rs	certified_basis_covers_retirement	shell	looks up the effect in the sorted retirement list
+rust/crates/keys/src/family_head/recovery/image.rs	check	shell	projects restricted audience evidence into audience_valid and passes coordinates, byte lengths and catalog observations to the three base checks
 rust/crates/keys/src/family_head/recovery/image.rs	check_certified	shell	compares physical and logical coordinates before binding to the certificate
 rust/crates/keys/src/family_head/recovery/image.rs	checked	shell	rejects the reserved all-zero salt
 rust/crates/keys/src/family_head/recovery/image.rs	decode	shell	reads or writes canonical image fields in certificate order

@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_base_omits_its_open_erase_record",
+    "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "find": "root > 0 && deadlines > 0 && erases > 0",
+    "replace": "root > 0 && deadlines > 0",
+    "theorem": "link_base_contents_spec"
+  },
+  {
     "name": "the_first_of_two_openings_is_enough",
     "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
     "find": "present && !repeated",
