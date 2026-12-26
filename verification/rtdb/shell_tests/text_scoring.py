@@ -31,6 +31,18 @@ class TextScoringShellTests(ShellCase):
             self.check_rejected_replacements("text-scoring", law, original, (mutant,))
 
     def test_exact_frequencies_are_filled_from_the_same_visit(self):
+        route = "pattern queries use expanded weights and only fitting exact queries use the stack"
+        inline = "inline scoring exposes the active prefix and the same counted document length"
+        for rule, original, mutant in (
+            (route, "self.score_patterns(terms, visit)", "self.score_exact(visit)"),
+            (route, "tally_step::inline_width(self.query().terms().len())", "Some(8)"),
+            (route, "self.score_inline(width, visit)", "self.score_inline(0, visit)"),
+            (inline, "tally_step::tally(&mut counts, width, query.exact_operand(token));",
+             "tally_step::tally(&mut counts, width, None);"),
+            (inline, "tally_step::frequencies(&counts, width)", "&counts"),
+            (inline, "tally_step::frequencies(&counts, width), length", "tally_step::frequencies(&counts, width), 0"),
+        ):
+            self.check_rejected_replacements("text-scoring", rule, original, (mutant,))
         law = "exact scoring counts the operand of each visited token and uses the same document length"
         for original, mutant in (
             ("score_step::empty_counts(self.query().terms().len())", "score_step::empty_counts(1)"),

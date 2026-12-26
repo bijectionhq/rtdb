@@ -69,6 +69,10 @@
     "proof::laws::tokens_of_two_terms_commute": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_token_never_lowers_a_count": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::the_active_prefix_counts_the_same_token": "verification/verus/w26_c08_steps/laws.rs",
+    "proof::score_step::empty_counts": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::exact_count": "rust/crates/text/src/score/score_step.rs",
+    "proof::score_step::increment": "rust/crates/text/src/score/score_step.rs",
+    "proof::laws::inline_and_vector_agree_throughout": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_view_is_kept_once": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_kept_view_is_never_overlooked": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::spans_of_two_rows_never_meet": "verification/verus/w26_c08_steps/laws.rs",
@@ -77,6 +81,16 @@
     "proof::laws::ordered_fields_keep_their_values": "verification/verus/w26_c08_steps/laws.rs"
   },
   "controls": {
+    "inline_misses_an_operand": {
+      "defect": "The inline counts ignore a token the vector counted.",
+      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"tally_step::tally(&mut slots, width, token);","replace":"tally_step::tally(&mut slots, width, None);"}],
+      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"inline_and_vector_agree_throughout","category":"invariant not satisfied at end of loop body"}]
+    },
+    "inline_exposes_all_eight_slots": {
+      "defect": "A shorter query gives the scorer all eight positions of the stack buffer.",
+      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"tally_step::frequencies(&slots, width);","replace":"tally_step::frequencies(&slots, 8);"}],
+      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"inline_and_vector_agree_throughout","category":"assertion failed"}]
+    },
     "w26_c08_tally_bounded_width": {
       "defect": "Drops the last slot of a full buffer.",
       "mutate": [

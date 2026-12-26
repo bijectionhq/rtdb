@@ -35,6 +35,38 @@ proof fn the_active_prefix_counts_the_same_token(held: Seq<u32>, width: usize, o
 
 
 
+/// The scorer can use the active prefix for an entire document, including tokens with no operand.
+fn inline_and_vector_agree_throughout(width: usize, operands: &[Option<usize>])
+    requires
+        width <= 8,
+        forall|i: int| 0 <= i < operands@.len() ==> match #[trigger] operands@[i] {
+            Some(term) => term < width, None => true,
+        },
+{
+    let mut slots = tally_step::empty();
+    let mut exact = score_step::empty_counts(width);
+    assert(slots@.take(width as int) =~= exact@);
+    let mut at = 0usize;
+    while at < operands.len()
+        invariant
+            at <= operands@.len(), width <= 8,
+            forall|i: int| 0 <= i < operands@.len() ==> match #[trigger] operands@[i] {
+                Some(term) => term < width, None => true,
+            },
+            exact@.len() == width,
+            slots@.take(width as int) == exact@,
+        decreases operands@.len() - at,
+    {
+        let token = operands[at];
+        proof { the_active_prefix_counts_the_same_token(slots@, width, token); }
+        tally_step::tally(&mut slots, width, token);
+        score_step::exact_count(&mut exact, token);
+        at += 1;
+    }
+    let visible = tally_step::frequencies(&slots, width);
+    assert(visible@ =~= exact@);
+}
+
 /// The compact array may stand in for the copy only when its addressable rows coincide with the selection.
 fn lent_rows(picks: usize, cells: usize, row: usize) {
     let lend = columns_step::covers_column(picks, cells);

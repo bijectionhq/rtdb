@@ -29799,12 +29799,10 @@ rust/crates/text/src/query/syntax.rs	word_lexeme	shell	certified: ends_word deci
 rust/crates/text/src/query/syntax.rs	words	shell	joins the terms of a word
 rust/crates/text/src/score/mod.rs	bm25_text	shell	text-scoring checks that the bound analyzer supplies the counted token stream and length
 rust/crates/text/src/score/mod.rs	for_postings	shell	text-scoring checks that posting_frequency receives paired flags and counts and the weights use the same corpus
-rust/crates/text/src/score/mod.rs	new	shell	takes each initial weight from initial_weight and gives each corpus term its weight through scored_operand and weigh_operand; an expanded query also keeps the weight of each token that the query scores
 rust/crates/text/src/score/mod.rs	score	shell	text-scoring checks forwarding of all frequencies and the stored length to the bound weights
 rust/crates/text/src/score/mod.rs	score_document	shell	uses pattern weights when present and inline_width to choose exact frequency storage
 rust/crates/text/src/score/mod.rs	score_exact	shell	text-scoring checks that the visit forwards each token lookup to exact_count and uses the same vector and document length for scoring
 rust/crates/text/src/score/mod.rs	score_inline	shell	uses the exact operand of each visited token and scores only the active prefix of the stack buffer
-rust/crates/text/src/score/mod.rs	score_patterns	shell	text-scoring checks that increment and first_match count each token and that expanded_weight picks its weight or the absent one
 rust/crates/text/src/score/mod.rs	term_score	shell	text-scoring checks forwarding of slot, frequency and length to the bound weights
 rust/crates/text/src/score/stability.rs	centered	shell	text-scoring follows the three boxing outcomes with the same center, candidates and clipped prefix
 rust/crates/text/src/score/stability.rs	contains	shell	text-scoring binds the exact fallback and forwards the term count and rounded average comparison to inside_box

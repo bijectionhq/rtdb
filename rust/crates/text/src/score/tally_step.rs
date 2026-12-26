@@ -92,6 +92,12 @@ pub(super) fn frequencies(counts: &[u32; 8], width: usize) -> &[u32] {
 fn a_token_moves_only_its_active_slot_up_to_saturation() {
     let mut counts = empty();
     counts[1] = u32::MAX;
-    for operand in [Some(0), None, Some(1), Some(2), Some(0)] { tally(&mut counts, 2, operand); }
+    let mut exact = vec![0, u32::MAX];
+    for operand in [Some(0), None, Some(1), Some(0)] {
+        tally(&mut counts, 2, operand);
+        super::score_step::exact_count(&mut exact, operand);
+        assert_eq!(frequencies(&counts, 2), exact.as_slice());
+    }
+    tally(&mut counts, 2, Some(2));
     assert_eq!(counts, [2, u32::MAX, 0, 0, 0, 0, 0, 0]);
 }
