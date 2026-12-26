@@ -17,7 +17,7 @@ use rtdb_value::{
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 use crate::regex_step::unmatched_start;
 use crate::regex_work::{
-    Reference, SyntaxFault, charge_search, compile_plan, next_match, reference,
+    Reference, SyntaxFault, charge_search, compile_plan, hex_place, literal_prefix, next_match, reference,
     replacement_flags, search_budget, syntax_code,
 };
 
@@ -31,7 +31,14 @@ pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -
     use rtdb_value::ordered_hex::hex_bytes;
 
     allocation.reserve(crate::regex_work::binary_like_bytes(input.len(), pattern.len()))?;
-    let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
+    let hex = hex_bytes(pattern);
+    let mut pattern = String::with_capacity(hex.len());
+    let mut digits = hex.chars().peekable();
+    while let Some(first) = digits.next() {
+        let (place, paired) = hex_place(first, digits.peek().copied());
+        pattern.push(place);
+        if paired { let _ = digits.next(); }
+    }
     let mut patterns = crate::like::LikePatterns::new(None, false, allocation);
     let program = patterns.compiled(&pattern)?
         .ok_or_else(|| Anomaly::from_code(INVALID_PATTERN, "Invalid LIKE pattern"))?;
@@ -153,7 +160,7 @@ impl<'a> CompiledReplacement<'a> {
         let scratch = allocation.scratch();
         scratch.reserve(checked_mul(
             regex.captures_len(),
-            2 * size_of::<Option<usize>>(),
+            size_of::<[Option<usize>; 2]>(),
         )?)?;
         let mut captures = regex.capture_locations();
         let mut output = String::new();
@@ -212,7 +219,7 @@ fn replacement_parts<'a>(
 ) -> Result<FundedVec<ReplacementPart<'a>>> {
     let mut parts = FundedVec::new_in(scratch.allocator());
     while !template.is_empty() {
-        let boundary = template.find(['$', '\\']).unwrap_or(template.len());
+        let boundary = literal_prefix(template.as_bytes());
         if boundary != 0 {
             let (literal, tail) = template.split_at(boundary);
             try_push(&mut parts, ReplacementPart::Literal(literal))?;
@@ -283,6 +290,16 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::error::{BusyKind, Kind};
+
+    #[test]
+    fn hex_wildcards_can_span_bytes_and_percent_takes_priority() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 20)).unwrap();
+        assert!(binary_like(&[0xab], &[0xa2, 0x5b], &scope).unwrap());
+        assert!(binary_like(&[0xf0], &[0x25, 0xf0], &scope).unwrap());
+        assert!(!binary_like(&[0x20], &[0x25, 0xf0], &scope).unwrap());
+        assert!(binary_like(&[0x12], &[0x5f, 0x5f], &scope).unwrap());
+        assert!(!binary_like(&[0x12], &[0x5f], &scope).unwrap());
+    }
 
     #[test]
     fn a_binary_pattern_matches_what_its_definition_matches() {

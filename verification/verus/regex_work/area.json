@@ -3,6 +3,8 @@
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::regex_work::hex_place": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::literal_prefix": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::compile_plan": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::next_match": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::syntax_code": "rust/crates/lang/src/regex_work.rs",
@@ -21,6 +23,16 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "wildcard_reuses_second_digit": {
+      "defect": "A percent leaves the second hexadecimal digit for the next place.",
+      "mutate": [{"file":"rust/crates/lang/src/regex_work.rs","find":"('2', Some('5')) => ('%', true),","replace":"('2', Some('5')) => ('%', false),"}],
+      "expect": [{"file":"rust/crates/lang/src/regex_work.rs","function":"hex_place","category":"postcondition not satisfied"}]
+    },
+    "literal_stops_early": {
+      "defect": "Template parsing treats a literal hash as the start of a capture.",
+      "mutate": [{"file":"rust/crates/lang/src/regex_work.rs","find":"if text[at] == b'$' ||","replace":"if text[at] == b'#' || text[at] == b'$' ||"}],
+      "expect": [{"file":"rust/crates/lang/src/regex_work.rs","function":"literal_prefix","category":"postcondition not satisfied"}]
+    },
     "one_capture_table": {
       "defect": "Fund one capture table per NFA state instead of two.",
       "mutate": [{

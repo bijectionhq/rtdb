@@ -2950,9 +2950,9 @@ rust/crates/lang/src/pg_catalog.rs	rust/crates/lang	kernel+test	12	0	0	0	0	0	0	1
 rust/crates/lang/src/pg_catalog_step.rs	rust/crates/lang	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w20_c16_steps
 rust/crates/lang/src/places.rs	rust/crates/lang	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	places;series_members;w19_c15_steps;w20_c11_steps
 rust/crates/lang/src/privilege_words.rs	rust/crates/lang	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	privilege_words
-rust/crates/lang/src/regex.rs	rust/crates/lang	kernel+test	20	0	0	0	0	3	0	8	8	1	0	0	-
+rust/crates/lang/src/regex.rs	rust/crates/lang	kernel+test	21	0	0	0	0	0	0	11	9	1	0	0	-
 rust/crates/lang/src/regex_step.rs	rust/crates/lang	kernel+test	11	2	5	0	0	0	0	0	3	1	7	0	w20_c15_steps
-rust/crates/lang/src/regex_work.rs	rust/crates/lang	kernel+test	25	16	0	0	0	0	0	0	7	2	16	0	regex_work;w20_c15_steps
+rust/crates/lang/src/regex_work.rs	rust/crates/lang	kernel+test	28	18	0	0	0	0	0	0	8	2	18	0	regex_work;w20_c15_steps
 rust/crates/lang/src/row_codes.rs	rust/crates/lang	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
 rust/crates/lang/src/row_failure.rs	rust/crates/lang	kernel	6	5	0	0	0	0	0	0	0	1	5	0	row_failure
 rust/crates/lang/src/scalar_id.rs	rust/crates/lang	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	sql_calls

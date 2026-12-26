@@ -160,6 +160,44 @@ pub(crate) fn binary_like_bytes(input: usize, pattern: usize) -> usize {
     input.saturating_mul(2).saturating_add(pattern.saturating_mul(8))
 }
 
+/// Wildcards stand for pairs in the displayed hex text, even across a byte boundary.
+/// A percent consumes the shared digit in an overlapping "25f".
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first == '2' && second == Some('5') { ('%', true) }
+        else if first == '5' && second == Some('f') { ('_', true) }
+        else { (first, false) },
+))]
+pub(crate) fn hex_place(first: char, second: Option<char>) -> (char, bool) {
+    match (first, second) {
+        ('2', Some('5')) => ('%', true),
+        ('5', Some('f')) => ('_', true),
+        _ => (first, false),
+    }
+}
+
+/// Every byte before the next capture introducer belongs to one literal.
+/// Both introducers are ASCII so a UTF-8 string can be split at the returned byte count.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the byte index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= text@.len(),
+    out < text@.len() ==> (text@[out as int] == 36 || text@[out as int] == 92),
+    forall|i: int| 0 <= i < out ==> (#[trigger] text@[i] != 36 && text@[i] != 92),
+))]
+pub(crate) fn literal_prefix(text: &[u8]) -> usize {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= text@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] text@[i] != 36 && text@[i] != 92),
+        decreases text@.len() - at,
+    ))]
+    while at < text.len() {
+        if text[at] == b'$' || text[at] == b'\\' { return at; }
+        at += 1;
+    }
+    at
+}
+
 /// Resume after one scalar, even when the previous match suppresses this empty one.
 /// A width of zero means that the search reached the end of the text.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -349,6 +387,16 @@ pub(crate) fn reference(slash: bool, text: &[u8], count: usize) -> Reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_runs_stop_at_the_first_introducer_in_utf8_bytes() {
+        assert_eq!(literal_prefix("é🦀$0\\1".as_bytes()), 6);
+        assert_eq!(literal_prefix("é\\$0".as_bytes()), 2);
+        assert_eq!(literal_prefix(b"$"), 0);
+        assert_eq!(literal_prefix(b"\\"), 0);
+        assert_eq!(literal_prefix(b"abc"), 3);
+        assert_eq!(literal_prefix(b""), 0);
+    }
 
     #[test]
     fn a_single_text_argument_is_the_only_supported_tail() {

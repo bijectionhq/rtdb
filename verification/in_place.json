@@ -59867,6 +59867,8 @@
         "rtdb_lang::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::empty_match": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::hex_place": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::literal_prefix": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::name_end": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::reference": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
@@ -60523,6 +60525,18 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "else { return None; }",
           "replace": "else { return Some(next); }"
+        },
+        "regex_hex_place_reuses_second_digit": {
+          "function": "rtdb_lang::regex_work::hex_place",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "('2', Some('5')) => ('%', true),",
+          "replace": "('2', Some('5')) => ('%', false),"
+        },
+        "regex_literal_stops_early": {
+          "function": "rtdb_lang::regex_work::literal_prefix",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if text[at] == b'$' ||",
+          "replace": "if text[at] == b'#' || text[at] == b'$' ||"
         },
         "regex_work_one_capture_table": {
           "function": "rtdb_lang::regex_work::compile_plan",
