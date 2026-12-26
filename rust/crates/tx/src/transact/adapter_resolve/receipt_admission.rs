@@ -1,5 +1,9 @@
 //! Adapter retry evidence at the prefetched cut.
 
+#[path = "receipt_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_step;
+
 use super::*;
 
 pub(in crate::transact) fn retry_adapter(
@@ -29,7 +33,7 @@ pub(in crate::transact) fn retry_adapter(
 /// Pass the validated commit image through the judge to its matching request.
 fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
     let receipt = &stored.receipt;
-    if receipt.adapter.is_none() && !receipt.sources_retired() {
+    if !receipt_step::comparable(receipt.adapter.is_some(), receipt.sources_retired()) {
         return Err(crate::transact::receipts::conflicting_key());
     }
     crate::transact::outcome::check_adapter_receipt(receipt)?;
@@ -58,12 +62,28 @@ pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdent
 
 /// [`check_slot`] of a request, or of what a record keeps of one.
 pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submit, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
+    use receipt_step::Seat;
     let log = LogId::of(cut.basis.database);
-    if submit.database_id != log.bytes() {
-        return Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) } });
+    let same_history = submit.database_id == log.bytes();
+    let same_key = same_history && rtdb_typed::submit::receipt_key(principal, &submit.retry_key) == *key;
+    match receipt_step::seat(same_history, same_key) {
+        Seat::ForeignHistory => Err(Refusal::HistoryRegressed {
+            head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) },
+        }),
+        Seat::WrongKey => Err(Refusal::EvidenceUnavailable),
+        Seat::Matched => Ok(()),
     }
-    if rtdb_typed::submit::receipt_key(principal, &submit.retry_key) != *key {
-        return Err(Refusal::EvidenceUnavailable);
-    }
-    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn history_precedes_key_comparison_and_retirement_is_the_only_frameless_exception() {
+    use receipt_step::{Seat, comparable, seat};
+    assert!(matches!(seat(false, false), Seat::ForeignHistory));
+    assert!(matches!(seat(false, true), Seat::ForeignHistory));
+    assert!(matches!(seat(true, false), Seat::WrongKey));
+    assert!(matches!(seat(true, true), Seat::Matched));
+    assert!(!comparable(false, false));
+    assert!(comparable(false, true));
+    assert!(comparable(true, false));
 }

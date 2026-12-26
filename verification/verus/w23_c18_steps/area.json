@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/query-scan/src/projection.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/cell/src/fence_rebuild.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/log/src/recovery_history/segments.rs",
@@ -36,6 +37,9 @@
     "proof::judgment_step::record_debt": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::needs_actor": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::judgment_step::answer_validation": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "proof::receipt_step::comparable": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+    "proof::receipt_step::seat": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+    "proof::laws::frameless_comparison_requires_retirement_at_the_same_seat": "verification/verus/w23_c18_steps/laws.rs",
     "proof::fence_rebuild_step::drained_through": "rust/crates/cell/src/fence_rebuild_step.rs",
     "proof::fence_rebuild_step::resume": "rust/crates/cell/src/fence_rebuild_step.rs",
     "proof::fence_rebuild_step::leads": "rust/crates/cell/src/fence_rebuild_step.rs",
@@ -281,6 +285,40 @@
         {
           "file": "rust/crates/query-scan/src/projection_step.rs",
           "function": "append_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c18_receipt_comparable": {
+      "defect": "Admits an arbitrary frameless receipt for comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "find": "    framed || retired\n",
+          "replace": "    !framed || retired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "function": "comparable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c18_receipt_seat": {
+      "defect": "Makes a foreign database look like a local key conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "find": "if !same_history { Seat::ForeignHistory }",
+          "replace": "if !same_history { Seat::WrongKey }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "function": "seat",
           "category": "postcondition not satisfied"
         }
       ]

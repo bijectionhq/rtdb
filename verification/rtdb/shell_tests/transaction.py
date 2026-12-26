@@ -7,6 +7,18 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_adapter_receipt_seat_uses_the_caller_and_observed_history(self):
+        law = "a retry compares only at the principal's own seat and reports the observed head for foreign history"
+        for original, mutant in (
+            ("submit.database_id == log.bytes()", "true"),
+            ("receipt_key(principal, &submit.retry_key)", "receipt_key(&[0; 32], &submit.retry_key)"),
+            ("receipt_step::seat(same_history, same_key)", "receipt_step::seat(same_history, true)"),
+            ("Seat::WrongKey => Err(Refusal::EvidenceUnavailable)", "Seat::WrongKey => Ok(())"),
+            ("time: Some(cut.system_time)", "time: None"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("native-decisions", law, original, (mutant,))
+
     def test_router_erasure_pairs_use_the_record_and_lineage(self):
         standalone = "a standalone erase checks each whole pair at the receipt position in strictly increasing order"
         embedded = "embedded erasures require a model and resolve its lineage for each lifecycle"

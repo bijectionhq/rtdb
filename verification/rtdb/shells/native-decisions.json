@@ -109,6 +109,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"],
       "require": {
+        "a retry compares only at the principal's own seat and reports the observed head for foreign history": "check_seat\\(cut, &adapter\\.principal, &adapter\\.submit, key\\)[\\s\\S]*?let log = LogId::of\\(cut\\.basis\\.database\\);\\s*let same_history = submit\\.database_id == log\\.bytes\\(\\);\\s*let same_key = same_history && rtdb_typed::submit::receipt_key\\(principal, &submit\\.retry_key\\) == \\*key;\\s*match receipt_step::seat\\(same_history, same_key\\) \\{\\s*Seat::ForeignHistory => Err\\(Refusal::HistoryRegressed \\{\\s*head: Head \\{ cut: LogCut \\{ log, through: cut\\.basis\\.version\\(\\) \\}, time: Some\\(cut\\.system_time\\) \\},\\s*\\}\\),\\s*Seat::WrongKey => Err\\(Refusal::EvidenceUnavailable\\),\\s*Seat::Matched => Ok\\(\\(\\)\\),",
         "adapter retry checks the slot before comparison and refuses an impossible miss": "let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)\\)\\s*\\}\\);\\s*match compared \\{\\s*Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\),\\s*Err\\(refusal\\) => Ok\\(answer\\(&request\\.key, cut, Evidence::Unrecorded\\(refusal\\)\\)\\),\\s*Ok\\(None\\) => Err\\(invalid_record\\(\\)\\),"
       }
     },

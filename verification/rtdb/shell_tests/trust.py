@@ -540,7 +540,7 @@ class TrustShellTests(ShellCase):
              "Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),",
              "Observed::Drift(_) => return Ok(GateVerdict::Withhold(authority.withheld())),"),
             ("a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal",
-             "if receipt.adapter.is_none() && !receipt.sources_retired() {",
+             "if !receipt_step::comparable(receipt.adapter.is_some(), receipt.sources_retired()) {",
              "if receipt.adapter.is_none() {"),
             ("a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal",
              "Ok(Some(original)) => Ok(original.into_replay()),",

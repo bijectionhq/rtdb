@@ -27,7 +27,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
       ],
       "require": {
-        "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if receipt\\.adapter\\.is_none\\(\\) && !receipt\\.sources_retired\\(\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
+        "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if !receipt_step::comparable\\(receipt\\.adapter\\.is_some\\(\\), receipt\\.sources_retired\\(\\)\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
         "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Reaction\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
       },
       "forbid": {}

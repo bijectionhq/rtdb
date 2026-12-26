@@ -6449,6 +6449,8 @@ rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs	read_pieces	verus	kee
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	w23_c18_steps	verus	keep	r-w1-core	Submission seat and retained body comparison before checking retry fingerprints [rtdb-tx]	inferred	active
+rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs	w23_c18_steps	verus	keep	r-w1-core	Foreign history precedes a key conflict and only a retirement can stand without a frame [rtdb-tx]	design	active
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	page_step	verus	keep	r-w1-core	Replay of a nominated page (no Lean rule): its writes name only the rows that the page names [spec/transaction.allium; rtdb-tx]	inferred	active
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded_add_exact and selected_puts	inferred	active
@@ -11396,7 +11398,7 @@ verification/rtdb/shells/multiplexed-replay.json	-	shell	keep	r-shard-xact	a str
 verification/rtdb/shells/n1-idle-floor.json	-	shell	keep	r-w1-log-link	A checked owner archive requests a checkpointed Beacon through the single-log queue or authenticated Mark-only route [rtdb-history, rtdb-writer, rtdb-fold-persisted, rtdb-log, rtdb-cell, rtdb-host, rtdb-adapter-server]	design	active
 verification/rtdb/shells/named-floor.json	-	shell	keep	r-shard-xact	no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76) [rtdb-writer, rtdb-erasure]	design	active
 verification/rtdb/shells/named-global-stream.json	-	shell	keep	s3e	Home's subscription carries the applied version and restore incarnation [rtdb-database, rtdb-fold-persisted]	S3-R11	active
-verification/rtdb/shells/native-decisions.json	-	shell	keep	r-w10-system	RTDB.System.Multi native decision shell bindings	design	active
+verification/rtdb/shells/native-decisions.json	-	shell	keep	r-w10-system	RTDB.System.Multi native decisions and adapter retry seat evidence at the observed head	design	active
 verification/rtdb/shells/no-place-owner.json	-	shell	keep	r-shard-xact	the owner of a row is asked by its cell (SHARD-v2 R57 §2) [rtdb-fold-persisted, rtdb-tx, rtdb-cell, rtdb-database, rtdb-host, rtdb-edge]	design	active
 verification/rtdb/shells/no-slotless-holder.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/oidc-active-proof.json	-	shell	keep	eg-w8-access	Discovery binds the configured issuer and supplies the introspection endpoint [rtdb-auth]	design	active

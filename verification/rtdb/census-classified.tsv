@@ -29005,7 +29005,13 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	unread_cells	shell	th
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	versions	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	visible	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	witness_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the parts of the submission to check_seat; open callees: check_seat (this file)
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_seat	shell	supplies the observed log identity and principal-bound key to receipt_step::seat and projects each typed refusal
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the principal and submission to check_seat
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	into_answer	shell	projects the recorded retirement anomaly through Receipt::project_answer as bound by authz-firing-gate
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained	shell	supplies adapter and retirement evidence to comparable and requires check_adapter_receipt before exposing the stored fingerprint
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retirement	shell	projects the typed ReactionSourcesRetired conflict kind for the firing-gate check
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retry_adapter	shell	reads the retained row at the witnessed cutoff and passes the checked slot to SubmitJudge::compare_receipt as bound by reservation-order and native-decisions
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	sources_retired	shell	reads the retirement kind only from the frameless refusal as bound by authz-firing-gate
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	by	shell	indexes the operations of an arm
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_put	shell	finds the one put of a row; record_step::spans decides of its interval
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_reclaim	shell	page_step::names_in_order decides

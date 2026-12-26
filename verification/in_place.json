@@ -77717,6 +77717,8 @@
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::unless_it_waits": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::comparable": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::seat": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::deadline_grounded": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::delete_fits": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::ends_row": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -81271,6 +81273,18 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
           "find": "    epoch != 0\n",
           "replace": "    epoch == 0\n"
+        },
+        "w23_c18_receipt_comparable": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::comparable",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "find": "    framed || retired\n",
+          "replace": "    !framed || retired\n"
+        },
+        "w23_c18_receipt_seat": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::seat",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
+          "find": "if !same_history { Seat::ForeignHistory }",
+          "replace": "if !same_history { Seat::WrongKey }"
         },
         "w23_c19_ledger_step_conflict_details": {
           "function": "rtdb_tx::ledger::ledger_step::conflict_details",

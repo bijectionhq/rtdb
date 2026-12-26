@@ -1,6 +1,6 @@
 //! Composition laws for the production decisions mounted by this area.
 
-use crate::{fence_rebuild_step, files_step, judgment_step, pg_type_step, projection_step, ship_step};
+use crate::{fence_rebuild_step, files_step, judgment_step, pg_type_step, projection_step, receipt_step, ship_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,6 +34,15 @@ fn a_manifest_needs_a_matching_end(slot: Option<u64>, returned: Option<u64>) {
 proof fn bounded_reservation_covers_each_selected_position(row: usize, len: usize, limit: usize)
     requires projection_step::in_bounds(row, len), projection_step::in_bounds(row, limit),
     ensures projection_step::in_bounds(row, projection_step::bounded(len, limit)),
+{
+}
+
+proof fn frameless_comparison_requires_retirement_at_the_same_seat(history: bool, key: bool, retired: bool)
+    requires receipt_step::comparable_spec(false, retired),
+        receipt_step::seat_spec(history, key) is Matched,
+    ensures retired, history, key,
+        receipt_step::seat_spec(false, key) is ForeignHistory,
+        receipt_step::seat_spec(history, false) is WrongKey,
 {
 }
 
