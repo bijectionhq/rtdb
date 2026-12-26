@@ -89,7 +89,7 @@ pub(super) fn plain_operands(terms: usize, patterns: &[usize]) -> Vec<usize> {
 /// How often a phrase needs an operand.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == count_of(phrase@, index), out <= phrase@.len()))]
 fn occurrences(phrase: &[usize], index: usize) -> usize {
-    let mut found = 0;
+    let mut found: usize = 0;
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

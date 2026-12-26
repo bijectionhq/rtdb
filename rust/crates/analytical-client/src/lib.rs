@@ -25,7 +25,12 @@ mod tests;
 
 pub use data::v1::CompareOp as TypedCompareOp;
 pub use refusal::{ReadError, ReadStatus, ERROR_HEADER};
-pub const ANOMALY_ERASED_SINCE_BASIS: &str = rtdb_value::error::ERASED_SINCE_BASIS.name;
+pub const ANOMALY_ERASED_SINCE_BASIS: &str = {
+    let code = rtdb_value::error::ERASED_SINCE_BASIS;
+    let name = code.name;
+    std::mem::forget(code);
+    name
+};
 pub use rtdb_value::MAX_ANSWER_ROWS as MAX_PRIMARY_ROWS_PAGE_LIMIT;
 pub use rtdb_wire::{requirement::{DATA_READ_PATH, REQUIRE_HEADER}, told::cut::Named as TypedCut};
 
