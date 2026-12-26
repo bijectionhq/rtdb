@@ -805,7 +805,10 @@ The passive owner is [rtdb-typed-memory](../../rust/crates/typed-memory/src/dura
 The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
 Use `LocalDatabase::memory` for volatile use and `create` once under an existing parent, followed by `open` with the same database identity and secret token key.
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
-Read through a detached snapshot and submit through the writer.
+Use `LocalDatabase::read` for observations that a later submission will present as guards.
+It records the answer by default and syncs any issued handles before returning.
+Use `read_with_options` with `AnswerWitness::Inline` or `Unasked` for reads that require no durable answer.
+A detached `snapshot()` exposes the native query and change APIs. New handles recorded on that copy belong only to the copy.
 Reclaim is explicit and shares the native retention and pin rules.
 A rejected cursor acknowledgement leaves the original handle usable.
 Call `fire_due_deadlines` on the writer with a witnessed lower bound to persist due slots, including firings at an unchanged head.
@@ -822,6 +825,9 @@ A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
 Embedders with an existing transaction envelope can supply their own decision payload and directory port.
+For recorded reads, sync the opaque record from `MemoryDatabase::journal_answers` before returning handles.
+Replay it with `restore_journal_answers` at the issuing head, before replaying later submissions.
+The record covers the returned answers and fused inputs and needs the same protection and erasure policy as a snapshot.
 The same log, mirrored group barrier, checkpoint codec, torn-tail rule, replay stamp and synced replacement govern them.
 Embedders own only the domain payload, installation metadata, access and custody policy, scheduling and media bindings.
 The hosted database shares the typed judge and retention semantics and uses its own replicated storage.
