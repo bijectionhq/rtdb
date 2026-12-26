@@ -1349,14 +1349,14 @@ theorem encoded_delivery {Page : Type} (encode : Page → List UInt8) (cap : Nat
 
 /-- The selected width pays for the very cursor that is delivered.
 The last wire gate additionally measures all evidence in the encoding,
-independently of the projected image estimates. -/
+against the transport ceiling, independently of the logical page budget. -/
 theorem charged_delivery (order : Order α) (image cursor : α → Nat)
-    (base side limit bytes : Nat) (stop : Option α) (kept : List α × Option α)
+    (base side limit bytes transport : Nat) (stop : Option α) (kept : List α × Option α)
     (encode : List α × Option α → List UInt8) (page : List α × Option α)
-    (sent : encodedPage encode bytes
+    (sent : encodedPage encode transport
       (finishCharged order image cursor base side limit bytes stop kept) = some page) :
     base + side + (page.1.map image).sum + (page.2.map cursor).getD 0 ≤ bytes ∧
-      (encode page).length ≤ bytes := by
+      (encode page).length ≤ transport := by
   obtain ⟨selected, wire⟩ := (encoded_delivery _ _ _ _).mp sent
   refine ⟨?_, wire⟩
   let eligible := kept.1.filter (fun x => stop.all (order.le x))
@@ -2037,9 +2037,9 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
     (advance : List Doc → Event → List Doc) (owns : Event → Bool)
     (eligible edited residual : Doc → Bool) (staged : List Doc)
     (score : List Doc → Doc → α) (order : Order α) (after : Option α)
-    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (image cursor : α → Nat) (base side limit bytes transport : Nat)
     (encode : List α × Option α → List UInt8) (page : List α × Option α)
-    (sent : encodedPage encode bytes
+    (sent : encodedPage encode transport
       ((openHeld placed cut (rankedPlaces named members admits whole) head).bind
         fun runs =>
           let corpus := staged ++ runs.flatMap (signedPieces advance owns eligible edited)
@@ -2052,7 +2052,7 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
       (∀ p, (p ∈ named ∨ (p ∈ members ∧ admits p = true)) → whole p = true →
         ∃ localRuns, read p = some localRuns ∧ ∀ run ∈ localRuns, run ∈ parts.flatten) ∧
       base + side + (page.1.map image).sum + (page.2.map cursor).getD 0 ≤ bytes ∧
-      (encode page).length ≤ bytes ∧
+      (encode page).length ≤ transport ∧
       (let corpus := staged ++ parts.flatten.flatMap (fun events =>
           (events.foldl advance []).filter (fun x => eligible x && !edited x))
        let hits := afterPosition order after ((corpus.filter residual).map (score corpus))
@@ -2078,8 +2078,8 @@ theorem selected_emission {Doc Event : Type} (named members : List Nat)
       exact_emission _ _ _ _ _ _ _ _ _ selected⟩
     · dsimp only [checkedRanked] at selected
       split at selected
-      · exact (charged_delivery order image cursor base side limit bytes none _ encode page
-          ((encoded_delivery encode bytes _ page).mpr ⟨selected, wire⟩)).1
+      · exact (charged_delivery order image cursor base side limit bytes transport none _ encode page
+          ((encoded_delivery encode transport _ page).mpr ⟨selected, wire⟩)).1
       · contradiction
     · simp only [checkedRanked, heap_frontier] at selected
       split at selected
@@ -2172,10 +2172,10 @@ Only boundary validity survives from the new excluded position.
 The encoder and charges are fixed, and the projection includes scores.
 The scope travels with the answer even on exhaustion. -/
 theorem ranked_frontier_delivery {Scope Value : Type} (order : Order α)
-    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (image cursor : α → Nat) (base side limit bytes transport : Nat)
     (encode : List α × Option α → List UInt8) (old now : List α)
     (before current : Scope) (project replay : α → Value) (page : List α × Option α)
-    (sent : encodedPage encode bytes
+    (sent : encodedPage encode transport
       (checkedRanked order image cursor base side limit bytes old) = some page)
     (scope : before = current)
     (front : (old.mergeSort order.le).take limit = (now.mergeSort order.le).take limit)
@@ -2183,7 +2183,7 @@ theorem ranked_frontier_delivery {Scope Value : Type} (order : Order α)
     (distinct : let kept := chargedPrefix image limit (bytes - base) (now.mergeSort order.le)
                 distinctFront order kept.1 kept.2 = true)
     (values : ∀ x ∈ page.1, project x = replay x) :
-    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes now) =
+    encodedPage encode transport (checkedRanked order image cursor base side limit bytes now) =
       some page ∧
     (before, page.1.map project, page.2) = (current, page.1.map replay, page.2) := by
   refine ⟨?_, by rw [scope, List.map_congr_left values]⟩
@@ -2237,7 +2237,7 @@ theorem signed_text_delivery {Event Scope Value : Type}
     (visible edited residual : α → Bool) (runs : List (List Event))
     (iid : α → Nat) (rank : List α → α → Int) (delivered : α → Bool)
     (order : Order α) (windows : List Int) (frontier : Int)
-    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (image cursor : α → Nat) (base side limit bytes transport : Nat)
     (encode : List α × Option α → List UInt8)
     (before current : Scope) (project replay : α → Value) (page : List α × Option α) :
     let corpus := runs.flatMap (fun events =>
@@ -2255,9 +2255,9 @@ theorem signed_text_delivery {Event Scope Value : Type}
     distinctFront order kept.1 kept.2 = true →
     before = current →
     (∀ x ∈ page.1, project x = replay x) →
-    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes seen) =
+    encodedPage encode transport (checkedRanked order image cursor base side limit bytes seen) =
       some page →
-    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes selected) =
+    encodedPage encode transport (checkedRanked order image cursor base side limit bytes selected) =
       some page ∧
     (before, page.1.map project, page.2) = (current, page.1.map replay, page.2) := by
   intro corpus posted score selected seen complete kept refines bound enough extra distinct scope values sent
@@ -2265,7 +2265,7 @@ theorem signed_text_delivery {Event Scope Value : Type}
     order limit windows frontier refines bound enough
   have full : limit < selected.length :=
     Nat.lt_of_lt_of_le extra (List.length_filter_le delivered selected)
-  exact ranked_frontier_delivery order image cursor base side limit bytes encode seen selected
+  exact ranked_frontier_delivery order image cursor base side limit bytes transport encode seen selected
     before current project replay page sent scope front ⟨fun _ => full, fun _ => extra⟩ distinct values
 
 #print axioms signed_text_delivery

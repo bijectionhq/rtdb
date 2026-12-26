@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rtdb_history::history_pin::PinAccount;
+use rtdb_history::history_pin::{PinAccount, RaisedFloor};
 use rtdb_typed::{changes::ChangeCursor, submit::{Evidence, Refusal, Submit}};
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
@@ -186,7 +186,7 @@ impl LocalDatabase {
         self.decide(|db| db.submit(request, principal, visibility, time))
     }
 
-    pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<TimedCut, Anomaly>> {
+    pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.decide(|db| db.reclaim(requested))
     }
 
@@ -267,6 +267,10 @@ mod tests {
         let mut db = LocalDatabase::open(&path, ID, KEY)?;
         assert_eq!(fs::read(&wal)?, prefix);
         assert_eq!(db.snapshot()?.cut(), cut);
+        let raised = db.reclaim(Version(1))?.unwrap();
+        assert_eq!(raised.floor, cut);
+        assert!(raised.clamp.is_none());
+        let prefix = fs::read(&wal)?;
         db.checkpoint()?;
         drop(db);
         // Crash after checkpoint publication but before WAL replacement.
