@@ -9,8 +9,7 @@ impl RowBatchPolicy {
         let mut policy = Self::default();
         let mut pending = vec![(root, false)];
         while let Some((node, nested)) = pending.pop() {
-            policy = policy.merge(Self::local(node, nested));
-            if policy.complete() { break; }
+            if policy.include(Self::local(node, nested)) { break; }
             pending.extend(node.children().iter().map(|child| (child.as_ref(), true)));
         }
         policy

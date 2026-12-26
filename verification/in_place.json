@@ -69109,6 +69109,7 @@
         "rtdb_query_operators::result::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::aggregate": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::include": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::join": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::project": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
@@ -70147,6 +70148,12 @@
           "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
           "find": "else { a_right && b_left }",
           "replace": "else { false }"
+        },
+        "row_batch_policy_include": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::include",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "        self.complete()",
+          "replace": "        next.complete()"
         },
         "row_batch_policy_join": {
           "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::join",

@@ -23722,6 +23722,7 @@ rust/crates/query-operators/src/result.rs	column_batch	shell	Checks width and bu
 rust/crates/query-operators/src/result.rs	emit_result_page	shell	Reserves funding::page_bytes, invokes the column emitter for each field and transfers the reservation to the funded batch.
 rust/crates/query-operators/src/result.rs	funded_batch	shell	Attaches the retained schema reservation to the batch built by FundedBatch::from_columns
 rust/crates/query-operators/src/result.rs	funded_batch_with_page_reservation	shell	Uses funding::needs_page_backing to attach the schema alone or retain both reservations through the memory budget.
+rust/crates/query-operators/src/row_batch_policy.rs	derive	shell	Visits the root and its nested children with a stack, handing each local policy to demand::RowBatchPolicy::include for accumulation and the stop decision.
 rust/crates/query-operators/src/runtime_schema.rs	aggregate_types	shell	types the argument, the filter and the order; reduction::aggregate_types decides
 rust/crates/query-operators/src/runtime_schema.rs	aggregates	shell	gives the types of an aggregation, and refuses another node
 rust/crates/query-operators/src/runtime_schema.rs	binary_type	shell	binary_rule of the verified schema_step decides; one answer for each rule

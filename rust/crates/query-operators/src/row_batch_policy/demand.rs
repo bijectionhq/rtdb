@@ -14,10 +14,18 @@ pub struct RowBatchPolicy {
     pub limit: bool,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn union(a: RowBatchPolicy, b: RowBatchPolicy) -> RowBatchPolicy {
+    RowBatchPolicy { fill: a.fill || b.fill, limit: a.limit || b.limit }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RowBatchPolicy {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
+            out == union(self, other),
             out.fill == (self.fill || other.fill),
             out.limit == (self.limit || other.limit),
     ))]
@@ -31,6 +39,18 @@ impl RowBatchPolicy {
     ))]
     pub(super) fn complete(self) -> bool {
         self.fill && self.limit
+    }
+
+    /// Stop the walk exactly when the accumulated requirements absorb every remaining subtree.
+    #[cfg_attr(verus_keep_ghost, verus_spec(stop =>
+        ensures
+            *final(self) == union(*old(self), next),
+            stop == (final(self).fill && final(self).limit),
+            stop ==> forall|rest: RowBatchPolicy| #[trigger] union(*final(self), rest) == *final(self),
+    ))]
+    pub(super) fn include(&mut self, next: Self) -> bool {
+        *self = self.merge(next);
+        self.complete()
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -79,6 +99,20 @@ pub(super) fn crosses_inputs(a_left: bool, b_left: bool, a_right: bool, b_right:
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fill_and_limit_from_separate_nodes_stop_the_walk_in_either_order() {
+        let fill = RowBatchPolicy::aggregate(0);
+        let limit = RowBatchPolicy::sort(2, true);
+        for (one, other) in [(fill, limit), (limit, fill)] {
+            let mut policy = RowBatchPolicy::default();
+            assert!(!policy.include(one));
+            assert!(!policy.include(one));
+            assert!(policy.include(other));
+            assert!(policy.include(RowBatchPolicy::default()));
+            assert!(policy.fill && policy.limit);
+        }
+    }
 
     #[test]
     fn only_a_root_direct_join_skips_filling_a_conditioned_inner_join() {

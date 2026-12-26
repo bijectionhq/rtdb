@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+    "proof::demand::RowBatchPolicy::include": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::aggregate": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::join": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::sort": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
@@ -16,6 +17,23 @@
     "proof::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs"
   },
   "controls": {
+    "stop_on_local_requirements": {
+      "defect": "The last node alone decides whether to stop, losing a requirement from another node.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "        self.complete()",
+          "replace": "        next.complete()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "include",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "merge_defect": {
       "defect": "Forget a limit from a previously visited node.",
       "mutate": [
