@@ -198,24 +198,6 @@ impl Parser<'_> {
         loop {
             rows.push(self.parse_values_row()?);
             if !self.eat_punct(Punct::Comma) {
-                            break;
-                        }
-                    }
-                }
-                let end = self.expect_punct(Punct::RParen)?;
-                rows.push(ValuesRow::Tuple { exprs, span: row_start.merge(end) });
-            } else if self.is_punct(Punct::LParen) && self.peek(1).kind == TokenKind::Punct(Punct::RParen) {
-                self.advance();
-                let end = self.advance().span;
-                rows.push(ValuesRow::Tuple { exprs: Vec::new(), span: row_start.merge(end) });
-            } else {
-                let expr = self.parse_expr_bp(0)?;
-                match expr.kind {
-                    ExprKind::Tuple(exprs) => rows.push(ValuesRow::Tuple { exprs, span: expr.span }),
-                    _ => rows.push(ValuesRow::Scalar(expr)),
-                }
-            }
-            if !self.eat_punct(Punct::Comma) {
                 break;
             }
         }
