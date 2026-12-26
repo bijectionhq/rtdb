@@ -1083,6 +1083,22 @@ class ProtocolsShellTests(ShellCase):
             "seal-evidence", "an exact request requires an inline genesis with an exact seal",
             kind, (kind.replace("is_some_and", "is_none_or"), kind.replace("proto::SealKind::Exact", "proto::SealKind::Covering")),
         )
+        page = "read validates the exact seal of its cut evidence"
+        self.check_rejected_replacements(
+            "seal-evidence", page, "verbs_step::exact_seal_required(require_cut_evidence, cut.position, strict_scan)",
+            ("verbs_step::exact_seal_required(require_cut_evidence, Some(0), strict_scan)", "false"),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", page, "verbs_step::strict_scan_certificate_valid(strict_scan, has_window)",
+            ("verbs_step::strict_scan_certificate_valid(strict_scan, true)",),
+        )
+        stream = "the same strict scan flag gates evidence before page delivery and stops the stream"
+        self.check_rejected_replacements(
+            "seal-evidence", stream, "check_read_page_seal(cut, evidence, require_cut_evidence, strict_scan)?;", ("",),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", stream, "verbs_step::read_stream_should_stop(complete, strict_scan)", ("complete",),
+        )
 
     def test_historical_admission_rejects_self_named_cells_and_uncertified_writers(self):
         self.check_rejected_replacements(

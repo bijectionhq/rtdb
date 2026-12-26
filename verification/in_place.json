@@ -4876,6 +4876,7 @@
         "rtdb_adapter_server::verbs::verbs_step::register_indexed_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+        "rtdb_adapter_server::verbs::verbs_step::exact_seal_required": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::watch_step::watch_command": "rust/crates/adapter-server/src/verbs/watch_step.rs"
       },
@@ -8880,6 +8881,12 @@
           "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
           "find": "    !request_indexed\n}",
           "replace": "    true\n}"
+        },
+        "w8_verbs_no_seal_on_first_batch": {
+          "function": "rtdb_adapter_server::verbs::verbs_step::exact_seal_required",
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "asked && position != Some(0) && !strict_scan",
+          "replace": "asked && position != Some(0) && position != Some(1) && !strict_scan"
         },
         "w8_verbs_strict_scan_skips_window": {
           "function": "rtdb_adapter_server::verbs::verbs_step::strict_scan_certificate_valid",

@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_strict_scan_omits_its_window",
+    "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "find": "out == (!strict_scan || has_scan_window)",
+    "replace": "out == (strict_scan || has_scan_window)",
+    "theorem": "link_strict_scan_certificate_valid"
+  },
+  {
+    "name": "genesis_needs_a_batch_seal",
+    "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "find": "asked && position != Some(0u64) && !strict_scan",
+    "replace": "asked && !strict_scan",
+    "theorem": "link_exact_seal_required"
+  },
+  {
+    "name": "an_incomplete_strict_page_keeps_streaming",
+    "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "find": "out == (complete || strict_scan)",
+    "replace": "out == complete",
+    "theorem": "link_read_stream_should_stop"
+  },
+  {
     "name": "credit_an_unaddressed_section",
     "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
     "find": "token <= maximum && database == Some(16usize)",

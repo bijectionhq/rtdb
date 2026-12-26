@@ -2455,7 +2455,7 @@ rust/crates/adapter-server/src/verbs.rs	build_submit_reply	shell	thin verb dispa
 rust/crates/adapter-server/src/verbs.rs	capabilities	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	capability_chain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	check_read_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	check_read_page_seal	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	check_read_page_seal	shell	validates provenance with fields, projects window presence and cut position into verbs_step, and checks the requested seal kind before page delivery
 rust/crates/adapter-server/src/verbs.rs	check_sealed_restore_meets	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	check_sealed_rows_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	confirm_scopes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

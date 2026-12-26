@@ -178,7 +178,7 @@ fn check_read_page_seal(
     if !verbs_step::strict_scan_certificate_valid(strict_scan, has_window) {
         return Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied));
     }
-    if require_cut_evidence && cut.position != Some(0) && !strict_scan {
+    if verbs_step::exact_seal_required(require_cut_evidence, cut.position, strict_scan) {
         fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), proto::SealKind::Exact)?;
     }
     Ok(())

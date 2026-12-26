@@ -19,12 +19,22 @@ pub enum PinFeedDispatch {
 }
 
 /// Whether a read stream page satisfies the strict-scan window-certificate requirement.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (!strict_scan || has_scan_window),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!strict_scan || has_scan_window),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.scanWindow
 pub fn strict_scan_certificate_valid(strict_scan: bool, has_scan_window: bool) -> bool {
     !strict_scan || has_scan_window
+}
+
+/// An ordinary evidence request needs the batch seal unless its cut is genesis.
+/// A strict scan opens its evidence through the window certificate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (asked && position != Some(0u64) && !strict_scan),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.exactSealRequired
+pub(super) fn exact_seal_required(asked: bool, position: Option<u64>, strict_scan: bool) -> bool {
+    asked && position != Some(0) && !strict_scan
 }
 
 /// Whether a subsequent read page preserves the stream's admitted cut, evidence, register state, and EDEP proof.
@@ -47,10 +57,10 @@ pub fn read_page_basis_matches(
 }
 
 /// Whether a read stream terminates after yielding the current page.
-#[cfg_attr(verus_keep_ghost, verus_spec(stop =>
-    ensures
-        stop == (complete || strict_scan),
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (complete || strict_scan),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.terminalRead
 pub fn read_stream_should_stop(complete: bool, strict_scan: bool) -> bool {
     complete || strict_scan
 }

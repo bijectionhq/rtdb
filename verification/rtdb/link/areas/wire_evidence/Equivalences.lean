@@ -102,6 +102,32 @@ theorem link_primary_rows (bytes : Nat) (resume metadata : Bool) :
     primary_rows bytes resume metadata ↔ primaryPayload bytes resume metadata := by
   cases resume <;> cases metadata <;> simp [primary_rows, primaryPayload]
 
+theorem link_strict_scan_certificate_valid (strictScan hasWindow : Bool) :
+    strict_scan_certificate_valid strictScan hasWindow ↔ scanWindow strictScan hasWindow := by
+  cases strictScan <;> simp [strict_scan_certificate_valid, scanWindow]
+
+theorem link_exact_seal_required (asked : Bool) (position : Option Nat) (strictScan : Bool) :
+    exact_seal_required asked position strictScan ↔ exactSealRequired asked position strictScan := by
+  cases strictScan <;> simp [exact_seal_required, exactSealRequired, and_assoc]
+
+theorem link_read_stream_should_stop (complete strictScan : Bool) :
+    read_stream_should_stop complete strictScan ↔ terminalRead complete strictScan := by
+  simp [read_stream_should_stop, terminalRead]
+
+theorem checked_page_obligations {asked strictScan hasWindow complete : Bool} {position : Option Nat}
+    (checked : strict_scan_certificate_valid strictScan hasWindow) :
+    (strictScan = true → hasWindow = true ∧ read_stream_should_stop complete strictScan ∧
+      ¬ exact_seal_required asked position strictScan) ∧
+    (¬ read_stream_should_stop complete strictScan → complete = false ∧
+      (exact_seal_required asked position strictScan ↔ asked = true ∧ position ≠ some 0)) := by
+  simp only [link_read_stream_should_stop, link_exact_seal_required]
+  exact read_page_obligations ((link_strict_scan_certificate_valid _ _).mp checked)
+
+#print axioms link_strict_scan_certificate_valid
+#print axioms link_exact_seal_required
+#print axioms link_read_stream_should_stop
+#print axioms checked_page_obligations
+
 theorem link_section_credit (token maximum : Nat) (database : Option Nat) :
     section_credit token maximum database ↔ sectionCredit token maximum database := by
   simp [section_credit, sectionCredit, and_assoc]

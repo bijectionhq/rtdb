@@ -3572,11 +3572,29 @@ fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
     let provenance = |evidence: &proto::ReadCutEvidence| fields::read_provenance(&at, Some(evidence), true);
     let exact = evidence(sealed(3, proto::SealKind::Exact));
     assert!(provenance(&exact).is_ok() && fields::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
+    assert!(check_read_page_seal(&at, Some(&exact), true, false).is_ok());
+    assert!(check_read_page_seal(&at, Some(&exact), true, true).is_err());
+    let window = proto::ReadCutEvidence {
+        certificate: Some(proto::CutCertificate {
+            scan_window: Some(proto::CellWindow { start: Some(3), end: Some(4) }), ..Default::default()
+        }),
+        ..held_evidence(1)
+    };
+    assert!(check_read_page_seal(&at, Some(&window), true, true).is_ok());
+    assert!(check_read_page_seal(&at, Some(&window), true, false).is_err());
+    assert!(check_read_page_seal(&at, Some(&window), false, false).is_ok());
+    let genesis_cut = proto::Cut { time_micros: None, ..cut(0) };
+    let anchor = proto::ReadCutEvidence {
+        anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), ..Default::default()
+    };
+    assert!(check_read_page_seal(&genesis_cut, Some(&anchor), true, false).is_ok());
+    assert!(check_read_page_seal(&genesis_cut, Some(&anchor), true, true).is_err());
     assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
     let spanning = crate::protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
     let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
     assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
     let covering = evidence(sealed(4, proto::SealKind::Covering));
+    assert!(check_read_page_seal(&at, Some(&covering), true, false).is_err());
     assert!(fields::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
     assert!(fields::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
     assert!(!DecodedRead::try_from(&proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() }).unwrap().cut_evidence, "a head read carries none unasked");

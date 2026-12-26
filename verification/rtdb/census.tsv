@@ -341,7 +341,7 @@ rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs	rust/crates/adapt
 rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted_step.rs	rust/crates/adapter-server	kernel	7	3	0	0	0	0	0	0	0	4	3	0	submit_told
 rust/crates/adapter-server/src/verbs/tests.rs	rust/crates/adapter-server	test	219	0	0	0	0	0	0	0	219	0	0	0	-
-rust/crates/adapter-server/src/verbs/verbs_step.rs	rust/crates/adapter-server	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w8_acs_steps
+rust/crates/adapter-server/src/verbs/verbs_step.rs	rust/crates/adapter-server	kernel	12	8	3	0	0	0	0	0	0	1	11	0	w8_acs_steps
 rust/crates/adapter-server/src/verbs/watch_step.rs	rust/crates/adapter-server	kernel	3	1	0	0	0	0	0	0	0	2	1	0	watch_commands
 rust/crates/analytical-client/build.rs	rust/crates/analytical-client	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/analytical-client/src/admission.rs	rust/crates/analytical-client	kernel+test	8	0	0	0	0	0	0	4	4	0	0	0	-

@@ -71,6 +71,25 @@ def decoderBudget (tooMany : Bool) (frame memory : Nat) : Prop :=
 def committedPage (complete speculative audit : Bool) (answers : Nat) : Prop :=
   complete = true ∧ speculative = false ∧ audit = false ∧ answers = 1
 
+def scanWindow (strictScan hasWindow : Bool) : Prop :=
+  strictScan = true → hasWindow = true
+
+def exactSealRequired (asked : Bool) (position : Option Nat) (strictScan : Bool) : Prop :=
+  asked = true ∧ position ≠ some 0 ∧ strictScan = false
+
+def terminalRead (complete strictScan : Bool) : Prop :=
+  complete = true ∨ strictScan = true
+
+/-- Every continuing page with a requested non-genesis cut still owes its exact seal.
+A strict scan may stop on an incomplete page only with its window. -/
+theorem read_page_obligations {asked strictScan hasWindow complete : Bool} {position : Option Nat}
+    (checked : scanWindow strictScan hasWindow) :
+    (strictScan = true → hasWindow = true ∧ terminalRead complete strictScan ∧
+      ¬ exactSealRequired asked position strictScan) ∧
+    (¬ terminalRead complete strictScan → complete = false ∧
+      (exactSealRequired asked position strictScan ↔ asked = true ∧ position ≠ some 0)) := by
+  cases strictScan <;> cases complete <;> simp_all [scanWindow, terminalRead, exactSealRequired]
+
 def sectionCredit (token maximum : Nat) (database : Option Nat) : Prop :=
   0 < token ∧ token ≤ maximum ∧ database = some 16
 

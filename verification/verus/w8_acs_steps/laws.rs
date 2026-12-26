@@ -36,36 +36,46 @@ fn a_fused_membership_has_one_carrier(count: usize, shared: bool, records: Optio
 
 /// A recorded all-place series read is never admitted on a replica or speculative view, and a speculative
 /// read never keeps a retained continuation cursor.
-proof fn adapter_read_series_and_speculative_sound(
-    records_all_place: bool,
+fn adapter_read_series_and_speculative_sound(
+    recorded: bool,
+    decoded: bool,
+    all_place: bool,
     has_writer_epoch: bool,
     has_catalog: bool,
     is_speculative: bool,
     has_retained_cursor: bool,
-)
-    requires
-        records_all_place,
-        !has_writer_epoch || !has_catalog || is_speculative,
-        has_retained_cursor,
+) -> (out: (bool, bool))
     ensures
-        !(!records_all_place || (has_writer_epoch && has_catalog && !is_speculative)),
-        is_speculative ==> (is_speculative && has_retained_cursor),
+        !out.0 <==> (recorded && decoded && all_place && (!has_writer_epoch || !has_catalog || is_speculative)),
+        out.1 <==> (is_speculative && has_retained_cursor),
+        out.0 && recorded && decoded && all_place ==> has_writer_epoch && has_catalog && !out.1,
 {
+    let series = read_records_all_place_series(recorded, decoded, all_place);
+    let admitted = all_place_series_admitted(series, has_writer_epoch, has_catalog, is_speculative);
+    let refused = speculative_cursor_refused(is_speculative, has_retained_cursor);
+    (admitted, refused)
 }
 
 /// Strict scans require a scan-window certificate and always terminate the stream on their single page.
-proof fn verbs_strict_scan_certificate_and_stop(
-    is_strict_scan: bool,
+fn verbs_strict_scan_certificate_and_stop(
+    decoded: bool,
+    queries: usize,
+    first_strict: bool,
+    asked: bool,
+    position: Option<u64>,
     has_scan_window: bool,
     complete: bool,
-)
-    requires
-        is_strict_scan,
-        !has_scan_window,
+) -> (out: (bool, bool, bool))
     ensures
-        !(!is_strict_scan || has_scan_window),
-        complete || is_strict_scan,
+        decoded && queries == 1 && first_strict ==> out == (has_scan_window, false, true),
+        !(decoded && queries == 1 && first_strict) ==> out == (true, asked && position != Some(0u64), complete),
+        !out.2 && asked && position != Some(0u64) ==> out.1,
 {
+    let strict = read_is_strict_scan(decoded, queries, first_strict);
+    let valid = strict_scan_certificate_valid(strict, has_scan_window);
+    let exact = exact_seal_required(asked, position, strict);
+    let stop = read_stream_should_stop(complete, strict);
+    (valid, exact, stop)
 }
 
 /// Decode framing refuses zero `max_page_bytes`, clamps wait timeouts to `max_millis`, and rejects

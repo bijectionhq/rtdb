@@ -34,6 +34,7 @@
     "proof::laws::a_fused_membership_has_one_carrier": "verification/verus/w8_acs_steps/laws.rs",
     "proof::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::exact_seal_required": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::read_stream_should_stop": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::event_key_is_digest": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -272,6 +273,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w8_verbs_no_seal_on_first_batch": {
+      "defect": "The first non-genesis cut escapes the exact seal requirement.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/verbs_step.rs","find":"asked && position != Some(0) && !strict_scan","replace":"asked && position != Some(0) && position != Some(1) && !strict_scan"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/verbs_step.rs","function":"exact_seal_required","category":"postcondition not satisfied"}]
     },
     "w8_verbs_strict_scan_skips_window": {
       "defect": "Strict scan certificate check ignores scan_window.",
