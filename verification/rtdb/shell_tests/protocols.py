@@ -577,6 +577,19 @@ class ProtocolsShellTests(ShellCase):
             ("(database_id, self.footprint(default_database, grant).await)",),
         )
 
+    def test_native_submit_evidence_and_mutation_carriers(self):
+        for law, original, mutant in (
+            ("a validation binds the receipt database and the exact head log before releasing fence state",
+             "receipt.basis.database_id(), receipt.adapter.as_ref()", "database.0, receipt.adapter.as_ref()"),
+            ("a validation binds the receipt database and the exact head log before releasing fence state",
+             "head.cut.log.bytes(), fences.as_ref()", "db_log.bytes(), fences.as_ref()"),
+            ("only put carriers can bear outer debits and definitions preserve uncovered fields",
+             "mutation.bound_debits.len()", "0"),
+            ("only put carriers can bear outer debits and definitions preserve uncovered fields",
+             "uncovered_fields.len(), visibility", "0, visibility"),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, (mutant,))
+
     def test_a_call_appends_only_under_a_verb_that_changes(self):
         law = "a call appends only under a verb that the table calls a change"
         for original, mutants in (

@@ -193,9 +193,8 @@ pub fn receipt_submit(
     use rtdb_value::coord::LogCut;
 
     let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
-    if receipt.basis.database_id() != database.0 {
-        return Err(unavailable());
-    }
+    let evidence = native_step::receipt(database.0, receipt.basis.database_id(), receipt.adapter.as_ref())
+        .ok_or_else(unavailable)?;
     let db_log = rtdb_value::coord::LogId::of(database);
     let applied = tx::Head {
         cut: LogCut {
@@ -204,30 +203,32 @@ pub fn receipt_submit(
         },
         time: Some(receipt.system_time),
     };
-    match &receipt.adapter {
-        Some(tx::Evidence::Validated { head, branch, fences: Some(fences) }) if head.cut.log == db_log => {
-            Ok(SubmitResult::FenceNoop(proto::Applied {
-                cut: Some(submit_cut_to_wire(database, *head)),
-                took_alternative: *branch == tx::Branch::Alternative,
-                fences: fences.iter().copied().map(typed_wire::fences::state_to_wire).collect(),
-                ..Default::default()
-            }))
-        }
-        Some(tx::Evidence::Validated { head, branch, .. }) if head.cut.log == db_log => {
-            Ok(SubmitResult::Validated(proto::Validated {
-                cut: Some(submit_cut_to_wire(database, *head)),
-                took_alternative: Some(*branch == tx::Branch::Alternative),
-            }))
+    match evidence {
+        tx::Evidence::Validated { head, branch, fences } => {
+            use native_step::Validation;
+            match native_step::validation(db_log.bytes(), head.cut.log.bytes(), fences.as_ref()) {
+                Validation::WrongLog => Err(unavailable()),
+                Validation::FenceNoop(fences) => Ok(SubmitResult::FenceNoop(proto::Applied {
+                    cut: Some(submit_cut_to_wire(database, *head)),
+                    took_alternative: *branch == tx::Branch::Alternative,
+                    fences: fences.iter().copied().map(typed_wire::fences::state_to_wire).collect(),
+                    ..Default::default()
+                })),
+                Validation::Validated => Ok(SubmitResult::Validated(proto::Validated {
+                    cut: Some(submit_cut_to_wire(database, *head)),
+                    took_alternative: Some(*branch == tx::Branch::Alternative),
+                })),
+            }
         }
         // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.
-        Some(tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position })) => {
+        tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position }) => {
             Ok(SubmitResult::AnswerErased(proto::AnswerErased {
                 cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position.0), time_micros: None }),
                 ..Default::default()
             }))
         }
-        Some(evidence @ tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
-        Some(evidence) => {
+        tx::Evidence::Unrecorded(refusal) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
+        tx::Evidence::Applied { .. } | tx::Evidence::Refused(_) => {
             let mut result = evidence.recorded(applied).map(|recorded| complete_submit(database, recorded)).ok_or_else(unavailable)?;
             if let SubmitResult::Applied(applied) = &mut result {
                 applied.write_admission = receipt.admission.as_deref()
@@ -237,7 +238,6 @@ pub fn receipt_submit(
             }
             Ok(result)
         }
-        None => Err(unavailable()),
     }
 }
 
@@ -747,18 +747,17 @@ fn lower_mutations(
     mutations
         .iter()
         .map(|mutation| {
-            if !mutation.bound_debits.is_empty() && !matches!(&mutation.op, Some(Op::Put(_) | Op::PutBound(_))) {
+            if !native_step::outer_debits(mutation.bound_debits.len(), matches!(&mutation.op, Some(Op::Put(_) | Op::PutBound(_)))) {
                 return Err(invalid_request_status("Outer bound debits require a put").into());
             }
             match &mutation.op {
             Some(Op::Define(wire)) => {
                 let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
-                if !uncovered_fields.is_empty() {
-                    return Ok(tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields });
-                }
-                Ok(match visibility {
-                    Some(visibility) => tx::Mutation::DefineGoverned { def, visibility },
-                    None => tx::Mutation::Define(def),
+                use native_step::Definition;
+                Ok(match native_step::definition(uncovered_fields.len(), visibility) {
+                    Definition::Coverage(visibility) => tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
+                    Definition::Governed(visibility) => tx::Mutation::DefineGoverned { def, visibility },
+                    Definition::Plain => tx::Mutation::Define(def),
                 })
             }
             Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
@@ -831,6 +830,25 @@ fn lower_mutations(
 mod tests {
     use crate::protocol::database::to_wire;
     use super::*;
+
+    #[test]
+    fn a_validated_receipt_binds_both_the_database_and_the_log() {
+        use rtdb_value::coord::{Cut, LogCut, Version};
+        let database = DatabaseId([1; 16]);
+        let other = DatabaseId([2; 16]);
+        let receipt = |basis: DatabaseId, log, fences| tx::AdapterReceipt {
+            basis: Cut::new(basis.0, 3), system_time: Timestamp(10),
+            adapter: Some(tx::Evidence::Validated {
+                head: tx::Head { cut: LogCut { log: LogId::of(log), through: Version(3) }, time: Some(Timestamp(10)) },
+                branch: tx::Branch::Primary, fences,
+            }),
+            reservation_guard: None, admission: None, decision: None, replayed: false,
+        };
+        assert!(receipt_submit(database, &receipt(other, database, None)).is_err());
+        assert!(receipt_submit(database, &receipt(database, other, Some(vec![]))).is_err());
+        assert!(matches!(receipt_submit(database, &receipt(database, database, None)), Ok(SubmitResult::Validated(_))));
+        assert!(matches!(receipt_submit(database, &receipt(database, database, Some(vec![]))), Ok(SubmitResult::FenceNoop(_))));
+    }
 
     #[test]
     fn owner_counter_retirement_lowers_as_retirement() {

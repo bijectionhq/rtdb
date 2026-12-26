@@ -113,3 +113,69 @@ pub(crate) fn debit_policy(wire: i32, refuse: i32, owe: i32) -> Debit {
 pub(crate) fn refusal_settled(prior_unknown: bool) -> bool {
     !prior_unknown
 }
+
+/// Only the requested database's own evidence can answer a submission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if named == held { evidence } else { None },
+))]
+pub(super) fn receipt<T>(named: [u8; 16], held: [u8; 16], evidence: Option<T>) -> Option<T> {
+    if named == held {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(named =~= held); }
+        evidence
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Validation<F> {
+    WrongLog,
+    Validated,
+    FenceNoop(F),
+}
+
+/// An explicitly empty fence list still answers a fence operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is WrongLog <==> requested != actual,
+    out is Validated <==> requested == actual && fences is None,
+    out is FenceNoop <==> requested == actual && fences is Some,
+    out matches Validation::FenceNoop(held) ==> fences == Some(held),
+))]
+pub(super) fn validation<F>(requested: [u8; 32], actual: [u8; 32], fences: Option<F>) -> Validation<F> {
+    if requested != actual { return Validation::WrongLog; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(requested =~= actual); }
+    match fences {
+        Some(held) => Validation::FenceNoop(held),
+        None => Validation::Validated,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count == 0 || put))]
+pub(super) fn outer_debits(count: usize, put: bool) -> bool {
+    count == 0 || put
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Definition<V> {
+    Plain,
+    Governed(V),
+    Coverage(Option<V>),
+}
+
+/// Coverage takes precedence even for a governed definition, retaining its visibility.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Coverage <==> uncovered > 0,
+    out matches Definition::Coverage(held) ==> held == visibility,
+    out is Governed <==> uncovered == 0 && visibility is Some,
+    out matches Definition::Governed(held) ==> visibility == Some(held),
+    out is Plain <==> uncovered == 0 && visibility is None,
+))]
+pub(super) fn definition<V>(uncovered: usize, visibility: Option<V>) -> Definition<V> {
+    if uncovered > 0 { return Definition::Coverage(visibility); }
+    match visibility {
+        Some(held) => Definition::Governed(held),
+        None => Definition::Plain,
+    }
+}

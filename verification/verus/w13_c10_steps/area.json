@@ -87,6 +87,11 @@
     "proof::native_step::commit_target": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::debit_policy": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::refusal_settled": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::receipt": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::validation": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::definition": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::outer_debits": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::laws::validation_names_both_owners": "verification/verus/w13_c10_steps/laws.rs",
     "proof::topology_step::next_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
     "proof::topology_step::is_hole": "rust/crates/geometry/src/topology/topology_step.rs",
     "proof::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
@@ -837,6 +842,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "native_foreign_receipt": {
+      "defect": "A foreign receipt supplies evidence for the named database.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"        evidence\n    } else {\n        None","replace":"        evidence\n    } else {\n        evidence"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"receipt","category":"postcondition not satisfied"}]
+    },
+    "native_fence_is_plain_validation": {
+      "defect": "A validation carrying fences is answered without the fence state.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"Some(held) => Validation::FenceNoop(held),","replace":"Some(_) => Validation::Validated,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"validation","category":"postcondition not satisfied"}]
+    },
+    "native_uncovered_singleton": {
+      "defect": "One uncovered field loses its coverage declaration.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"if uncovered > 0 { return Definition::Coverage","replace":"if uncovered > 1 { return Definition::Coverage"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"definition","category":"postcondition not satisfied"}]
+    },
+    "native_debits_off_carrier": {
+      "defect": "One debit is allowed on a non-put operation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"    count == 0 || put\n","replace":"    count <= 1 || put\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"outer_debits","category":"postcondition not satisfied"}]
     },
     "w13_c10_native_lease_absent": {
       "defect": "lease_absent returns `length <= 1` instead of enforcing its decision rule.",

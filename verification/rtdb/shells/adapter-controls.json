@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/native.rs"],
+      "require": {
+        "a validation binds the receipt database and the exact head log before releasing fence state": "(?s)let evidence = native_step::receipt\\(database\\.0, receipt\\.basis\\.database_id\\(\\), receipt\\.adapter\\.as_ref\\(\\)\\)\\s*\\.ok_or_else\\(unavailable\\)\\?;\\s*let db_log = rtdb_value::coord::LogId::of\\(database\\);.*?match evidence \\{\\s*tx::Evidence::Validated \\{ head, branch, fences \\} =>.*?match native_step::validation\\(db_log\\.bytes\\(\\), head\\.cut\\.log\\.bytes\\(\\), fences\\.as_ref\\(\\)\\) \\{\\s*Validation::WrongLog => Err\\(unavailable\\(\\)\\),\\s*Validation::FenceNoop\\(fences\\) => Ok\\(SubmitResult::FenceNoop.*?fences: fences\\.iter\\(\\).*?Validation::Validated => Ok\\(SubmitResult::Validated",
+        "only put carriers can bear outer debits and definitions preserve uncovered fields": "(?s)if !native_step::outer_debits\\(mutation\\.bound_debits\\.len\\(\\), matches!\\(&mutation\\.op, Some\\(Op::Put\\(_\\) \\| Op::PutBound\\(_\\)\\)\\)\\) \\{\\s*return Err.*?match native_step::definition\\(uncovered_fields\\.len\\(\\), visibility\\) \\{\\s*Definition::Coverage\\(visibility\\) => tx::Mutation::DefineWithCoverage \\{ def, visibility, uncovered_fields \\},"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/cell/service.rs",
         "rust/crates/adapter-server/src/data/service.rs",

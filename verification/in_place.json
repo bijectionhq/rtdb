@@ -4292,13 +4292,17 @@
         "rtdb_adapter_server::protocol::native::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::commit_target": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::debit_policy": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+        "rtdb_adapter_server::protocol::native::native_step::definition": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::distinct_entries": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::has_bindings": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::lease_absent": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+        "rtdb_adapter_server::protocol::native::native_step::outer_debits": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+        "rtdb_adapter_server::protocol::native::native_step::receipt": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::refusal_settled": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::native::native_step::unit_limit": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+        "rtdb_adapter_server::protocol::native::native_step::validation": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::cut_time": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -6754,6 +6758,30 @@
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "find": "    count != 0\n}",
           "replace": "    count > 1\n}"
+        },
+        "native_foreign_receipt": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::receipt",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "        evidence\n    } else {\n        None",
+          "replace": "        evidence\n    } else {\n        evidence"
+        },
+        "native_fence_is_plain_validation": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::validation",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "Some(held) => Validation::FenceNoop(held),",
+          "replace": "Some(_) => Validation::Validated,"
+        },
+        "native_uncovered_singleton": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::definition",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "if uncovered > 0 { return Definition::Coverage",
+          "replace": "if uncovered > 1 { return Definition::Coverage"
+        },
+        "native_debits_off_carrier": {
+          "function": "rtdb_adapter_server::protocol::native::native_step::outer_debits",
+          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+          "find": "    count == 0 || put\n",
+          "replace": "    count <= 1 || put\n"
         },
         "w13_c10_native_lease_absent": {
           "function": "rtdb_adapter_server::protocol::native::native_step::lease_absent",

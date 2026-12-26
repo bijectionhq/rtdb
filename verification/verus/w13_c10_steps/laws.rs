@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A fence no-op carries the original fence list, and only from this database and log.
+fn validation_names_both_owners(
+    requested: [u8; 16], basis: [u8; 16], log: [u8; 32], head: [u8; 32], fences: Option<u64>,
+) {
+    let evidence = native::receipt(requested, basis, Some((head, fences)));
+    if let Some((at, carried)) = evidence {
+        let answer = native::validation(log, at, carried);
+        assert(!(answer is WrongLog) <==> requested == basis && log == head);
+        assert(answer matches native::Validation::FenceNoop(list) ==> fences == Some(list));
+        assert(answer is Validated ==> fences is None);
+    } else {
+        assert(requested != basis);
+    }
+}
+
 /// A premise still live at the judged time cannot immediately trigger another keeper round.
 fn stable_witness_rechecks_in_the_future(cut: i64, wall: i64, lower: i64, premise: i64) {
     let judged = feed::witness_stamp(cut, lower);

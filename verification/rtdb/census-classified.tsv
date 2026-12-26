@@ -2185,6 +2185,7 @@ rust/crates/adapter-server/src/protocol/native.rs	lower_condition	shell	converts
 rust/crates/adapter-server/src/protocol/native.rs	lower_data_submit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_hold	shell	builds hold sets and rejects repeated entries using distinct_entries
 rust/crates/adapter-server/src/protocol/native.rs	lower_publication_part	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	lower_mutations	shell	projects oneof carriers through typed decoders after outer_debits admission, retaining definition coverage and visibility from definition
 rust/crates/adapter-server/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_row_deadline	shell	converts between native submit fields and the typed transaction representation
@@ -2192,6 +2193,7 @@ rust/crates/adapter-server/src/protocol/native.rs	lower_scoped_unique	shell	conv
 rust/crates/adapter-server/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-server/src/protocol/fields.rs)
 rust/crates/adapter-server/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	receipt_submit	shell	projects receipt and validation decisions to wire replies, reading stored decisions through Evidence::recorded and decoding admission only for applied records
 rust/crates/adapter-server/src/protocol/native.rs	refused_submit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	removal_units	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
