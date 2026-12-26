@@ -287,6 +287,20 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("key-range", law, original, (mutant,))
 
+    def test_exact_sum_wide_adapters(self):
+        for law, original, mutant in (
+            ("bit length comes from the original number", "n.bits()", "n.bits() + 1"),
+            ("shift by the requested number of bits", "n << by", "n >> by"),
+            ("comparison includes equality and keeps operand order", "left >= right", "left > right"),
+            ("narrow the quotient with its full digit count and lowest limb", "n / by", "by / n"),
+            ("narrow the quotient with its full digit count and lowest limb", "limbs.len()", "1"),
+            ("narrow the quotient with its full digit count and lowest limb", "limbs.next()", "limbs.nth(1)"),
+            ("remainder keeps dividend and divisor in order", "n % by", "by % n"),
+            ("BigUint reads all supplied digits in order", "BigUint::from_slice(halves)", "BigUint::from_slice(&halves[1..])"),
+            ("the u128 constructor forwards the original four digits", "wide_step::halves(n)", "wide_step::halves(n >> 32)"),
+        ):
+            self.check_rejected_replacements("value-wide", law, original, (mutant,))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("only the three proved key forms receive the erased marker",

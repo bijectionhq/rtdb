@@ -38,9 +38,9 @@ verification/verus/erase_only/proof.rs	Mutation	model	crate	The real type has mo
 verification/verus/exact_sum/wide.rs	wide::Wide	model	law	`BigUint` is a number without a bound
 verification/verus/exact_sum/wide.rs	wide::at_least	model	law	`>=` of `BigUint` compares the numbers
 verification/verus/exact_sum/wide.rs	wide::bits	model	law	`BigUint::bits` is the bit length
-verification/verus/exact_sum/wide.rs	wide::of	model	law	`BigUint::from(u128)` is exact
+verification/verus/exact_sum/wide.rs	wide::of	model	law	`BigUint::from_slice` reads the four low-first digits returned by `wide_step::halves`
 verification/verus/exact_sum/wide.rs	wide::of_halves	model	law	`BigUint::from_slice` reads digits of 32 bits with the lowest first
-verification/verus/exact_sum/wide.rs	wide::quotient	model	law	`/` of `BigUint` rounds the quotient down
+verification/verus/exact_sum/wide.rs	wide::quotient	model	law	`/` of `BigUint` rounds down and `iter_u64_digits` gives the exact count and low-first limbs without leading zeroes
 verification/verus/exact_sum/wide.rs	wide::remainder	model	law	`%` of `BigUint` is the rest of that division
 verification/verus/exact_sum/wide.rs	wide::shifted	model	law	`<<` of `BigUint` multiplies by the power of two
 verification/verus/filter_meaning/cells.rs	cells::Cells	model	law	The real arrays are Arrow's. The proof knows for each row a cell or a null

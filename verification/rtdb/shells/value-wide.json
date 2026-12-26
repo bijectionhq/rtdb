@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/exact_sum/wide.rs"],
+      "require": {
+        "bit length comes from the original number": "fn bits\\(n: &Wide\\) -> u64 \\{ n\\.bits\\(\\) \\}",
+        "shift by the requested number of bits": "fn shifted\\(n: &Wide, by: u64\\) -> Wide \\{ n << by \\}",
+        "comparison includes equality and keeps operand order": "fn at_least\\(left: &Wide, right: &Wide\\) -> bool \\{ left >= right \\}",
+        "narrow the quotient with its full digit count and lowest limb": "fn quotient\\(n: &Wide, by: &Wide\\) -> u64 \\{\\s*let whole = n / by;\\s*let mut limbs = whole\\.iter_u64_digits\\(\\);\\s*wide_step::one_limb\\(limbs\\.len\\(\\), limbs\\.next\\(\\)\\)\\.expect\\(\"the quotient fits 64 bits\"\\)\\s*\\}",
+        "remainder keeps dividend and divisor in order": "fn remainder\\(n: &Wide, by: &Wide\\) -> Wide \\{ n % by \\}",
+        "BigUint reads all supplied digits in order": "fn of_halves\\(halves: &\\[u32\\]\\) -> Wide \\{ BigUint::from_slice\\(halves\\) \\}",
+        "the u128 constructor forwards the original four digits": "fn of\\(n: u128\\) -> Wide \\{ of_halves\\(&wide_step::halves\\(n\\)\\) \\}"
+      }
+    }
+  ]
+}

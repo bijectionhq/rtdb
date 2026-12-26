@@ -11372,6 +11372,7 @@ verification/rtdb/shells/kept-total-erasure.json	-	shell	keep	r-shard-xact	kept 
 verification/rtdb/shells/kept-versioned.json	-	shell	retire	r-w2-fold	retired Place absorption and carry (5dc3964398); former binding: a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c) [rtdb-fold-persisted]	design	retired
 verification/rtdb/shells/key-range.json	-	shell	keep	r-w1-core	Key range constructors and decoded fields forward both bounds to the checked range	design	active
 verification/rtdb/shells/keyed-adapters.json	-	shell	keep	r-w1-core	Key bounds and collection forwarding under the unproved map and set contracts [rtdb-value]	design	active
+verification/rtdb/shells/value-wide.json	-	shell	keep	r-w1-core	Exact-sum arithmetic forwards BigUint operands and digits under the trusted wide number model [rtdb-value]	design	active
 verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active
 verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	only placed routed receipts may be ahead of the transaction head [rtdb-fold-persisted]	design	active

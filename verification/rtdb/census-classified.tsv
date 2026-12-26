@@ -34268,9 +34268,9 @@ rust/crates/value/src/exact_sum.rs	special_name	shell	writes the name that sum_s
 rust/crates/value/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/value/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	of	shell	converts a u128 by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/value/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves
 rust/crates/value/src/exact_sum/wide.rs	of_halves	shell	reads 32-bit digits by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	quotient	shell	divides and narrows by num_bigint; exact_sum proves that its one caller asks for a quotient of 64 bits
+rust/crates/value/src/exact_sum/wide.rs	quotient	shell	divides by one num_bigint call and passes the limbs to wide_step::one_limb; exact_sum proves that its one caller asks for a quotient of 64 bits
 rust/crates/value/src/exact_sum/wide.rs	remainder	shell	takes the remainder by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/exact_sum/wide.rs	shifted	shell	shifts by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/value/src/id.rs	as_value	shell	maps each kind of id to its value
@@ -37774,8 +37774,6 @@ rust/crates/value/src/domain.rs	of	shell	dispatches stored value variants to the
 rust/crates/value/src/domain.rs	of_value	shell	passes the projected cell to the declared bucket calculation
 rust/crates/value/src/domain.rs	try_from	shell	forwards the string to domain admission
 rust/crates/value/src/domain.rs	validate	shell	maps the column validation fault to the domain refusal
-rust/crates/value/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves
-rust/crates/value/src/exact_sum/wide.rs	quotient	shell	divides by one num_bigint call and passes the limbs to wide_step::one_limb; exact_sum proves that its one caller asks for a quotient of 64 bits
 rust/crates/value/src/order/node.rs	count	shell	projects collection sizes and the fixed arity of pairs
 rust/crates/value/src/order/node.rs	decide	shell	routes heads to the early, settled and residual order rules
 rust/crates/value/src/order/node.rs	equal	shell	dispatches null, byte and positional equality and pair descent

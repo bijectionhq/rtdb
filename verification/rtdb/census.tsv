@@ -4932,7 +4932,8 @@ rust/crates/value/src/exact_sum/product.rs	rust/crates/value	kernel+test	3	0	0	0
 rust/crates/value/src/exact_sum/ratio.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	exact_sum
 rust/crates/value/src/exact_sum/state.rs	rust/crates/value	kernel	20	20	0	0	0	0	0	0	0	0	20	0	decimal_total;exact_sum
 rust/crates/value/src/exact_sum/sum_step.rs	rust/crates/value	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w20_c09_steps
-rust/crates/value/src/exact_sum/wide.rs	rust/crates/value	kernel	7	0	0	0	0	7	0	0	0	0	0	0	-
+rust/crates/value/src/exact_sum/wide.rs	rust/crates/value	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
+rust/crates/value/src/exact_sum/wide_step.rs	rust/crates/value	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	w24_c08_steps
 rust/crates/value/src/exact_ticks.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	exact_ticks
 rust/crates/value/src/extension.rs	rust/crates/value	kernel+test	3	0	0	1	0	1	0	0	1	0	0	0	-
 rust/crates/value/src/extension/extension_type.rs	rust/crates/value	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
