@@ -19,7 +19,7 @@ pub open spec fn sibling(bit: u64) -> u64 {
 }
 
 pub open spec fn bucket_of(object: u32) -> int {
-    object / 16
+    (object / 16) as int
 }
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn below(object: u32, width: u8, depth: u8, high: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if bit == 1 { 1 } else { 0 },
+    ensures out == if bit == 1 { 1u8 } else { 0u8 },
 ))]
 pub(crate) fn direction(bit: u64) -> u8 {
     if bit == 1 { 1 } else { 0 }

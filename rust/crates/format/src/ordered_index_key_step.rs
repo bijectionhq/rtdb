@@ -32,7 +32,7 @@ pub(super) proof fn family_code(left: Family, right: Family)
     reads_back(right);
 }
 
-pub(super) open spec fn biased(scale: i8) -> u8 { (scale as u8) ^ 0x80u8 }
+pub open spec fn biased(scale: i8) -> u8 { (scale as u8) ^ 0x80u8 }
 
 pub(super) proof fn scale_in_order(a: i8, b: i8)
     ensures

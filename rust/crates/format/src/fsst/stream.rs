@@ -45,6 +45,10 @@ impl Symbol {
         requires self.canonical(), other.canonical(), self.contents() == other.contents(),
         ensures *self == *other,
     {
+        vstd::array::array_len_matches_n(&self.bytes);
+        vstd::array::array_len_matches_n(&other.bytes);
+        assert(self.contents().len() == self.len as int);
+        assert(other.contents().len() == other.len as int);
         assert(self.len == other.len);
         assert forall|i: int| 0 <= i < WIDTH implies self.bytes@[i] == other.bytes@[i] by {
             if i < self.len {
@@ -84,7 +88,7 @@ impl Symbol {
         let mut at = 0usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                at <= len, 1 <= len <= WIDTH, start + len <= input@.len(),
+                at <= len, 1 <= len <= WIDTH, start + len <= input@.len(), input@.len() <= usize::MAX,
                 forall|i: int| 0 <= i < at ==> #[trigger] bytes@[i] == input@[start + i],
                 forall|i: int| at <= i < WIDTH ==> #[trigger] bytes@[i] == 0,
             decreases len - at,
@@ -209,7 +213,10 @@ pub(super) fn advance<'a>(literal: &'a [u8], piece: &[u8], prefix: bool) -> Opti
     if literal[0..n] != piece[0..n] { return None; }
     let (_, rest) = literal.split_at(n);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(rest@ =~= literal@.skip(n as int)); }
+    proof! {
+        assert(literal@.take(n as int) =~= piece@.take(n as int));
+        assert(rest@ =~= literal@.skip(n as int));
+    }
     Some(rest)
 }
 

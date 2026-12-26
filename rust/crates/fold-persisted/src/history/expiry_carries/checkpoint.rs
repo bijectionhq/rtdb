@@ -95,7 +95,7 @@ pub(super) fn write_origin(origin: Option<(u32, u64)>) -> (Option<u32>, Option<u
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Ok(None) <==> shard is None && place is None,
-    out == Err(()) <==> (shard is Some) != (place is Some),
+    out is Err <==> (shard is Some) != (place is Some),
     out matches Ok(Some((giver, version))) ==> shard == Some(giver) && place == Some(version),
 ))]
 pub(super) fn read_origin(shard: Option<u32>, place: Option<u64>) -> Result<Option<(u32, u64)>, ()> {

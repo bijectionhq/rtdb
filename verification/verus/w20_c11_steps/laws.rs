@@ -37,6 +37,9 @@ proof fn the_chosen_issuer_meets_the_floor(order: Option<Ordering>)
         authority_step::fits(order) && authority_step::pick(order) == Some(true)
             <==> order == Some(Ordering::Equal),
 {
+    if let Some(o) = order {
+        match o { Ordering::Less | Ordering::Equal | Ordering::Greater => {} }
+    }
 }
 
 proof fn a_single_bit_exhausts_the_iterator(bits: u64)

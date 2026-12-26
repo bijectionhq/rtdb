@@ -11,7 +11,7 @@ pub enum Region { Decode, Absent, Invalid }
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn max_args(distance: bool) -> int {
-    if distance { 3 + 2 } else { 3 + 1 }
+    if distance { 3int + 2 } else { 3int + 1 }
 }
 
 pub open spec fn accepts(distance: bool, bounds: usize) -> bool {

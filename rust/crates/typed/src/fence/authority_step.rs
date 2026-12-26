@@ -79,5 +79,11 @@ pub(crate) fn pick_left(order: Option<Ordering>) -> Option<bool> {
     ensures out == admission(order),
 ))]
 pub(crate) fn meets_floor(order: Option<Ordering>) -> Option<bool> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(o) = order {
+            match o { Ordering::Less | Ordering::Equal | Ordering::Greater => {} }
+        }
+    }
     pick_left(order)
 }

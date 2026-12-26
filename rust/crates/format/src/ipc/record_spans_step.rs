@@ -54,7 +54,7 @@ pub(super) fn page_descriptors(pages: usize, columns: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    rows as int <= 8 * out as int < rows as int + 8,
+    rows as int <= 8 * (out as int) && 8 * (out as int) < rows as int + 8,
 ))]
 pub(super) fn bitmap_bytes(rows: usize) -> usize {
     if rows == 0 { 0 } else { (rows - 1) / 8 + 1 }
@@ -63,7 +63,7 @@ pub(super) fn bitmap_bytes(rows: usize) -> usize {
 /// The Boolean payload needs a second bitmap beside the validity bits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !boolean ==> out == 0,
-    boolean ==> rows as int <= 8 * out as int < rows as int + 8,
+    boolean ==> (rows as int <= 8 * (out as int) && 8 * (out as int) < rows as int + 8),
 ))]
 pub(super) fn value_scratch(boolean: bool, rows: usize) -> usize {
     if boolean { bitmap_bytes(rows) } else { 0 }

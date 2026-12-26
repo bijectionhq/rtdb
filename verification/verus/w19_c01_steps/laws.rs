@@ -89,7 +89,7 @@ fn an_exact_cut_has_one_position_and_no_local_file(frozen: Option<u64>, through:
 /// A nonempty leaf never bypasses the reservation, even when the estimate saturates.
 fn a_nonempty_leaf_reserves_before_weighing(rows: usize) {
     let budget = cut_step::leaf_budget(rows);
-    assert(rows > 0 ==> budget matches Some(bytes) && bytes >= 1024);
+    assert(rows > 0 ==> (budget matches Some(bytes) && bytes >= 1024));
 }
 
 /// While one cut is in flight, as much again can stay unpublished as the cut took.

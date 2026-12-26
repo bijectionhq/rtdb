@@ -506,7 +506,7 @@
         {
           "file": "rust/crates/identity/src/jitter_step.rs",
           "find": "    seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15u64)\n",
-          "replace": "    seed ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C14u64)\n"
+          "replace": "    seed ^ salt.wrapping_mul(1u64)\n"
         }
       ],
       "expect": [

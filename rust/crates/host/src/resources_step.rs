@@ -37,7 +37,7 @@ pub(crate) fn capacity(limit: Option<u64>) -> Capacity {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if storage is Provider { 512 } else { 4096 },
+    ensures out == if storage is Provider { 512usize } else { 4096usize },
 ))]
 pub(crate) fn reservation(storage: Storage) -> usize {
     match storage {

@@ -209,8 +209,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/syntax_walk_step.rs",
-          "find": "    [Some(value), Some(pattern), suffix]\n",
-          "replace": "    [Some(pattern), Some(value), suffix]\n"
+          "find": "    [Some(value), Some(matcher), suffix]\n",
+          "replace": "    [Some(matcher), Some(value), suffix]\n"
         }
       ],
       "expect": [

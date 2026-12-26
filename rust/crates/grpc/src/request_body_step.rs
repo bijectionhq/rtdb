@@ -27,7 +27,7 @@ pub open spec fn progress(size: usize, from: usize, quantum: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires small <= usize::MAX / 2,
-    ensures out == if limit / 16 > small * 2 { limit / 16 } else { small * 2 },
+    ensures out == if limit / 16 > small * 2 { (limit / 16) as int } else { small * 2 },
 ))]
 pub(crate) fn small_budget(limit: usize, small: usize) -> usize {
     let share = limit / 16;
@@ -37,7 +37,7 @@ pub(crate) fn small_budget(limit: usize, small: usize) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if largest * 3 > usize::MAX { usize::MAX as int }
-        else if limit / 4 > largest * 3 { limit / 4 } else { largest * 3 },
+        else if limit / 4 > largest * 3 { (limit / 4) as int } else { largest * 3 },
 ))]
 pub(crate) fn large_budget(limit: usize, largest: usize) -> usize {
     let share = limit / 4;

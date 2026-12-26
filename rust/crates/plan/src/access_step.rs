@@ -134,7 +134,8 @@ pub(crate) fn point_read<'a, T>(requested: u32, prior: usize, clause: PointClaus
         PointClause::Equal(left, right) => {
             if !selection_fits(prior, 1) { return None; }
             match (left, right) {
-                ((Some(id), _), (None, value)) | ((None, value), (Some(id), _)) if id == requested => Some(PointRead::One(value)),
+                ((Some(id), _), (None, value)) if id == requested => Some(PointRead::One(value)),
+                ((None, value), (Some(id), _)) if id == requested => Some(PointRead::One(value)),
                 _ => None,
             }
         }

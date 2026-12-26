@@ -366,6 +366,7 @@ pub open spec fn names_kind(code: i64, kind: Kind) -> bool {
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Kind {
     /// Nesting depth of a position (geometry.py `_DEPTH`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

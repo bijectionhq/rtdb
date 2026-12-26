@@ -38,8 +38,14 @@ fn adjacent_marks_recover_row(mut data: Vec<u8>, body: &[u8], following: &[u8]) 
     let start = data.len();
     fsst_step::mark(&mut offsets, data.as_slice());
     data.extend_from_slice(body);
+    let _ = data.len();
     fsst_step::mark(&mut offsets, data.as_slice());
     data.extend_from_slice(following);
+    proof {
+        assert(offsets@.len() == 2);
+        assert(offsets@[0] == start);
+        assert(offsets@[1] == start + body@.len());
+    }
     assert(data@.subrange(start as int, start + body@.len()) =~= body@);
     let selected = stream::row(data.as_slice(), offsets.as_slice(), 0);
     assert(selected matches Some(bytes) && bytes@ == body@);

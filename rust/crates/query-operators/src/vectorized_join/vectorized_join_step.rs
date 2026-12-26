@@ -136,7 +136,7 @@ pub(crate) fn next_count(count: u32) -> u32 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if value { 1 } else { 0 },
+    ensures out == if value { 1u64 } else { 0u64 },
 ))]
 pub(crate) fn boolean_word(value: bool) -> u64 {
     if value { 1 } else { 0 }

@@ -60,7 +60,7 @@ proof fn the_private_key_sequence_accounts_for_the_seed()
 
 proof fn the_path_precheck_keeps_every_valid_pair(cell: Seq<u8>, pool: Seq<u8>)
     requires pool_lineage_step::component(cell), pool_lineage_step::component(pool),
-    ensures pool_lineage_step::path_size(cell.len() + 1 + pool.len()),
+    ensures pool_lineage_step::path_size((cell.len() + 1 + pool.len()) as int),
 {
 }
 

@@ -53,7 +53,7 @@ pub(crate) fn decode_charge(extent: u64, need: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if total + bytes > usize::MAX { usize::MAX } else { total + bytes },
+    ensures out == if total + bytes > usize::MAX { usize::MAX as int } else { total + bytes },
 ))]
 pub(crate) fn unit_charge(total: usize, bytes: usize) -> usize {
     if bytes > usize::MAX - total { usize::MAX } else { total + bytes }

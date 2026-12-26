@@ -157,8 +157,8 @@
       "defect": "The first failed suffix ends the search even when the last percent can take another byte.",
       "mutate": [{
         "file": "rust/crates/lang/src/regex_step.rs",
-        "find": "Some(cursor) => cursor,",
-        "replace": "Some(_) => return false,"
+        "find": "extend_percent(open)",
+        "replace": "extend_percent(None)"
       }],
       "expect": [{
         "file": "rust/crates/lang/src/regex_step.rs",

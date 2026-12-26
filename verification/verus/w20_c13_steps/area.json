@@ -893,7 +893,7 @@
         {
           "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
           "find": "    bps as u64 <= denominator",
-          "replace": "    bps as u64 < denominator"
+          "replace": "    (bps as u64) < denominator"
         }
       ],
       "expect": [

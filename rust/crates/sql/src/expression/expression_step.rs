@@ -288,7 +288,8 @@ pub(super) fn sleep_answer(demand: EffectDemand, metadata: bool, null_result: bo
     }
     match demand {
         EffectDemand::Projection => SleepAnswer::Attach,
-        EffectDemand::NullOnly | EffectDemand::Coalesce if null_result => SleepAnswer::Null,
+        EffectDemand::NullOnly if null_result => SleepAnswer::Null,
+        EffectDemand::Coalesce if null_result => SleepAnswer::Null,
         _ => SleepAnswer::Call,
     }
 }

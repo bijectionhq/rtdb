@@ -32,7 +32,7 @@ pub mod index_key {
 #[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
 mod family;
 #[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]
-mod step;
+pub mod step;
 #[path = "../../../rust/crates/format/src/ordered_atom_step.rs"]
 mod ordered_atom_step;
 #[path = "../../../rust/crates/query-scan/src/scan_parts_step.rs"]

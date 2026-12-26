@@ -95,8 +95,8 @@ pub(crate) fn series_point(ticks: i64, unit: TimeUnit) -> (i64, i64) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires 0 <= point.1 < 1_000_000_000,
     ensures ({
-        let base = point.0 * (1_000_000_000 / tick(unit));
-        let ticks = base + point.1 / tick(unit);
+        let base = point.0 * (1_000_000_000int / tick(unit));
+        let ticks = base + (point.1 as int) / tick(unit);
         &&& out is Some <==> (i64::MIN <= base <= i64::MAX && i64::MIN <= ticks <= i64::MAX)
         &&& out matches Some(value) ==> value == ticks
     }),

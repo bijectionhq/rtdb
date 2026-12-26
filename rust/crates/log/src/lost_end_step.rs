@@ -74,7 +74,7 @@ pub(crate) fn hex_digit(n: u8) -> u8 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == digit(byte / 16), out.1 == digit(byte % 16),
+    ensures out.0 == digit((byte / 16) as int), out.1 == digit((byte % 16) as int),
 ))]
 pub(crate) fn hex_byte(byte: u8) -> (u8, u8) {
     let (high, low) = nibbles(byte);

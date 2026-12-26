@@ -37,7 +37,7 @@ pub open spec fn mix_last_rule(sample: u64) -> u64 {
 }
 
 pub open spec fn delay_ms_rule(ceiling: u64, sample: u64) -> u64 {
-    (ceiling / 2 + sample % (ceiling / 2 + 1)) as u64
+    ((ceiling / 2) as int + (sample as int) % ((ceiling / 2) as int + 1)) as u64
 }
 }
 

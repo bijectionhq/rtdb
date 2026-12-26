@@ -75,7 +75,15 @@ fn an_origin_survives_its_checkpoint(origin: Option<(u32, u64)>) -> (out: Result
     ensures out == Ok(origin),
 {
     let (giver, version) = expiry_carries_step::write_origin(origin);
-    expiry_carries_step::read_origin(giver, version)
+    let out = expiry_carries_step::read_origin(giver, version);
+    proof {
+        match out {
+            Err(()) => {}
+            Ok(None) => {}
+            Ok(Some((g, v))) => {}
+        }
+    }
+    out
 }
 
 fn a_boundary_ignores_the_order_of_admissions(held: Option<i64>, a: i64, b: i64) -> (out: (i64, i64))

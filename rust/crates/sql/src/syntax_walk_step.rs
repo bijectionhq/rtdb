@@ -35,11 +35,11 @@ pub(crate) fn between<T>(value: T, low: T, high: T) -> [T; 3] {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@[0] == Some(value),
-        out@[1] == Some(pattern),
+        out@[1] == Some(matcher),
         out@[2] == suffix,
 ))]
-pub(crate) fn pattern<T>(value: T, pattern: T, suffix: Option<T>) -> [Option<T>; 3] {
-    [Some(value), Some(pattern), suffix]
+pub(crate) fn pattern<T>(value: T, matcher: T, suffix: Option<T>) -> [Option<T>; 3] {
+    [Some(value), Some(matcher), suffix]
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -139,7 +139,7 @@ pub(crate) fn counted(unplaced: bool, current: Option<u64>, epoch: u64) -> bool 
 /// The flag records the completed unplaced lookup even if the group itself could not be read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out.1 == (check == Some(Ok::<(), E>(()))),
+        out.1 == (check matches Some(Ok(()))),
         check matches Some(Err(error)) ==> out.0 == Err::<T, E>(error),
         (check is None || out.1) ==> out.0 == held,
 ))]

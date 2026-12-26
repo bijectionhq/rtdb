@@ -6,6 +6,27 @@ use super::dependency_step::Coverage;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+mod ext {
+    use vstd::prelude::*;
+    verus! {
+    pub broadcast proof fn array32_eq_ext(a: &[u8; 32], b: &[u8; 32])
+        ensures
+            (#[trigger] <[u8; 32] as vstd::std_specs::cmp::PartialEqSpec<[u8; 32]>>::eq_spec(a, b))
+                <==> (*a == *b),
+    {
+        if forall|i: int| 0 <= i < 32 ==> a@[i] == b@[i] {
+            assert(*a =~= *b);
+        }
+    }
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+broadcast use ext::array32_eq_ext;
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Marker { Lineage, Unresolved, Withheld }
 

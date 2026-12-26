@@ -46,6 +46,8 @@ pub open spec fn in_bounds(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: us
     &&& (open matches Some(saved) ==> saved.1 <= next)
 }
 
+pub open spec fn end_pos(end: int) -> int { end }
+
 /// A percent owns an arbitrary prefix, possibly empty. Each other token owns exactly one byte.
 /// This definition recurses only on the pattern, independently of the checkpoint search.
 pub open spec fn matches_from(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int) -> bool
@@ -54,7 +56,7 @@ pub open spec fn matches_from(input: Seq<u8>, pattern: Seq<u8>, at: int, next: i
     if next >= pattern.len() {
         at == input.len()
     } else if percent_spec(pattern[next]) {
-        exists|end: int| at <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next + 1)
+        exists|end: int| at <= #[trigger] end_pos(end) <= input.len() && matches_from(input, pattern, end, next + 1)
     } else {
         at < input.len() && consumes_spec(pattern[next], input[at]) && matches_from(input, pattern, at + 1, next + 1)
     }
@@ -62,6 +64,20 @@ pub open spec fn matches_from(input: Seq<u8>, pattern: Seq<u8>, at: int, next: i
 
 spec fn starts_from(input: Seq<u8>, pattern: Seq<u8>, start: int, next: int) -> bool {
     exists|end: int| start <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next)
+}
+
+proof fn percent_unfold(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
+    requires 0 <= next < pattern.len(), percent_spec(pattern[next]),
+    ensures matches_from(input, pattern, at, next) == starts_from(input, pattern, at, next + 1),
+{
+    if matches_from(input, pattern, at, next) {
+        let end = choose|end: int| at <= #[trigger] end_pos(end) <= input.len() && matches_from(input, pattern, end, next + 1);
+        assert(matches_from(input, pattern, end, next + 1));
+    }
+    if starts_from(input, pattern, at, next + 1) {
+        let end = choose|end: int| at <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next + 1);
+        assert(at <= end_pos(end) <= input.len() && matches_from(input, pattern, end, next + 1));
+    }
 }
 
 spec fn remaining(input: Seq<u8>, pattern: Seq<u8>, open: Checkpoint) -> bool {
@@ -98,8 +114,7 @@ proof fn exhausted(input: Seq<u8>, pattern: Seq<u8>, next: int)
     if next < pattern.len() && percent_spec(pattern[next]) {
         exhausted(input, pattern, next + 1);
         split_starts(input, pattern, input.len() as int, next + 1);
-        assert(matches_from(input, pattern, input.len() as int, next) ==
-            starts_from(input, pattern, input.len() as int, next + 1));
+        percent_unfold(input, pattern, input.len() as int, next);
     }
 }
 
@@ -115,9 +130,10 @@ proof fn later_match(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
 {
     let later = choose|end: int| at + 1 <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next);
     if percent_spec(pattern[next]) {
-        assert(starts_from(input, pattern, later, next + 1));
+        percent_unfold(input, pattern, later, next);
         let end = choose|end: int| later <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next + 1);
         assert(at <= end && matches_from(input, pattern, end, next + 1));
+        percent_unfold(input, pattern, at, next);
     } else {
         assert(later < input.len() && matches_from(input, pattern, later + 1, next + 1));
         assert(at + 2 <= later + 1 <= input.len());
@@ -168,7 +184,7 @@ proof fn search_agrees(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize,
             later_match(input, pattern, at as int, next as int);
         }
         let after = (next + 1) as usize;
-        assert(matches_from(input, pattern, at as int, next as int) == starts_from(input, pattern, at as int, after as int));
+        percent_unfold(input, pattern, at as int, next as int);
         split_starts(input, pattern, at as int, after as int);
         search_agrees(input, pattern, at, after, Some((at, after)));
     } else if next < pattern.len() && consumes_spec(pattern[next as int], input[at as int]) {
@@ -247,12 +263,17 @@ fn empty_suffix(pattern: &[u8], start: usize) -> bool {
 ))]
 pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
     #[cfg(verus_keep_ghost)]
-    proof! { search_agrees(input@, pattern@, 0, 0, None); }
+    proof! {
+        vstd::slice::axiom_spec_len(input);
+        vstd::slice::axiom_spec_len(pattern);
+        search_agrees(input@, pattern@, 0, 0, None);
+    }
     let (mut at, mut next) = (0usize, 0usize);
     let mut open: Checkpoint = None;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             in_bounds(input@, pattern@, at, next, open),
+            accepts(input@, pattern@, 0, 0, None) == matches_from(input@, pattern@, 0, 0),
             accepts(input@, pattern@, 0, 0, None) == accepts(input@, pattern@, at, next, open),
         decreases input@.len() - reached(open), pattern@.len() - next,
     ))]

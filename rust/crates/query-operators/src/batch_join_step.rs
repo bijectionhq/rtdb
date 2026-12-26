@@ -19,6 +19,8 @@ pub(crate) const RESIDUAL_PAIRS_PER_PASS: usize = 65_536;
 pub(crate) fn failed_key(mask: &[bool], width: usize, columns: usize, row: usize, position: usize) -> bool {
     if position < width || position >= columns { return false; }
     let stride = columns - width;
+    #[cfg(verus_keep_ghost)]
+    proof! { vstd::slice::axiom_spec_len(mask); }
     let start = match row.checked_mul(stride) {
         Some(start) => start,
         None => return false,
