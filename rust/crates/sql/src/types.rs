@@ -109,27 +109,21 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
         D::RegClass => ScalarType::RegClass,
         D::RegProc => ScalarType::RegProc,
         D::Date => ScalarType::DateDay,
-        D::Time { precision, with_time_zone } => {
-            if *with_time_zone {
-                return Err(unsupported("TIME WITH TIME ZONE cast"));
-            }
-            ScalarType::Time { unit: time_unit(*precision)?, bit_width: 64 }
-        }
-        D::Timestamp { precision, with_time_zone, .. } => ScalarType::Timestamp {
-            unit: time_unit(*precision)?,
-            timezone: with_time_zone.then(|| "UTC".to_owned()),
-        },
-        D::Duration(precision) => ScalarType::Duration(time_unit(*precision)?),
+        D::Time { precision, with_time_zone } => temporal_type(TemporalSyntax::Time(*with_time_zone), *precision)?,
+        D::Timestamp { precision, with_time_zone, .. } => temporal_type(TemporalSyntax::Timestamp(*with_time_zone), *precision)?,
+        D::Duration(precision) => temporal_type(TemporalSyntax::Duration, *precision)?,
         D::Array(element) => return Ok(LogicalType::list(self::data_type(element)?)),
         D::Custom(name) => {
-            let names = identifiers(name);
-            let [name] = names.as_slice() else {
-                return Err(grammar_rejected("A qualified cast type"));
+            use sql_step::CustomType;
+            let word = match identifiers(name).as_slice() {
+                [one] => Some(one.normalized()),
+                _ => None,
             };
-            match name.normalized().as_str() {
-                "bpchar" | "name" => ScalarType::Utf8,
-                "row" => return Err(unsupported("Cast type: row")),
-                other => return Err(grammar_rejected(format!("Cast type {other}"))),
+            match sql_step::custom_type(word.as_deref()) {
+                CustomType::Text => ScalarType::Utf8,
+                CustomType::Row => return Err(unsupported("Cast type: row")),
+                CustomType::Qualified => return Err(grammar_rejected("A qualified cast type")),
+                CustomType::Unknown(other) => return Err(grammar_rejected(format!("Cast type {other}"))),
             }
         }
         D::Interval { .. } | D::TstzRange => return Err(unsupported(format!("Cast type: {data_type:?}"))),
@@ -139,22 +133,26 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
 }
 
 fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType> {
-    if let Some((precision, scale, bit_width)) = sql_step::sql_decimal_spec(precision, scale) {
-        return Ok(ScalarType::Decimal { precision, scale, bit_width });
+    use sql_step::DecimalIssue;
+    match sql_step::sql_decimal_spec(precision, scale) {
+        Ok((precision, scale, bit_width)) => Ok(ScalarType::Decimal { precision, scale, bit_width }),
+        Err(DecimalIssue::Precision(p)) => Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}"),
+        )),
+        Err(DecimalIssue::NegativeScale) => Err(error("SQL decimal scale must be unsigned")),
+        Err(DecimalIssue::ScaleOverflow) => Err(error("SQL decimal scale exceeds i32 range")),
     }
-    if let Some(p) = precision && p > 64 {
-        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}")));
-    }
-    if scale.is_some_and(|s| s < 0) {
-        return Err(error("SQL decimal scale must be unsigned"));
-    }
-    Err(error("SQL decimal scale exceeds i32 range"))
 }
 
-fn time_unit(precision: Option<u64>) -> Result<TimeUnit> {
-    match sql_step::temporal_precision_unit(precision) {
-        None => Err(error("Temporal precision cannot exceed nine digits")),
-        Some(unit) => Ok(precision_unit(unit)),
+fn temporal_type(syntax: TemporalSyntax, precision: Option<u64>) -> Result<ScalarType> {
+    use sql_step::DeclaredTemporal as D;
+    match sql_step::declared_temporal(syntax, precision) {
+        D::ZonedTime => Err(unsupported("TIME WITH TIME ZONE cast")),
+        D::ExcessPrecision => Err(error("Temporal precision cannot exceed nine digits")),
+        D::Time(unit) => Ok(ScalarType::Time { unit: precision_unit(unit), bit_width: 64 }),
+        D::Local(unit) => Ok(ScalarType::Timestamp { unit: precision_unit(unit), timezone: None }),
+        D::Utc(unit) => Ok(ScalarType::Timestamp { unit: precision_unit(unit), timezone: Some("UTC".to_owned()) }),
+        D::Duration(unit) => Ok(ScalarType::Duration(precision_unit(unit))),
     }
 }
 

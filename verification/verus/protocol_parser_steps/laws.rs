@@ -125,7 +125,8 @@ fn sql_planner_type_and_window_guards_hold(precision: u64, scale: i64, arg_count
     let cast = sql_step::decimal_cast(Some(precision), Some(scale));
     assert(cast is NegativeScale <==> scale < 0);
     assert(cast is UnsupportedPrecision <==> scale >= 0 && precision > 64);
-    assert(dec is Some ==> cast == sql_step::DecimalCast::Accepted(Some(precision as i64)));
+    assert(dec is Ok ==> cast == sql_step::DecimalCast::Accepted(Some(precision as i64)));
+    assert(precision > 64 ==> dec == Err(sql_step::DecimalIssue::Precision(precision)));
     let lead_v = sql_step::lead_lag_arity_verdict(arg_count, false);
     assert(zero_param is None);
     assert(neg_min is None);
@@ -134,16 +135,16 @@ fn sql_planner_type_and_window_guards_hold(precision: u64, scale: i64, arg_count
     assert(derived_part is HasPartitionBy);
     assert(lead_default is HasDefault);
     match dec {
-        Some((p, s, bw)) => {
+        Ok((p, s, bw)) => {
             assert(0 <= p && p <= 64 && s >= 0 && (bw == 128 || bw == 256));
             assert(p as int == precision as int && s as int == scale as int);
         }
-        None => { assert(precision > 64 || scale < 0 || scale > i32::MAX as i64); }
+        Err(_) => { assert(precision > 64 || scale < 0 || scale > i32::MAX as i64); }
     }
     let default_decimal = sql_step::sql_decimal_spec(None, None);
-    assert(default_decimal == Some((64i32, 9i32, 256u16)));
+    assert(default_decimal == Ok((64i32, 9i32, 256u16)));
     let whole_decimal = sql_step::sql_decimal_spec(Some(32), None);
-    assert(whole_decimal == Some((32i32, 0i32, 128u16)));
+    assert(whole_decimal == Ok((32i32, 0i32, 128u16)));
     match lead_v {
         sql_step::LeadLagVerdict::Ok => { assert(arg_count == 1 || arg_count == 2); }
         _ => {}

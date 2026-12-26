@@ -82829,7 +82829,9 @@
         "rtdb_sql::sql_step::batch_body": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::batch_range": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::custom_type": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::declared_temporal": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
@@ -82907,6 +82909,18 @@
           "file": "rust/crates/sql/src/control_step.rs",
           "find": "ast::DiscardTarget::Temp => DiscardTarget::Temporary",
           "replace": "ast::DiscardTarget::Temp => DiscardTarget::All"
+        },
+        "sql_declared_time_accepts_zone": {
+          "function": "rtdb_sql::sql_step::declared_temporal",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "(TemporalSyntax::Time(true), _) => D::ZonedTime,",
+          "replace": "(TemporalSyntax::Time(true), _) => D::Utc(TemporalUnit::Microsecond),"
+        },
+        "sql_qualified_alias_is_text": {
+          "function": "rtdb_sql::sql_step::custom_type",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "let Some(word) = name else { return CustomType::Qualified };",
+          "replace": "let Some(word) = name else { return CustomType::Text };"
         },
         "decimal_defaults_to_whole": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",
@@ -83079,8 +83093,8 @@
         "sql_decimal_spec_allows_negative_scale": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {",
-          "replace": "    if p > MAX_SQL_DECIMAL_PRECISION || s > (i32::MAX as i64) {"
+          "find": "if s < 0 { return Err(DecimalIssue::NegativeScale); }\n    if s > i32::MAX as i64",
+          "replace": "if s > i32::MAX as i64"
         },
         "sql_derived_window_allows_base_frame": {
           "function": "rtdb_sql::sql_step::derived_window_valid",

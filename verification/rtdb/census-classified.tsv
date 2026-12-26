@@ -28295,8 +28295,9 @@ rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visit clause children in sy
 rust/crates/sql/src/syntax_walk.rs	table	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/types.rs	cast_target	shell	Dispatches cast syntax to target constructors and applies the same lowering recursively to array elements
+rust/crates/sql/src/types.rs	data_type	shell	Projects scalar syntax into validated logical types, binding array elements recursively and forwarding decimal, temporal and normalized custom names to sql_step.
 rust/crates/sql/src/types.rs	decimal_target	shell	Translates decimal_cast into a plan target or the existing scale and precision diagnostics
-rust/crates/sql/src/types.rs	decimal_type	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	decimal_type	shell	Maps the storage tuple or typed issue selected by sql_decimal_spec to a scalar or SQL diagnostic.
 rust/crates/sql/src/types.rs	extract_field_name	shell	Maps an absent extract_name to the SQL field syntax diagnostic.
 rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/types.rs	interval_field	shell	Formats the parsed field in the diagnostic when qualifier_field rejects it.
@@ -28305,7 +28306,7 @@ rust/crates/sql/src/types.rs	literal	shell	Maps AST literals to value constructo
 rust/crates/sql/src/types.rs	numeric_shape	shell	Reads point and exponent markers from token text for sql_step::numeric_shape
 rust/crates/sql/src/types.rs	precision_unit	shell	Translates each temporal storage unit to the corresponding logical TimeUnit
 rust/crates/sql/src/types.rs	temporal_target	shell	Wraps the unit and timezone selected by sql_step::temporal_target with the fractional precision accepted by the plan
-rust/crates/sql/src/types.rs	time_unit	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/types.rs	temporal_type	shell	Constructs the declared_temporal result as a logical time, timestamp or duration and formats its two refusal kinds.
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	bind	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	bind_function	shell	Binds the column and offset supplied by window_call in diagnostic order and constructs the directed plan node

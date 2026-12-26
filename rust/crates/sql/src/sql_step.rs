@@ -220,38 +220,48 @@ pub(crate) fn single_prepared_statement_ok(count: usize) -> bool {
     count == 1
 }
 
-/// Resolves a SQL `DECIMAL(precision, scale)` declaration into `(precision, scale, bit_width)`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DecimalIssue { Precision(u64), NegativeScale, ScaleOverflow }
+
+/// A declaration checks precision before scale and defaults bare DECIMAL to (64, 9).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some((p, s, bw)) ==> (0 <= p && p <= 64 && 0 <= s
+    out matches Ok((p, s, bw)) ==> (0 <= p && p <= 64 && 0 <= s
         && bw == if p <= 32 { 128u16 } else { 256u16 }),
-    out matches Some((p, _, _)) ==> p as int == match precision {
+    out matches Ok((p, _, _)) ==> p as int == match precision {
         Some(declared) => declared as int,
         None => 64int,
     },
-    out matches Some((_, s, _)) ==> s as int == match scale {
+    out matches Ok((_, s, _)) ==> s as int == match scale {
         Some(declared) => declared as int,
         None => if precision is None { 9int } else { 0int },
     },
-    out is None <==> (
+    out is Err <==> (
         match precision { Some(p) => p > MAX_SQL_DECIMAL_PRECISION, None => false }
         || match scale { Some(s) => s < 0 || s > i32::MAX as i64, None => false }
     ),
+    out matches Err(DecimalIssue::Precision(p)) ==> precision == Some(p) && p > MAX_SQL_DECIMAL_PRECISION,
+    out == Err(DecimalIssue::NegativeScale) <==> (!(precision matches Some(p) && p > MAX_SQL_DECIMAL_PRECISION)
+        && (scale matches Some(s) && s < 0)),
+    out == Err(DecimalIssue::ScaleOverflow) <==> (!(precision matches Some(p) && p > MAX_SQL_DECIMAL_PRECISION)
+        && (scale matches Some(s) && s > i32::MAX as i64)),
 ))]
 pub(crate) fn sql_decimal_spec(
     precision: Option<u64>,
     scale: Option<i64>,
-) -> Option<(i32, i32, u16)> {
+) -> Result<(i32, i32, u16), DecimalIssue> {
     let (p, s) = match (precision, scale) {
         (None, None) => (64u64, 9i64),
         (Some(p), None) => (p, 0i64),
         (Some(p), Some(s)) => (p, s),
         (None, Some(s)) => (64u64, s),
     };
-    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {
-        return None;
-    }
+    if p > MAX_SQL_DECIMAL_PRECISION { return Err(DecimalIssue::Precision(p)); }
+    if s < 0 { return Err(DecimalIssue::NegativeScale); }
+    if s > i32::MAX as i64 { return Err(DecimalIssue::ScaleOverflow); }
     let bit_width: u16 = if p <= 32 { 128 } else { 256 };
-    Some((p as i32, s as i32, bit_width))
+    Ok((p as i32, s as i32, bit_width))
 }
 
 #[derive(Clone, Copy)]
@@ -315,6 +325,83 @@ pub(crate) fn cast_precision_unit(precision: Option<u64>) -> TemporalUnit {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum TemporalSyntax { Time(bool), Timestamp(bool), Duration }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum DeclaredTemporal {
+    ZonedTime, ExcessPrecision, Time(TemporalUnit), Local(TemporalUnit), Utc(TemporalUnit), Duration(TemporalUnit),
+}
+
+/// TIME WITH TIME ZONE is rejected even when its precision is also invalid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if syntax == TemporalSyntax::Time(true) { DeclaredTemporal::ZonedTime }
+    else if precision matches Some(p) && p > MAX_TEMPORAL_PRECISION { DeclaredTemporal::ExcessPrecision }
+    else {
+        let unit = if precision matches Some(p) && p >= 7 { TemporalUnit::Nanosecond } else { TemporalUnit::Microsecond };
+        match syntax {
+            TemporalSyntax::Time(_) => DeclaredTemporal::Time(unit),
+            TemporalSyntax::Timestamp(true) => DeclaredTemporal::Utc(unit),
+            TemporalSyntax::Timestamp(false) => DeclaredTemporal::Local(unit),
+            TemporalSyntax::Duration => DeclaredTemporal::Duration(unit),
+        }
+    },
+))]
+pub(crate) fn declared_temporal(syntax: TemporalSyntax, precision: Option<u64>) -> DeclaredTemporal {
+    use DeclaredTemporal as D;
+    match (syntax, temporal_precision_unit(precision)) {
+        (TemporalSyntax::Time(true), _) => D::ZonedTime,
+        (_, None) => D::ExcessPrecision,
+        (TemporalSyntax::Time(false), Some(unit)) => D::Time(unit),
+        (TemporalSyntax::Timestamp(true), Some(unit)) => D::Utc(unit),
+        (TemporalSyntax::Timestamp(false), Some(unit)) => D::Local(unit),
+        (TemporalSyntax::Duration, Some(unit)) => D::Duration(unit),
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CustomType<'a> { Text, Row, Unknown(&'a str), Qualified }
+
+/// Only a single normalized identifier can designate a built-in text alias.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match name {
+        None => CustomType::Qualified,
+        Some(word) => if word@ == "bpchar"@ || word@ == "name"@ { CustomType::Text }
+            else if word@ == "row"@ { CustomType::Row }
+            else { CustomType::Unknown(word) },
+    },
+))]
+pub(crate) fn custom_type(name: Option<&str>) -> CustomType<'_> {
+    let Some(word) = name else { return CustomType::Qualified };
+    if word == "bpchar" || word == "name" { return CustomType::Text; }
+    if word == "row" { return CustomType::Row; }
+    CustomType::Unknown(word)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn declarations_preserve_error_priority_and_storage() {
+    use DeclaredTemporal as D;
+    use TemporalSyntax::{Time, Timestamp, Duration};
+    use TemporalUnit::{Microsecond, Nanosecond};
+    assert_eq!(sql_decimal_spec(Some(65), Some(-1)), Err(DecimalIssue::Precision(65)));
+    assert_eq!(sql_decimal_spec(Some(64), Some(-1)), Err(DecimalIssue::NegativeScale));
+    assert_eq!(sql_decimal_spec(None, Some(i64::MAX)), Err(DecimalIssue::ScaleOverflow));
+    assert_eq!(sql_decimal_spec(Some(33), None), Ok((33, 0, 256)));
+    assert_eq!(declared_temporal(Time(true), Some(10)), D::ZonedTime);
+    assert_eq!(declared_temporal(Time(false), Some(10)), D::ExcessPrecision);
+    assert_eq!(declared_temporal(Time(false), None), D::Time(Microsecond));
+    assert_eq!(declared_temporal(Timestamp(false), Some(6)), D::Local(Microsecond));
+    assert_eq!(declared_temporal(Timestamp(true), Some(7)), D::Utc(Nanosecond));
+    assert_eq!(declared_temporal(Duration, Some(9)), D::Duration(Nanosecond));
+    assert_eq!(custom_type(None), CustomType::Qualified);
+    assert_eq!(custom_type(Some("row")), CustomType::Row);
+    assert_eq!(custom_type(Some("bpchar")), CustomType::Text);
+    assert_eq!(custom_type(Some("name")), CustomType::Text);
+    assert_eq!(custom_type(Some("Name")), CustomType::Unknown("Name"));
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

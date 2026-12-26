@@ -124,7 +124,9 @@
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::custom_type": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::declared_temporal": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
@@ -1780,6 +1782,21 @@
         }
       ]
     },
+    "sql_declaration_erases_utc": {
+      "defect": "A zoned timestamp declaration loses its UTC zone.",
+      "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"(TemporalSyntax::Timestamp(true), Some(unit)) => D::Utc(unit),","replace":"(TemporalSyntax::Timestamp(true), Some(unit)) => D::Local(unit),"}],
+      "expect": [{"file":"rust/crates/sql/src/sql_step.rs","function":"declared_temporal","category":"postcondition not satisfied"}]
+    },
+    "sql_custom_row_is_text": {
+      "defect": "The unsupported row type binds as a built-in textual alias.",
+      "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"if word == \"row\" { return CustomType::Row; }","replace":"if word == \"row\" { return CustomType::Text; }"}],
+      "expect": [{"file":"rust/crates/sql/src/sql_step.rs","function":"custom_type","category":"postcondition not satisfied"}]
+    },
+    "sql_declaration_loses_precision_failure": {
+      "defect": "An invalid scale masks the precision diagnostic of a declaration.",
+      "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"if p > MAX_SQL_DECIMAL_PRECISION { return Err(DecimalIssue::Precision(p)); }","replace":"if p > MAX_SQL_DECIMAL_PRECISION && s >= 0 { return Err(DecimalIssue::Precision(p)); }"}],
+      "expect": [{"file":"rust/crates/sql/src/sql_step.rs","function":"sql_decimal_spec","category":"postcondition not satisfied"}]
+    },
     "decimal_defaults_to_whole": {
       "defect": "Lose the default nine fractional places of bare DECIMAL.",
       "mutate": [
@@ -1819,8 +1836,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    if p > MAX_SQL_DECIMAL_PRECISION || s < 0 || s > (i32::MAX as i64) {",
-          "replace": "    if p > MAX_SQL_DECIMAL_PRECISION || s > (i32::MAX as i64) {"
+          "find": "if s < 0 { return Err(DecimalIssue::NegativeScale); }\n    if s > i32::MAX as i64",
+          "replace": "if s > i32::MAX as i64"
         }
       ],
       "expect": [
