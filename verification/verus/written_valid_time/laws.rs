@@ -26,4 +26,18 @@ proof fn a_literal_does_not_follow_the_commit(interval: Interval, first: Timesta
 {
 }
 
+/// The test used to admit labelled writes excludes every commit-dependent interval.
+pub fn literal_admission_fixes_the_write(valid: ValidTime, first: Timestamp, second: Timestamp) {
+    if valid.is_literal() {
+        let a = written(Some(valid), first);
+        let b = written(Some(valid), second);
+        proof {
+            if let ValidTime::Literal(interval) = valid {
+                a_literal_does_not_follow_the_commit(interval, first, second);
+            }
+        }
+        assert(a == b && !(a is OutOfRange));
+    }
+}
+
 }

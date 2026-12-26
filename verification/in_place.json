@@ -72164,6 +72164,8 @@
         "rtdb_tx::valid_time::span::expires_at": "rust/crates/tx/src/valid_time/span.rs",
         "rtdb_tx::valid_time::span::least_start": "rust/crates/tx/src/valid_time/span.rs",
         "rtdb_tx::valid_time::span::lives_until": "rust/crates/tx/src/valid_time/span.rs",
+        "rtdb_tx::valid_time::written::ValidTime::is_literal": "rust/crates/tx/src/valid_time/written.rs",
+        "rtdb_tx::valid_time::written::ValidTime::new": "rust/crates/tx/src/valid_time.rs",
         "rtdb_tx::valid_time::written::instant": "rust/crates/tx/src/valid_time/written.rs",
         "rtdb_tx::valid_time::written::written": "rust/crates/tx/src/valid_time/written.rs",
         "rtdb_tx::values::values_step::capacity_after": "rust/crates/tx/src/values/values_step.rs",
@@ -73016,6 +73018,24 @@
           "file": "rust/crates/tx/src/transaction_api/settlement.rs",
           "find": "replayed || guard.is_some() || transient",
           "replace": "replayed || guard.is_some()"
+        },
+        "valid_time_swaps_relative_bounds": {
+          "function": "rtdb_tx::valid_time::written::ValidTime::new",
+          "file": "rust/crates/tx/src/valid_time.rs",
+          "find": "(from, to) => Ok(Self::Relative { from, to }),",
+          "replace": "(from, to) => Ok(Self::Relative { from: to, to: from }),"
+        },
+        "valid_time_accepts_reversed_instants": {
+          "function": "rtdb_tx::valid_time::written::ValidTime::new",
+          "file": "rust/crates/tx/src/valid_time.rs",
+          "find": "match Interval::new(from, to) {",
+          "replace": "match Interval::new(to, from) {"
+        },
+        "valid_time_misclassifies_relative_bounds": {
+          "function": "rtdb_tx::valid_time::written::ValidTime::is_literal",
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "find": "matches!(self, Self::Literal(_))",
+          "replace": "matches!(self, Self::Relative { .. })"
         },
         "valid_time_span_least_start_ignores_literal": {
           "function": "rtdb_tx::valid_time::span::least_start",

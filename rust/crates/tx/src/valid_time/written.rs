@@ -26,6 +26,12 @@ pub enum ValidTimeBound {
     TransactionMicros(i64),
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ValidTime {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Literal)))]
+    pub fn is_literal(self) -> bool { matches!(self, Self::Literal(_)) }
+}
+
 /// The interval of a row write, or why it has none.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -116,6 +122,26 @@ pub fn written(valid: Option<ValidTime>, time: Timestamp) -> Written {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_pair_of_instants_is_literal_and_checked_before_commit() {
+        use ValidTimeBound::{Instant, TransactionMicros};
+        let at = Instant(Timestamp(4));
+        let later = Instant(Timestamp(5));
+        let empty = ValidTime::new(at, at).unwrap();
+        assert!(empty.is_literal());
+        assert_eq!(written(Some(empty), Timestamp(8)), Written::Empty);
+        assert_eq!(ValidTime::new(later, at).unwrap_err().code, rtdb_value::errors::INVALID_TEMPORAL_RANGE);
+        for (lo, hi) in [
+            (TransactionMicros(-1), later),
+            (at, TransactionMicros(0)),
+            (TransactionMicros(-1), TransactionMicros(0)),
+        ] {
+            let relative = ValidTime::new(lo, hi).unwrap();
+            assert!(!relative.is_literal());
+            assert_eq!(written(Some(relative), Timestamp(5)), Written::Over(Timestamp(4), Timestamp(5)));
+        }
+    }
 
     #[test]
     fn a_write_holds_over_the_bounds_it_names_at_its_commit() {

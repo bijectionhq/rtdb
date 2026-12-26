@@ -9,13 +9,32 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::written::ValidTime::is_literal": "rust/crates/tx/src/valid_time/written.rs",
     "proof::written::instant": "rust/crates/tx/src/valid_time/written.rs",
     "proof::written::written": "rust/crates/tx/src/valid_time/written.rs",
     "proof::laws::a_written_row_holds_somewhere": "verification/verus/written_valid_time/laws.rs",
     "proof::laws::a_write_without_a_valid_time_holds_from_its_commit": "verification/verus/written_valid_time/laws.rs",
-    "proof::laws::a_literal_does_not_follow_the_commit": "verification/verus/written_valid_time/laws.rs"
+    "proof::laws::a_literal_does_not_follow_the_commit": "verification/verus/written_valid_time/laws.rs",
+    "proof::laws::literal_admission_fixes_the_write": "verification/verus/written_valid_time/laws.rs"
   },
   "controls": {
+    "a_relative_write_passes_literal_admission": {
+      "defect": "A labelled row can move with the eventual commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "find": "matches!(self, Self::Literal(_))",
+          "replace": "matches!(self, Self::Relative { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "function": "is_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_interval_is_written": {
       "defect": "A row is stored that holds at no time.",
       "mutate": [
