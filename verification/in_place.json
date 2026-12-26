@@ -89,6 +89,16 @@
         "rtdb_adapter_api::evidence::recovery_certificate_step::uuid_bytes_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::witnessed_moment_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::class_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::is_fence_answer": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
@@ -1211,6 +1221,66 @@
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "find": "{ Some(components as u16) }",
           "replace": "{ Some(0) }"
+        },
+        "w20_c06_reply_is_in_scope": {
+          "function": "rtdb_adapter_api::evidence::reply_step::is_in_scope",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "same && cell == expected",
+          "replace": "same"
+        },
+        "w20_c06_reply_class_matches": {
+          "function": "rtdb_adapter_api::evidence::reply_step::class_matches",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    signed && stated\n}",
+          "replace": "    stated\n}"
+        },
+        "w20_c06_reply_seal_is_whole": {
+          "function": "rtdb_adapter_api::evidence::reply_step::seal_is_whole",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "exact && genesis != 0 && seal != 0",
+          "replace": "exact && seal != 0"
+        },
+        "w20_c06_reply_birth_form_matches": {
+          "function": "rtdb_adapter_api::evidence::reply_step::birth_form_matches",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    created == stated_created\n}",
+          "replace": "    created != stated_created\n}"
+        },
+        "w20_c06_reply_names_any": {
+          "function": "rtdb_adapter_api::evidence::reply_step::names_any",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    entries != 0",
+          "replace": "    entries > 1"
+        },
+        "w20_c06_reply_is_decided_at": {
+          "function": "rtdb_adapter_api::evidence::reply_step::is_decided_at",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    position != 0",
+          "replace": "    true"
+        },
+        "w20_c06_reply_erased_form": {
+          "function": "rtdb_adapter_api::evidence::reply_step::erased_form",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "(None, None) if !commit && !timed",
+          "replace": "(None, None) if !timed"
+        },
+        "w20_c06_reply_is_unrecorded": {
+          "function": "rtdb_adapter_api::evidence::reply_step::is_unrecorded",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "    !recorded && reason\n}",
+          "replace": "    reason\n}"
+        },
+        "w20_c06_reply_unrecorded_refusal": {
+          "function": "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "(MAY_HAVE_APPLIED, true) => Refusal::NothingAppended,",
+          "replace": "(MAY_HAVE_APPLIED, true) => Refusal::NotApplied,"
+        },
+        "w20_c06_reply_is_fence_answer": {
+          "function": "rtdb_adapter_api::evidence::reply_step::is_fence_answer",
+          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "find": "only_fences && names_any(count)",
+          "replace": "names_any(count)"
         },
         "w17_c05_message_admit_during_walk": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence",

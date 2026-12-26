@@ -25,6 +25,8 @@ pub mod publication;
 pub mod purge;
 pub mod read_selection;
 pub mod reply;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reply_step;
 pub mod request;
 pub mod recovery_certificate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

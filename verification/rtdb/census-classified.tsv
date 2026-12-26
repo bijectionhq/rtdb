@@ -185,7 +185,10 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	read_family	sh
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal	shell	signs the statement of one read
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal_projection	shell	seals the bytes of a projection
 rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	verify	shell	checks the signature against the statement that the read makes
+rust/crates/adapter-api/src/evidence/reply.rs	birth	shell	projects the birth arm and seal into seal_is_whole and birth_form_matches around SealedFrame decoding, admit_writer and frame.birth
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/reply.rs	database_class	shell	unwraps the scope and stated class with class_of, opens the birth and translates is_in_scope and class_matches refusals
+rust/crates/adapter-api/src/evidence/reply.rs	erased_late	shell	unwraps the Applied and delegates the erasure count to names_any before handing the reply to applied
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_evidence to Schemas::walk and translates its typed faults

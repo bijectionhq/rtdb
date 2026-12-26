@@ -89,6 +89,136 @@
     "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs"
   },
   "controls": {
+    "w20_c06_reply_is_in_scope": {
+      "defect": "Admit the right database in a foreign cell.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "same && cell == expected",
+        "replace": "same"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "is_in_scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_class_matches": {
+      "defect": "Trust the stated class over the signed birth.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "    signed && stated\n}",
+        "replace": "    stated\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "class_matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_seal_is_whole": {
+      "defect": "Allow a birth with no genesis.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "exact && genesis != 0 && seal != 0",
+        "replace": "exact && seal != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "seal_is_whole",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_birth_form_matches": {
+      "defect": "A created birth is passed off as a fork.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "    created == stated_created\n}",
+        "replace": "    created != stated_created\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "birth_form_matches",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_names_any": {
+      "defect": "A single erasure fails to count.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "    entries != 0",
+        "replace": "    entries > 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "names_any",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_is_decided_at": {
+      "defect": "A decision can stand at genesis.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "    position != 0",
+        "replace": "    true"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "is_decided_at",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_erased_form": {
+      "defect": "A commit without any opening passes as unsigned.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "(None, None) if !commit && !timed",
+        "replace": "(None, None) if !timed"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "erased_form",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_is_unrecorded": {
+      "defect": "A recorded refusal loses its evidence requirement.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "    !recorded && reason\n}",
+        "replace": "    reason\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "is_unrecorded",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_unrecorded_refusal": {
+      "defect": "Nothing appended here becomes a denial of prior application.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "(MAY_HAVE_APPLIED, true) => Refusal::NothingAppended,",
+        "replace": "(MAY_HAVE_APPLIED, true) => Refusal::NotApplied,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "unrecorded_refusal",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c06_reply_is_fence_answer": {
+      "defect": "An applied batch passes as an unsigned fence no-op.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "find": "only_fences && names_any(count)",
+        "replace": "names_any(count)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "function": "is_fence_answer",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "join_layout_omits_overhead": {
       "defect": "Omit the fixed charge before binding the join condition.",
       "mutate": [

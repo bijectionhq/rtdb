@@ -12,11 +12,17 @@ pub use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result};
+use super::reply_step::{self as step, ErasedForm, Refusal};
 use super::request::DecisionRequest;
 
 use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
+
+const _: () = assert!(
+    proto::refusal::Effect::NotApplied as i32 == step::NOT_APPLIED
+        && proto::refusal::Effect::MayHaveApplied as i32 == step::MAY_HAVE_APPLIED
+);
 
 /// A decision signed by a certified writer and the strongest evidence verified for its commit.
 /// Only a replay may return [`CommitEvidence::SignedOnly`].
@@ -121,11 +127,13 @@ impl<'a> ReplyVerifier<'a> {
         let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome else {
             return Err(Invalid::Malformed.anomaly());
         };
-        if reply.database_id.as_ref() != self.database || scope.cell != self.cell { return Err(Invalid::Identity.anomaly()); }
+        if !step::is_in_scope(&reply.database_id, &self.database, &scope.cell, self.cell) {
+            return Err(Invalid::Identity.anomaly());
+        }
         let stated = reply.class.and_then(|class| cell::DatabaseClass::try_from(class).ok()).and_then(class_of)
             .ok_or_else(|| Invalid::Malformed.anomaly())?;
         let birth = self.birth(required(&reply.birth)?)?;
-        if birth.class() != expected || stated != expected { return Err(Invalid::Identity.anomaly()); }
+        if !step::class_matches(birth.class() == expected, stated == expected) { return Err(Invalid::Identity.anomaly()); }
         Ok(birth)
     }
 
@@ -137,7 +145,7 @@ impl<'a> ReplyVerifier<'a> {
             Wire::Forked(forked) => (&forked.sealed, &forked.frame, false),
         };
         let (sealed, frame) = (required(sealed)?, required(frame)?);
-        if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
+        if !step::seal_is_whole(sealed.kind() == proto::SealKind::Exact, sealed.genesis.len(), sealed.seal.len()) {
             return Err(Invalid::Malformed.anomaly());
         }
         let frame = SealedFrame::decode_birth(
@@ -145,7 +153,7 @@ impl<'a> ReplyVerifier<'a> {
         ).map_err(Invalid::anomaly)?;
         self.admit_writer(&frame)?;
         let birth = frame.birth(&AlignedFacts)?;
-        if birth.created().is_some() != created { return Err(Invalid::Malformed.anomaly()); }
+        if !step::birth_form_matches(birth.created().is_some(), created) { return Err(Invalid::Malformed.anomaly()); }
         Ok(birth)
     }
 
@@ -180,7 +188,7 @@ impl<'a> ReplyVerifier<'a> {
         &self, late: &proto::ErasedLate, principal: &[u8; 32], request: &DecisionRequest,
     ) -> Result<Commitment> {
         let applied = required(&late.applied)?;
-        if applied.erasures.is_empty() { return Err(Invalid::Malformed.anomaly()); }
+        if !step::names_any(applied.erasures.len()) { return Err(Invalid::Malformed.anomaly()); }
         self.applied(applied, principal, request)
     }
 
@@ -220,10 +228,13 @@ impl<'a> ReplyVerifier<'a> {
         if reply.database_id.as_ref() != self.database || decided.database != self.database {
             return Err(Invalid::Identity.anomaly());
         }
-        if decided.position == 0 { return Err(malformed()); }
-        let signed = match (&answer.sealed, &answer.frame) {
-            (None, None) if answer.commit.is_none() && decided.time_micros.is_none() => None,
-            (Some(sealed), Some(frame)) => {
+        let form = step::erased_form(
+            decided.position, answer.sealed.as_ref(), answer.frame.as_ref(), answer.commit.is_some(), decided.time_micros.is_some(),
+        );
+        let signed = match form {
+            ErasedForm::Malformed => return Err(malformed()),
+            ErasedForm::Unsigned => None,
+            ErasedForm::Open(sealed, frame) => {
                 let (frame, at) = exact_frame_at(sealed, frame, cut, self.database)?;
                 self.admit_writer(&frame)?;
                 let proof = super::commit::from_wire(answer.commit.as_ref()).map_err(Invalid::anomaly)?;
@@ -231,7 +242,6 @@ impl<'a> ReplyVerifier<'a> {
                 attests(at.decision, evidence.is_committed()).ok_or_else(|| Invalid::Ack.anomaly())?;
                 Some(SomeDecision { at, evidence })
             }
-            _ => return Err(malformed()),
         };
         Ok(ErasedAnswer { rtdb_says_decided_at: decided.position, signed })
     }
@@ -241,7 +251,7 @@ impl<'a> ReplyVerifier<'a> {
     /// A reply that names or carries part of a record is refused, so an answer that lost its evidence on the way does not
     /// pass for one that never had any: [`Self::applied`], [`Self::refused`] and [`Self::erased`] judge those.
     pub fn unrecorded(&self, reply: &proto::SubmitReply) -> Result<UnrecordedAnswer> {
-        use proto::{refusal::Effect, submit_reply::Outcome as Wire};
+        use proto::submit_reply::Outcome as Wire;
         let malformed = || Invalid::Malformed.anomaly();
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
         if reply.refusal_evidence.is_some() { return Err(malformed()); }
@@ -251,22 +261,21 @@ impl<'a> ReplyVerifier<'a> {
             Ok(cut.position)
         };
         match reply.outcome.as_ref().ok_or_else(malformed)? {
-            Wire::Refusal(refusal) => {
-                if refusal.recorded_cut.is_some() || refusal.reason.is_none() { return Err(malformed()); }
-                match (Effect::try_from(refusal.effect), refusal.appended_nothing) {
-                    (Ok(Effect::NotApplied), false) => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
-                    (Ok(Effect::MayHaveApplied), true) => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
-                    (Ok(Effect::MayHaveApplied), false) => Ok(UnrecordedAnswer::MayHaveApplied),
-                    _ => Err(malformed()),
-                }
-            }
+            Wire::Refusal(refusal) => match step::unrecorded_refusal(
+                refusal.recorded_cut.is_some(), refusal.reason.is_some(), refusal.effect, refusal.appended_nothing,
+            ) {
+                Refusal::NotApplied => Ok(UnrecordedAnswer::RtdbSaysNotApplied),
+                Refusal::NothingAppended => Ok(UnrecordedAnswer::RtdbSaysNothingAppended),
+                Refusal::MayHaveApplied => Ok(UnrecordedAnswer::MayHaveApplied),
+                Refusal::Malformed => Err(malformed()),
+            },
             Wire::Validated(validated) => Ok(UnrecordedAnswer::RtdbSaysValidatedAt {
                 position: position(&validated.cut)?, took_alternative: validated.took_alternative.ok_or_else(malformed)?,
             }),
             // An applied batch always carries its digest and its proof. A fence no-op carries its cut and fences alone.
             Wire::Applied(applied) => {
                 let only_fences = proto::Applied { cut: applied.cut.clone(), fences: applied.fences.clone(), ..Default::default() };
-                if *applied != only_fences || applied.fences.is_empty() { return Err(malformed()); }
+                if !step::is_fence_answer(*applied == only_fences, applied.fences.len()) { return Err(malformed()); }
                 Ok(UnrecordedAnswer::RtdbSaysFencesStoodAt { position: position(&applied.cut)? })
             }
             Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),

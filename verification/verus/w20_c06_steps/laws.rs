@@ -2,6 +2,7 @@
 
 use crate::{admission_step, join_key_step, messages_step, register_step, submission_time_step};
 use crate::submission_time_step::WriteStage;
+use crate::reply_step::{erased_form, unrecorded_refusal, MAY_HAVE_APPLIED, NOT_APPLIED};
 use vstd::prelude::*;
 
 verus! {
@@ -70,7 +71,22 @@ proof fn holders_use_different_fields()
 {
 }
 
+/// Even one half of an opening prevents treating a reply as an unsigned decision.
+fn an_unsigned_answer_claims_nothing(
+    position: u64, sealed: Option<u64>, frame: Option<u64>, commit: bool, timed: bool,
+) {
+    let form = erased_form(position, sealed, frame, commit, timed);
+    assert(form is Unsigned ==> position > 0 && !commit && !timed && sealed is None && frame is None);
+    assert(position == 0 || (sealed is Some) != (frame is Some) ==> form is Malformed);
+}
 
+/// Non-append in this exchange never denies an earlier attempt under the same key.
+fn nothing_appended_is_no_denial(recorded: bool, reason: bool, effect: i32) {
+    let answer = unrecorded_refusal(recorded, reason, effect, true);
+    assert(!(answer is NotApplied));
+    assert(answer is NothingAppended <==> !recorded && reason && effect == MAY_HAVE_APPLIED);
+    assert(effect == NOT_APPLIED || recorded || !reason ==> answer is Malformed);
+}
 
 /// Stored declarations that each come after the one before stand in one order, and no two at one position.
 proof fn declarations_stand_in_one_order(one: u64, middle: u64, last: u64)
