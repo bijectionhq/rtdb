@@ -3,7 +3,6 @@
 
 use rtdb_history::{certificate::Invalid, fence_evidence::verify_unborn};
 use rtdb_value::error::Result;
-use sha2::{Digest, Sha256};
 
 use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
 
@@ -132,22 +131,9 @@ pub struct Digests {
 impl Order<'_> {
     /// What the Cell puts in its discard claim and the Logkeeper retirement.
     pub fn digests(&self) -> Digests {
-        let reservation: [u8; 32] = Sha256::new()
-            .chain_update(b"rtdb/fork-reservation/v1\0")
-            .chain_update(self.cell.as_bytes())
-            .chain_update([0])
-            .chain_update(self.pool.as_bytes())
-            .chain_update([0])
-            .chain_update(self.child)
-            .chain_update(self.feed_key)
-            .chain_update(self.retry_key)
-            .finalize()
-            .into();
-        let decision = Sha256::new()
-            .chain_update(b"rtdb/fork-discard/v1\0")
-            .chain_update(reservation)
-            .finalize()
-            .into();
+        let (reservation, decision) = rtdb_history::fence_evidence::discard_digests(
+            self.cell, self.pool, self.child, self.feed_key, self.retry_key,
+        );
         Digests { reservation, decision }
     }
 

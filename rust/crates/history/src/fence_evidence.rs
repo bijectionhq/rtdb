@@ -4,6 +4,31 @@ use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, EvidenceVerifier,
 
 use crate::certificate::Invalid;
 
+/// A discard binds the authenticated placement, child, requested feed and
+/// original fork key. No selection or selection digest enters either commitment.
+pub fn discard_digests(
+    cell: &str, pool: &str, child: [u8; 16], feed_key: &[u8], retry_key: [u8; 32],
+) -> ([u8; 32], [u8; 32]) {
+    use sha2::{Digest, Sha256};
+    let reservation: [u8; 32] = Sha256::new()
+        .chain_update(b"rtdb/fork-reservation/v1\0")
+        .chain_update(cell.as_bytes())
+        .chain_update([0])
+        .chain_update(pool.as_bytes())
+        .chain_update([0])
+        .chain_update(child)
+        .chain_update(feed_key)
+        .chain_update(retry_key)
+        .finalize()
+        .into();
+    let decision = Sha256::new()
+        .chain_update(b"rtdb/fork-discard/v1\0")
+        .chain_update(reservation)
+        .finalize()
+        .into();
+    (reservation, decision)
+}
+
 /// Open the exact head-slot receipt under the reservation that the caller ordered.
 /// The wire names the pool within the cell. The receipt carries its storage domain too.
 pub fn verify_unborn(
