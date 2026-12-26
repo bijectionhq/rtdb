@@ -52,7 +52,7 @@ rust/crates/adapter-api/src/evidence/recovery_certificate_read/tests.rs	rust/cra
 rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs	rust/crates/adapter-api	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w12_aigabw_steps
 rust/crates/adapter-api/src/evidence/reply.rs	rust/crates/adapter-api	kernel	17	0	0	1	0	11	0	3	0	2	0	0	-
 rust/crates/adapter-api/src/evidence/request.rs	rust/crates/adapter-api	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
-rust/crates/adapter-api/src/evidence/retired_wire.rs	rust/crates/adapter-api	kernel+test	32	0	0	0	0	13	0	0	19	0	0	0	-
+rust/crates/adapter-api/src/evidence/retired_wire.rs	rust/crates/adapter-api	kernel+test	32	0	0	0	0	1	0	12	19	0	0	0	-
 rust/crates/adapter-api/src/lib.rs	rust/crates/adapter-api	kernel+test	23	0	0	2	0	0	0	19	1	1	0	0	-
 rust/crates/adapter-api/src/message_step.rs	rust/crates/adapter-api	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w17_c05_steps
 rust/crates/adapter-api/src/pool_relay.rs	rust/crates/adapter-api	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
@@ -171,7 +171,7 @@ rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	k
 rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	10	5	0	0	0	0	0	0	4	1	5	0	publication_writer
 rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	258	0	0	1	0	6	2	154	91	4	0	0	-
 rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	24	11	0	0	0	0	0	0	5	8	11	0	data_call_step
-rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	5	0	0	1	0	0	0	-
+rust/crates/adapter-server/src/data/service/directory.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/family.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	5	1	0	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects.rs	rust/crates/adapter-server	kernel+test	39	0	0	0	0	3	0	30	4	2	0	0	-
 rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	rust/crates/adapter-server	kernel+test	9	0	0	0	0	3	0	2	3	1	0	0	-
@@ -260,7 +260,7 @@ rust/crates/adapter-server/src/verbs/acknowledge_step.rs	rust/crates/adapter-ser
 rust/crates/adapter-server/src/verbs/answer_step.rs	rust/crates/adapter-server	kernel+test	12	7	0	0	0	0	0	0	2	3	7	0	answer_fit
 rust/crates/adapter-server/src/verbs/change_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	change_page_fit
 rust/crates/adapter-server/src/verbs/data.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	11	0	0	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	62	0	0	0	0	16	0	46	0	0	0	0	-
+rust/crates/adapter-server/src/verbs/directory.rs	rust/crates/adapter-server	kernel	62	0	0	0	0	14	0	48	0	0	0	0	-
 rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	24	20	0	0	0	0	0	0	2	2	20	0	w18_c10_steps
 rust/crates/adapter-server/src/verbs/lifecycle.rs	rust/crates/adapter-server	kernel+test	43	0	0	0	0	12	0	0	31	0	0	0	-
 rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-

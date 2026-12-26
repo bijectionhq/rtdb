@@ -1888,7 +1888,7 @@ class ProtocolsShellTests(ShellCase):
              'let walked = check_request_fields::<M>(&frame).map_err(refused_frame)?;\n    let _charged = charge_walked(walked, memory)?;\n    M::decode(frame)',
              ('M::decode(frame)', 'let _ = check_request_fields::<M>(&frame).map_err(refused_frame)?;\n    M::decode(frame)')),
             ('retired state-bearing fields are refused throughout the typed request (P11)',
-             'self.check(body, &self.messages[nested], admits, remaining)?;', ('let _ = body;',)),
+             'self.check(body, &self.messages[index], admits, remaining)?;', ('let _ = body;',)),
             ("Publish uses the authenticated principal's current decision visibility (P11)",
              'let (visibility, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;',
              ('let (_, write_admission) = self.submit_admission(part_rights(terminal.as_ref()), tag).map_err(publish_refusal)?;\n        let visibility = rtdb_value::labels::DecisionVisibility::unrestricted();',)),

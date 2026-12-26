@@ -30,7 +30,7 @@
         "rust/crates/wire/src/fields.rs"
       ],
       "require": {
-        "retired state-bearing fields are refused throughout the typed request (P11)": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(Fault::Malformed\\)\\?;\\s*let field = match field_at\\(&schema\\.numbers, schema\\.extensions, tag\\) \\{\\s*Ok\\(place\\) => &schema\\.fields\\[place\\],\\s*Err\\(Outside::Extension\\) => return Err\\(Fault::Extension\\),\\s*Err\\(Outside::NoField\\) => return Err\\(Fault::NoField \\{ message: &schema\\.name, number: tag \\}\\),\\s*\\};[\\s\\S]+?self\\.check\\(body, &self\\.messages\\[nested\\], admits, remaining\\)\\?;"
+        "retired state-bearing fields are refused throughout the typed request (P11)": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(Fault::Malformed\\)\\?;\\s*let field = match field_at\\(&schema\\.numbers, schema\\.extensions, tag\\) \\{\\s*Ok\\(place\\) => &schema\\.fields\\[place\\],\\s*Err\\(Outside::Extension\\) => return Err\\(Fault::Extension\\),\\s*Err\\(Outside::NoField\\) => return Err\\(Fault::NoField \\{ message: &schema\\.name, number: tag \\}\\),\\s*\\};[\\s\\S]+?self\\.check\\(body, &self\\.messages\\[index\\], admits, remaining\\)\\?;"
       }
     },
     {

@@ -140,7 +140,7 @@
         "rust/crates/adapter-api/src/evidence/retired_wire.rs"
       ],
       "require": {
-        "the refusal of an unread field names it and never says of an answer that nothing was applied": "(?s)fn unread\\(message: &str, number: u32, mode: Check\\) -> Status \\{\\s*let request = crate::status::unread_field_status\\(message, number\\);\\s*if mode == Check::Request \\{\\s*return request;\\s*\\}.*?with_prior_use_unknown\\(\\)\\);.*?data::RefusalEffect::MayHaveApplied\\);.*?Fault::NoField \\{ message, number \\} => unread\\(message, number, mode\\),"
+        "the refusal of an unread field names it and never says of an answer that nothing was applied": "(?s)fn unread\\(message: &str, number: u32, mode: Check\\) -> Status \\{\\s*let request = crate::status::unread_field_status\\(message, number\\);\\s*if !unread_effect_unknown\\(mode\\) \\{\\s*return request;\\s*\\}.*?with_prior_use_unknown\\(\\)\\);.*?data::RefusalEffect::MayHaveApplied\\);.*?SCHEMAS\\.walk\\(schema, bytes, admit_during_walk\\(mode\\)\\).*?Fault::NoField \\{ message, number \\} => unread\\(message, number, mode\\),"
       }
     },
     {
@@ -149,7 +149,7 @@
       ],
       "require": {
         "a field that the table of its message does not have is refused": "(?s)let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(Fault::Malformed\\)\\?;\\s*let field = match field_at\\(&schema\\.numbers, schema\\.extensions, tag\\) \\{\\s*Ok\\(place\\) => &schema\\.fields\\[place\\],\\s*Err\\(Outside::Extension\\) => return Err\\(Fault::Extension\\),\\s*Err\\(Outside::NoField\\) => return Err\\(Fault::NoField \\{ message: &schema\\.name, number: tag \\}\\),.*?let \\(numbers, fields\\) = message\\.field\\.into_iter\\(\\)\\.map\\(\\|field\\| \\{.*?\\(field\\.number\\(\\) as u32, FieldSchema \\{ child, memory, most: \\(rules\\.most\\)\\(name, field\\.name\\(\\)\\) \\}\\)\\s*\\}\\)\\.unzip\\(\\);",
-        "the retired attachment check descends through all declared message fields": "(?s)let field = match field_at\\(.*?let Some\\(nested\\) = field\\.child.*?self\\.check\\(body, &self\\.messages\\[nested\\], admits, remaining\\)\\?;.*?message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.type_name\\(\\).*?field\\.number\\(\\)"
+        "the retired attachment check descends through all declared message fields": "(?s)let field = match field_at\\(.*?match fields_rule::field_route\\(wire == WireType::LengthDelimited, field\\.child, depth\\) \\{.*?FieldRoute::TooDeep => return Err\\(Fault::TooDeep\\),\\s*FieldRoute::Descend \\{ index, remaining \\} => \\{.*?let \\(body, rest\\) = fields_rule::nested_frame\\(fields, length\\)\\.ok_or\\(Fault::Truncated\\)\\?;\\s*let inner = self\\.check\\(body, &self\\.messages\\[index\\], admits, remaining\\)\\?;.*?message\\.field\\.into_iter\\(\\).*?field\\.r#type\\(\\) == Type::Message.*?field\\.type_name\\(\\).*?field\\.number\\(\\)"
       }
     },
     {

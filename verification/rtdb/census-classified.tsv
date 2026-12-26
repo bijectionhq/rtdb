@@ -133,6 +133,18 @@ rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_writer_fence
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide; open callees: birth_cut_frame (adapter-api/src/evidence/certificate.rs), required (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide; open callees: inherited_cut_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide; open callees: inherited_page_frame (adapter-api/src/evidence/certificate.rs), admit_writer (this file)
+rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_during_walk to Schemas::walk and translates its typed faults
+rust/crates/adapter-api/src/evidence/retired_wire.rs	check_reply_fields	shell	passes Reply to check and discards the walk accounting
+rust/crates/adapter-api/src/evidence/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_charge
+rust/crates/adapter-api/src/evidence/retired_wire.rs	decode	shell	copies one tonic frame and requires the Reply walk before Prost decoding
+rust/crates/adapter-api/src/evidence/retired_wire.rs	decode_refusal	shell	checks the refusal frame before delegating decoding to Prost
+rust/crates/adapter-api/src/evidence/retired_wire.rs	decoder	shell	packages the descriptor lookup with the reply type
+rust/crates/adapter-api/src/evidence/retired_wire.rs	default	shell	constructs the checked reply codec through new
+rust/crates/adapter-api/src/evidence/retired_wire.rs	encoder	shell	returns the underlying Prost encoder
+rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps a Prost decoding error to invalid_argument
+rust/crates/adapter-api/src/evidence/retired_wire.rs	new	shell	wraps a new Prost codec
+rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
+rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name
@@ -1347,6 +1359,11 @@ rust/crates/adapter-server/src/data/service.rs	values	shell	thin data-service RP
 rust/crates/adapter-server/src/data/service.rs	with_scan_admission	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	write_state	shell	write_of decides
 rust/crates/adapter-server/src/data/service.rs	writer	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service/directory.rs	logical_census	shell	delegates rights and decoding to the directory and validates the batch before wrapping its entries
+rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues	shell	passes the authorized decoded request to heads and releases the mapped reply
+rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues_reply	shell	translates page, restore and refusal outcomes to protobuf variants
+rust/crates/adapter-server/src/data/service/directory.rs	reaction_debt	shell	delegates read authorization, budget, decoding and observation before releasing the reply
+rust/crates/adapter-server/src/data/service/directory.rs	restorable_floors	shell	delegates rights, decoding and inventory admission while retaining the backend release
 rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shell	stands decides under which authority the member is read
 rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
 rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority
@@ -1845,8 +1862,10 @@ rust/crates/adapter-server/src/verbs/directory.rs	refused_head	shell	projects fi
 rust/crates/adapter-server/src/verbs/directory.rs	refused_scope	shell	builds a reply that states only a refusal
 rust/crates/adapter-server/src/verbs/directory.rs	release_scope	shell	the release of the backend decides; maps its two answers
 rust/crates/adapter-server/src/verbs/directory.rs	require_census	shell	maps a verdict to one refusal
+rust/crates/adapter-server/src/verbs/directory.rs	restorable_floors_reply	shell	maps admit_inventory failure to the internal directory status
 rust/crates/adapter-server/src/verbs/directory.rs	restore_chain_reply	shell	verify_restore_chain_reply decides
 rust/crates/adapter-server/src/verbs/directory.rs	restore_marks	shell	own_cut and restore_told decide
+rust/crates/adapter-server/src/verbs/directory.rs	retained_floor_reply	shell	maps admit_retained failure to the internal directory status
 rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the cell of the first served scope
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
