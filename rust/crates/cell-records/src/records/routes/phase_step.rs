@@ -169,6 +169,12 @@ pub(super) fn page_position(first: u64, offset: u64) -> Option<u64> {
 // lean-link: route_feed
 pub(super) enum Delivery { Skip, Gap, Append, Last }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: route_feed
+pub(super) enum Progress { More, Gap, Done }
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -190,6 +196,18 @@ pub(super) open spec fn delivery_spec(
     else if position != expected { Delivery::Gap }
     else if position == tip || emitted + 1 == limit { Delivery::Last }
     else { Delivery::Append }
+}
+
+// lean-link: route_feed = RTDB.Cell.RouteFeed.progress
+pub(super) open spec fn take_entry_spec(
+    cursor: nat, expected: nat, position: nat, tip: nat, emitted: nat, limit: nat,
+) -> Progress {
+    match delivery_spec(cursor, expected, position, tip, emitted, limit) {
+        Delivery::Skip => Progress::More,
+        Delivery::Append => Progress::More,
+        Delivery::Last => Progress::Done,
+        Delivery::Gap => Progress::Gap,
+    }
 }
 
 }
@@ -214,6 +232,37 @@ pub(super) fn deliver(after: u64, expected: u64, position: u64, tip: u64, emitte
     if position != expected { return Delivery::Gap; }
     if position == tip || (limit > 0 && emitted == limit - 1) { return Delivery::Last; }
     Delivery::Append
+}
+
+/// Keep the buffered prefix on a gap or a replay. Only a nonfinal append advances the next position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == take_entry_spec(after as nat, *old(expected) as nat, position as nat, tip as nat,
+            old(changes)@.len(), limit as nat),
+        match delivery_spec(after as nat, *old(expected) as nat, position as nat, tip as nat,
+            old(changes)@.len(), limit as nat) {
+            Delivery::Skip | Delivery::Gap => final(changes)@ == old(changes)@ && *final(expected) == *old(expected),
+            Delivery::Last => final(changes)@ == old(changes)@.push(entry) && *final(expected) == *old(expected),
+            Delivery::Append => final(changes)@ == old(changes)@.push(entry)
+                && *final(expected) == if *old(expected) < u64::MAX { *old(expected) + 1 } else { u64::MAX as int },
+        },
+))]
+pub(super) fn take_entry<T>(
+    after: u64, expected: &mut u64, position: u64, tip: u64, limit: usize, changes: &mut Vec<T>, entry: T,
+) -> Progress {
+    match deliver(after, *expected, position, tip, changes.len(), limit) {
+        Delivery::Skip => Progress::More,
+        Delivery::Gap => Progress::Gap,
+        Delivery::Last => {
+            changes.push(entry);
+            Progress::Done
+        }
+        Delivery::Append => {
+            changes.push(entry);
+            if *expected < u64::MAX { *expected += 1; }
+            Progress::More
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -263,4 +312,20 @@ fn only_the_expected_position_can_complete_a_page() {
     assert_eq!(deliver(4, 6, 5, 6, 1, 2), Delivery::Gap);
     assert_eq!(deliver(4, 6, 6, 6, 1, 3), Delivery::Last);
     assert_eq!(deliver(4, 6, 6, 7, 1, 2), Delivery::Last);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_buffer_contains_exactly_the_contiguous_suffix_including_its_last_entry() {
+    let mut changes = Vec::new();
+    let mut expected = u64::MAX - 1;
+    let after = expected - 1;
+    assert_eq!(take_entry(after, &mut expected, after, u64::MAX, 2, &mut changes, 'a'), Progress::More);
+    assert_eq!(take_entry(after, &mut expected, u64::MAX, u64::MAX, 2, &mut changes, 'c'), Progress::Gap);
+    assert!(changes.is_empty());
+    assert_eq!(expected, u64::MAX - 1);
+    assert_eq!(take_entry(after, &mut expected, after + 1, u64::MAX, 2, &mut changes, 'b'), Progress::More);
+    assert_eq!(expected, u64::MAX);
+    assert_eq!(take_entry(after, &mut expected, u64::MAX, u64::MAX, 2, &mut changes, 'c'), Progress::Done);
+    assert_eq!(changes, ['b', 'c']);
 }

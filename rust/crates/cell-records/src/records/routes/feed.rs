@@ -1,10 +1,25 @@
 //! Read-only paging of one pool's route journal and route references.
 
+use std::ops::ControlFlow;
+
 use super::*;
 
 #[path = "feed_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_step;
+
+fn start_read(
+    bounds: Option<&RouteJournalBounds>, after: RoutePosition, limit: usize,
+) -> ControlFlow<RouteChanges, (RoutePosition, RoutePosition)> {
+    let floor = bounds.map_or(RoutePosition(1), |bounds| bounds.floor);
+    let tip = bounds.map_or(RoutePosition::ORIGIN, |bounds| bounds.page.tip());
+    match phase_step::resume(after.0, floor.0, tip.0, limit) {
+        phase_step::Resume::Expired => ControlFlow::Break(RouteChanges::Expired { floor }),
+        phase_step::Resume::Ahead => ControlFlow::Break(RouteChanges::Ahead { tip }),
+        phase_step::Resume::Empty => ControlFlow::Break(RouteChanges::Page(Vec::new())),
+        phase_step::Resume::Read(first) => ControlFlow::Continue((tip, RoutePosition(first))),
+    }
+}
 
 impl ControlRecords {
     /// The materialized feed position a read-only pool may use to begin its snapshot.
@@ -20,15 +35,10 @@ impl ControlRecords {
     /// The journal entries after the exclusive pool cursor, at most `limit`, at consecutive positions.
     pub async fn route_changes(&self, cell: &Cell, pool: &Pool, after: RoutePosition, limit: usize) -> Result<RouteChanges> {
         let bounds = self.route_bounds(cell, pool).await?;
-        let floor = bounds.as_ref().map_or(RoutePosition(1), |bounds| bounds.floor);
-        let tip = bounds.as_ref().map_or(RoutePosition::ORIGIN, |bounds| bounds.page.tip());
-        let mut expected = match phase_step::resume(after.0, floor.0, tip.0, limit) {
-            phase_step::Resume::Expired => return Ok(RouteChanges::Expired { floor }),
-            phase_step::Resume::Ahead => return Ok(RouteChanges::Ahead { tip }),
-            phase_step::Resume::Empty => return Ok(RouteChanges::Page(Vec::new())),
-            phase_step::Resume::Read(first) => RoutePosition(first),
+        let (tip, mut expected) = match start_read(bounds.as_ref(), after, limit) {
+            ControlFlow::Break(reply) => return Ok(reply),
+            ControlFlow::Continue(start) => start,
         };
-
         let archived = self.archived_pages(cell, pool, after, tip, limit).await?;
         // The observed bounds include the last accepted page, even if its projection stopped mid-page.
         let pages = stream::iter(archived)
@@ -40,17 +50,10 @@ impl ControlRecords {
         while let Some(page) = pages.try_next().await? {
             let Some(page) = page else { return self.route_gap(cell, pool, after, expected).await };
             for entry in page.into_entries() {
-                match phase_step::deliver(after.0, expected.0, entry.position.0, tip.0, changes.len(), limit) {
-                    phase_step::Delivery::Skip => continue,
-                    phase_step::Delivery::Gap => return self.route_gap(cell, pool, after, expected).await,
-                    phase_step::Delivery::Last => {
-                        changes.push(entry);
-                        return Ok(RouteChanges::Page(changes));
-                    }
-                    phase_step::Delivery::Append => {
-                        changes.push(entry);
-                        expected = expected.next();
-                    }
+                match phase_step::take_entry(after.0, &mut expected.0, entry.position.0, tip.0, limit, &mut changes, entry) {
+                    phase_step::Progress::More => continue,
+                    phase_step::Progress::Gap => return self.route_gap(cell, pool, after, expected).await,
+                    phase_step::Progress::Done => return Ok(RouteChanges::Page(changes)),
                 }
             }
         }

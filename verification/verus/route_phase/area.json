@@ -15,6 +15,7 @@
   "required_functions": {
     "proof::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::cursor_expired": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "proof::phase_step::take_entry": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::phase_step::deliver": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "proof::laws::first_surviving_position_starts_the_page": "verification/verus/route_phase/laws.rs",
     "proof::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -59,6 +60,40 @@
         {
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_loses_final_entry": {
+      "defect": "The caller receives the prefix before the final entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "            changes.push(entry);\n            Progress::Done",
+          "replace": "            Progress::Done"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "take_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_reuses_an_emitted_position": {
+      "defect": "The reader expects the same position again after appending the entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "if *expected < u64::MAX { *expected += 1; }",
+          "replace": "if *expected < u64::MAX { *expected += 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "function": "take_entry",
           "category": "postcondition not satisfied"
         }
       ]

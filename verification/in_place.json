@@ -19322,6 +19322,7 @@
         "rtdb_cell_records::records::routes::phase_step::phase_after": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::pool_takes": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::phase_step::resume": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+        "rtdb_cell_records::records::routes::phase_step::take_entry": "rust/crates/cell-records/src/records/routes/phase_step.rs",
         "rtdb_cell_records::records::routes::routes_step::forget_route_action": "rust/crates/cell-records/src/records/routes/routes_step.rs",
         "rtdb_cell_records::records::routes::routes_step::holds_incoming_dues_decision": "rust/crates/cell-records/src/records/routes/routes_step.rs",
         "rtdb_cell_records::records::routes::routes_step::import_reference_admitted": "rust/crates/cell-records/src/records/routes/routes_step.rs",
@@ -20168,6 +20169,18 @@
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "find": "        Some(same) => same,",
           "replace": "        Some(same) => true,"
+        },
+        "route_loses_final_entry": {
+          "function": "rtdb_cell_records::records::routes::phase_step::take_entry",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "            changes.push(entry);\n            Progress::Done",
+          "replace": "            Progress::Done"
+        },
+        "route_reuses_an_emitted_position": {
+          "function": "rtdb_cell_records::records::routes::phase_step::take_entry",
+          "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+          "find": "if *expected < u64::MAX { *expected += 1; }",
+          "replace": "if *expected < u64::MAX { *expected += 0; }"
         },
         "route_skips_a_gap": {
           "function": "rtdb_cell_records::records::routes::phase_step::deliver",

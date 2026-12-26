@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_gap_ends_a_successful_page",
+    "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
+    "find": "        Delivery::Last => Progress::Done,\n        Delivery::Gap => Progress::Gap,",
+    "replace": "        Delivery::Last => Progress::Done,\n        Delivery::Gap => Progress::Done,",
+    "theorem": "link_take_entry_spec"
+  },
+  {
     "name": "start_read_at_the_tip",
     "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
     "find": "!expired_spec(cursor, floor) && cursor < tip && limit > 0",

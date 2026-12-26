@@ -28,6 +28,31 @@ def delivery (cursor expected position tip emitted limit : Nat) : Delivery :=
     if position = tip ∨ emitted + 1 = limit then .last else .append
   else .gap
 
+inductive Progress where
+  | more
+  | gap
+  | done
+  deriving DecidableEq
+
+def progress (cursor expected position tip emitted limit : Nat) : Progress :=
+  match delivery cursor expected position tip emitted limit with
+  | .gap => .gap
+  | .last => .done
+  | .skip | .append => .more
+
+theorem done_iff_contiguous_boundary (cursor expected position tip emitted limit : Nat) :
+    progress cursor expected position tip emitted limit = .done ↔
+      cursor < position ∧ position = expected ∧ (position = tip ∨ emitted + 1 = limit) := by
+  by_cases prior : position ≤ cursor
+  · simp [progress, delivery, prior, Nat.not_lt_of_ge prior]
+  · have later : cursor < position := by omega
+    by_cases same : position = expected
+    · subst expected
+      by_cases last : position = tip ∨ emitted + 1 = limit <;> simp [progress, delivery, prior, later, last]
+    · simp [progress, delivery, prior, same]
+
+#print axioms done_iff_contiguous_boundary
+
 theorem first_is_retained (cursor floor : Nat) :
     ¬ expired cursor floor ↔ floor ≤ cursor + 1 := by
   unfold expired

@@ -36,6 +36,19 @@ theorem link_delivery_spec (cursor expected position tip emitted limit : Nat) :
         simp [delivery_spec, RouteFeed.delivery, prior, last, deliveryOf]
     · simp [delivery_spec, RouteFeed.delivery, prior, same, deliveryOf]
 
+def progressOf : Progress → RouteFeed.Progress
+  | .More => .more
+  | .Gap => .gap
+  | .Done => .done
+
+theorem link_take_entry_spec (cursor expected position tip emitted limit : Nat) :
+    progressOf (take_entry_spec cursor expected position tip emitted limit) =
+      RouteFeed.progress cursor expected position tip emitted limit := by
+  unfold take_entry_spec RouteFeed.progress
+  rw [← link_delivery_spec]
+  cases delivery_spec cursor expected position tip emitted limit <;> rfl
+
+#print axioms link_take_entry_spec
 #print axioms link_expired_spec
 #print axioms link_starts_read_spec
 #print axioms link_archived

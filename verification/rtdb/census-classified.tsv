@@ -4718,9 +4718,11 @@ rust/crates/cell-records/src/records/routes/appender.rs	submit	shell	the authori
 rust/crates/cell-records/src/records/routes/appender.rs	tenure_moved	shell	formats the pool name in the tenure change refusal
 rust/crates/cell-records/src/records/routes/feed.rs	archived_pages	shell	lists the page keys after the cursor and stops at the first one that is_archived refuses
 rust/crates/cell-records/src/records/routes/feed.rs	pool_standing	shell	reads the retirement, and the drain only of a pool that has not retired
+rust/crates/cell-records/src/records/routes/feed.rs	route_changes	shell	Reads the ordered archive and pending page, then returns the page or rereads the floor on a gap as take_entry directs.
 rust/crates/cell-records/src/records/routes/feed.rs	route_gap	shell	reads the current floor for cursor_expired and returns the floor or the missing position for retry
 rust/crates/cell-records/src/records/routes/feed.rs	route_snapshot	shell	reads one page of references and sorts each into routed, unread or elsewhere
 rust/crates/cell-records/src/records/routes/feed.rs	snapshot_route_tip	shell	answers the tip if its page is published, else the position before that page
+rust/crates/cell-records/src/records/routes/feed.rs	start_read	shell	Projects the observed floor and tip and maps resume to the wire reply or the first expected position.
 rust/crates/cell-records/src/records/routes/transition.rs	act	shell	Dispatches each route write to its corresponding journal action constructor.
 rust/crates/cell-records/src/records/routes/transition.rs	commit_route_intent	shell	Delegates to the appender or commits one intent against the settled tip.
 rust/crates/cell-records/src/records/routes/transition.rs	entry	shell	Builds the event and reference delta after checking the phase and generation against the journal action.
