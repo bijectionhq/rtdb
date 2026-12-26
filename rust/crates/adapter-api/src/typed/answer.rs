@@ -752,7 +752,8 @@ fn ranked_page_meta_to_wire(meta: &RankedPageMeta) -> proto::RankedPageMeta {
     }
 }
 
-fn ranked_page_meta_from_wire(
+/// Admit the index generation and corpus statistics, allowing corpus information only for text.
+pub fn ranked_page_meta_from_wire(
     wire: &proto::RankedPageMeta,
     allow_text_served: bool,
 ) -> Result<RankedPageMeta, Status> {
@@ -829,7 +830,8 @@ fn ranked_page(
     })
 }
 
-fn ranked_footprint(
+/// Admit the required dependency of a ranked page or fusion component.
+pub fn ranked_footprint(
     footprint: Option<&proto::ReadFootprint>,
 ) -> Result<ReadFootprint<Bytes>, Status> {
     let footprint = footprint_from_wire(footprint.ok_or_else(|| invalid("a ranked answer requires a footprint"))?)?;
@@ -839,7 +841,8 @@ fn ranked_footprint(
     Ok(footprint)
 }
 
-fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
+/// Admit the scope, authenticated contributors and statistics disclosures of a read.
+pub fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
     use proto::read_footprint::Dependency;
     let derived = match footprint.dependency.as_ref() {
         Some(Dependency::PlaceWide(_) | Dependency::Unwitnessed(_)) => None,
@@ -871,7 +874,8 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
     })
 }
 
-fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, Status> {
+/// Admit the route, recall, distance bound and continuation claims of a vector page.
+pub fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, Status> {
     use proto::vector_served::Mode;
     let served = served.ok_or_else(|| invalid("a vector answer requires the served mode"))?;
     let mode = match Mode::try_from(served.mode) {
@@ -1050,6 +1054,7 @@ mod tests {
             assert!(vector_served(Some(&served)).is_err());
         }
         served.route = Route::Flat as i32;
+        assert!(crate::typed::vector_served(Some(&proto::VectorServed { after_approximate: None, ..served.clone() })).is_err());
         assert!(vector_served(Some(&proto::VectorServed { after_approximate: Some(true), ..served.clone() })).is_err());
         assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_typed::query::VectorRoute::Flat);
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
