@@ -7,7 +7,7 @@
 
 use crate::packed_bits::PackedBits;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{bytes::spec_u64_from_le_bytes, prelude::*};
 
 /// How many places each IID marks.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -93,6 +93,63 @@ pub closed spec fn admits(marks: PackedBits, low: u64, high: u64) -> bool {
     marks_first(marks, probed(low, high), PROBES)
 }
 
+pub open spec fn holds_iid(marks: PackedBits, id: Seq<u8>) -> bool {
+    admits(marks, spec_u64_from_le_bytes(id.take(8)), spec_u64_from_le_bytes(id.skip(8)))
+}
+
+/// Reading the same words with the same bit count preserves every successful probe.
+pub proof fn same_filter(before: PackedBits, after: PackedBits, low: u64, high: u64)
+    requires
+        before.size() == after.size(), before.packed() == after.packed(),
+        admits(before, low, high),
+    ensures admits(after, low, high),
+{
+    before.its_bits_stand_in_its_words();
+    after.its_bits_stand_in_its_words();
+    assert forall|i: int| 0 <= i < before.size() && before.bits()[i] implies #[trigger] after.bits()[i] by {
+        assert(before.bits()[i] == after.bits()[i]);
+    }
+    marks_first_mono(before, after, probed(low, high), PROBES);
+}
+
+}
+
+/// Stored IID filters interpret each eight-byte word in little-endian order.
+#[allow(clippy::indexing_slicing, reason = "The IID has exactly sixteen bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == spec_u64_from_le_bytes(id@.take(8)),
+    out.1 == spec_u64_from_le_bytes(id@.skip(8)),
+))]
+fn halves(id: &[u8; 16]) -> (u64, u64) {
+    let low = [id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7]];
+    let high = [id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(low@ =~= id@.take(8));
+        assert(high@ =~= id@.skip(8));
+    }
+    (u64::from_le_bytes(low), u64::from_le_bytes(high))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires old(marks).well(), old(marks).size() > 0,
+    ensures
+        final(marks).well(), final(marks).size() == old(marks).size(),
+        holds_iid(*final(marks), id@),
+        forall|l: u64, h: u64| admits(*old(marks), l, h) ==> #[trigger] admits(*final(marks), l, h),
+))]
+pub(super) fn mark_iid(marks: &mut PackedBits, id: &[u8; 16]) {
+    let (low, high) = halves(id);
+    mark_entry(marks, low, high);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires marks.well(), marks.size() > 0,
+    ensures out == holds_iid(*marks, id@),
+))]
+pub(super) fn admits_iid(marks: &PackedBits, id: &[u8; 16]) -> bool {
+    let (low, high) = halves(id);
+    admits_entry(marks, low, high)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mixed(value)))]

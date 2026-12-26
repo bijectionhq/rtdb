@@ -1,13 +1,7 @@
-use rtdb_value::{error::{Anomaly, Result}, id::Iid};
+use rtdb_value::{error::Result, id::Iid};
 
-use super::{filter_frame::{Misread, bits_for, read_filter, write_filter}, filter_step::{admits_entry, mark_entry}};
+use super::{filter_frame::{Misread, bits_for, read_filter, write_filter}, filter_step::{admits_iid, mark_iid}};
 use crate::packed_bits::PackedBits;
-
-/// The two halves of an IID, little-endian.
-fn halves(iid: &Iid) -> (u64, u64) {
-    let whole = u128::from_le_bytes(iid.0);
-    (whole as u64, (whole >> 64) as u64)
-}
 
 /// An IID membership filter over one page. It never denies an IID that was inserted (`filter_step`). It has at least one bit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,13 +19,11 @@ impl Bloom {
     pub fn bits(&self) -> u32 { self.marks.len() as u32 }
 
     pub fn insert(&mut self, iid: &Iid) {
-        let (low, high) = halves(iid);
-        mark_entry(&mut self.marks, low, high);
+        mark_iid(&mut self.marks, &iid.0);
     }
 
     pub fn may_contain(&self, iid: &Iid) -> bool {
-        let (low, high) = halves(iid);
-        admits_entry(&self.marks, low, high)
+        admits_iid(&self.marks, &iid.0)
     }
 
     pub fn to_bytes(&self) -> Vec<u8> { write_filter(&self.marks) }

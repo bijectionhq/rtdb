@@ -35237,10 +35237,14 @@
         "rtdb_format::trie::filter_frame::stored_parts": "rust/crates/format/src/trie/filter_frame.rs",
         "rtdb_format::trie::filter_frame::write_filter": "rust/crates/format/src/trie/filter_frame.rs",
         "rtdb_format::trie::filter_step::admits_entry": "rust/crates/format/src/trie/filter_step.rs",
+        "rtdb_format::trie::filter_step::admits_iid": "rust/crates/format/src/trie/filter_step.rs",
+        "rtdb_format::trie::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
         "rtdb_format::trie::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
+        "rtdb_format::trie::filter_step::mark_iid": "rust/crates/format/src/trie/filter_step.rs",
         "rtdb_format::trie::filter_step::mix": "rust/crates/format/src/trie/filter_step.rs",
         "rtdb_format::trie::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
         "rtdb_format::trie::filter_step::probe": "rust/crates/format/src/trie/filter_step.rs",
+        "rtdb_format::trie::filter_step::same_filter": "rust/crates/format/src/trie/filter_step.rs",
         "rtdb_format::trie::insert_step::a_held_row_follows_the_path": "rust/crates/format/src/trie/insert_step.rs",
         "rtdb_format::trie::insert_step::a_held_row_is_reached": "rust/crates/format/src/trie/insert_step.rs",
         "rtdb_format::trie::insert_step::a_new_tree_cuts_its_rows": "rust/crates/format/src/trie/insert_step.rs",
@@ -38150,6 +38154,24 @@
           "file": "rust/crates/format/src/log_record/record_step.rs",
           "find": "        None => Err(Refusal::Beacon),\n",
           "replace": "        None => Err(Refusal::Tag),\n"
+        },
+        "iid_reverses_words": {
+          "function": "rtdb_format::trie::filter_step::halves",
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "(u64::from_le_bytes(low), u64::from_le_bytes(high))",
+          "replace": "(u64::from_le_bytes(high), u64::from_le_bytes(low))"
+        },
+        "iid_skips_insertion": {
+          "function": "rtdb_format::trie::filter_step::mark_iid",
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "    mark_entry(marks, low, high);",
+          "replace": "    if low != 0 { mark_entry(marks, low, high); }"
+        },
+        "iid_repeats_low_word": {
+          "function": "rtdb_format::trie::filter_step::admits_iid",
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "    admits_entry(marks, low, high)",
+          "replace": "    admits_entry(marks, low, low)"
         },
         "w21_c02_turn_drops_one": {
           "function": "rtdb_format::log_record::record_step::positive_turn_field",

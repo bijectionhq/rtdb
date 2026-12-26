@@ -1,8 +1,9 @@
 // What an owner of packed bits relies on.
 
 use crate::packed_bits::PackedBits;
-use crate::filter_frame::{MAX_BITS, proper, read_filter, same_words, stored, stored_parts, write_filter};
-use crate::filter_step::{admits_entry, mark_entry};
+use crate::filter_frame::{MAX_BITS, Misread, bits_for, proper, read_filter, same_words, stored, stored_parts, write_filter};
+use crate::filter_step::{admits_entry, admits_iid, mark_entry, mark_iid, same_filter};
+use vstd::bytes::spec_u64_from_le_bytes;
 use vstd::prelude::*;
 
 verus! {
@@ -41,8 +42,12 @@ fn a_filter_never_denies_what_it_was_built_from(size: usize, first: (u64, u64), 
 }
 
 /// A filter that is written reads back with the same bits.
-fn a_stored_filter_reads_back(marks: &PackedBits)
+fn a_stored_filter_reads_back(marks: &PackedBits) -> (out: Result<PackedBits, Misread>)
     requires marks.well(), 1 <= marks.size() <= MAX_BITS,
+    ensures
+        out is Ok,
+        out matches Ok(restored) ==> restored.well() && restored.size() == marks.size()
+            && restored.packed() == marks.packed(),
 {
     let bytes = write_filter(marks);
     let read = read_filter(bytes.as_slice());
@@ -61,6 +66,25 @@ fn a_stored_filter_reads_back(marks: &PackedBits)
             assert(again.packed() == marks.packed());
             assert(again.size() == marks.size());
         }
+    }
+    read
+}
+
+/// From the sixteen bytes at insertion to the probe after the page is read back.
+fn stored_iid_survives_another_insert(entries: usize, first: &[u8; 16], other: &[u8; 16]) {
+    let mut marks = PackedBits::new(bits_for(entries) as usize);
+    mark_iid(&mut marks, first);
+    mark_iid(&mut marks, other);
+    match a_stored_filter_reads_back(&marks) {
+        Ok(restored) => {
+            proof {
+                same_filter(marks, restored, spec_u64_from_le_bytes(first@.take(8)),
+                    spec_u64_from_le_bytes(first@.skip(8)));
+            }
+            let present = admits_iid(&restored, first);
+            assert(present);
+        },
+        Err(_) => { assert(false); },
     }
 }
 

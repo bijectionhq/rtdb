@@ -2104,9 +2104,9 @@ rust/crates/format/src/timeseries/retraction_frame.rs	rust/crates/format	kernel+
 rust/crates/format/src/timeseries/row_masks.rs	rust/crates/format	kernel+test	11	5	1	0	0	0	0	0	4	1	6	0	retraction_cut
 rust/crates/format/src/timeseries/series_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w9_ffcb_steps
 rust/crates/format/src/timeseries/value_tag.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	column_values;ts_value_tag
-rust/crates/format/src/trie/bloom.rs	rust/crates/format	kernel+test	13	0	0	2	0	6	0	0	5	0	0	0	-
+rust/crates/format/src/trie/bloom.rs	rust/crates/format	kernel+test	12	0	0	4	0	0	0	3	5	0	0	0	-
 rust/crates/format/src/trie/filter_frame.rs	rust/crates/format	kernel	4	3	0	0	0	0	0	0	0	1	3	0	packed_bits
-rust/crates/format/src/trie/filter_step.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	packed_bits
+rust/crates/format/src/trie/filter_step.rs	rust/crates/format	kernel	8	8	0	0	0	0	0	0	0	0	8	0	packed_bits
 rust/crates/format/src/trie/insert_step.rs	rust/crates/format	kernel	6	1	4	0	0	0	0	0	0	1	5	0	trie_insert
 rust/crates/format/src/trie/leaf_find_step.rs	rust/crates/format	kernel+test	3	1	1	0	0	0	0	0	1	0	2	0	trie_leaf_merge
 rust/crates/format/src/trie/leaf_merge_step.rs	rust/crates/format	kernel+test	4	1	1	0	0	0	0	0	2	0	2	0	trie_leaf_merge

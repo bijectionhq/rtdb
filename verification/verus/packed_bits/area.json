@@ -21,6 +21,11 @@
     "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs",
     "proof::packed_bits::last_byte_mask": "rust/crates/format/src/packed_bits.rs",
     "proof::filter_step::mix": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::halves": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::mark_iid": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::admits_iid": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::filter_step::same_filter": "rust/crates/format/src/trie/filter_step.rs",
+    "proof::laws::stored_iid_survives_another_insert": "verification/verus/packed_bits/laws.rs",
     "proof::filter_step::probe": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::place": "rust/crates/format/src/trie/filter_step.rs",
     "proof::filter_step::mark_entry": "rust/crates/format/src/trie/filter_step.rs",
@@ -39,6 +44,26 @@
     "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs"
   },
   "controls": {
+    "iid_reverses_words": {
+      "defect": "The stored filter reads the low IID word last.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(high), u64::from_le_bytes(low))"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"halves","category":"postcondition not satisfied"}]
+    },
+    "iid_skips_insertion": {
+      "defect": "The filter omits a requested IID.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"    mark_entry(marks, low, high);","replace":"    if low != 0 { mark_entry(marks, low, high); }"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"mark_iid","category":"postcondition not satisfied"}]
+    },
+    "iid_repeats_low_word": {
+      "defect": "A lookup substitutes the low word for the high word.",
+      "mutate": [{"file":"rust/crates/format/src/trie/filter_step.rs","find":"    admits_entry(marks, low, high)","replace":"    admits_entry(marks, low, low)"}],
+      "expect": [{"file":"rust/crates/format/src/trie/filter_step.rs","function":"admits_iid","category":"postcondition not satisfied"}]
+    },
+    "stored_iid_probes_a_blank_filter": {
+      "defect": "The reader discards the restored words and probes a fresh filter instead.",
+      "mutate": [{"file":"verification/verus/packed_bits/laws.rs","find":"let present = admits_iid(&restored, first);","replace":"let blank = PackedBits::new(64); let present = admits_iid(&blank, first);"}],
+      "expect": [{"file":"verification/verus/packed_bits/laws.rs","function":"stored_iid_survives_another_insert","category":"assertion failed"}]
+    },
     "packed_bits_in_their_one_form_are_refused": {
       "defect": "Packed bits in their only form are refused.",
       "mutate": [

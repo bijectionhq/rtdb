@@ -15141,6 +15141,9 @@ rust/crates/format/src/timeseries.rs	unfit	shell	thin time-series block and retr
 rust/crates/format/src/timeseries.rs	unread	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	validate_row_count	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	values	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
+rust/crates/format/src/trie/bloom.rs	bits	shell	Reports the length of the packed bits bounded by bits_for or read_filter.
+rust/crates/format/src/trie/bloom.rs	from_bytes	shell	Wraps the filter admitted by read_filter and maps each typed refusal to INVALID_IID_FILTER.
+rust/crates/format/src/trie/bloom.rs	with_capacity	shell	Allocates a packed bitmap at the length selected by bits_for.
 rust/crates/format/src/trie/memory.rs	add	shell	adds one row
 rust/crates/format/src/trie/memory.rs	add_all	shell	adds the rows
 rust/crates/format/src/trie/memory.rs	add_range	shell	range_end decides
