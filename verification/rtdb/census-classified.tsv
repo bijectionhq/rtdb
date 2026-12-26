@@ -34900,37 +34900,18 @@ rust/crates/session/src/serving/multi.rs	query_scoped	shell	one admitted stateme
 rust/crates/session/src/serving/multi.rs	require_recorded	shell	runs the call of the handle under the caller's cancellation
 rust/crates/session/src/serving/multi.rs	write_read	shell	admits one linearizable read and opens every table under the cancellation of the caller; cut_step::micros reports its times
 rust/crates/session/src/serving/multi.rs	write_read_optimistic	shell	takes the local cut where the writer has one, else the linearizable read; cut_step::micros reports its times
-rust/crates/tx/src/index_settlement.rs	counted_index	shell	looks up the declared name of an index by its key
 rust/crates/tx/src/index_settlement.rs	edits	shell	puts each place of the counted rows into its edit
 rust/crates/tx/src/index_settlement.rs	leaves_room	shell	index_settlement_step::fits_record decides over the measured bytes
-rust/crates/tx/src/index_settlement.rs	most_counted	shell	index_settlement_step::waiting_rows judges the largest of the recorded counts
-rust/crates/tx/src/index_settlement.rs	republish_erased_corpora	shell	index_settlement_step::cleared_table names the table whose epochs each erase clears
-rust/crates/tx/src/index_settlement.rs	require_countable	shell	measures the record of the first write and refuses one that is too large
-rust/crates/tx/src/index_settlement.rs	require_counts_fit	shell	measures the record of the counts and refuses one that is too large by the name of its index
-rust/crates/tx/src/index_settlement.rs	require_definitions_countable	shell	gives the waiting rows of each new text index to require_countable
 rust/crates/tx/src/index_settlement.rs	require_later_counts_fit	shell	index_settlement_step::exceeded_room decides over the largest counts
-rust/crates/tx/src/index_settlement.rs	routes_sql	shell	index_settlement_step::changes_indexes judges each written table; its declared vector indexes are looked for
 rust/crates/tx/src/index_settlement.rs	settle_write	shell	derives the SQL and the typed entries at one predecessor and joins them
 rust/crates/tx/src/index_settlement.rs	uncountable_write	shell	puts the index, the table and the limit into the refusal
 rust/crates/tx/src/index_settlement.rs	write_routers	shell	index_settlement_step::router_read decides; the committed routers are read where it asks
 rust/crates/tx/src/request.rs	admission	shell	encodes the resolution with its canonical part field
-rust/crates/tx/src/request.rs	admission_bytes	shell	delegates byte measurement or reports zero for internal and publication requests
 rust/crates/tx/src/request.rs	held_copies_namespace	shell	hashes the held-copy receipt domain
-rust/crates/tx/src/request.rs	kind	shell	maps request variants and the router erasure decision to admission kinds
-rust/crates/tx/src/request.rs	removes	shell	reads the held work variant
 rust/crates/tx/src/request.rs	resolution_namespace	shell	hashes the resolution receipt domain
-rust/crates/tx/src/request.rs	retry	shell	frames the retry key and fingerprints the canonical admission
 rust/crates/tx/src/request.rs	retry_held_copies	shell	hashes the canonical fields and creates the perpetual receipt key
-rust/crates/tx/src/request.rs	tables	shell	selects the table provider for each request family
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	append_samples	shell	Reads unmasked native samples and passes their selected writer and label to hold_version
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	carrying_keys	shell	Requires inherited index rows and gathers posting keys by range
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	dropped_typed_tables	shell	Filters dropped names through the definition and unit index rule
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	event_attached	shell	Feeds each decoded unit membership into the attachment fold
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	held_event	shell	Projects an event using its active generation, written basis and stored definition
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	retained_definitions	shell	Collects registry definitions by live generation and label column
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	retained_hold_versions	shell	Reads the admitted tables and appends their attached event projections and native samples
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	settle_ended	shell	Fulfils bound reads requested by settle_erased and translates its refusals
-rust/crates/tx/src/transact/adapter_resolve/erasure.rs	take	shell	Delegates room, charge, completion and posting retirement to part_room
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	unerased_carriers	shell	Stops at the erase marker and retains operations selected by carries_units
 rust/crates/tx/src/typed/cells/columnar.rs	cell	shell	projects the field, array and row from the stored event
 rust/crates/tx/src/typed/cells/columnar.rs	decimal	shell	reads the signed coefficient and checks the declared scale
@@ -34938,18 +34919,10 @@ rust/crates/tx/src/typed/cells/columnar.rs	event_binary	shell	reads the binary v
 rust/crates/tx/src/typed/cells/columnar.rs	event_column_value	shell	decodes a stored cell and substitutes null only for an absent column
 rust/crates/tx/src/typed/cells/columnar.rs	event_expiry	shell	translates expiry reader refusals
 rust/crates/tx/src/typed/cells/columnar.rs	event_units	shell	selects the units column of the event when defined
-rust/crates/tx/src/typed/cells/columnar.rs	event_visibility_label	shell	reads a nonempty binary label from a plain physical cell
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_basis	shell	decodes the written cut from the system column
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_position	shell	projects the position of the written cut
-rust/crates/tx/src/typed/cells/columnar.rs	float64	shell	reads a physical float or widens a single precision value
 rust/crates/tx/src/typed/cells/columnar.rs	plain	shell	checks for extension metadata on the Arrow field
 rust/crates/tx/src/typed/cells/columnar.rs	plain_value	shell	resolves the physical cell and excludes extension and null slots
-rust/crates/tx/src/typed/cells/columnar.rs	point	shell	reads longitude and latitude from the point fields
-rust/crates/tx/src/typed/cells/columnar.rs	scalar	shell	dispatches scalar reads to Arrow accessors and translates mismatches
-rust/crates/tx/src/typed/cells/columnar.rs	structure	shell	projects declared children and recursively decodes their values
-rust/crates/tx/src/typed/cells/columnar.rs	unit_values	shell	validates the list and reads its binary entries lazily
-rust/crates/tx/src/typed/cells/columnar.rs	value	shell	dispatches the non-null physical cell to its typed reader
-rust/crates/tx/src/typed/cells/columnar.rs	vector	shell	reads elements of an admitted vector layout as single precision values
 rust/crates/typed/src/erase/binding/verdict.rs	asks_attachment	shell	selects attachment reads for attachments and descendant creation
 rust/crates/typed/src/erase/binding/verdict.rs	is_after	shell	checks the mint time against the optional closure horizon
 rust/crates/typed/src/erase/binding/verdict.rs	minted_by	shell	compares the unit date with the widened skew deadline
@@ -35056,34 +35029,13 @@ rust/crates/value/src/diagnostics.rs	write_type_map	shell	streams delimited keys
 rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	streams delimited sequence elements at the child depth
 rust/crates/writer/src/pipeline/bound_seed.rs	arm	shell	installs the armed walk and clears the retry clock
 rust/crates/writer/src/pipeline/bound_seed.rs	begins_seed	shell	reads each effect and asks writes_seed whether to arm the walk
-rust/crates/writer/src/pipeline/bound_seed.rs	bound_seed_delay	shell	reads the writer role, admission and monotonic retry clock under the automatic expiry rule
-rust/crates/writer/src/pipeline/bound_seed.rs	count_seed_page	shell	reads and orders ledger keys using page_cursor and page_result for continuation
-rust/crates/writer/src/pipeline/bound_seed.rs	defer_bound_seed	shell	records the next retry on the monotonic clock
 rust/crates/writer/src/pipeline/bound_seed.rs	ended	shell	loads the end key and folds its visibility with generation_ended
-rust/crates/writer/src/pipeline/bound_seed.rs	pass_stuck_seed	shell	reports the refusal and advances the retry cursor under the automatic expiry rule
 rust/crates/writer/src/pipeline/bound_seed.rs	restart	shell	resets the cursor and retry map before arming
-rust/crates/writer/src/pipeline/bound_seed.rs	seed_bound_page	shell	orders page attempts using first_request and fewer_rows and hands an exhausted refusal to incident reporting
-rust/crates/writer/src/pipeline/bound_seed.rs	seed_rows	shell	seeks seed storage and decodes the row selected by visible_seed
-rust/crates/writer/src/pipeline/park.rs	confirmed	shell	gives the cut of a confirmed fence, or the error of an attempt without one
-rust/crates/writer/src/pipeline/park.rs	drop_rolled_for_park	shell	drops the covered segments and refuses while keeps_rolled finds one
-rust/crates/writer/src/pipeline/park.rs	fence_for_move	shell	fence_follows judges the recovered end and move_keeps_writer the seat
-rust/crates/writer/src/pipeline/park.rs	keeps_rolled_segment	shell	keeps_rolled decides over what the stand and the records hold
 rust/crates/writer/src/pipeline/park.rs	park_cold	shell	parks without a certifier
 rust/crates/writer/src/pipeline/park.rs	prepare_park	shell	refreshes the writer and gives its settled authority
-rust/crates/writer/src/pipeline/park.rs	ready_for_move	shell	does what each basis of a move asks before the fence
 rust/crates/writer/src/pipeline/park.rs	seal_parked	shell	seals without prepared control data
-rust/crates/writer/src/pipeline/park.rs	seal_parked_under	shell	sends the seal that was prepared and records the root that it installed
 rust/crates/writer/src/pipeline/park.rs	tail_moving_or	shell	park_step::finds_moving_tail decides over a fresh head and the error
-rust/crates/writer/src/record_protection.rs	fault	shell	records the incident of an equivocated commitment
 rust/crates/writer/src/record_protection.rs	hex	shell	record_protection_step::hex_pair writes each byte
 rust/crates/writer/src/record_protection.rs	kept_vote	shell	copies the fields of a signed vote into the record that is kept
-rust/crates/writer/src/record_protection.rs	open_fork_filter	shell	opens the birth record and gives the filter that it carries
-rust/crates/writer/src/record_protection.rs	open_payload	shell	agrees_with_header decides whether the opened payload may be released
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
-rust/crates/writer/src/record_protection.rs	open_staged_fork_filter	shell	opens the staged filter and refuses one that its digest does not name
-rust/crates/writer/src/record_protection.rs	puncture	shell	spares the key of a restore marker and punctures every other record
-rust/crates/writer/src/record_protection.rs	puncture_staged_filter	shell	destroys the staged selection of a filtered child
-rust/crates/writer/src/record_protection.rs	seal	shell	binds the header to the payload that was sealed and refuses one that differs
-rust/crates/writer/src/record_protection.rs	seal_payload	shell	seals under the staged key of a filtered birth, or under a new one
-rust/crates/writer/src/record_protection.rs	split_history	shell	keeps both votes and records the incident
 rust/crates/writer/src/record_protection.rs	stage_fork_filter	shell	stages the filter at the birth address under the keys of the parent
