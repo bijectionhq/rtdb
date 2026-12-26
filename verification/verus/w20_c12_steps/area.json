@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tally_step::needs_tolerant": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::tally_step::unplaced_debt": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::laws::changing_an_unplaced_segment_never_loses_the_increment": "verification/verus/w20_c12_steps/laws.rs",
     "proof::tally_step::index_action": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::laws::a_prior_drop_or_either_changed_index_requires_measurement": "verification/verus/w20_c12_steps/laws.rs",
     "proof::tally_step::counted": "rust/crates/tx/src/transact/candidate/tally_step.rs",
@@ -95,6 +98,21 @@
     "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
   },
   "controls": {
+    "only_the_first_version_needs_tolerance": {
+      "defect": "A missing column after the first version is ignored.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"while at < versions.len() {","replace":"while at < versions.len() && at == 0 {"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"needs_tolerant","category":"postcondition not satisfied"}]
+    },
+    "discard_failed_unplaced_increment": {
+      "defect": "A failed unplaced increment is reported as unchanged.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"Err(reason) => Err(reason),","replace":"Err(reason) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"unplaced_debt","category":"postcondition not satisfied"}]
+    },
+    "discard_successful_unplaced_increment": {
+      "defect": "A completed unplaced increment never reaches the fold.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"Ok(debt) => Ok(Some(debt)),","replace":"Ok(debt) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"unplaced_debt","category":"postcondition not satisfied"}]
+    },
     "clear_excluded_indexes": {
       "defect": "An excluded table loses its pending census rows.",
       "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"if !included { return IndexAction::Ignore; }","replace":"if !included { return IndexAction::Clear; }"}],

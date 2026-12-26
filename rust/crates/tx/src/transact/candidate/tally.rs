@@ -97,7 +97,7 @@ impl Candidate<'_> {
             for (constraint, rule) in &definition.grouped_constraints {
                 let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };
                 let (left, stays) = (contribution(rule, &before, now)?, contribution(rule, &after, now)?);
-                if left.unplaced != stays.unplaced {
+                let debt = step::unplaced_debt(left.unplaced != stays.unplaced, || -> Result<_> {
                     // One of the constraint's counts is wrong from here on, and nobody can say which. A version that shows
                     // just as before is still counted where it was.
                     let any = CountedGroup::keyed(keys, &table, constraint, epoch, &[]).unplaced();
@@ -105,8 +105,9 @@ impl Candidate<'_> {
                         "An erase takes a row whose group no reader decodes. The constraint's counts are not known from here on, \
                          and it refuses each write that adds a row to a group, until it is dropped and declared again");
                     let count = self.group_count(&any)?.one_more()?;
-                    self.counts.insert(any, count);
-                }
+                    Ok((any, count))
+                })?;
+                if let Some((any, count)) = debt { self.counts.insert(any, count); }
                 for (sign, moved) in [(-1, left), (1, stays)] {
                     accumulate(&mut groups, moved, sign, |group| CountedGroup::keyed(keys, &table, constraint, epoch, group));
                 }
@@ -116,7 +117,7 @@ impl Candidate<'_> {
     }
 
     fn after_write(&self, table: &TableRef, id: &EntityId, before: &Before) -> Result<Before> {
-        if before.aside.iter().any(|lacks| !lacks.is_empty()) { return self.tolerant(table, id); }
+        if step::needs_tolerant(&before.aside, |lacks| !lacks.is_empty()) { return self.tolerant(table, id); }
         Ok(Before { versions: self.standing(table, id, self.counted_from(table))?, aside: Vec::new() })
     }
 
@@ -308,6 +309,18 @@ mod tests {
 
     fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
         GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    #[test]
+    fn one_missing_column_selects_tolerance_and_only_changed_history_increments_debt() {
+        let missing = |n: &usize| *n != 0;
+        assert!(!step::needs_tolerant(&[], missing));
+        assert!(!step::needs_tolerant(&[0, 0], missing));
+        assert!(step::needs_tolerant(&[0, 0, 1], missing));
+        assert!(step::needs_tolerant(&[1, 0, 0], missing));
+        assert_eq!(step::unplaced_debt::<u64, u8, _>(false, || unreachable!()), Ok(None));
+        assert_eq!(step::unplaced_debt(true, || Err::<u64, u8>(7)), Err(7));
+        assert_eq!(step::unplaced_debt(true, || Ok::<u64, u8>(8)), Ok(Some(8)));
     }
 
     #[test]

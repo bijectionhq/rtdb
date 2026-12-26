@@ -95500,13 +95500,16 @@
         "rtdb_tx::transact::candidate::tally::tally_step::current_epoch": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::earliest": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::has_future": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::index_action": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::indexes_unchanged": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::keep_version": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::moves_count": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::needs_tolerant": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::own_prefix": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::prepare_merge": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::remember": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate::tally::tally_step::tallied": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+        "rtdb_tx::transact::candidate::tally::tally_step::unplaced_debt": "rust/crates/tx/src/transact/candidate/tally_step.rs",
         "rtdb_tx::transact::candidate_step::column_name_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::drop_index_removed": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::dropped_redeclare_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -98583,6 +98586,24 @@
           "file": "rust/crates/tx/src/transaction_result/outcome.rs",
           "find": "Self::Aborted { error, .. } => error.as_ref(),",
           "replace": "Self::Aborted { error, .. } => None,"
+        },
+        "clear_changed_indexes": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::index_action",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "else { IndexAction::Measure }",
+          "replace": "else { IndexAction::Clear }"
+        },
+        "only_the_first_version_needs_tolerance": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::needs_tolerant",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "while at < versions.len() {",
+          "replace": "while at < versions.len() && at == 0 {"
+        },
+        "discard_failed_unplaced_increment": {
+          "function": "rtdb_tx::transact::candidate::tally::tally_step::unplaced_debt",
+          "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(reason) => Ok(None),"
         },
         "w20_c12_tally_indexes_unchanged": {
           "function": "rtdb_tx::transact::candidate::tally::tally_step::indexes_unchanged",

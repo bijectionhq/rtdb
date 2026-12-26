@@ -47,6 +47,51 @@ pub(crate) fn index_action<U: FnOnce() -> bool>(included: bool, dropped: bool, u
     if unchanged() { IndexAction::Clear } else { IndexAction::Measure }
 }
 
+/// A single version with unread columns selects the tolerant history read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < versions@.len() ==> #[trigger] call_requires(missing, (&versions@[i],)),
+    ensures
+        out ==> exists|i: int| 0 <= i < versions@.len() && #[trigger] call_ensures(missing, (&versions@[i],), true),
+        !out ==> forall|i: int| 0 <= i < versions@.len() ==> #[trigger] call_ensures(missing, (&versions@[i],), false),
+))]
+pub(crate) fn needs_tolerant<T, F: Fn(&T) -> bool>(versions: &[T], missing: F) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= versions@.len(),
+            forall|i: int| 0 <= i < versions@.len() ==> #[trigger] call_requires(missing, (&versions@[i],)),
+            forall|i: int| 0 <= i < at ==> #[trigger] call_ensures(missing, (&versions@[i],), false),
+        decreases versions@.len() - at,
+    ))]
+    while at < versions.len() {
+        if missing(&versions[at]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(call_ensures(missing, (&versions@[at as int],), true)); }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Unchanged unread history needs no new debt. A failed increment must abort the fold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires changed ==> call_requires(increment, ()),
+    ensures
+        (out == Ok::<Option<T>, E>(None)) <==> !changed,
+        out matches Ok(Some(debt)) ==> changed && call_ensures(increment, (), Ok::<T, E>(debt)),
+        out matches Err(reason) ==> changed && call_ensures(increment, (), Err::<T, E>(reason)),
+))]
+pub(crate) fn unplaced_debt<T, E, F: FnOnce() -> Result<T, E>>(
+    changed: bool, increment: F,
+) -> Result<Option<T>, E> {
+    if !changed { return Ok(None); }
+    match increment() {
+        Ok(debt) => Ok(Some(debt)),
+        Err(reason) => Err(reason),
+    }
+}
+
 /// An increase needs a known count before the declared limit can be checked.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

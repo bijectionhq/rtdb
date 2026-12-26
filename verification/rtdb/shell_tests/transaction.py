@@ -6615,6 +6615,14 @@ class TransactionShellTests(ShellCase):
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (
+            ("the after image uses every missing-column set and propagates the chosen read",
+             "step::needs_tolerant(&before.aside, |lacks| !lacks.is_empty())", "false"),
+            ("the grouped fold charges changed unread segments once at the sampled epoch",
+             "left.unplaced != stays.unplaced", "left.unplaced.len() != stays.unplaced.len()"),
+            ("the grouped fold charges changed unread segments once at the sampled epoch",
+             "self.group_count(&any)?.one_more()?", "self.group_count(&any)?"),
+            ("the grouped fold charges changed unread segments once at the sampled epoch",
+             "[(-1, left), (1, stays)]", "[(1, left), (-1, stays)]"),
             ("only surviving declared epochs rebuild their groups",
              "step::count_declared(declared.len(), definition.dropped)", "step::count_declared(declared.len(), false)"),
             ("the prior index definitions and both drop flags select the exact census action",

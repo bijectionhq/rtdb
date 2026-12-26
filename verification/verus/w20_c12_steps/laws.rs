@@ -39,6 +39,17 @@ fn unplaced_rows_block_raises_first(raised: bool, unknown: Result<bool, u8>, n: 
     } else { Ok::<tally::Capacity, u8>(measured) });
 }
 
+fn changing_an_unplaced_segment_never_loses_the_increment(changed: bool, read: Result<u64, u8>) {
+    let increment = || -> (r: Result<u64, u8>) ensures r == read { read };
+    let debt = tally::unplaced_debt(changed, increment);
+    assert(debt == if changed {
+        match read {
+            Err(reason) => Err::<Option<u64>, u8>(reason),
+            Ok(count) => Ok::<Option<u64>, u8>(Some(count)),
+        }
+    } else { Ok::<Option<u64>, u8>(None) });
+}
+
 /// Reading the unplaced tally cannot erase a failed group lookup or admit a failed raise.
 fn a_raise_needs_both_readings(held: Result<u64, u8>, unplaced: Result<(), u8>) {
     let (read, raised) = tally::prepare_merge(held, Some(unplaced));
