@@ -53,4 +53,20 @@ theorem projected_cut (l : LogRelief.Load) (pressure : l.pressed = true)
 
 #print axioms projected_cut
 
+/-- Looking past a pending cut cannot skip newer live rows on an absent or stale root. -/
+theorem skipped_live_cut_has_covering_root (l : LogRelief.Load) (head : Nat) (published : Option Nat)
+    (measured : l.flushed = true ↔ pressure_flushed (some head) published)
+    (pressure : l.pressed = true) (eligible : (l.due || l.worth) = true) (live : l.live = true)
+    (skipped : next_step (loadOf { l with cut := false }) ≠ some .Cut) :
+    ∃ through, published = some through ∧ head ≤ through := by
+  have covered : l.flushed = LogRelief.pressureFlushed (some head) published :=
+    Bool.eq_iff_iff.mpr (measured.trans (link_pressure_flushed _ _))
+  apply LogRelief.skipped_cut_has_root l head published covered pressure eligible live
+  intro cut
+  apply skipped
+  rw [link_next_step, cut]
+  rfl
+
+#print axioms skipped_live_cut_has_covering_root
+
 end RTDB.Link.log_relief

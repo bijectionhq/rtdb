@@ -2,15 +2,15 @@
   {
     "name": "a_missing_root_covers_pressure",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "find": "(Some(_), None) => false,",
-    "replace": "(Some(_), None) => true,",
+    "find": "Some(head) => published matches Some(at) && head <= at,",
+    "replace": "Some(head) => published is None || (published matches Some(at) && head <= at),",
     "theorem": "link_pressure_flushed"
   },
   {
     "name": "a_root_at_the_noted_head_falls_short",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "find": "(Some(head), Some(at)) => at >= head,",
-    "replace": "(Some(head), Some(at)) => at > head,",
+    "find": "published matches Some(at) && head <= at",
+    "replace": "published matches Some(at) && head < at",
     "theorem": "link_pressure_flushed"
   },
   {
@@ -30,15 +30,15 @@
   {
     "name": "empty_segment_counts_under_tiny_quota",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "find": "Some(bytes) => segment != 0 && segment >= bytes / 16,",
+    "find": "Some(bytes) => segment > 0 && segment >= bytes / 16,",
     "replace": "Some(bytes) => segment >= bytes / 16,",
     "theorem": "link_has_share"
   },
   {
     "name": "roll_ignores_equal_threshold",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
-    "find": "Some(limit) => bytes >= limit,",
-    "replace": "Some(limit) => bytes > limit,",
+    "find": "threshold matches Some(limit) && limit <= bytes",
+    "replace": "threshold matches Some(limit) && limit < bytes",
     "theorem": "link_reaches_roll"
   }
 ]
