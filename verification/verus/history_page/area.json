@@ -11,6 +11,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_step::advance": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::probe_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::page_step::retained_batch": "rust/crates/cell-records/src/seal_history/page_step.rs",
+    "proof::laws::only_the_live_opening_can_be_superseded": "verification/verus/history_page/laws.rs",
+    "proof::laws::only_the_requested_seal_can_advance_the_page": "verification/verus/history_page/laws.rs",
     "proof::page_step::probe": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::page_step::probe_page": "rust/crates/cell-records/src/seal_history/page_step.rs",
     "proof::laws::a_roll_has_one_last_chance_to_supply_the_archive": "verification/verus/history_page/laws.rs",
@@ -29,6 +34,57 @@
     "proof::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs"
   },
   "controls": {
+    "history_discards_the_archive_conflict": {
+      "defect": "An invalid archived opening can fall through to a different live segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Source::Archive | Source::Recheck => Probe::Missing,",
+          "replace": "Source::Archive => Probe::Read(Source::Live), Source::Recheck => Probe::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "probe_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_continues_at_the_end": {
+      "defect": "A seal ending exactly at the requested position fails to finish the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Some(end) => Some((end, end >= through)),",
+          "replace": "Some(end) => Some((end, end > through)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_hides_the_broken_seal": {
+      "defect": "An opening with a different witness shortens the page as though the batch were gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Broken }",
+          "replace": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Stop }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "function": "retained_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "history_stops_during_roll": {
       "defect": "A live miss ends the read before checking the newly published archive.",
       "mutate": [

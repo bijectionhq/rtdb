@@ -6,6 +6,27 @@ use crate::page_step::*;
 
 verus! {
 
+fn only_the_live_opening_can_be_superseded(genesis: u64) {
+    let archived = probe_genesis(Source::Archive, Some((genesis, false)));
+    let live = probe_genesis(Source::Live, Some((genesis, false)));
+    let final_read = probe_genesis(Source::Recheck, Some((genesis, false)));
+    assert(archived is Missing);
+    assert(live == Probe::Read(Source::Recheck));
+    assert(final_read is Missing);
+}
+
+fn only_the_requested_seal_can_advance_the_page(
+    at: u64, through: u64, prior: u64, end: u64, resealed: Option<bool>, linked: bool,
+) {
+    let retained = retained_batch(Some((end, resealed)));
+    assert(!(retained is Stop));
+    if let LiveBatch::Take(last) = retained {
+        let next = advance(at, through, linked, prior, last);
+        assert(next is Some ==> resealed == Some(true) && linked && prior == at && at < end);
+        assert(next == Some((end, true)) <==> linked && prior == at && at < end && through <= end);
+    }
+}
+
 fn a_roll_has_one_last_chance_to_supply_the_archive(recheck: Option<u64>) {
     let first = probe::<u64>(Source::Archive, None);
     assert(first == Probe::Read(Source::Live));

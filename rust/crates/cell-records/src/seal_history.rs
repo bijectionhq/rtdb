@@ -14,7 +14,7 @@ mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restore_walk;
 
-use page_step::{Begin, Probe, Source, begin, ends, follows, probe, probe_page};
+use page_step::{Begin, LiveBatch, Probe, Source, advance, begin, ends, probe, probe_genesis, probe_page, retained_batch};
 use restore_walk::{Next, RestoreWalk};
 
 pub struct SealHistory {
@@ -25,6 +25,11 @@ pub struct SealHistory {
 pub enum HistoryStart {
     After(WriterSeal),
     Genesis { segment: SegmentId, chain: Digest32, position: Lsn },
+}
+
+enum PageAnchor {
+    After(WriterSeal),
+    Genesis(SegmentGenesis),
 }
 
 #[derive(Debug)]
@@ -158,13 +163,13 @@ impl SealHistory {
         archive: &Archive<'_>, log: &DatabaseLog, start: &HistoryStart, mut at: Lsn, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
         if !page_step::anchor(at.0, through.0) { return Err(HistoryError::Discontinuous); }
-        let (mut after, genesis) = match start {
+        let mut prior = match start {
             HistoryStart::After(after) => {
                 Self::check_anchor(archive, log, after).await?;
-                (Some(after.clone()), None)
+                PageAnchor::After(after.clone())
             }
             HistoryStart::Genesis { segment, chain, position } => {
-                (None, Some(Self::check_genesis(archive, log, *segment, *chain, *position).await?))
+                PageAnchor::Genesis(Self::check_genesis(archive, log, *segment, *chain, *position).await?)
             }
         };
         let mut result = Vec::new();
@@ -172,17 +177,13 @@ impl SealHistory {
             let next = Self::page_seals(archive, log, at, through, count).await?;
             for seal in next {
                 let signed = batch(seal.witness())?;
-                let linked = match &after {
-                    Some(after) => links(log, after, seal.witness())?,
-                    None => page_step::opens(
-                        genesis.as_ref() == Some(&seal.witness().genesis),
-                        signed.previous == chain_base(seal.witness().genesis.id()),
-                    ),
-                };
-                at = Lsn(follows(at.0, linked, signed.previous_last.0, signed.last.0).ok_or(HistoryError::Discontinuous)?);
-                after = Some(seal.witness().clone());
+                let linked = links(log, &prior, &seal.witness().genesis, signed)?;
+                let (end, complete) = advance(at.0, through.0, linked, signed.previous_last.0, signed.last.0)
+                    .ok_or(HistoryError::Discontinuous)?;
+                at = Lsn(end);
+                prior = PageAnchor::After(seal.witness().clone());
                 result.push(seal);
-                if at >= through { return Ok(result); }
+                if complete { return Ok(result); }
             }
         }
         Ok(result)
@@ -210,22 +211,25 @@ impl SealHistory {
     ) -> Result<SegmentGenesis, HistoryError> {
         let (first, limit) = page_step::genesis_limit(position.0).ok_or(HistoryError::Discontinuous)?;
         let first = Lsn(first);
-        let matches = |genesis: &SegmentGenesis| {
-            page_step::usable_genesis(genesis.db.same_database(&log.db), genesis.well_formed())
-                && page_step::opens_at(genesis.base.0, first.0, genesis.id() == segment, chain_base(segment) == chain)
-        };
-        let archived = || async {
-            Ok::<_, Anomaly>(archive.seals_after(position, first, limit).await?.pop().map(|entry| entry.into_parts().0.genesis))
-        };
-        if let Some(genesis) = archived().await? {
-            return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);
+        let mut source = Source::Archive;
+        loop {
+            let held = match source {
+                Source::Archive | Source::Recheck => archive.seals_after(position, first, limit).await?
+                    .pop().map(|entry| entry.into_parts().0.genesis),
+                Source::Live => log.segment_holding(first).await.map_err(log_error)?.into_segment_or_loss()?
+                    .map(|(live, _)| live.genesis),
+            };
+            let checked = held.map(|genesis| {
+                let usable = page_step::usable_genesis(genesis.db.same_database(&log.db), genesis.well_formed());
+                let opens = usable && page_step::opens_at(genesis.base.0, first.0, genesis.id() == segment, chain_base(segment) == chain);
+                (genesis, opens)
+            });
+            match probe_genesis(source, checked) {
+                Probe::Found(genesis) => return Ok(genesis),
+                Probe::Read(next) => source = next,
+                Probe::Missing => return Err(HistoryError::Discontinuous),
+            }
         }
-        if let Some((live, _)) = log.segment_holding(first).await.map_err(log_error)?.into_segment_or_loss()?
-            && matches(&live.genesis)
-        {
-            return Ok(live.genesis);
-        }
-        archived().await?.filter(matches).ok_or(HistoryError::Discontinuous)
     }
 
     async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError> {
@@ -272,13 +276,15 @@ impl SealHistory {
         let mut result = Vec::with_capacity(seals.len());
         for seal in seals {
             let at = Lsn(page_step::next_position(seal.previous_last.0).ok_or(HistoryError::Discontinuous)?);
-            let Some(frames) = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()? else {
-                break;
-            };
-            if !page_step::live_batch(frames.witness().seal.map(|held| held.reseals(&seal))) {
-                return Err(HistoryError::Discontinuous);
+            let retained = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()?;
+            match retained_batch(retained.map(|frames| {
+                let witness = frames.witness().seal.map(|held| held.reseals(&seal));
+                (frames, witness)
+            })) {
+                LiveBatch::Take(frames) => result.push(frames),
+                LiveBatch::Stop => break,
+                LiveBatch::Broken => return Err(HistoryError::Discontinuous),
             }
-            result.push(frames);
         }
         Ok(result)
     }
@@ -332,16 +338,20 @@ fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {
     Ok(seal)
 }
 
-fn links(log: &DatabaseLog, prior: &WriterSeal, next: &WriterSeal) -> Result<bool, HistoryError> {
+fn links(log: &DatabaseLog, prior: &PageAnchor, genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<bool, HistoryError> {
+    let prior = match prior {
+        PageAnchor::After(prior) => prior,
+        PageAnchor::Genesis(opened) => return Ok(page_step::opens(
+            opened == genesis, seal.previous == chain_base(genesis.id()),
+        )),
+    };
     if !page_step::same_history(
-        next.genesis.db.same_database(&log.db), next.genesis.well_formed(), prior.genesis.feed_key == next.genesis.feed_key,
+        genesis.db.same_database(&log.db), genesis.well_formed(), prior.genesis.feed_key == genesis.feed_key,
     ) {
         return Ok(false);
     }
     let before = batch(prior)?;
-    let seal = batch(next)?;
-    if next.genesis == prior.genesis { return Ok(seal.links_onto(before)); }
-    let genesis = &next.genesis;
+    if genesis == &prior.genesis { return Ok(seal.links_onto(before)); }
     if !page_step::starts_at(before.last.0, genesis.predecessor_end().0, seal.previous_last.0, seal.previous == chain_base(genesis.id())) {
         return Ok(false);
     }

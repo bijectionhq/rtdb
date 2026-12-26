@@ -16942,6 +16942,7 @@
         "rtdb_cell_records::records::witness_step::resume_covers": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::records::witness_step::suspension_holds": "rust/crates/cell-records/src/records/witness_step.rs",
         "rtdb_cell_records::registers_step::registers_next": "rust/crates/cell-records/src/registers_step.rs",
+        "rtdb_cell_records::seal_history::page_step::advance": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::anchor": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::archived_frame": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::begin": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -16956,8 +16957,10 @@
         "rtdb_cell_records::seal_history::page_step::opens": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::opens_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::probe": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::probe_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::probe_page": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::remaining": "rust/crates/cell-records/src/seal_history/page_step.rs",
+        "rtdb_cell_records::seal_history::page_step::retained_batch": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::same_history": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::starts_at": "rust/crates/cell-records/src/seal_history/page_step.rs",
         "rtdb_cell_records::seal_history::page_step::usable_genesis": "rust/crates/cell-records/src/seal_history/page_step.rs",
@@ -17327,6 +17330,24 @@
           "file": "rust/crates/cell-records/src/records/roster_step.rs",
           "find": "Some(seat) => seat.expires_at_millis <= now_millis,",
           "replace": "Some(seat) => seat.expires_at_millis < now_millis,"
+        },
+        "history_discards_the_archive_conflict": {
+          "function": "rtdb_cell_records::seal_history::page_step::probe_genesis",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Source::Archive | Source::Recheck => Probe::Missing,",
+          "replace": "Source::Archive => Probe::Read(Source::Live), Source::Recheck => Probe::Missing,"
+        },
+        "history_continues_at_the_end": {
+          "function": "rtdb_cell_records::seal_history::page_step::advance",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "Some(end) => Some((end, end >= through)),",
+          "replace": "Some(end) => Some((end, end > through)),"
+        },
+        "history_hides_the_broken_seal": {
+          "function": "rtdb_cell_records::seal_history::page_step::retained_batch",
+          "file": "rust/crates/cell-records/src/seal_history/page_step.rs",
+          "find": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Broken }",
+          "replace": "if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Stop }"
         },
         "history_stops_during_roll": {
           "function": "rtdb_cell_records::seal_history::page_step::probe",

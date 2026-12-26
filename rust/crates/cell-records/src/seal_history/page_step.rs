@@ -47,6 +47,27 @@ pub(super) fn probe_page<T>(source: Source, page: Vec<T>) -> Probe<Vec<T>> {
     if page.is_empty() { probe(source, None) } else { probe(source, Some(page)) }
 }
 
+/// An archived opening is definitive. A different live segment can be the result of a roll.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held {
+        None => missed(source),
+        Some((genesis, opens)) =>
+            if opens { Probe::Found(genesis) }
+            else if source is Live { Probe::Read(Source::Recheck) }
+            else { Probe::Missing },
+    },
+))]
+pub(super) fn probe_genesis<T>(source: Source, held: Option<(T, bool)>) -> Probe<T> {
+    match held {
+        None => probe(source, None),
+        Some((genesis, true)) => Probe::Found(genesis),
+        Some((_, false)) => match source {
+            Source::Live => Probe::Read(Source::Recheck),
+            Source::Archive | Source::Recheck => Probe::Missing,
+        },
+    }
+}
+
 /// Where a page of restores begins, which is read from the newest restore back.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -90,6 +111,18 @@ pub(super) fn begin(from: Option<u64>, floor: u64, last: Option<u64>) -> Begin {
 ))]
 pub(super) fn follows(at: u64, linked: bool, previous_last: u64, last: u64) -> Option<u64> {
     if linked && previous_last == at && last > at { Some(last) } else { None }
+}
+
+/// A batch covering the requested end completes the page, including a batch extending beyond it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> linked && previous_last == at && last > at,
+    out matches Some(step) ==> step.0 == last && (step.1 <==> through <= last),
+))]
+pub(super) fn advance(at: u64, through: u64, linked: bool, previous_last: u64, last: u64) -> Option<(u64, bool)> {
+    match follows(at, linked, previous_last, last) {
+        Some(end) => Some((end, end >= through)),
+        None => None,
+    }
 }
 
 /// The positions of a page that are asked whether a restore undid them.
@@ -201,6 +234,23 @@ pub(super) fn live_batch(resealed: Option<bool>) -> bool {
     matches!(resealed, Some(true))
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LiveBatch<T> { Take(T), Stop, Broken }
+
+/// A roll can shorten the retained prefix. A present batch without the requested seal is a discontinuity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match retained {
+        None => LiveBatch::Stop,
+        Some((frames, witness)) => if witness == Some(true) { LiveBatch::Take(frames) } else { LiveBatch::Broken },
+    },
+))]
+pub(super) fn retained_batch<T>(retained: Option<(T, Option<bool>)>) -> LiveBatch<T> {
+    match retained {
+        None => LiveBatch::Stop,
+        Some((frames, witness)) => if live_batch(witness) { LiveBatch::Take(frames) } else { LiveBatch::Broken },
+    }
+}
+
 /// A history boundary from either source must open at the requested database position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position == boundary && same_database)))]
 pub(super) fn archived_frame(position: u64, boundary: u64, same_database: bool) -> bool {
@@ -228,6 +278,30 @@ pub(super) fn genesis_limit(position: u64) -> Option<(u64, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_conflicting_live_genesis_rechecks_the_archive() {
+        for source in [Source::Archive, Source::Live, Source::Recheck] {
+            assert!(matches!(probe_genesis(source, Some((7, true))), Probe::Found(7)));
+        }
+        let held = Some((7, false));
+        assert!(matches!(probe_genesis(Source::Archive, held), Probe::Missing));
+        assert!(matches!(probe_genesis(Source::Live, held), Probe::Read(Source::Recheck)));
+        assert!(matches!(probe_genesis(Source::Recheck, held), Probe::Missing));
+    }
+
+    #[test]
+    fn only_a_linked_batch_completes_the_page_even_when_it_extends_past_the_end() {
+        assert_eq!(advance(5, 9, true, 5, 8), Some((8, false)));
+        assert_eq!(advance(5, 9, true, 5, 9), Some((9, true)));
+        assert_eq!(advance(5, 9, true, 5, 10), Some((10, true)));
+        assert_eq!(advance(5, 9, false, 5, 10), None);
+        assert_eq!(advance(5, 9, true, 6, 10), None);
+        assert!(matches!(retained_batch::<u8>(None), LiveBatch::Stop));
+        assert!(matches!(retained_batch(Some((7, None))), LiveBatch::Broken));
+        assert!(matches!(retained_batch(Some((7, Some(false)))), LiveBatch::Broken));
+        assert!(matches!(retained_batch(Some((7, Some(true)))), LiveBatch::Take(7)));
+    }
 
     #[test]
     fn a_roll_gets_one_archive_recheck_after_the_live_miss() {

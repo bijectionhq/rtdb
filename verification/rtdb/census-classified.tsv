@@ -4538,12 +4538,16 @@ rust/crates/cell-records/src/registers.rs	new	shell	wraps SharedRegisters::new f
 rust/crates/cell-records/src/seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
 rust/crates/cell-records/src/seal_history.rs	batch	shell	requires a present seal that passes nonempty and VerifiedSeal::verify for the supplied genesis
 rust/crates/cell-records/src/seal_history.rs	check_anchor	shell	usable_genesis and held_anchor check the witness while probe dispatches lookups at the same signed end
+rust/crates/cell-records/src/seal_history.rs	check_genesis	shell	probe_genesis selects the source from usable_genesis and opens_at at the fixed first frame
 rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the archive of the log to archived_birth; open callees: archived_birth (fold-persisted/src/history/evidence.rs)
 rust/crates/cell-records/src/seal_history.rs	kept_birth	shell	passes the retained birth and its fork status to fork_birth
 rust/crates/cell-records/src/seal_history.rs	kept_frame	shell	reads the requested archived frame and delegates lineage membership to same_database
-rust/crates/cell-records/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures; open callees: check_head (this file), read_page (this file)
-rust/crates/cell-records/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable; open callees: live_seals (this file)
+rust/crates/cell-records/src/seal_history.rs	links	shell	opens and same_history gate the anchor while links_onto or starts_at and continuation_of verify its successor
+rust/crates/cell-records/src/seal_history.rs	live_seals	shell	reads the segment or its classified refusal then follows retained_batch for each signed opening
+rust/crates/cell-records/src/seal_history.rs	page	shell	projects the start position and checks the head before and after the read, including failures; open callees: check_head (this file)
+rust/crates/cell-records/src/seal_history.rs	page_seals	shell	dispatches probe_page at fixed physical bounds and maps an exhausted search to Unsealable
 rust/crates/cell-records/src/seal_history.rs	predecessor	shell	asks restore_marker for the exact version and maps a missing opening to Unsealable
+rust/crates/cell-records/src/seal_history.rs	read_page	shell	dispatches the checked anchor and page reads at remaining bounds then follows advance on each linked batch
 rust/crates/cell-records/src/standing/mod.rs	act	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_quarantine	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 4 <= 8)
 rust/crates/cell-records/src/standing/mod.rs	act_service	shell	thin wrapper delegating pure decisions to verified standing_step and domain helpers (score 8 <= 8)
