@@ -488,6 +488,7 @@
     "proof::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+    "proof::edit::RootEdit::staging": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::Edited::staged": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::StagedRoot::database": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::StagedRoot::epoch": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -7960,6 +7961,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "function": "admit_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "upload_uses_newest_instead_of_staging": {
+      "defect": "A writer protects the newest root in place of its requested upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "Self::Writer { staging, .. } => *staging,",
+          "replace": "Self::Writer { newest, .. } => *newest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "staging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_loses_its_upload_hold": {
+      "defect": "An explicit stage returns no root for its upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "Self::Stage(root) => Some(*root),",
+          "replace": "Self::Stage(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "staging",
           "category": "postcondition not satisfied"
         }
       ]

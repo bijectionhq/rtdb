@@ -190,8 +190,16 @@ impl StagedRoot {
     }
 }
 
-impl RootEdit<'_> {
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> RootEdit<'a> {
     /// The root whose upload this edit protects.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match *self {
+            RootEdit::Writer { staging, .. } => staging,
+            RootEdit::Stage(root) => Some(root),
+            RootEdit::Boundary { .. } | RootEdit::Park(_) => None,
+        },
+    ))]
     pub(super) fn staging(&self) -> Option<RegisteredRoot> {
         match self {
             Self::Writer { staging, .. } => *staging,
