@@ -1,7 +1,18 @@
-use crate::{lex, reply_step::advances};
+use crate::{lex, reply_step::{Selection, advances, same_database, select_cut}};
 use vstd::prelude::*;
 
 verus! {
+
+/// An exact selection cannot splice a cut from another database into an admitted envelope.
+fn exact_identity(request: &[u8], envelope: &[u8], cut: &[u8], position: u64, requested: u64, timed: bool) {
+    let addressed = same_database(envelope, request);
+    let matches_cut = same_database(cut, request);
+    let selection = select_cut(matches_cut, position, requested, timed);
+    if addressed && matches!(selection, Selection::Exact) {
+        assert(envelope@ == cut@ && cut@ == request@ && request@.len() == 16);
+        assert(position == requested && (position > 0 || !timed));
+    }
+}
 
 /// No pair of successful page transitions can return to the original cursor.
 fn forward_only(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>) {

@@ -21,6 +21,25 @@ pub(super) fn one_page(complete: bool, speculative: bool, audit: bool, answers: 
     complete && !speculative && !audit && answers == 1
 }
 
+/// Both the envelope and the nested cut must name the requested database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> requested@.len() == 16 && received@ == requested@,
+))]
+pub(super) fn same_database(received: &[u8], requested: &[u8]) -> bool {
+    received.len() == 16 && matches!(lex::compare(received, requested), Ordering::Equal)
+}
+
+/// A certificate is optional. When supplied, it must open a single log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> certificate is None || certificate == Some(true),
+))]
+pub(super) fn known_opening(certificate: Option<bool>) -> bool {
+    match certificate {
+        None => true,
+        Some(single_log) => single_log,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Selection {
     Unavailable,

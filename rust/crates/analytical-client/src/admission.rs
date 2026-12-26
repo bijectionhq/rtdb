@@ -43,7 +43,7 @@ impl TypedReadRequest {
             return Err(Protocol("ReadReply exceeds the analytical decoder's bounds"));
         }
         let reply = wire::ReadReply::decode(bytes).map_err(|_| Protocol("invalid ReadReply"))?;
-        if reply.database_id.as_ref() != self.database_id {
+        if !reply_step::same_database(reply.database_id.as_ref(), &self.database_id) {
             return Err(ReadError::SelectionUnavailable);
         }
         let page = match reply.outcome {
@@ -55,14 +55,15 @@ impl TypedReadRequest {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
         let cut = page.cut.as_ref().ok_or(Protocol("missing cut"))?.told().map_err(|_| Protocol("invalid cut"))?;
-        match reply_step::select_cut(cut.database == self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
+        let same_database = reply_step::same_database(&cut.database, &self.database_id);
+        match reply_step::select_cut(same_database, cut.position, self.at, cut.time_micros.is_some()) {
             Selection::Unavailable => return Err(ReadError::SelectionUnavailable),
             Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
             Selection::Exact => {}
         }
-        if let Some(certificate) = page.evidence.as_ref().and_then(|e| e.certificate.as_ref())
-            && !matches!(&certificate.opening, Some(wire::cut_certificate::Opening::SingleLog(_)))
-        {
+        let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
+        let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
+        if !reply_step::known_opening(opening) {
             return Err(Protocol("unknown custody opening"));
         }
         let edep_evidence = observed(sent(page.edep_evidence.as_ref()), cut.position)

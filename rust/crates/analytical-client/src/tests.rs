@@ -113,6 +113,16 @@ fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
 
 #[test]
 fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
+    for database_id in [vec![7; 15], vec![7; 17], vec![8; 16]] {
+        let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };
+        assert_eq!(request().admit_reply(reply.encode_to_vec().into()), Err(ReadError::SelectionUnavailable));
+    }
+    let mut foreign = page(Base(3));
+    foreign.cut.as_mut().unwrap().database_id = vec![8; 16].into();
+    assert_eq!(admit(foreign), Err(ReadError::SelectionUnavailable));
+    let mut unopened = page(Base(3));
+    unopened.evidence.get_or_insert_with(Default::default).certificate = Some(Default::default());
+    assert_eq!(admit(unopened), Err(ReadError::Protocol("unknown custody opening")));
     let mut wrong = page(Base(3));
     wrong.cut.as_mut().unwrap().position = Some(8);
     assert_eq!(admit(wrong), Err(ReadError::SelectionUnavailable));

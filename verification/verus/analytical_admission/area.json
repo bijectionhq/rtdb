@@ -18,7 +18,10 @@
     "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs"
+    "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
+    "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs"
   },
   "controls": {
     "oversized_frame": {
@@ -340,6 +343,40 @@
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
           "function": "cursor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_database": {
+      "defect": "A matching width suffices even if the database bytes differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "received.len() == 16 && matches!(lex::compare(received, requested), Ordering::Equal)",
+          "replace": "received.len() == 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_opening": {
+      "defect": "A certificate without a single-log opening is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "Some(single_log) => single_log,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "known_opening",
           "category": "postcondition not satisfied"
         }
       ]
