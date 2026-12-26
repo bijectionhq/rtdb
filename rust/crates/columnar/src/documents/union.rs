@@ -8,7 +8,9 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 
-use crate::union_legs::{LegPicks, LegPlan, child_slot, identity_child, record_leg, repacked_cell};
+use crate::union_legs::{
+    LegPicks, LegPlan, UnionAction, child_slot, identity_child, record_leg, repacked_cell, target_slot, union_action,
+};
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
@@ -42,19 +44,19 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
         sources.push((tag, field, array, logical, name));
     }
     let logical = LogicalType::join_all(sources.iter().map(|(_, _, _, ty, _)| ty));
-    match plan {
-        LegPlan::ConflictingLayouts => {
+    match union_action(plan, matches!(logical, LogicalType::Union(_)), changed) {
+        UnionAction::CheckOriginal => {
             let field = Field::new("", union.data_type().clone(), false);
             return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
         }
-        LegPlan::KeepPositions if matches!(logical, LogicalType::Union(_)) => {
-            if !changed { return Ok(Some(Arc::clone(input))); }
+        UnionAction::LendOriginal => return Ok(Some(Arc::clone(input))),
+        UnionAction::ReplaceChildren => {
             let fields = UnionFields::try_new(sources.iter().map(|(tag, ..)| *tag), sources.iter().map(|(_, field, ..)| field.clone())).map_err(invalid)?;
             let children = sources.into_iter().map(|(_, _, array, ..)| array).collect();
             let array = UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children).map_err(invalid)?;
             return Ok(Some(Arc::new(array)));
         }
-        LegPlan::KeepPositions | LegPlan::Repack => {}
+        UnionAction::Repack => {}
     }
 
     let target = to_field("", &logical)?;
@@ -67,11 +69,10 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     };
     let bytes = crate::rows_only::base_charge(target.size(), union.len()).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bytes)?;
-    let null_target = if targets.len() == 1 && target.is_nullable() { Some(0) }
-        else { targets.iter().position(|field| field.data_type() == &DataType::Null) };
+    let null_target = target_slot(targets.len(), target.is_nullable(), |at| targets[at].data_type() == &DataType::Null);
     let mut mappings = [None; 128];
     for (source, (tag, _, _, _, name)) in sources.iter().enumerate() {
-        let target = if targets.len() == 1 { Some(0) } else { targets.iter().position(|field| field.name() == name) };
+        let target = target_slot(targets.len(), true, |at| targets[at].name() == name);
         mappings[*tag as usize] = Some((source, target.ok_or_else(|| invalid("Dense union child is missing from its canonical layout"))?));
     }
 

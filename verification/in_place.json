@@ -23780,6 +23780,8 @@
         "rtdb_columnar::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::repacked_cell": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::target_slot": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::union_action": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::writing_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_places::UnionPlaces::leg_rows": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
@@ -24228,6 +24230,18 @@
           "file": "rust/crates/columnar/src/union_places.rs",
           "find": "if leg >= self.held.len() { return None; }",
           "replace": "if leg == 0 || leg >= self.held.len() { return None; }"
+        },
+        "lend_changed_children": {
+          "function": "rtdb_columnar::union_legs::union_action",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if changed { UnionAction::ReplaceChildren } else { UnionAction::LendOriginal }",
+          "replace": "if changed { UnionAction::LendOriginal } else { UnionAction::LendOriginal }"
+        },
+        "singleton_absorbs_every_null": {
+          "function": "rtdb_columnar::union_legs::target_slot",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if count == 1 && accepts_single { return Some(0); }",
+          "replace": "if count == 1 { return Some(0); }"
         },
         "null_reuses_masked_offset": {
           "function": "rtdb_columnar::union_legs::repacked_cell",

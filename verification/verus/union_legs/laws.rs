@@ -1,9 +1,21 @@
 // What a union that is built from the cells of others relies on.
 
-use crate::union_legs::{all_read, child_slot, reads, record_leg, repacked_cell, LegMap, LegPicks, LegPlan};
+use crate::union_legs::{all_read, child_slot, reads, record_leg, repacked_cell, union_action, LegMap, LegPicks, LegPlan};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_changed_child_cannot_erase_a_conflict(prior: LegPlan, still_union: bool) {
+    let conflict = record_leg(prior, Some(false), false, false);
+    let action = union_action(conflict, still_union, true);
+    assert(action is CheckOriginal);
+}
+
+fn a_nullable_value_leg_forces_repacking(still_union: bool, changed: bool) {
+    let nullable = record_leg(LegPlan::KeepPositions, None, false, true);
+    let action = union_action(nullable, still_union, changed);
+    assert(action is Repack);
+}
 
 fn masked_and_explicit_nulls_share_one_pick(source: usize, target: usize, offset: usize, synthetic: usize, leg: usize) {
     let masked = repacked_cell(false, true, source, target, offset, synthetic, Some(leg));

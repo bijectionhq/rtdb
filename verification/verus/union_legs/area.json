@@ -16,6 +16,10 @@
   "required_functions": {
     "proof::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::union_action": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::target_slot": "rust/crates/columnar/src/union_legs.rs",
+    "proof::laws::a_changed_child_cannot_erase_a_conflict": "verification/verus/union_legs/laws.rs",
+    "proof::laws::a_nullable_value_leg_forces_repacking": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::repacked_cell": "rust/crates/columnar/src/union_legs.rs",
     "proof::laws::masked_and_explicit_nulls_share_one_pick": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::identity_child": "rust/crates/columnar/src/union_legs.rs",
@@ -36,6 +40,21 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "lend_changed_children": {
+      "defect": "The original children are lent after normalization replaced one of them.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if changed { UnionAction::ReplaceChildren } else { UnionAction::LendOriginal }", "replace": "if changed { UnionAction::LendOriginal } else { UnionAction::LendOriginal }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "union_action", "category": "postcondition not satisfied"}]
+    },
+    "singleton_absorbs_every_null": {
+      "defect": "A lone non-nullable value target takes an absent row without a null leg.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if count == 1 && accepts_single { return Some(0); }", "replace": "if count == 1 { return Some(0); }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "target_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_later_join_drops_the_conflict": {
+      "defect": "The caller replaces the conflicting plan by one that permits lending.",
+      "mutate": [{"file": "verification/verus/union_legs/laws.rs", "find": "union_action(conflict, still_union, true)", "replace": "union_action(LegPlan::KeepPositions, still_union, true)"}],
+      "expect": [{"file": "verification/verus/union_legs/laws.rs", "function": "a_changed_child_cannot_erase_a_conflict", "category": "assertion failed"}]
+    },
     "null_reuses_masked_offset": {
       "defect": "A masked source offset is used to read the single synthetic null.",
       "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "Some((leg, (synthetic, 0)))", "replace": "Some((leg, (synthetic, offset)))"}],

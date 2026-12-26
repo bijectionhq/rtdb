@@ -3,6 +3,8 @@
 //! Whoever builds a union from the cells of others answers these questions:
 //!
 //! - [`record_leg`]: whether the normalized legs still permit the original tags and offsets.
+//! - [`union_action`]: whether the joined type can keep those positions.
+//! - [`target_slot`]: which target accepts a source name or a null.
 //! - [`repacked_cell`]: which source and offset a canonical target must read.
 //! - [`identity_child`]: whether one unchanged child can be lent as a whole.
 //! - [`writing_leg`]: which leg takes an admitted value or its undefined padding.
@@ -28,10 +30,22 @@ const IDS: usize = 128;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: column_cell
 pub(crate) enum LegPlan {
     KeepPositions,
     Repack,
     ConflictingLayouts,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: column_cell
+pub(crate) enum UnionAction {
+    CheckOriginal,
+    LendOriginal,
+    ReplaceChildren,
+    Repack,
 }
 
 /// A repeated name merges legs, and nulls in a value leg need their own target.
@@ -65,6 +79,17 @@ pub(crate) fn record_leg(prior: LegPlan, same: Option<bool>, null_leg: bool, nul
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.unionAction
+pub(crate) open spec fn union_action_spec(plan: LegPlan, still_union: bool, changed: bool) -> UnionAction {
+    match plan {
+        LegPlan::ConflictingLayouts => UnionAction::CheckOriginal,
+        LegPlan::Repack => UnionAction::Repack,
+        LegPlan::KeepPositions => if !still_union { UnionAction::Repack }
+            else if changed { UnionAction::ReplaceChildren }
+            else { UnionAction::LendOriginal },
+    }
+}
+
 // lean-link: column_cell = RTDB.Read.ValueColumns.repackedCell
 pub open spec fn repacked_cell_spec(
     null_type: bool, null_slot: bool, source: usize, target: usize, offset: usize,
@@ -87,6 +112,40 @@ pub open spec fn child_slot_spec(prior: Option<usize>, next: usize) -> usize {
         None => next,
     }
 }
+}
+
+/// Conflicts require a fresh execution check. A collapsed union must lose the old tags.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == union_action_spec(plan, still_union, changed),
+    out is CheckOriginal <==> plan is ConflictingLayouts,
+    out is LendOriginal <==> plan is KeepPositions && still_union && !changed,
+    out is ReplaceChildren <==> plan is KeepPositions && still_union && changed,
+    out is Repack <==> plan is Repack || (plan is KeepPositions && !still_union),
+))]
+pub(crate) fn union_action(plan: LegPlan, still_union: bool, changed: bool) -> UnionAction {
+    match plan {
+        LegPlan::ConflictingLayouts => UnionAction::CheckOriginal,
+        LegPlan::KeepPositions if still_union => {
+            if changed { UnionAction::ReplaceChildren } else { UnionAction::LendOriginal }
+        }
+        LegPlan::KeepPositions | LegPlan::Repack => UnionAction::Repack,
+    }
+}
+
+/// A sole target takes every named leg but can absorb nulls only if nullable.
+/// Otherwise take the first explicit match in target order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|at: usize| at < count ==> #[trigger] call_requires(accepts, (at,)),
+    ensures
+        count == 1 && accepts_single ==> out == Some(0usize),
+        out matches Some(at) ==> at < count &&
+            ((count == 1 && accepts_single) || call_ensures(accepts, (at,), true)) &&
+            forall|prior: usize| prior < at ==> #[trigger] call_ensures(accepts, (prior,), false),
+        out is None ==> forall|at: usize| at < count ==> #[trigger] call_ensures(accepts, (at,), false),
+))]
+pub(crate) fn target_slot<F: Fn(usize) -> bool>(count: usize, accepts_single: bool, accepts: F) -> Option<usize> {
+    if count == 1 && accepts_single { return Some(0); }
+    writing_leg(false, count, accepts)
 }
 
 /// Both an explicit null and a masked value read the sole row of the synthetic child.
@@ -401,6 +460,30 @@ impl<P> LegPicks<P> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retaining_positions_needs_both_compatible_legs_and_a_union_result() {
+        use LegPlan::{ConflictingLayouts, KeepPositions, Repack};
+        assert_eq!(union_action(KeepPositions, true, false), UnionAction::LendOriginal);
+        assert_eq!(union_action(KeepPositions, true, true), UnionAction::ReplaceChildren);
+        for changed in [false, true] {
+            assert_eq!(union_action(KeepPositions, false, changed), UnionAction::Repack);
+            for still_union in [false, true] {
+                assert_eq!(union_action(Repack, still_union, changed), UnionAction::Repack);
+                assert_eq!(union_action(ConflictingLayouts, still_union, changed), UnionAction::CheckOriginal);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_nullable_singleton_can_take_a_null_without_a_null_leg() {
+        assert_eq!(target_slot(0, true, |_| panic!()), None);
+        assert_eq!(target_slot(1, true, |_| panic!()), Some(0));
+        assert_eq!(target_slot(1, false, |_| false), None);
+        assert_eq!(target_slot(1, false, |_| true), Some(0));
+        assert_eq!(target_slot(3, true, |i| i > 0), Some(1));
+        assert_eq!(target_slot(3, true, |_| false), None);
+    }
 
     #[test]
     fn a_conflicting_layout_outlives_the_next_matching_leg() {

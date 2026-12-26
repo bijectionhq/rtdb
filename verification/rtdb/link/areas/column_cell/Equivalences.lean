@@ -5,6 +5,32 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+def constraintOf : LegPlan → LegConstraint
+  | .KeepPositions => .compatible
+  | .Repack => .remap
+  | .ConflictingLayouts => .conflict
+
+def actionOf : UnionAction → DenseAction
+  | .CheckOriginal => .checkOriginal
+  | .LendOriginal => .lendOriginal
+  | .ReplaceChildren => .replaceChildren
+  | .Repack => .repack
+
+theorem link_union_action_spec (plan : LegPlan) (stillUnion changed : Bool) :
+    actionOf (union_action_spec plan stillUnion changed) =
+      unionAction (constraintOf plan) stillUnion changed := by
+  cases plan <;> cases stillUnion <;> cases changed <;> rfl
+
+theorem retained_positions_iff (plan : LegPlan) (stillUnion changed : Bool) :
+    (actionOf (union_action_spec plan stillUnion changed) = .lendOriginal ∨
+      actionOf (union_action_spec plan stillUnion changed) = .replaceChildren) ↔
+      constraintOf plan = .compatible ∧ stillUnion = true := by
+  rw [link_union_action_spec]
+  exact old_positions_iff (constraintOf plan) stillUnion changed
+
+#print axioms link_union_action_spec
+#print axioms retained_positions_iff
+
 theorem link_repacked_cell_spec (nullType nullSlot : Bool) (source target offset synthetic : Nat)
     (nullTarget : Option Nat) :
     repacked_cell_spec nullType nullSlot source target offset synthetic nullTarget =

@@ -127,6 +127,26 @@ theorem bottom_copy_has_address {same : Bool} {row rows : Nat} (valid : cellInLa
 def absentCell (nullType nullSlot : Bool) : Prop :=
   ¬ (nullType = false ∧ nullSlot = false)
 
+inductive LegConstraint where
+  | compatible | remap | conflict
+
+inductive DenseAction where
+  | checkOriginal | lendOriginal | replaceChildren | repack
+
+/-- Even a conflict-free family loses its tags when the join collapses to a plain type. -/
+def unionAction (plan : LegConstraint) (stillUnion changed : Bool) : DenseAction :=
+  match plan, stillUnion, changed with
+  | .conflict, _, _ => .checkOriginal
+  | .compatible, true, false => .lendOriginal
+  | .compatible, true, true => .replaceChildren
+  | _, _, _ => .repack
+
+theorem old_positions_iff (plan : LegConstraint) (stillUnion changed : Bool) :
+    (unionAction plan stillUnion changed = .lendOriginal ∨
+      unionAction plan stillUnion changed = .replaceChildren) ↔
+      plan = .compatible ∧ stillUnion = true := by
+  cases plan <;> cases stillUnion <;> cases changed <;> simp [unionAction]
+
 /-- Repacking retains the source coordinate for live cells.
 An absent cell can only read row zero of the synthetic null child. -/
 def repackedCell (nullType nullSlot : Bool) (source target offset synthetic : Nat)

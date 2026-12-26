@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_collapsed_union_retains_its_tags",
+    "file": "rust/crates/columnar/src/union_legs.rs",
+    "find": "LegPlan::KeepPositions => if !still_union { UnionAction::Repack }",
+    "replace": "LegPlan::KeepPositions => if !still_union { UnionAction::LendOriginal }",
+    "theorem": "link_union_action_spec"
+  },
+  {
     "name": "a_masked_cell_keeps_its_live_pick",
     "file": "rust/crates/columnar/src/union_legs.rs",
     "find": "if null_type || null_slot {\n        match null_target",
