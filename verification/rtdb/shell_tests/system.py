@@ -381,6 +381,23 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_arena_chunk_placement_and_retry(self):
+        for law, original, mutant in (
+            ("chunk placement commits the checked end and returns the checked offset",
+             "self.used = end;", "self.used = offset;"),
+            ("chunk placement commits the checked end and returns the checked offset",
+             "self.ptr.as_ptr().add(offset)", "self.ptr.as_ptr().add(end)"),
+            ("the arena installs a new chunk before counting its first value",
+             "state.add(chunk)?;", "drop(chunk);"),
+            ("chunk retry keeps the layout and credit and takes only the approved size",
+             "chunk.is_err(), wanted, needed", "chunk.is_ok(), wanted, needed"),
+            ("chunk retry keeps the layout and credit and takes only the approved size",
+             "Chunk::new(retry, layout.align(),", "Chunk::new(wanted, layout.align(),"),
+            ("chunk retry keeps the layout and credit and takes only the approved size",
+             "Chunk::new(retry, layout.align(),", "Chunk::new(retry, 1,"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_allocation_scope_debt(self):
         for law, original, mutant in (
             ("a fresh scope opens a credit on the supplied budget",

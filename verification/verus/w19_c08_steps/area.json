@@ -24,6 +24,7 @@
     "proof::arena_step::needed": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::wanted": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::may_shrink": "rust/crates/budget/src/arena/arena_step.rs",
+    "proof::arena_step::retry_size": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::chunk_after": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::arena_step::counted": "rust/crates/budget/src/arena/arena_step.rs",
     "proof::grouped_step::bytes_of": "rust/crates/query-operators/src/grouped/grouped_step.rs",
@@ -78,6 +79,7 @@
     "proof::laws::a_checked_plan_cannot_be_a_refusal": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_place_is_aligned": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_value_lies_behind_the_used_bytes": "verification/verus/w19_c08_steps/laws.rs",
+    "proof::laws::a_smaller_chunk_still_fits": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::the_timer_fires_when_the_sweep_is_due": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::keepers_ahead_hold_nothing_back": "verification/verus/w19_c08_steps/laws.rs",
     "proof::laws::a_walk_goes_on_from_one_key": "verification/verus/w19_c08_steps/laws.rs",
@@ -428,6 +430,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "arena_replaces_an_accepted_chunk": {
+      "defect": "Retries an accepted allocation and charges a second chunk.",
+      "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"if refused && may_shrink(wanted, needed)","replace":"if may_shrink(wanted, needed)"}],
+      "expect": [{"file":"rust/crates/budget/src/arena/arena_step.rs","function":"retry_size","category":"postcondition not satisfied"}]
+    },
+    "arena_retries_the_same_size": {
+      "defect": "A refused allocation loses the smaller retry.",
+      "mutate": [{"file":"rust/crates/budget/src/arena/arena_step.rs","find":"{ Some(needed) } else { None }","replace":"{ Some(wanted) } else { None }"}],
+      "expect": [{"file":"rust/crates/budget/src/arena/arena_step.rs","function":"retry_size","category":"postcondition not satisfied"}]
     },
     "w19_c08_arena_chunk_after": {
       "defect": "Never grows the chunks.",

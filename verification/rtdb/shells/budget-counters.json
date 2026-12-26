@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/budget/src/arena.rs"],
+      "require": {
+        "chunk placement commits the checked end and returns the checked offset": "fn try_alloc\\(&mut self, layout: Layout\\) -> Option<NonNull<u8>> \\{\\s*let base = self\\.ptr\\.as_ptr\\(\\) as usize;\\s*let \\(offset, end\\) = arena_step::place\\(base, self\\.used, layout\\.align\\(\\) - 1, layout\\.size\\(\\), self\\.layout\\.size\\(\\)\\)\\?;\\s*self\\.used = end;\\s*(?://[^\\n]*\\n\\s*)*let ptr = unsafe \\{ self\\.ptr\\.as_ptr\\(\\)\\.add\\(offset\\) \\};\\s*NonNull::new\\(ptr\\)\\s*\\}",
+        "the arena installs a new chunk before counting its first value": "let mut chunk = self\\.chunk_for\\(layout, state\\.next_chunk_bytes\\)\\?;\\s*let ptr = chunk\\.try_alloc\\(layout\\)\\.ok_or_else\\(arena_overflow\\)\\?;\\s*state\\.add\\(chunk\\)\\?;\\s*state\\.allocated_bytes = arena_step::counted\\(state\\.allocated_bytes, layout\\.size\\(\\)\\);\\s*Ok\\(ptr\\)\\s*\\}",
+        "chunk retry keeps the layout and credit and takes only the approved size": "fn chunk_for\\(&self, layout: Layout, planned: usize\\) -> Result<Chunk> \\{\\s*let needed = arena_step::needed\\(layout\\.size\\(\\), layout\\.align\\(\\)\\)\\.ok_or_else\\(arena_overflow\\)\\?;\\s*let wanted = arena_step::wanted\\(planned, needed\\);\\s*let chunk = Chunk::new\\(wanted, layout\\.align\\(\\), self\\.alloc\\.clone\\(\\)\\);\\s*if let Some\\(retry\\) = arena_step::retry_size\\(chunk\\.is_err\\(\\), wanted, needed\\) \\{\\s*return Chunk::new\\(retry, layout\\.align\\(\\), self\\.alloc\\.clone\\(\\)\\);\\s*\\}\\s*chunk\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/lru.rs"],
       "require": {
         "cache removal releases the age and charge stored with that key": "if let Some\\(\\(_, age, weight\\)\\) = self\\.entries\\.remove\\(key\\) \\{\\s*self\\.order\\.remove\\(&age\\);\\s*self\\.used = used_without\\(self\\.used, weight\\);\\s*\\}\\s*\\}",

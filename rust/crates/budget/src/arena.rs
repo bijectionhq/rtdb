@@ -162,8 +162,8 @@ impl FundedArena {
         let needed = arena_step::needed(layout.size(), layout.align()).ok_or_else(arena_overflow)?;
         let wanted = arena_step::wanted(planned, needed);
         let chunk = Chunk::new(wanted, layout.align(), self.alloc.clone());
-        if chunk.is_err() && arena_step::may_shrink(wanted, needed) {
-            return Chunk::new(needed, layout.align(), self.alloc.clone());
+        if let Some(retry) = arena_step::retry_size(chunk.is_err(), wanted, needed) {
+            return Chunk::new(retry, layout.align(), self.alloc.clone());
         }
         chunk
     }
@@ -288,6 +288,23 @@ mod tests {
         }
         assert_eq!(credit.in_use_bytes(), 0);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_refused_chunk_retries_the_layout_with_its_alignment_and_own_credit() {
+        let budget = MemoryBudget::new(128);
+        let arena = FundedArena::new(Credit::with_chunk(&budget, 0));
+        let layout = Layout::from_size_align(33, 32).unwrap();
+        let mut chunk = arena.chunk_for(layout, 256).unwrap();
+        assert_eq!(chunk.layout.size(), 65);
+        assert_eq!(chunk.layout.align(), 32);
+        assert_eq!(budget.used_bytes(), 65);
+        assert!(chunk.try_alloc(layout).is_some());
+        drop(chunk);
+        assert_eq!(budget.used_bytes(), 0);
+        let first = arena.chunk_for(layout, 96).unwrap();
+        assert_eq!(first.layout.size(), 96);
+        assert_eq!(budget.used_bytes(), 96);
     }
 
     #[test]

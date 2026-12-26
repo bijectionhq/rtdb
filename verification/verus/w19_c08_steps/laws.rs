@@ -75,6 +75,23 @@ proof fn a_value_lies_behind_the_used_bytes(base: usize, used: usize, mask: usiz
     assert(top & low <= low) by (bit_vector);
 }
 
+/// A smaller retry still fits the value at any base spanning the returned allocation.
+fn a_smaller_chunk_still_fits(base: usize, size: usize, align: usize, planned: usize, refused: bool)
+    requires align > 0, base + size + align <= usize::MAX,
+{
+    let minimum = arena_step::needed(size, align);
+    assert(minimum is Some);
+    if let Some(needed) = minimum {
+        let wanted = arena_step::wanted(planned, needed);
+        let next = arena_step::retry_size(refused, wanted, needed);
+        assert((next is Some) == (refused && planned > size + align));
+        if let Some(retry) = next {
+            let place = arena_step::place(base, 0, align - 1, size, retry);
+            assert(place is Some);
+        }
+    }
+}
+
 /// The timer fires exactly when the sweep finds its entry due.
 proof fn the_timer_fires_when_the_sweep_is_due(now: int, at: int)
     ensures owner_step::micros_between(now, at) == 0 <==> owner_step::due_at(at, now),

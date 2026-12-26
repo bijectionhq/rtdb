@@ -119,8 +119,17 @@ pub(super) fn wanted(planned: usize, needed: usize) -> usize {
 
 /// Whether a refused chunk is tried again at the size that the value needs.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> wanted <= needed))]
-pub(super) fn may_shrink(wanted: usize, needed: usize) -> bool {
+fn may_shrink(wanted: usize, needed: usize) -> bool {
     wanted > needed
+}
+
+/// Retry only a refused allocation, and only at the smaller size that still covers the layout.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> refused && needed < wanted,
+    out matches Some(bytes) ==> bytes == needed && bytes < wanted,
+))]
+pub(super) fn retry_size(refused: bool, wanted: usize, needed: usize) -> Option<usize> {
+    if refused && may_shrink(wanted, needed) { Some(needed) } else { None }
 }
 
 /// The size that is planned for the chunk after one that was planned with `planned` bytes.

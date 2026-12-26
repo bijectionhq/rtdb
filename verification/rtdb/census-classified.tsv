@@ -2826,6 +2826,7 @@ rust/crates/budget/src/arena.rs	alloc_str	shell	copies the bytes of a string
 rust/crates/budget/src/arena.rs	arena_budget_exceeded	shell	words the refusal
 rust/crates/budget/src/arena.rs	arena_overflow	shell	words the refusal
 rust/crates/budget/src/arena.rs	bump	shell	try_alloc of the newest chunk
+rust/crates/budget/src/arena.rs	chunk_for	shell	budget-counters checks that both attempts use the layout and allocator with sizes from needed, wanted and retry_size
 rust/crates/budget/src/arena.rs	drop	shell	returns the memory once
 rust/crates/budget/src/arena.rs	drop_in_place_erased	shell	drops one value in place
 rust/crates/budget/src/arena.rs	from_scope	shell	an arena on the credit of the scope
