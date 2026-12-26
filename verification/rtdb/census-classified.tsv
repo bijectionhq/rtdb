@@ -7432,6 +7432,8 @@ rust/crates/effects/src/deterministic.rs	with_gray_delay	shell	thin deterministi
 rust/crates/effects/src/deterministic.rs	with_host_sockets	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_on_park	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	yield_now	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/entropy.rs	fill_random_bytes	shell	fills through the active simulation stream or requires a successful system entropy read
+rust/crates/effects/src/entropy.rs	is_deterministic_thread	shell	reads the active thread scope in simulation and reports false in host builds
 rust/crates/effects/src/entropy.rs	random_uuid_bytes	shell	fills one buffer through fill_random_bytes and leaves version and variant bits to uuid_v4
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/guidance.rs	__sanitizer_cov_trace_pc_guard	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step

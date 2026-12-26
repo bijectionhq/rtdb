@@ -14,7 +14,10 @@
         "rust/crates/effects/src/entropy.rs"
       ],
       "require": {
-        "a UUID draws once before the version and variant are set": "pub fn random_uuid_bytes\\(\\) -> \\[u8; 16\\] \\{\\s*let mut bytes = \\[0u8; 16\\];\\s*fill_random_bytes\\(&mut bytes\\);\\s*uuid_v4\\(bytes\\)\\s*\\}"
+        "a UUID draws once before the version and variant are set": "pub fn random_uuid_bytes\\(\\) -> \\[u8; 16\\] \\{\\s*let mut bytes = \\[0u8; 16\\];\\s*fill_random_bytes\\(&mut bytes\\);\\s*uuid_v4\\(bytes\\)\\s*\\}",
+        "only simulation builds consult thread entropy state": "is_deterministic_thread\\(\\) -> bool \\{\\s*#\\[cfg\\(any\\(test, feature = \"deterministic\"\\)\\)\\]\\s*\\{\\s*crate::deterministic::is_thread_entropy_active\\(\\)\\s*\\}\\s*#\\[cfg\\(not\\(any\\(test, feature = \"deterministic\"\\)\\)\\)\\]\\s*\\{\\s*false\\s*\\}\\s*\\}",
+        "a thread draw returns before host entropy and a failed host draw stops the caller": "fill_random_bytes\\(dest: &mut \\[u8\\]\\) \\{\\s*#\\[cfg\\(any\\(test, feature = \"deterministic\"\\)\\)\\]\\s*if crate::deterministic::try_fill_thread_entropy\\(dest\\) \\{\\s*return;\\s*\\}\\s*(?:#\\[allow\\([^\\n]*\\)\\]\\s*)?crate::system::entropy\\(\\)\\s*\\.fill_bytes\\(dest\\)\\s*\\.expect\\(\"system entropy is available\"\\);\\s*\\}",
+        "an injected UUID propagates the draw failure before formatting": "uuid_from\\([^)]*\\)[^{]+\\{\\s*let mut bytes = \\[0; 16\\];\\s*entropy\\.fill_bytes\\(&mut bytes\\)\\?;\\s*Ok\\(uuid_v4\\(bytes\\)\\)\\s*\\}"
       }
     },
     {

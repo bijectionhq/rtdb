@@ -1147,7 +1147,7 @@ rust/crates/effects/src/core_dumps.rs	rust/crates/effects	kernel+test	2	0	0	0	0	
 rust/crates/effects/src/cpu.rs	rust/crates/effects	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/effects/src/deterministic.rs	rust/crates/effects	kernel+test	146	0	0	48	0	0	1	70	18	9	0	0	-
 rust/crates/effects/src/deterministic_step.rs	rust/crates/effects	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w9_we_steps
-rust/crates/effects/src/entropy.rs	rust/crates/effects	kernel	5	0	0	0	0	3	0	2	0	0	0	0	-
+rust/crates/effects/src/entropy.rs	rust/crates/effects	kernel	5	0	0	0	0	1	0	4	0	0	0	0	-
 rust/crates/effects/src/guidance.rs	rust/crates/effects	kernel+test	96	0	0	16	0	0	0	71	8	1	0	0	-
 rust/crates/effects/src/guidance_step.rs	rust/crates/effects	kernel	18	14	0	0	0	0	0	0	0	4	14	0	w9_we_steps
 rust/crates/effects/src/lib.rs	rust/crates/effects	kernel+test	26	0	0	7	0	8	0	2	9	0	0	0	-

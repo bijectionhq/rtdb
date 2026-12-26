@@ -27,6 +27,12 @@ class SystemShellTests(ShellCase):
              "pub fn entropy() -> Arc<dyn Entropy> {\n    Arc::new(Host::new())", "pub fn entropy() -> Arc<dyn Entropy> {\n    other()"),
             ("the wall port opens the host",
              "pub fn wall() -> Arc<dyn WallClock> {\n    Arc::new(Host::new())", "pub fn wall() -> Arc<dyn WallClock> {\n    other()"),
+            ("only simulation builds consult thread entropy state",
+             "crate::deterministic::is_thread_entropy_active()", "true"),
+            ("a thread draw returns before host entropy and a failed host draw stops the caller",
+             "if crate::deterministic::try_fill_thread_entropy(dest)", "if !crate::deterministic::try_fill_thread_entropy(dest)"),
+            ("an injected UUID propagates the draw failure before formatting",
+             "entropy.fill_bytes(&mut bytes)?;", "let _ = entropy.fill_bytes(&mut bytes);"),
         ):
             self.check_rejected_replacements("host-effects", law, original, (mutant,))
 
