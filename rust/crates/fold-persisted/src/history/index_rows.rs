@@ -29,7 +29,7 @@ impl Schema for IndexRows {
 impl DbHead {
     /// Whether every inherited row has its index entries.
     pub fn index_rows_whole(&self) -> bool {
-        self.index().index_rows.0.unwrap_or(self.filtered_birth_census().is_none())
+        record::entries_complete(self.index().index_rows.0, self.filtered_birth_census().is_some())
     }
 
     /// This filtered birth, which took the index entries of its rows from a parent whose own were `whole`.
@@ -72,6 +72,8 @@ mod tests {
         let mut fork = DbHead::genesis([2; 16]);
         fork.index_mut().index_rows = IndexRows::inherited(false);
         assert!(!fork.index_rows_whole(), "a fork of a child without entries lacks them too");
+        let reopened = DbHead::restore(&fork.snapshots()?, &base_inventory())?;
+        assert_eq!(reopened.require_index_rows().unwrap_err().code, crate::errors::INDEX_ROWS_MISSING);
         Ok(())
     }
 

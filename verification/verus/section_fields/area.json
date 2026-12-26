@@ -50,6 +50,7 @@
     "proof::newest::DecidedThrough::decide": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::read_payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::record::entries_complete": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
     "proof::record::IndexRows::is_known": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
     "proof::record::IndexRows::inherited": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
     "proof::record::IndexRows::payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
@@ -60,6 +61,7 @@
     "proof::laws::punctured": "verification/verus/section_fields/laws.rs",
     "proof::laws::covered": "verification/verus/section_fields/laws.rs",
     "proof::laws::decided": "verification/verus/section_fields/laws.rs",
+    "proof::laws::inherited_entries": "verification/verus/section_fields/laws.rs",
     "proof::laws::index_rows": "verification/verus/section_fields/laws.rs",
     "proof::laws::left_out": "verification/verus/section_fields/laws.rs",
     "proof::laws::text": "verification/verus/section_fields/laws.rs",
@@ -67,6 +69,16 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "missing_record_of_a_filtered_child_allows_erasure": {
+      "defect": "A filtered child with no index record reports complete coverage.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "find": "None => !filtered,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "function": "entries_complete", "category": "postcondition not satisfied"}]
+    },
+    "an_ordinary_fork_overrides_the_missing_entries_it_inherited": {
+      "defect": "An unfiltered child ignores an explicit report of missing entries.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "find": "Some(whole) => whole,", "replace": "Some(whole) => whole || !filtered,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "function": "entries_complete", "category": "postcondition not satisfied"}]
+    },
     "a_whole_array_is_refused": {
       "defect": "an array that is whole is refused",
       "mutate": [

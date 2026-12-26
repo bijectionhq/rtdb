@@ -1743,8 +1743,8 @@ rust/crates/fold-persisted/src/history/held_copies.rs	rust/crates/fold-persisted
 rust/crates/fold-persisted/src/history/held_copies_step.rs	rust/crates/fold-persisted	kernel	12	10	0	0	0	0	0	0	0	2	10	0	closing_step;held_copies;held_copies_order
 rust/crates/fold-persisted/src/history/history_step.rs	rust/crates/fold-persisted	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w9_ffcb_steps
 rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs	rust/crates/fold-persisted	kernel	13	12	0	0	0	0	0	0	0	1	12	0	told
-rust/crates/fold-persisted/src/history/index_rows.rs	rust/crates/fold-persisted	kernel+test	8	0	0	0	0	2	0	3	3	0	0	0	-
-rust/crates/fold-persisted/src/history/index_rows/record.rs	rust/crates/fold-persisted	kernel	4	4	0	0	0	0	0	0	0	0	4	0	section_fields
+rust/crates/fold-persisted/src/history/index_rows.rs	rust/crates/fold-persisted	kernel+test	8	0	0	0	0	0	0	5	3	0	0	0	-
+rust/crates/fold-persisted/src/history/index_rows/record.rs	rust/crates/fold-persisted	kernel	5	4	1	0	0	0	0	0	0	0	5	0	section_fields
 rust/crates/fold-persisted/src/history/lineage.rs	rust/crates/fold-persisted	kernel+test	17	0	0	10	0	0	0	6	1	0	0	0	-
 rust/crates/fold-persisted/src/history/lineage/caps.rs	rust/crates/fold-persisted	kernel+test	8	7	0	0	0	0	0	0	1	0	7	0	settled_values
 rust/crates/fold-persisted/src/history/lineage_mask.rs	rust/crates/fold-persisted	kernel+test	13	0	0	3	0	1	0	8	1	0	0	0	-

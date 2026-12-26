@@ -203,6 +203,7 @@ import RTDB.Recovery.Install
 import RTDB.Recovery.Successor
 import RTDB.Recovery.Cursor
 import RTDB.Recovery.Image
+import RTDB.Recovery.InheritedIndex
 import RTDB.Recovery.MultiBindings
 import RTDB.Recovery.ProtoRecord
 import RTDB.Recovery.Readiness

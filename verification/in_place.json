@@ -34180,6 +34180,7 @@
         "rtdb_fold_persisted::history::history_step::series_lineage_mask_blocked": "rust/crates/fold-persisted/src/history/history_step.rs",
         "rtdb_fold_persisted::history::history_step::snapshot_family_claimed": "rust/crates/fold-persisted/src/history/history_step.rs",
         "rtdb_fold_persisted::history::history_step::wait_cut_verdict": "rust/crates/fold-persisted/src/history/history_step.rs",
+        "rtdb_fold_persisted::history::index_rows::record::entries_complete": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::inherited": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::is_known": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
         "rtdb_fold_persisted::history::index_rows::record::IndexRows::payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
@@ -35680,6 +35681,12 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": "if refused { return Placing::Fenced(arm.request); }",
           "replace": ""
+        },
+        "a_filtered_child_without_evidence_admits_an_erase": {
+          "function": "rtdb_fold_persisted::history::index_rows::record::entries_complete",
+          "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+          "find": "None => !filtered,",
+          "replace": "None => true,"
         },
         "a_half_open_window_takes_every_version": {
           "function": "rtdb_fold_persisted::persisted::visible::scan::narrow",

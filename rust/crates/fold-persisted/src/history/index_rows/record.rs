@@ -17,6 +17,18 @@ use crate::sections::fields::{read_one, write_one};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IndexRows(pub(crate) Option<bool>);
 
+/// An explicit entry wins. Silence is evidence of completeness only at an unfiltered birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (recorded == Some(true) || (recorded == None && !filtered)),
+))]
+// lean-link: inherited_index = RTDB.Recovery.InheritedIndex.complete
+pub(super) fn entries_complete(recorded: Option<bool>, filtered: bool) -> bool {
+    match recorded {
+        Some(whole) => whole,
+        None => !filtered,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl IndexRows {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0 is Some)))]

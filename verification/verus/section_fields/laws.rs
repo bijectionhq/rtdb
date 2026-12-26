@@ -10,7 +10,7 @@ use crate::{
     },
     newest::DecidedThrough,
     plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered},
-    record::IndexRows,
+    record::{IndexRows, entries_complete},
 };
 
 verus! {
@@ -132,6 +132,14 @@ fn decided(section: DecidedThrough) {
     }
 }
 
+fn inherited_entries(recorded: Option<bool>, filtered: bool) {
+    let parent = entries_complete(recorded, filtered);
+    let child = IndexRows::inherited(parent);
+    let complete = entries_complete(child.0, false);
+    assert(complete == parent);
+    assert(!complete ==> child.0 == Some(false));
+}
+
 fn index_rows(section: IndexRows) {
     if let Some(bytes) = section.payload() {
         let read = IndexRows::read_payload(bytes.as_slice());
@@ -141,6 +149,11 @@ fn index_rows(section: IndexRows) {
             }
         }
         assert(read matches Ok(held) && held == section);
+        if let Ok(held) = read {
+            let whole = entries_complete(held.0, true);
+            let inherited = entries_complete(held.0, false);
+            assert(section.0 == Some(whole) && inherited == whole);
+        }
     }
 }
 

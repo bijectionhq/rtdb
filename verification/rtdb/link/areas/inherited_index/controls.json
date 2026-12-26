@@ -1,0 +1,16 @@
+[
+  {
+    "name": "silent_filtered_birth_admits_erase",
+    "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "find": "recorded == None && !filtered",
+    "replace": "recorded == None && filtered",
+    "theorem": "link_entries_complete"
+  },
+  {
+    "name": "explicit_missing_entries_are_complete",
+    "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
+    "find": "recorded == Some(true)",
+    "replace": "recorded == Some(false)",
+    "theorem": "link_entries_complete"
+  }
+]

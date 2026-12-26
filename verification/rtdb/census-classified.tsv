@@ -12512,6 +12512,8 @@ rust/crates/fold-persisted/src/history/held_copies.rs	open_held_copies	shell	giv
 rust/crates/fold-persisted/src/history/held_copies.rs	step	shell	asks `over_below` of each earlier one and enters what `followed` answers
 rust/crates/fold-persisted/src/history/held_copies.rs	step_held_copies	shell	makes the change of `step` on a copy
 rust/crates/fold-persisted/src/history/held_copies.rs	through	shell	Rekeys the state and closing position returned by fork_span at the unchanged first record.
+rust/crates/fold-persisted/src/history/index_rows.rs	encode	shell	maps a missing IndexRows payload to the checkpoint refusal and forwards every recorded bit
+rust/crates/fold-persisted/src/history/index_rows.rs	index_rows_whole	shell	passes the recorded bit and filtered birth census presence to entries_complete
 rust/crates/fold-persisted/src/history/index_rows.rs	require_index_rows	shell	refuses where `index_rows_whole` says no
 rust/crates/fold-persisted/src/history/index_rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/index_rows.rs	with_index_rows	shell	sets `index_rows` to the argument and gives the value back
