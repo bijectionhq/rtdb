@@ -1,5 +1,26 @@
 [
   {
+    "name": "register_payload_changes_clock",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "out == (trailing == 0 && snapshot == prior)",
+    "replace": "out == (trailing == 0)",
+    "theorem": "link_register_fits"
+  },
+  {
+    "name": "recollect_the_restored_floor",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "out == (retained < recorded)",
+    "replace": "out == (retained <= recorded)",
+    "theorem": "link_raises_floor"
+  },
+  {
+    "name": "restore_a_short_floor",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "out == (observed == recorded)",
+    "replace": "out == (observed <= recorded)",
+    "theorem": "link_floor_agrees"
+  },
+  {
     "name": "install_after_rename",
     "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "find": "out == (publication is Copying)",

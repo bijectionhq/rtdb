@@ -5,6 +5,22 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_register_fits (trailing : Nat) (snapshot prior : Option Int) :
+    register_fits trailing snapshot prior ↔ EmbeddedWal.registerPayload trailing snapshot prior := by
+  rfl
+
+theorem link_raises_floor (held recorded : Nat) :
+    raises_floor held recorded ↔ EmbeddedWal.needsCollection held recorded := by
+  rfl
+
+theorem link_floor_agrees (observed recorded : Nat) :
+    floor_agrees observed recorded ↔ EmbeddedWal.restoredFloor observed recorded := by
+  rfl
+
+#print axioms link_register_fits
+#print axioms link_raises_floor
+#print axioms link_floor_agrees
+
 def publicationOf : Publication → EmbeddedWal.Publication
   | .Copying => .copying
   | .Uncertain => .uncertain

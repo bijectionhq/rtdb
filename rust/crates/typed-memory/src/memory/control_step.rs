@@ -62,6 +62,7 @@ pub(super) fn witnessed_at(snapshot: Option<i64>, expected: Option<i64>) -> bool
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (trailing == 0 && snapshot == prior),
 ))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.registerPayload
 pub(super) fn register_fits(trailing: usize, snapshot: Option<i64>, prior: Option<i64>) -> bool {
     read_out(trailing) && witnessed_at(snapshot, prior)
 }
@@ -136,11 +137,13 @@ pub(super) fn register_floor(retained: u64, recorded: u64, head: u64) -> bool {
 
 /// Only an older checkpoint needs the collection that preceded this register.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (retained < recorded)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.needsCollection
 pub(super) fn raises_floor(retained: u64, recorded: u64) -> bool {
     recorded > retained
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (observed == recorded)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.restoredFloor
 pub(super) fn floor_agrees(observed: u64, recorded: u64) -> bool {
     observed == recorded
 }

@@ -16,15 +16,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::controls_step::include_register": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::clock_witness": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::clock_consumed": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::register_payload": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::needs_collection": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::reached_floor": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::publication": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::can_fire": "rust/crates/typed-memory/src/memory/controls_step.rs",
-    "proof::controls_step::journal_changes": "rust/crates/typed-memory/src/memory/controls_step.rs",
+    "proof::control_step::follows": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::read_out": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::witnessed_at": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::stationary_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::register_fits": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::raises_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::owes_firing": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::floor_agrees": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::arrow_answer_step::reserved": "rust/crates/typed/src/read/arrow_answer_step.rs",
     "proof::arrow_answer_step::layout_width": "rust/crates/typed/src/read/arrow_answer_step.rs",
     "proof::arrow_answer_step::declared_name": "rust/crates/typed/src/read/arrow_answer_step.rs",
@@ -68,6 +71,7 @@
     "proof::series_admission_step::unexpired": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::resume_at_last": "rust/crates/typed/src/query/series_admission_step.rs",
     "proof::series_admission_step::edit_allowed": "rust/crates/typed/src/query/series_admission_step.rs",
+    "proof::laws::replay_fires_only_complete_changes": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::register_replay_preserves_the_clock": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::restoring_a_floor_once_is_enough": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::a_disposed_member_owes_neither_line": "verification/verus/w24_c20_steps/laws.rs",
@@ -78,6 +82,66 @@
     "proof::laws::present_is_inside_the_straddling_interval": "verification/verus/w24_c20_steps/laws.rs"
   },
   "controls": {
+    "w24_c20_replay_follows": {
+      "defect": "Allows replay against another parent at the same clock.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "same_parent && same_witness && action == kind", "replace": "same_witness && action == kind"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_read_out": {
+      "defect": "Permits a byte after the clock payload.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    trailing == 0\n}", "replace": "    trailing <= 1\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "read_out", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_witnessed_at": {
+      "defect": "Accepts a register with no witness at a witnessed cut.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "(None, Some(_)) => false,", "replace": "(None, Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "witnessed_at", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_basis_stands": {
+      "defect": "Uses another database's register basis.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "prior == current && same_database && same_witness", "replace": "prior == current && same_witness"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "basis_stands", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_stationary_entry": {
+      "defect": "Journals a stationary register with an unrelated predecessor.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "if !same_parent { StationaryEntry::Invalid }", "replace": "if !same_parent { StationaryEntry::Journal }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "stationary_entry", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_register_fits": {
+      "defect": "Allows a register to introduce a different witness.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "read_out(trailing) && witnessed_at(snapshot, prior)", "replace": "read_out(trailing)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_fits", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_register_floor": {
+      "defect": "Accepts a floor beyond the current head.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "recorded >= retained && recorded <= head", "replace": "recorded >= retained"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_floor", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_raises_floor": {
+      "defect": "Reapplies collection on an already restored checkpoint.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    recorded > retained\n}", "replace": "    recorded >= retained\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "raises_floor", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_owes_firing": {
+      "defect": "Omits a firing with exactly one changed row.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    changed != 0\n}", "replace": "    changed > 1\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "owes_firing", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_fires": {
+      "defect": "Installs a firing that changed no row.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "trailing == 0 && changed != 0", "replace": "trailing == 0"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "fires", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_floor_agrees": {
+      "defect": "Takes a collection that stopped short of the register's recorded floor.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    observed == recorded\n}", "replace": "    observed <= recorded\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "floor_agrees", "category": "postcondition not satisfied"}]
+    },
+    "w24_c20_replay_collection_admitted": {
+      "defect": "Accepts a different collection floor with the same clamp.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "same_clamp && recorded == observed", "replace": "same_clamp"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "collection_admitted", "category": "postcondition not satisfied"}]
+    },
     "w24_c20_arrow_answer_reserved": {
       "defect": "Lets an origin field through as user data.",
       "mutate": [

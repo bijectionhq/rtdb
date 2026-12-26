@@ -55,6 +55,18 @@ def registerHead (current : Nat) (position : Option Nat) : Nat := position.getD 
 
 def firingPayload (changed trailing : Nat) : Prop := 0 < changed ∧ trailing = 0
 
+def registerPayload (trailing : Nat) (snapshot prior : Option Int) : Prop :=
+  trailing = 0 ∧ snapshot = prior
+
+theorem payload_chain {a b : Nat} {first middle last : Option Int}
+    (left : registerPayload a first middle) (right : registerPayload b middle last) :
+    registerPayload (a + b) first last :=
+  ⟨by rw [left.1, right.1], left.2.trans right.2⟩
+
+def needsCollection (held recorded : Nat) : Prop := held < recorded
+
+def restoredFloor (observed recorded : Nat) : Prop := observed = recorded
+
 /-- A firing accounts for at least one slot, consumes its payload and cannot also be read as a different control. -/
 theorem firing_cannot_change_kind {action firing other : UInt8} {sameParent sameWitness : Bool}
     {changed trailing : Nat}
@@ -85,6 +97,16 @@ def head (previous : Option Nat) (checkpoint : Nat) : Nat :=
 /-- Replaying from an older checkpoint can encounter an earlier retained floor. -/
 def registerFloor (retained recorded through : Nat) : Prop :=
   retained ≤ recorded ∧ recorded ≤ through
+
+theorem restore_once {held recorded through observed : Nat}
+    (bounded : registerFloor held recorded through)
+    (collected : needsCollection held recorded → restoredFloor observed recorded) :
+    let installed := if held < recorded then observed else held
+    installed = recorded ∧ registerFloor installed recorded through ∧ ¬ needsCollection installed recorded := by
+  unfold registerFloor at *
+  unfold needsCollection restoredFloor at collected
+  simp only [needsCollection]
+  split <;> omega
 
 /-- A stationary pin edit reopens under the same head and recorded floor. -/
 theorem stationary_register_replays {sameDatabase sameWitness : Bool} {prior current retained through : Nat}
