@@ -124,6 +124,28 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
     }
 }
 
+/// Restoring a cursor header and its first coordinate consumes neither another member nor the position suffix.
+pub fn member_prefix_preserves_tail(
+    header: &MemberHeader, first: &Coordinate, stored: &[u8], Ghost(tail): Ghost<Seq<u8>>,
+)
+    requires header.fits(), first.fits(), stored@ == header.ahead(first.ahead(tail)),
+{
+    let prefix = MemberHeader::restore(stored);
+    assert(prefix is Ok);
+    if let Ok((decoded, entries)) = prefix {
+        proof { header.exact(&decoded, first.ahead(tail), entries@); }
+        assert(header.same(&decoded));
+        assert(entries@ == first.ahead(tail));
+        let member = Coordinate::restore(entries);
+        assert(member is Ok);
+        if let Ok((value, remaining)) = member {
+            proof { first.exact(&value, tail, remaining@); }
+            assert(first.same(&value));
+            assert(remaining@ == tail);
+        }
+    }
+}
+
 /// A member's database and intake ceiling survive the cursor encoding together.
 pub fn member_cursor_reads_back(header: &MemberHeader, coordinate: &Coordinate) {
     a_written_record_reads_back(header);
