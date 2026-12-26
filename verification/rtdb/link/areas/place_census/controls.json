@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_final_held_page_issues_a_whole_table_witness",
+    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "find": "Some(h) => PageEnd::Held(h, None),",
+    "replace": "Some(h) => PageEnd::Complete,",
+    "theorem": "link_page_end_spec"
+  },
+  {
     "name": "a_first_page_precedes_its_hold",
     "file": "rust/crates/typed/src/place_census/admission.rs",
     "find": "out == (lower <= current)",

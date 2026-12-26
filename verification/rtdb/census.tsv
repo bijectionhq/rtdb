@@ -4689,8 +4689,8 @@ rust/crates/typed/src/owner_counter/admission.rs	rust/crates/typed	kernel	5	0	4	
 rust/crates/typed/src/page_note.rs	rust/crates/typed	kernel+test	5	0	1	0	0	3	0	0	1	0	0	0	-
 rust/crates/typed/src/pending.rs	rust/crates/typed	kernel	5	0	0	2	0	0	0	3	0	0	0	0	-
 rust/crates/typed/src/pending/pending_step.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w25_c02_steps
-rust/crates/typed/src/place_census.rs	rust/crates/typed	kernel+test	32	0	0	2	0	1	0	15	10	4	0	0	-
-rust/crates/typed/src/place_census/admission.rs	rust/crates/typed	kernel	6	2	4	0	0	0	0	0	0	0	6	0	typed_engine_steps
+rust/crates/typed/src/place_census.rs	rust/crates/typed	kernel+test	33	0	0	2	0	0	0	16	11	4	0	0	-
+rust/crates/typed/src/place_census/admission.rs	rust/crates/typed	kernel	8	2	5	0	0	0	0	0	0	1	7	0	typed_engine_steps
 rust/crates/typed/src/place_census/place_census_step.rs	rust/crates/typed	kernel+test	12	6	4	0	0	0	0	0	2	0	10	0	w19_c05_steps
 rust/crates/typed/src/planning.rs	rust/crates/typed	kernel+test	153	0	0	9	0	0	0	110	23	11	0	0	-
 rust/crates/typed/src/planning/checked.rs	rust/crates/typed	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	plan_properties

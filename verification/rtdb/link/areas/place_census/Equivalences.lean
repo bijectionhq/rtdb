@@ -5,6 +5,17 @@ namespace RTDB.Link.place_census
 
 open RTDB.Read
 
+def evidenceOf {H K : Type} : PageEnd H K → PlaceCensus.Evidence H K
+  | .MissingLast => .invalid
+  | .Held h key => .range h key
+  | .Continue key => .continuation key
+  | .Complete => .whole
+
+theorem link_page_end_spec {H K : Type} [Nonempty H] [Nonempty K]
+    (hold : Option H) (more : Bool) (last : Option K) :
+    evidenceOf (page_end_spec hold more last) = PlaceCensus.pageEnd hold more last := by
+  cases hold <;> cases more <;> cases last <;> rfl
+
 theorem link_retained_resume (cut context : Bool) :
     retained_resume cut context ↔ PlaceCensus.retained cut context := by
   cases cut <;> cases context <;> simp [retained_resume, PlaceCensus.retained]
@@ -48,6 +59,7 @@ theorem link_is_kept (lower floor : Nat) :
   simp only [is_kept, PlaceCensus.kept]
   exact ⟨fun h _ hv => Nat.le_trans h hv, fun h => h lower (Nat.le_refl _)⟩
 
+#print axioms link_page_end_spec
 #print axioms link_page_fits
 #print axioms link_names_place
 #print axioms link_is_kept

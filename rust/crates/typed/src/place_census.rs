@@ -227,15 +227,14 @@ impl Window<'_> {
     }
 
     pub fn finish(&self, mut extents: impl Iterator<Item = Result<occupancy::Extent>>) -> Result<UnsealedPage> {
+        use admission::PageEnd;
+
         let Census { table, generation, cut, incarnation, scope, erasure } = self.census;
         let places = extents.by_ref().take(self.limit.get())
             .map(|extent| extent.map(|extent| extent.place)).collect::<Result<Vec<_>>>()?;
-        let cursor = if extents.next().transpose()?.is_some() {
-            let after = places.last().ok_or_else(PageToken::invalid)?.clone();
-            Some(Cursor { cut, context: self.context, after })
-        } else {
-            None
-        };
+        let more = extents.next().transpose()?.is_some();
+        let end = admission::page_end(self.hold, more, places.last().map(Vec::as_slice));
+        let cursor = |after: &[u8]| Cursor { cut, context: self.context, after: after.to_vec() };
         let witness = |footprint| {
             let selection = WitnessSelection {
                 table: table.clone(),
@@ -245,15 +244,16 @@ impl Window<'_> {
             };
             WitnessEvidence::new(cut, incarnation, scope, selection, footprint, cut.system_time)
         };
-        let next = match (self.hold, cursor) {
-            (Some(hold), cursor) => {
-                let upper = occupancy::after(cursor.as_ref().map(|cursor| cursor.after.as_slice())).0;
+        let next = match end {
+            PageEnd::MissingLast => return Err(PageToken::invalid()),
+            PageEnd::Held(hold, after) => {
+                let upper = occupancy::after(after).0;
                 let range = (self.range.0.clone(), upper);
                 let footprint = DerivedFootprint::place_census_range(table.table_ref(), generation, erasure, range, hold.clone());
-                Evidence::Range { cursor, witness: witness(footprint) }
+                Evidence::Range { cursor: after.map(cursor), witness: witness(footprint) }
             }
-            (None, Some(cursor)) => Evidence::Continuation(cursor),
-            (None, None) => Evidence::Witness(witness(DerivedFootprint::place_census(table.table_ref(), generation, erasure))),
+            PageEnd::Continue(after) => Evidence::Continuation(cursor(after)),
+            PageEnd::Complete => Evidence::Witness(witness(DerivedFootprint::place_census(table.table_ref(), generation, erasure))),
         };
         Ok(UnsealedPage { cut, places, next })
     }
@@ -401,6 +401,24 @@ mod tests {
         let Evidence::Continuation(cursor) = plain.next else { panic!("a full plain page carries its continuation") };
         assert!(census(&table, &scope, 5).window(Some(&cursor), [0; 8], [2; 32], one).is_err(), "a changed inventory restarts a plain census");
         census(&table, &scope, 5).window(Some(&cursor), [0; 8], [1; 32], one).expect("the same inventory resumes");
+    }
+
+    #[test]
+    fn a_held_page_always_witnesses_its_range_and_only_lookahead_keeps_the_cursor() {
+        let (table, scope, hold) = (table(), ReaderScope::Unrestricted, hold());
+        let two = NonZeroUsize::new(2).unwrap();
+        let held = census(&table, &scope, 5).held_window(None, &hold, two).unwrap();
+        let plain = census(&table, &scope, 5).window(None, [0; 8], [1; 32], two).unwrap();
+        let final_pages: [&[&[u8]]; 2] = [&[], &[b"a", b"b"]];
+        for places in final_pages {
+            assert!(matches!(held.finish(listed(places)).unwrap().next, Evidence::Range { cursor: None, .. }));
+            assert!(matches!(plain.finish(listed(places)).unwrap().next, Evidence::Witness(_)));
+        }
+        let held_page = held.finish(listed(&[b"a", b"b", b"c"])).unwrap();
+        let plain_page = plain.finish(listed(&[b"a", b"b", b"c"])).unwrap();
+        assert!(matches!(held_page.next, Evidence::Range { cursor: Some(c), .. } if c.after.as_slice() == b"b"));
+        assert!(matches!(plain_page.next, Evidence::Continuation(c) if c.after.as_slice() == b"b"));
+        assert!(matches!(admission::page_end(Some(&hold), true, None::<&[u8]>), admission::PageEnd::MissingLast));
     }
 
     fn posting_at(place: &[u8], at: u64) -> SignedEntry {

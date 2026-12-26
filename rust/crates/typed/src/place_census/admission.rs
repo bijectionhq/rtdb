@@ -1,8 +1,56 @@
-//! Evidence required before consulting the occupancy index.
+//! Admission and page evidence for the occupancy index.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A held page always witnesses its passed interval, including on the final page.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: place_census
+pub(super) enum PageEnd<H, K> {
+    MissingLast,
+    Held(H, Option<K>),
+    Continue(K),
+    Complete,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: place_census = RTDB.Read.PlaceCensus.pageEnd
+pub(super) open spec fn page_end_spec<H, K>(hold: Option<H>, more: bool, last: Option<K>) -> PageEnd<H, K> {
+    if more {
+        match last {
+            None => PageEnd::MissingLast,
+            Some(key) => match hold {
+                Some(h) => PageEnd::Held(h, Some(key)),
+                None => PageEnd::Continue(key),
+            },
+        }
+    } else {
+        match hold {
+            Some(h) => PageEnd::Held(h, None),
+            None => PageEnd::Complete,
+        }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == page_end_spec(hold, more, last)))]
+pub(super) fn page_end<H, K>(hold: Option<H>, more: bool, last: Option<K>) -> PageEnd<H, K> {
+    let after = if more {
+        match last {
+            Some(key) => Some(key),
+            None => return PageEnd::MissingLast,
+        }
+    } else {
+        None
+    };
+    match (hold, after) {
+        (Some(h), tail) => PageEnd::Held(h, tail),
+        (None, Some(key)) => PageEnd::Continue(key),
+        (None, None) => PageEnd::Complete,
+    }
+}
 
 /// Both views must still identify the sealed generation, with unchanged visibility.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

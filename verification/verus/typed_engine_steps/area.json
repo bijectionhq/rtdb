@@ -28,6 +28,7 @@
     "proof::census_admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::held_cut": "rust/crates/typed/src/place_census/admission.rs",
+    "proof::census_admission::page_end": "rust/crates/typed/src/place_census/admission.rs",
     "proof::laws::held_page_admission": "verification/verus/typed_engine_steps/laws.rs",
     "proof::census_admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
@@ -176,6 +177,16 @@
       "defect": "A plain continuation ignores the retained context.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "    same_context && same_cut", "replace": "    same_cut"}],
       "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "retained_resume", "category": "postcondition not satisfied"}]
+    },
+    "census_drops_the_held_cursor": {
+      "defect": "A held page with lookahead witnesses the entire remaining range.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "(Some(h), tail) => PageEnd::Held(h, tail)", "replace": "(Some(h), tail) => PageEnd::Held(h, None)"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "page_end", "category": "postcondition not satisfied"}]
+    },
+    "census_skips_the_missing_key": {
+      "defect": "Lookahead without an emitted place yields a complete census.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "None => return PageEnd::MissingLast,", "replace": "None => return PageEnd::Complete,"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "page_end", "category": "postcondition not satisfied"}]
     },
     "census_admission_held_cut": {
       "defect": "The first page at the lower bound of a live hold is refused.",

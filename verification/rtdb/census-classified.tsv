@@ -33093,6 +33093,7 @@ rust/crates/typed/src/place_census.rs	admits	shell	passes occupancy, table, eras
 rust/crates/typed/src/place_census.rs	admits_range	shell	projects the hold, version bounds and table verdict for range_admitted
 rust/crates/typed/src/place_census.rs	check_limit	shell	maps page_fits rejection to the page size anomaly
 rust/crates/typed/src/place_census.rs	decode	shell	restores the derived cursor header, checks names_place and decodes the cut
+rust/crates/typed/src/place_census.rs	finish	shell	collects one page and lookahead and constructs the cursor and witness selected by page_end from the emitted keys
 rust/crates/typed/src/place_census.rs	frontier	shell	passes the admitted limit to the occupancy frontier constructor
 rust/crates/typed/src/place_census.rs	held_window	shell	binds the hold and selection to the context and uses held_cut and held_resume before opening the unread suffix
 rust/crates/typed/src/place_census.rs	invalid	shell	constructs the fixed invalid continuation anomaly

@@ -4,6 +4,28 @@ set_option autoImplicit false
 
 namespace RTDB.Read.PlaceCensus
 
+inductive Evidence (H K : Type) where
+  | invalid
+  | range (hold : H) (through : Option K)
+  | continuation (after : K)
+  | whole
+
+def pageEnd {H K : Type} (hold : Option H) (more : Bool) (last : Option K) : Evidence H K :=
+  match hold, more, last with
+  | _, true, none => .invalid
+  | some h, true, some k => .range h (some k)
+  | some h, false, _ => .range h none
+  | none, true, some k => .continuation k
+  | none, false, _ => .whole
+
+theorem held_evidence_uses_the_emitted_key {H K : Type} (h : H) (more : Bool) (k : K) :
+    pageEnd (some h) more (some k) = .range h (if more then some k else none) := by
+  cases more <;> rfl
+
+theorem whole_only_at_plain_end {H K : Type} (hold : Option H) (more : Bool) (last : Option K) :
+    pageEnd hold more last = .whole ↔ hold = none ∧ more = false := by
+  cases hold <;> cases more <;> cases last <;> simp [pageEnd]
+
 /-- A retained cursor identifies one timed cut and one inventory. -/
 def retained (cut context : Bool) : Prop := cut = true ∧ context = true
 
