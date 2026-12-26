@@ -2737,7 +2737,7 @@ rust/crates/log/src/database_scope/dead_keys.rs	rust/crates/log	kernel	4	0	0	0	0
 rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	9	0	0	0	0	0	0	0	8	9	0	head_gives_way
 rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	11	0	0	2	0	3	0	4	1	1	0	0	-
 rust/crates/log/src/database_scope/history_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	refused_read
-rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	22	0	0	2	0	5	1	10	3	1	0	0	-
+rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	20	0	0	2	0	4	0	10	3	1	0	0	-
 rust/crates/log/src/database_scope/keeper_release_step.rs	rust/crates/log	kernel+test	11	8	0	0	0	0	0	0	2	1	8	0	w19_c19_steps
 rust/crates/log/src/database_scope/key_step.rs	rust/crates/log	kernel	24	13	0	0	0	0	0	0	0	11	13	0	dead_key_sweep;older_keys
 rust/crates/log/src/database_scope/older_keys.rs	rust/crates/log	kernel	7	4	0	0	0	0	0	0	0	3	4	0	older_keys
