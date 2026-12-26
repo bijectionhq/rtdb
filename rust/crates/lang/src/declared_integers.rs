@@ -1,13 +1,17 @@
 //! The integers of a value in the types that a plan declares for them.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod leg;
+
+use leg::{Leg, integer_leg, preferred_leg, short_integer};
 use rtdb_value::{
-    error::Result, list_value::ListValue, logical::{ListKind, LogicalType, ScalarType}, numeric::{integer, integer_cell}, value::Value,
+    error::Result, list_value::ListValue, logical::{ListKind, LogicalType}, numeric::{integer, integer_cell}, value::Value,
 };
 
 /// Whether a value of `ty` can hold an integer of a type shorter than BIGINT, itself or within.
 pub fn has_short_integer(ty: &LogicalType) -> bool {
     match ty {
-        LogicalType::Scalar(scalar) => matches!(scalar, ScalarType::I8 | ScalarType::I16 | ScalarType::I32),
+        LogicalType::Scalar(scalar) => short_integer(scalar),
         LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } | LogicalType::List { element: inner, .. } =>
             has_short_integer(inner),
         LogicalType::Struct(fields) => fields.values().any(has_short_integer),
@@ -64,16 +68,37 @@ pub fn with_declared_integers(value: Value, declared: &LogicalType, fund: &mut d
     })
 }
 
-/// The leg of a union that `value` is written in: the widest integer type for an integer, and for a list, a map or a record the
-/// leg of its form.
-fn declared_leg<'a>(value: &Value, legs: impl Iterator<Item = &'a LogicalType> + Clone) -> Option<&'a LogicalType> {
+/// A value already in the union stays unchanged. Otherwise select the widest
+/// signed leg or the first leg of the same list or record form.
+fn declared_leg<'a>(value: &Value, legs: impl Iterator<Item = &'a LogicalType>) -> Option<&'a LogicalType> {
     let own = value.logical_type();
-    if legs.clone().any(|leg| *leg == own) { return None; }
-    match &own {
-        own if crate::is_signed_integer(own) => [ScalarType::I64, ScalarType::I32, ScalarType::I16, ScalarType::I8].into_iter()
-            .find_map(|scalar| legs.clone().find(|leg| **leg == LogicalType::Scalar(scalar.clone()))),
-        LogicalType::List { kind, .. } => legs.clone().find(|leg| matches!(leg, LogicalType::List { kind: other, .. } if other == kind)),
-        LogicalType::Struct(_) => legs.clone().find(|leg| matches!(leg, LogicalType::Struct(_))),
-        _ => None,
+    let mut best = Leg::Missing;
+    for leg in legs {
+        let candidate = match (&own, leg) {
+            (a, b) if a == b => Leg::Exact,
+            (LogicalType::Scalar(from), LogicalType::Scalar(to)) => integer_leg(from, to, leg),
+            (LogicalType::List { kind: a, .. }, LogicalType::List { kind: b, .. }) if a == b => Leg::Shape(leg),
+            (LogicalType::Struct(_), LogicalType::Struct(_)) => Leg::Shape(leg),
+            _ => Leg::Missing,
+        };
+        best = preferred_leg(best, candidate);
+        if matches!(best, Leg::Exact) { break; }
     }
+    match best {
+        Leg::Exact | Leg::Missing => None,
+        Leg::Shape(leg) | Leg::Integer(_, leg) => Some(leg),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn exact_membership_overrides_a_wider_fallback_in_any_union_order() {
+    use rtdb_value::logical::ScalarType as S;
+    let [small, medium, large, unsigned] = [S::I8, S::I16, S::I32, S::U64].map(LogicalType::Scalar);
+    for legs in [[&small, &large, &unsigned], [&unsigned, &large, &small]] {
+        assert_eq!(declared_leg(&Value::I64(127), legs.into_iter()), Some(&large));
+        assert_eq!(declared_leg(&Value::I8(1), legs.into_iter()), None);
+        assert_eq!(declared_leg(&Value::U32(1), legs.into_iter()), None);
+    }
+    assert_eq!(declared_leg(&Value::I16(1), [&large, &medium].into_iter()), None);
 }

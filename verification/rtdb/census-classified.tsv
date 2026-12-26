@@ -19499,6 +19499,8 @@ rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_relation	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	writes_schema	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
+rust/crates/lang/src/declared_integers.rs	declared_leg	shell	Projects exact matches, equal list kinds and record forms and folds integer_leg candidates with preferred_leg, stopping at exact membership.
+rust/crates/lang/src/declared_integers.rs	has_short_integer	shell	Walks the nested type tree, asking short_integer at each scalar and stopping at the first positive answer.
 rust/crates/lang/src/errors.rs	overflow	shell	Attaches the fixed overflow diagnostic to rtdb_value::errors::OVERFLOW_ERROR.
 rust/crates/lang/src/functions/arithmetic.rs	abs_column	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step
 rust/crates/lang/src/functions/arithmetic.rs	calendar_shift	shell	thin arithmetic/rounding/calendar-shift shell delegating decisions to verified arithmetic_step

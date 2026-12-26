@@ -1,12 +1,17 @@
 {
-  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
+  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). A declared union preserves an exact leg or the first matching structural form, and signed alternatives keep the wider type and its payload. The caller projects type equality and shape. Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
   "caller_sources": [
+    "rust/crates/lang/src/declared_integers.rs",
     "rust/crates/lang/src/functions/arithmetic.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::declared_leg::signed_width": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::short_integer": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+    "proof::declared_leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
     "proof::operator_row::the_steps_between_units": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::width": "rust/crates/lang/src/operator_row.rs",
     "proof::operator_row::kind_held": "rust/crates/lang/src/operator_row.rs",
@@ -30,6 +35,71 @@
     "proof::laws::only_an_integer_leaves_its_plan": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "declared_width_collapses_integer": {
+      "defect": "INTEGER ties with SMALLINT when selecting a union leg.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "ScalarType::I32 => Some(Width::W32),",
+        "replace": "ScalarType::I32 => Some(Width::W16),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "signed_width",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_integer_shortcut_skips_integer": {
+      "defect": "A widened INTEGER is written without checking its declared width.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "Some(Width::W8 | Width::W16 | Width::W32)",
+        "replace": "Some(Width::W8 | Width::W16)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "short_integer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_integer_accepts_unsigned": {
+      "defect": "A signed target captures unsigned inputs.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "match (signed_width(own), signed_width(target))",
+        "replace": "match (signed_width(target), signed_width(target))"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "integer_leg",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_integer_prefers_narrow": {
+      "defect": "A later narrow leg displaces a wider one.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "if widens(b, a) { before } else { next }",
+        "replace": "if widens(a, b) { before } else { next }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "preferred_leg",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_exact_leg_ignored": {
+      "defect": "A compatible leg is used even though the value already belongs to the union.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "find": "        (_, Leg::Exact) => Leg::Exact,",
+        "replace": "        (_, Leg::Exact) => before,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/declared_integers/leg.rs",
+        "function": "preferred_leg",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_smallint_is_read_as_an_integer": {
       "defect": "A SMALLINT counts as an INTEGER.",
       "mutate": [

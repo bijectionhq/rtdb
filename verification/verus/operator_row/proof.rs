@@ -57,6 +57,9 @@ pub mod common_type;
 #[path = "../../../rust/crates/lang/src/decimal_shape.rs"]
 pub mod decimal_shape;
 
+#[path = "../../../rust/crates/lang/src/declared_integers/leg.rs"]
+pub mod declared_leg;
+
 #[path = "../../../rust/crates/lang/src/integer_result.rs"]
 pub mod integer_result;
 

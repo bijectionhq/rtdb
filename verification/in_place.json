@@ -59016,6 +59016,10 @@
         "rtdb_lang::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs",
         "rtdb_lang::decimal_shape::rounded_shape": "rust/crates/lang/src/decimal_shape.rs",
+        "rtdb_lang::declared_integers::leg::integer_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::preferred_leg": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::short_integer": "rust/crates/lang/src/declared_integers/leg.rs",
+        "rtdb_lang::declared_integers::leg::signed_width": "rust/crates/lang/src/declared_integers/leg.rs",
         "rtdb_lang::env::env_step::anonymous": "rust/crates/lang/src/env_step.rs",
         "rtdb_lang::env::env_step::change_path": "rust/crates/lang/src/env_step.rs",
         "rtdb_lang::env::env_step::default_schema": "rust/crates/lang/src/env_step.rs",
@@ -61434,6 +61438,36 @@
           "file": "rust/crates/lang/src/arrow_kernel_step.rs",
           "find": "        Some(i8_value) => Some(i8_value as i64),\n",
           "replace": "        Some(_) => None,\n"
+        },
+        "declared_width_collapses_integer": {
+          "function": "rtdb_lang::declared_integers::leg::signed_width",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "ScalarType::I32 => Some(Width::W32),",
+          "replace": "ScalarType::I32 => Some(Width::W16),"
+        },
+        "declared_integer_shortcut_skips_integer": {
+          "function": "rtdb_lang::declared_integers::leg::short_integer",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "Some(Width::W8 | Width::W16 | Width::W32)",
+          "replace": "Some(Width::W8 | Width::W16)"
+        },
+        "declared_integer_accepts_unsigned": {
+          "function": "rtdb_lang::declared_integers::leg::integer_leg",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "match (signed_width(own), signed_width(target))",
+          "replace": "match (signed_width(target), signed_width(target))"
+        },
+        "declared_integer_prefers_narrow": {
+          "function": "rtdb_lang::declared_integers::leg::preferred_leg",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "if widens(b, a) { before } else { next }",
+          "replace": "if widens(a, b) { before } else { next }"
+        },
+        "declared_exact_leg_ignored": {
+          "function": "rtdb_lang::declared_integers::leg::preferred_leg",
+          "file": "rust/crates/lang/src/declared_integers/leg.rs",
+          "find": "        (_, Leg::Exact) => Leg::Exact,",
+          "replace": "        (_, Leg::Exact) => before,"
         },
         "w25_c17_env_anonymous": {
           "function": "rtdb_lang::env::env_step::anonymous",
