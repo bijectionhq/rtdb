@@ -63,6 +63,17 @@ proof fn an_old_version_predates_later_definitions(written: Option<u64>, added: 
 {
 }
 
+/// At the definition cut an optional column stops filling even absent cells.
+/// A required column still fills absent or null cells, and preserves every present value.
+fn backfills_at_the_definition_cut(null: Option<bool>, added: u64) {
+    let optional = relation_types_step::is_filled(false, null, Some(added), added);
+    let required = relation_types_step::is_filled(true, null, Some(added), added);
+    let undated = relation_types_step::is_filled(false, null, None, added);
+    assert(!optional);
+    assert(required == (null != Some(false)));
+    assert(undated);
+}
+
 /// A required column shows its backfill whatever the position of the version says.
 proof fn a_required_column_asks_no_position(empty: bool, one: Option<u64>, other: Option<u64>, added: u64)
     ensures relation_types_step::filled(true, empty, one, added) == relation_types_step::filled(true, empty, other, added),

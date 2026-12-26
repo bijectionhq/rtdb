@@ -36,6 +36,7 @@
     "proof::laws::an_ended_observation_stays_ended": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::a_cell_without_a_record_admits": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_old_version_predates_later_definitions": "verification/verus/w24_c09_steps/laws.rs",
+    "proof::laws::backfills_at_the_definition_cut": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::a_required_column_asks_no_position": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_unrouted_refusal_has_no_bound": "verification/verus/w24_c09_steps/laws.rs"
   },
@@ -259,7 +260,7 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "    if required { empty } else { is_older(written, added) }\n",
+          "find": "    if required { is_empty(null) } else { is_older(written, added) }\n",
           "replace": "    is_older(written, added)\n"
         }
       ],
@@ -270,6 +271,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w24_c09_types_null_is_present": {
+      "defect": "A stored null suppresses a required backfill.",
+      "mutate": [{"file":"rust/crates/format/src/relation_types_step.rs","find":"if required { is_empty(null) }","replace":"if required { null.is_none() }"}],
+      "expect": [{"file":"rust/crates/format/src/relation_types_step.rs","function":"is_filled","category":"postcondition not satisfied"}]
     },
     "w24_c09_types_given": {
       "defect": "Drops the type that a side states.",

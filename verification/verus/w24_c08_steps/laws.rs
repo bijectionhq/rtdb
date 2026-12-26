@@ -30,6 +30,18 @@ proof fn a_scale_ignores_the_order(held: u64, one: u64, other: u64)
 {
 }
 
+/// One more finite component keeps a finite maximum taken from the operands.
+/// A nonzero component of either sign suffices to admit division from then on.
+fn finite_scale_keeps_a_component_witness(held: u64, bits: u64)
+    requires held < 0x7ff0_0000_0000_0000, vector::unsigned(bits) < 0x7ff0_0000_0000_0000,
+{
+    let next = vector::raised(held, bits);
+    let divides = vector::has_direction(next);
+    assert(next == held || next == vector::unsigned(bits));
+    assert(next < 0x7ff0_0000_0000_0000);
+    assert(divides <==> (held != 0 || (bits != 0 && bits != 0x8000_0000_0000_0000)));
+}
+
 /// From zero, a scale stays zero exactly as long as every component is a zero of either sign.
 proof fn only_zeros_have_no_scale(held: u64, bits: u64)
     ensures vector::greater(held, bits) == 0 <==> held == 0 && (bits == 0 || bits == 0x8000_0000_0000_0000),

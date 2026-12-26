@@ -43358,7 +43358,7 @@
         "w24_c09_types_is_filled": {
           "function": "rtdb_format::relation_types::relation_types_step::is_filled",
           "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "    if required { empty } else { is_older(written, added) }\n",
+          "find": "    if required { is_empty(null) } else { is_older(written, added) }\n",
           "replace": "    is_older(written, added)\n"
         },
         "w24_c09_types_is_older": {

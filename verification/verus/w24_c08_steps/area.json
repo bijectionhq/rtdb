@@ -45,6 +45,7 @@
     "proof::laws::digits_name_one_number": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_limb_fills_two_digits": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_scale_ignores_the_order": "verification/verus/w24_c08_steps/laws.rs",
+    "proof::laws::finite_scale_keeps_a_component_witness": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::only_zeros_have_no_scale": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::the_written_method_is_read": "verification/verus/w24_c08_steps/laws.rs",
     "proof::laws::a_control_stands_under_one_id": "verification/verus/w24_c08_steps/laws.rs",

@@ -20,8 +20,8 @@ impl Backfill {
     /// Whether a version of the definition's table, written at `written`, shows the backfill for its stored `cell`. A
     /// version that names no position predates every definition.
     pub fn stands_for(&self, cell: Option<&Value>, written: Option<u64>) -> bool {
-        let empty = step::is_empty(cell.map(|cell| matches!(cell, Value::Null | Value::Undefined)));
-        step::is_filled(self.required, empty, written, self.added)
+        let null = cell.map(|cell| matches!(cell, Value::Null | Value::Undefined));
+        step::is_filled(self.required, null, written, self.added)
     }
 }
 
@@ -30,6 +30,9 @@ fn a_backfill_stands_for_a_missing_required_cell_and_for_every_cell_of_an_older_
     let backfill = |required| Backfill { value: Value::I64(7), added: 5, required };
     for (required, cell, written, stands) in [
         (true, None, Some(4), true), (true, Some(Value::I64(1)), Some(5), false),
+        (true, Some(Value::Null), Some(5), true), (true, Some(Value::Undefined), Some(6), true),
+        (true, Some(Value::I64(1)), None, false), (false, Some(Value::I64(1)), Some(4), true),
+        (false, Some(Value::Undefined), Some(5), false),
         (false, None, Some(4), true), (false, None, None, true), (false, None, Some(5), false), (false, Some(Value::Null), Some(6), false),
     ] {
         assert_eq!(backfill(required).stands_for(cell.as_ref(), written), stands, "{required} {cell:?} {written:?}");

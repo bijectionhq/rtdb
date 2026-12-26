@@ -38,9 +38,11 @@ pub(super) fn is_older(written: Option<u64>, added: u64) -> bool {
 }
 
 /// Whether a version shows the backfill.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> filled(required, empty, written, added)))]
-pub(super) fn is_filled(required: bool, empty: bool, written: Option<u64>, added: u64) -> bool {
-    if required { empty } else { is_older(written, added) }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> filled(required, null != Some(false), written, added),
+))]
+pub(super) fn is_filled(required: bool, null: Option<bool>, written: Option<u64>, added: u64) -> bool {
+    if required { is_empty(null) } else { is_older(written, added) }
 }
 
 /// The type that a side gives a column: its own, or what a side without the column gives.

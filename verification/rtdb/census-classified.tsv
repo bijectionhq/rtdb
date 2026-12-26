@@ -37469,7 +37469,7 @@ rust/crates/format/src/relation_types.rs	stands_for	shell	reads the cell; relati
 rust/crates/format/src/vector_index_spec.rs	cosine_components	shell	is_operand_length, raised and has_direction decide; reads the finite components and divides each by the scale
 rust/crates/format/src/vector_index_spec.rs	name	shell	writes the one method that names_ivf reads
 rust/crates/format/src/vector_index_spec.rs	parse	shell	names_ivf decides; reports any other name
-rust/crates/format/src/vector_index_spec.rs	routing_components	shell	takes the narrowed half of the answer; open callees: cosine_components (this file)
+rust/crates/format/src/vector_index_spec.rs	routing_components	shell	projects the routing components from the scale and narrowing pass
 rust/crates/format/src/vector_index_spec.rs	validate_partition_columns	shell	is_unpartitioned decides; reports a partition column
 rust/crates/host/src/follower.rs	drain	shell	closes the relays, tells the pool and waits for the reads in flight
 rust/crates/host/src/follower.rs	reader	shell	admits the caller to the followed database and attaches the replica
