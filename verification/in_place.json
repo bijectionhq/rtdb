@@ -51175,6 +51175,8 @@
     },
     "rust/crates/typed": {
       "required": {
+        "rtdb_typed::changes::changes_step::keyed_place_valid": "rust/crates/typed/src/changes/changes_step.rs",
+        "rtdb_typed::changes::changes_step::transition_matches": "rust/crates/typed/src/changes/changes_step.rs",
         "rtdb_typed::planning::planning_step::unkeyed_fanout": "rust/crates/typed/src/planning/planning_step.rs",
         "rtdb_typed::planning::planning_step::adjusted_fanout": "rust/crates/typed/src/planning/planning_step.rs",
         "rtdb_typed::planning::planning_step::match_evidence": "rust/crates/typed/src/planning/planning_step.rs",
@@ -52963,6 +52965,18 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "changes_keyed_place_valid_boundary": {
+          "function": "rtdb_typed::changes::changes_step::keyed_place_valid",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "    bytes != 0 && bytes <= limit",
+          "replace": "    bytes != 0 && bytes < limit"
+        },
+        "changes_transition_matches_boundary": {
+          "function": "rtdb_typed::changes::changes_step::transition_matches",
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "ChangeActionTag::Put => Some(if prior { 1 } else { 0 })",
+          "replace": "ChangeActionTag::Put => Some(1)"
+        },
         "planning_unkeyed_fanout_boundary": {
           "function": "rtdb_typed::planning::planning_step::unkeyed_fanout",
           "file": "rust/crates/typed/src/planning/planning_step.rs",

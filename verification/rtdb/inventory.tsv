@@ -13548,6 +13548,10 @@ verification/verus/loss_accounting/laws.rs	-	verus	keep	r-w1-core	What a walk ov
 verification/verus/loss_accounting/laws.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 verification/verus/loss_accounting/proof.rs	-	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
 verification/verus/loss_accounting/proof.rs	loss_accounting	verus	keep	r-w1-core	What a walk over uncovered history proves	design	active
+verification/verus/loss_bounds/area.json	-	verus	keep	r-w1-core	Canonical held-loss records bound identifiers, counted versions and omitted places. (loss_bounds)	design	active
+verification/verus/loss_bounds/area.json	loss_bounds	verus	keep	r-w1-core	Canonical held-loss records bound identifiers, counted versions and omitted places. (loss_bounds)	design	active
+verification/verus/loss_bounds/proof.rs	-	verus	keep	r-w1-core	Canonical held-loss records bound identifiers, counted versions and omitted places. (loss_bounds)	design	active
+verification/verus/loss_bounds/proof.rs	loss_bounds	verus	keep	r-w1-core	Canonical held-loss records bound identifiers, counted versions and omitted places. (loss_bounds)	design	active
 verification/verus/loss_evidence/area.json	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/area.json	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/laws.rs	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
