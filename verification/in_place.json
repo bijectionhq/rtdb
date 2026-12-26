@@ -64008,6 +64008,8 @@
         "rtdb_sql::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::signed_index": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::with_minus": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
@@ -64376,6 +64378,18 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "EffectDemand::ArrayShape => EffectDemand::NullOnly,",
           "replace": "EffectDemand::ArrayShape => EffectDemand::Scalar,"
+        },
+        "sql_index_loses_even_signs": {
+          "function": "rtdb_sql::sql_step::with_minus",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "IndexSigns::Odd => IndexSigns::Even,",
+          "replace": "IndexSigns::Odd => IndexSigns::Bare,"
+        },
+        "sql_index_hides_intermediate_overflow": {
+          "function": "rtdb_sql::sql_step::signed_index",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "IndexSigns::Even => if value == i64::MIN { None } else { Some(value) },",
+          "replace": "IndexSigns::Even => Some(value),"
         },
         "sql_signed_literal_loses_min": {
           "function": "rtdb_sql::sql_step::signed_i64_literal",

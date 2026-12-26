@@ -62,6 +62,19 @@ async fn json_operators_bind_above_unary_and_arithmetic_below_cast_and_subscript
 }
 
 #[test]
+fn json_indexes_reject_overflow_before_an_outer_minus_can_cancel_it() {
+    let context = context();
+    for source in [
+        "SELECT ARRAY[1]->(-(-9223372036854775808))",
+        "SELECT ARRAY[1] #> ARRAY[-(-(-9223372036854775808))]",
+    ] {
+        let error = prepare(source, &context.catalog, &PrepareOptions::default()).unwrap_err();
+        assert_eq!(error.code.name, rtdb_plan::errors::SQL_ERROR.name);
+        assert_eq!(error.message.as_deref(), Some("Integer literal exceeds signed 64 bits"));
+    }
+}
+
+#[test]
 fn json_path_admission_is_shared_by_normal_and_ignored_setting_expressions() {
     let context = context();
     let options = PrepareOptions { parameter_types: BTreeMap::from([(0,L::Scalar(S::I64))]),..Default::default() };
@@ -69,6 +82,7 @@ fn json_path_admission_is_shared_by_normal_and_ignored_setting_expressions() {
         ("1->$1","rtdb.sql/non-literal-field-access"),("1->(1+1)","rtdb.sql/non-literal-field-access"),
         ("1->1.0","rtdb.sql/non-literal-field-access"),("1->NULL","rtdb.sql/non-literal-field-access"),
         ("1->TRUE","rtdb.sql/non-literal-field-access"),("1->LOWER('x')","rtdb.sql/non-literal-field-access"),
+        ("1->(-(-'x'))","rtdb.sql/non-literal-field-access"),
         ("1 #> $1","rtdb.sql/non-literal-json-path"),("1 #> '{x}'","rtdb.sql/non-literal-json-path"),
         ("1 #> ARRAY[$1]","rtdb.sql/non-literal-field-access"),("1 #> ARRAY[NULL]","rtdb.sql/non-literal-field-access"),
         ("1 #>> ARRAY['x',1+1]","rtdb.sql/non-literal-field-access"),("1 #> ARRAY[ARRAY[0]]","rtdb.sql/non-literal-field-access"),

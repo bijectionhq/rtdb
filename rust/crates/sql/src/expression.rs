@@ -372,7 +372,7 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr }
                 if matches!(
                     &expr.kind,
-                    ast::ExprKind::Literal(ast::Literal::Number(value)) if value == "9223372036854775808"
+                    ast::ExprKind::Literal(ast::Literal::Number(value)) if value == crate::types::MIN_I64_MAGNITUDE
                 ) =>
             {
                 Expr::Literal(Value::I64(i64::MIN))

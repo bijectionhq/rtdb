@@ -3705,7 +3705,7 @@ rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	72	0	0	2	0	12	0	55	0	3	
 rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	31	16	0	0	0	0	0	0	4	11	16	0	w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	7	3	0	0	0	0	0	0	2	2	3	0	w20_c04_steps
 rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel	5	3	0	0	0	0	0	0	0	2	3	0	sql_infix
-rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	7	0	0	0	0	3	0	3	0	1	0	0	-
+rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	6	0	0	0	0	2	0	3	0	1	0	0	-
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
 rust/crates/sql/src/literal_admission.rs	rust/crates/sql	kernel	10	0	0	1	0	0	0	8	0	1	0	0	-
 rust/crates/sql/src/parse.rs	rust/crates/sql	kernel	108	0	0	12	0	0	0	95	0	1	0	0	-
@@ -3715,7 +3715,7 @@ rust/crates/sql/src/plan_ids.rs	rust/crates/sql	kernel	9	0	0	2	0	0	0	7	0	0	0	0	-
 rust/crates/sql/src/planning_diagnostic.rs	rust/crates/sql	kernel	14	0	0	3	0	0	0	11	0	0	0	0	-
 rust/crates/sql/src/query_bind_step.rs	rust/crates/sql	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w10_plsx_steps
 rust/crates/sql/src/scoping.rs	rust/crates/sql	kernel	3	0	1	0	0	0	0	0	0	2	1	0	-
-rust/crates/sql/src/sql_step.rs	rust/crates/sql	kernel+test	45	30	1	0	0	0	0	0	5	9	31	0	protocol_parser_steps
+rust/crates/sql/src/sql_step.rs	rust/crates/sql	kernel+test	49	32	1	0	0	0	0	0	6	10	33	0	protocol_parser_steps
 rust/crates/sql/src/subquery.rs	rust/crates/sql	kernel	44	0	0	1	0	0	0	39	0	4	0	0	-
 rust/crates/sql/src/subquery/subquery_step.rs	rust/crates/sql	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w17_c06_steps
 rust/crates/sql/src/syntax_walk.rs	rust/crates/sql	kernel	27	0	0	0	0	0	0	27	0	0	0	0	-
@@ -3742,7 +3742,7 @@ rust/crates/sql/tests/inline_xtql.rs	rust/crates/sql	test	22	0	0	0	0	0	0	0	22	0	
 rust/crates/sql/tests/interval_constructors.rs	rust/crates/sql	test	8	0	0	0	0	0	0	0	8	0	0	0	-
 rust/crates/sql/tests/join_pushdowns.rs	rust/crates/sql	test	15	0	0	0	0	0	0	0	15	0	0	0	-
 rust/crates/sql/tests/joins_order.rs	rust/crates/sql	test	14	0	0	0	0	0	0	0	14	0	0	0	-
-rust/crates/sql/tests/json_access.rs	rust/crates/sql	test	10	0	0	0	0	0	0	0	10	0	0	0	-
+rust/crates/sql/tests/json_access.rs	rust/crates/sql	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/sql/tests/lateral.rs	rust/crates/sql	test	36	0	0	0	0	0	0	0	36	0	0	0	-
 rust/crates/sql/tests/like_calls.rs	rust/crates/sql	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/sql/tests/like_regex.rs	rust/crates/sql	test	7	0	0	0	0	0	0	0	7	0	0	0	-

@@ -7,6 +7,7 @@ use rtdb_value::{
 };
 
 use crate::infix_step::JsonAccess;
+use crate::sql_step::{IndexSigns, signed_index, with_minus};
 
 enum PathStep {
     Field(String),
@@ -57,37 +58,31 @@ fn unwrap(mut expression: &ast::Expr) -> &ast::Expr {
     expression
 }
 
-fn step(expression: &ast::Expr) -> Result<PathStep> {
-    let expression = unwrap(expression);
-    if let ast::ExprKind::Literal(ast::Literal::String(value)) = &expression.kind {
-        return Ok(PathStep::Field(value.clone()));
-    }
-    integer(expression)?.map(PathStep::Index).ok_or_else(nonliteral)
-}
-
-fn integer(expression: &ast::Expr) -> Result<Option<i64>> {
-    let expression = unwrap(expression);
-    if let ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } = &expression.kind {
-        if matches!(
-            &expr.kind,
-            ast::ExprKind::Literal(ast::Literal::Number(value)) if value == "9223372036854775808"
-        ) {
-            return Ok(Some(i64::MIN));
+fn step(mut expression: &ast::Expr) -> Result<PathStep> {
+    let mut signs = IndexSigns::Bare;
+    let value = loop {
+        match &unwrap(expression).kind {
+            ast::ExprKind::Literal(ast::Literal::String(value)) if matches!(signs, IndexSigns::Bare) => {
+                return Ok(PathStep::Field(value.clone()));
+            }
+            ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } => {
+                if matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
+                    if raw == crate::types::MIN_I64_MAGNITUDE)
+                {
+                    break i64::MIN;
+                }
+                signs = with_minus(signs);
+                expression = expr;
+            }
+            ast::ExprKind::Literal(lit @ ast::Literal::Number(_)) => match crate::types::literal(lit)? {
+                Value::I64(value) => break value,
+                _ => return Err(nonliteral()),
+            },
+            _ => return Err(nonliteral()),
         }
-        return integer(expr)?
-            .map(|value| {
-                crate::sql_step::signed_i64_literal(i128::from(value), true)
-                    .ok_or_else(|| crate::bind::error("Integer literal exceeds signed 64 bits"))
-            })
-            .transpose();
-    }
-    if let ast::ExprKind::Literal(lit @ ast::Literal::Number(_)) = &expression.kind {
-        return Ok(match crate::types::literal(lit)? {
-            Value::I64(value) => Some(value),
-            _ => None,
-        });
-    }
-    Ok(None)
+    };
+    signed_index(signs, value).map(PathStep::Index)
+        .ok_or_else(|| crate::bind::error("Integer literal exceeds signed 64 bits"))
 }
 
 fn nonliteral() -> Anomaly {

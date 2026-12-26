@@ -393,6 +393,47 @@ pub(crate) fn signed_i64_literal(value: i128, negative: bool) -> Option<i64> {
     }
 }
 
+/// An even, nonempty chain still negates its operand once before restoring the sign.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IndexSigns { Bare, Odd, Even }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Even <==> signs is Odd,
+    out is Odd <==> !(signs is Odd),
+))]
+pub(crate) fn with_minus(signs: IndexSigns) -> IndexSigns {
+    match signs {
+        IndexSigns::Odd => IndexSigns::Even,
+        IndexSigns::Bare | IndexSigns::Even => IndexSigns::Odd,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (value == i64::MIN && !(signs is Bare)),
+    out matches Some(index) ==> index as int == if signs is Odd { -(value as int) } else { value as int },
+))]
+pub(crate) fn signed_index(signs: IndexSigns, value: i64) -> Option<i64> {
+    match signs {
+        IndexSigns::Bare => Some(value),
+        IndexSigns::Odd => signed_i64_literal(value as i128, true),
+        IndexSigns::Even => if value == i64::MIN { None } else { Some(value) },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_intermediate_index_overflow_survives_an_even_number_of_signs() {
+    let bare = IndexSigns::Bare;
+    let odd = with_minus(bare);
+    let even = with_minus(odd);
+    assert_eq!(signed_index(bare, i64::MIN), Some(i64::MIN));
+    assert_eq!(signed_index(odd, i64::MIN), None);
+    assert_eq!(signed_index(even, i64::MIN), None);
+    assert_eq!(signed_index(even, i64::MAX), Some(i64::MAX));
+    assert_eq!(signed_index(with_minus(even), i64::MAX), Some(-i64::MAX));
+}
+
 /// Whether two operands can pair distinct byte-buffer kinds (`Utf8=1`, `Keyword=2`, `Uuid=4`, `Binary=8`).
 /// Unknown (`Nothing`) types may take any kind.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

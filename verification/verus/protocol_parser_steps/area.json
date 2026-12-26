@@ -28,6 +28,7 @@
     "rust/crates/sql/src/period.rs",
     "rust/crates/sql/src/window.rs",
     "rust/crates/sql/src/expression.rs",
+    "rust/crates/sql/src/json_access.rs",
     "rust/crates/sql/src/batch.rs",
     "rust/crates/sql/src/literal_admission.rs",
     "rust/crates/sql/src/planning_diagnostic.rs"
@@ -134,6 +135,8 @@
     "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::with_minus": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::signed_index": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
@@ -1940,6 +1943,40 @@
         {
           "file": "rust/crates/sql/src/sql_step.rs",
           "function": "signed_i64_literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_index_loses_even_signs": {
+      "defect": "Two unary minuses allow a string field through the unsigned branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "IndexSigns::Odd => IndexSigns::Even,",
+          "replace": "IndexSigns::Odd => IndexSigns::Bare,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "with_minus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_index_hides_intermediate_overflow": {
+      "defect": "An even number of minuses hides an overflowing inner negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "IndexSigns::Even => if value == i64::MIN { None } else { Some(value) },",
+          "replace": "IndexSigns::Even => Some(value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "signed_index",
           "category": "postcondition not satisfied"
         }
       ]
