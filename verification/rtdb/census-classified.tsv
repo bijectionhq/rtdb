@@ -18200,9 +18200,14 @@ rust/crates/keys/src/family_head/recovery/cose.rs	list	shell	cose_step::awaits_i
 rust/crates/keys/src/family_head/recovery/cose.rs	nonzero	shell	reads a number and lets the library refuse zero
 rust/crates/keys/src/family_head/recovery/cose.rs	part	shell	gives array the count that cose_step::part_fields names
 rust/crates/keys/src/family_head/recovery/cose.rs	uuid	shell	cose_step::is_named decides whether the id is taken
-rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes the sealed bytes to the medium of the bucket and region; open callees: medium (this file)
-rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	reads one object from the medium of the bucket and region; open callees: medium (this file), require (keys/src/family_head/recovery/family_state.rs)
+rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes sealed bytes to the medium selected by custody_medium
+rust/crates/keys/src/family_head/recovery/custody.rs	medium	shell	projects the two pairs and translates the exhaustive custody_medium result into regional faults
+rust/crates/keys/src/family_head/recovery/custody.rs	new	shell	sorts two media by region and maps same_name on their region bytes to the duplicate fault
+rust/crates/keys/src/family_head/recovery/custody.rs	open_registration	shell	decodes the fixed prefix and JSON, checking the complete locator key and canonical encoding with same_name
+rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	requires the named object on the medium selected by custody_medium
+rust/crates/keys/src/family_head/recovery/custody.rs	register_shipment	shell	writes the same canonical record to each signed region via medium and create_exact, propagating each error
 rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
+rust/crates/keys/src/family_head/recovery/custody.rs	registration_key	shell	prefixes the ordered hexadecimal SHA-256 digest of the locator with the custody namespace
 rust/crates/keys/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
 rust/crates/keys/src/family_head/recovery/family_state.rs	advance	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
 rust/crates/keys/src/family_head/recovery/family_state.rs	applied	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step

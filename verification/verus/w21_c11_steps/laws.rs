@@ -34,6 +34,15 @@ fn a_run_end_is_readable_only_before_the_final_run(runs: RunEnds, rows: usize, r
     if let Some(end) = large { assert(!outside == (row < end)); }
 }
 
+fn custody_requires_both_pairs(region: &[u8], first: &[u8], second: &[u8], left: &[u8], right: &[u8]) {
+    let result = authority_step::custody_medium(region, first, second, (left, left), (right, right));
+    assert((result is Found) == (((first@ =~= region@) || (second@ =~= region@))
+        && ((left@ =~= region@) || (right@ =~= region@))));
+    if let authority_step::Custody::Found(actual) = result {
+        assert(actual@ =~= region@);
+    }
+}
+
 fn a_region_is_selected_exactly_when_represented(
     region: &[u8], left: (&[u8], (u128, u64)), right: (&[u8], (u128, u64)),
 ) {

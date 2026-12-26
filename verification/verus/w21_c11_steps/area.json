@@ -1,6 +1,7 @@
 {
   "summary": "Witness admission, IID runs, database secrets, typed column reads, partner recovery and storage limits.",
   "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/custody.rs",
     "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/keys/src/database_secret.rs",
@@ -16,6 +17,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::authority_step::custody_medium": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::laws::custody_requires_both_pairs": "verification/verus/w21_c11_steps/laws.rs",
     "proof::authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_name": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
     "proof::authority_step::same_generation": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
@@ -79,6 +82,15 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "recovery_custody_unsigned_region": {
+      "defect": "A local medium outside the signed pair can serve a recovery object.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+        "find": "if !same_name(first, region) && !same_name(second, region) {",
+        "replace": "if same_name(first, region) && !same_name(second, region) {"
+      }],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs", "function": "custody_medium", "category": "postcondition not satisfied"}]
+    },
     "an_oversized_iid_is_admitted": {
       "defect": "The declared identifier width permits extra bytes.",
       "mutate": [{

@@ -50363,6 +50363,7 @@
         "rtdb_keys::family_head::recovery::shipped::shipped_step::regions_bound": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
         "rtdb_keys::family_head::recovery::shipped::shipped_step::time_covered": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
         "rtdb_keys::family_head::recovery::succession_step::takes_over": "rust/crates/keys/src/family_head/recovery/succession_step.rs",
+        "rtdb_keys::family_head::recovery::witness::authority_step::custody_medium": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::fenced": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_keys::family_head::recovery::witness::authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
@@ -50732,6 +50733,12 @@
           "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
           "find": "recorded != 0 && recorded == issuer && now",
           "replace": "recorded != 0 && now"
+        },
+        "recovery_custody_unsigned_region": {
+          "function": "rtdb_keys::family_head::recovery::witness::authority_step::custody_medium",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if !same_name(first, region) && !same_name(second, region) {",
+          "replace": "if same_name(first, region) && !same_name(second, region) {"
         },
         "recovery_witness_fenced": {
           "function": "rtdb_keys::family_head::recovery::witness::authority_step::fenced",

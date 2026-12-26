@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use super::{
     Bucket, CertificateBody, RecoveryCustody, RegisteredDestination, canonical, fault,
     family_state::RegionalMedium,
+    witness::authority_step::{Custody, custody_medium, same_name},
 };
 
 pub(super) const REGISTRATION_PREFIX: &str = "custody/v1/";
@@ -26,18 +27,23 @@ impl RegionalCustody {
     pub fn new(first: RegionalMedium, second: RegionalMedium) -> Result<Self> {
         let mut media = [first, second];
         media.sort_by(|left, right| left.region().cmp(right.region()));
-        if media[0].region() == media[1].region() {
+        if same_name(media[0].region().as_bytes(), media[1].region().as_bytes()) {
             return Err(fault("Recovery custody needs one medium in each of two regions"));
         }
         Ok(Self { media })
     }
 
     fn medium(&self, bucket: &Bucket, region: &str) -> Result<&RegionalMedium> {
-        if !bucket.regional_keys.iter().any(|key| key.region == region) {
-            return Err(fault("Recovery custody names a region outside the bucket's pair"));
+        let [first, second] = &bucket.regional_keys;
+        let [left, right] = &self.media;
+        match custody_medium(
+            region.as_bytes(), first.region.as_bytes(), second.region.as_bytes(),
+            (left.region().as_bytes(), left), (right.region().as_bytes(), right),
+        ) {
+            Custody::OutsidePair => Err(fault("Recovery custody names a region outside the bucket's pair")),
+            Custody::Missing => Err(fault("Recovery custody holds no medium in the bucket's region")),
+            Custody::Found(medium) => Ok(medium),
         }
-        self.media.iter().find(|medium| medium.region() == region)
-            .ok_or_else(|| fault("Recovery custody holds no medium in the bucket's region"))
     }
 
     pub(super) fn registration_key(locator: &str) -> String {
@@ -54,7 +60,9 @@ pub(super) fn open_registration(key: &str, bytes: &[u8]) -> Result<(String, Cert
     let invalid = || fault("A recovery registration does not open at its exact custody key");
     let (body, locator): (CertificateBody, String) =
         serde_json::from_slice(bytes.strip_prefix(REGISTRATION).ok_or_else(invalid)?).map_err(|_| invalid())?;
-    if RegionalCustody::registration_key(&locator) != key || registration(&body, &locator)? != bytes {
+    if !same_name(RegionalCustody::registration_key(&locator).as_bytes(), key.as_bytes())
+        || !same_name(&registration(&body, &locator)?, bytes)
+    {
         return Err(invalid());
     }
     Ok((locator, body))
@@ -118,6 +126,19 @@ mod tests {
             suffix: vec![],
             certified: HeadIdentity { revision: 1, digest: [1; 32] },
         }
+    }
+
+    #[test]
+    fn custody_joins_the_signed_and_local_pairs_by_region() {
+        let custody = custody();
+        let mut bucket = body(7).bucket;
+        bucket.regional_keys.swap(0, 1);
+        assert_eq!(custody.medium(&bucket, "west").unwrap().region(), "west");
+        assert_eq!(custody.medium(&bucket, "east").unwrap().region(), "east");
+        bucket.regional_keys[0].region = "north".into();
+        assert!(custody.medium(&bucket, "west").is_err());
+        assert!(custody.medium(&bucket, "north").is_err());
+        assert!(custody.medium(&bucket, "east").is_ok());
     }
 
     #[tokio::test]

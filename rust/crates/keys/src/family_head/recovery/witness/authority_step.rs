@@ -1,4 +1,4 @@
-//! Which regional key, settled fence and family tip an exposure can use.
+//! Which regional medium, key, settled fence and family tip recovery can use.
 
 #![allow(unexpected_cfgs)]
 
@@ -51,6 +51,32 @@ pub(crate) fn regional_key(name: &[u8], held: (u128, u64), region: &[u8], asked:
 pub(crate) fn local_key<T>(region: &[u8], left: (&[u8], T), right: (&[u8], T)) -> Option<T> {
     if same_name(left.0, region) { return Some(left.1); }
     if same_name(right.0, region) { Some(right.1) } else { None }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Custody<T> {
+    OutsidePair,
+    Missing,
+    Found(T),
+}
+
+/// Signed and local pairs need not be in the same order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !(first@ =~= region@) && !(second@ =~= region@) { Custody::OutsidePair }
+        else if left.0@ =~= region@ { Custody::Found(left.1) }
+        else if right.0@ =~= region@ { Custody::Found(right.1) }
+        else { Custody::Missing },
+))]
+pub(crate) fn custody_medium<T>(
+    region: &[u8], first: &[u8], second: &[u8], left: (&[u8], T), right: (&[u8], T),
+) -> Custody<T> {
+    if !same_name(first, region) && !same_name(second, region) {
+        return Custody::OutsidePair;
+    }
+    match local_key(region, left, right) {
+        Some(medium) => Custody::Found(medium),
+        None => Custody::Missing,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
