@@ -5,6 +5,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Maximum pattern byte length admitted by RTDB.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const PATTERN_BYTES: usize = 64 * 1024;
+
+/// Admission and scratch accounting use the same UTF-8 byte count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes <= 65536,
+    out matches Some(charge) ==> charge == 64 * bytes,
+))]
+pub(crate) fn compile_scratch(bytes: usize) -> Option<usize> {
+    if bytes > PATTERN_BYTES { None } else { Some(bytes * 64) }
+}
+
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
@@ -162,6 +175,14 @@ pub(crate) fn capture_prefix(text: &[u8], count: usize) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_admitted_pattern_reserves_four_mib() {
+        assert_eq!(compile_scratch(0), Some(0));
+        assert_eq!(compile_scratch(65_536), Some(4_194_304));
+        assert_eq!(compile_scratch(65_537), None);
+        assert_eq!(compile_scratch(usize::MAX), None);
+    }
 
     #[test]
     fn replacement_takes_only_the_defined_capture_prefix() {

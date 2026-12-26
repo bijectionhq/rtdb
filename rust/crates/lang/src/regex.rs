@@ -17,8 +17,7 @@ use rtdb_value::{
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 use crate::regex_work::{charge_search, search_budget};
 
-/// Maximum pattern byte length admitted by RTDB.
-pub const PATTERN_BYTES: usize = 64 * 1024;
+pub use crate::regex_work::PATTERN_BYTES;
 
 const QUERY_NFA_LIMIT: usize = 256 * 1024;
 const QUERY_DFA_LIMIT: usize = 64 * 1024;
@@ -89,13 +88,12 @@ pub struct RegexProgram {
 impl RegexProgram {
     pub fn compile(pattern: &str, flags: &str, allocation: &AllocationScope) -> Result<Self> {
         let flags = RegexFlags::parse(flags)?;
-        if pattern.len() > PATTERN_BYTES {
-            return Err(pattern_limit("Pattern exceeds 64 KiB"));
-        }
+        let scratch_bytes = crate::regex_work::compile_scratch(pattern.len())
+            .ok_or_else(|| pattern_limit("Pattern exceeds 64 KiB"))?;
 
         let mut reservation = allocation.memory_budget().reserve(QUERY_PROGRAM_BYTES)?;
         let scratch = allocation.scratch();
-        scratch.reserve(pattern.len() * 64)?;
+        scratch.reserve(scratch_bytes)?;
         let regex = RegexBuilder::new(pattern)
             .case_insensitive(flags.case_insensitive)
             .dot_matches_new_line(flags.dot_matches_new_line)

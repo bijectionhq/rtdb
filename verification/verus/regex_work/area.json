@@ -3,6 +3,7 @@
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
@@ -13,6 +14,32 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "pattern_limit_exclusive": {
+      "defect": "Refuse a pattern of exactly 64 KiB.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if bytes > PATTERN_BYTES",
+        "replace": "if bytes >= PATTERN_BYTES"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "compile_scratch",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "scratch_undercharged": {
+      "defect": "Reserve only half the compiler scratch allowance.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "Some(bytes * 64)",
+        "replace": "Some(bytes * 32)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "compile_scratch",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "capture_past_end": {
       "defect": "Admit the first capture index after the last slot.",
       "mutate": [{

@@ -37876,6 +37876,9 @@
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::empty_match": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
@@ -38191,6 +38194,30 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "else { return None; }",
           "replace": "else { return Some(next); }"
+        },
+        "regex_work_pattern_limit_exclusive": {
+          "function": "rtdb_lang::regex_work::compile_scratch",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if bytes > PATTERN_BYTES",
+          "replace": "if bytes >= PATTERN_BYTES"
+        },
+        "regex_work_scratch_undercharged": {
+          "function": "rtdb_lang::regex_work::compile_scratch",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "Some(bytes * 64)",
+          "replace": "Some(bytes * 32)"
+        },
+        "regex_work_capture_past_end": {
+          "function": "rtdb_lang::regex_work::extend_capture",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if next < count as u128",
+          "replace": "if next <= count as u128"
+        },
+        "regex_work_lose_capture_prefix": {
+          "function": "rtdb_lang::regex_work::capture_prefix",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "None => return (group, used),",
+          "replace": "None => return (0, used),"
         },
         "regex_work_binary_like_bytes": {
           "function": "rtdb_lang::regex_work::binary_like_bytes",
