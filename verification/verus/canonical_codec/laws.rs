@@ -16,6 +16,7 @@ use crate::{
     restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
 };
 use crate::member_cursor::{Coordinate, Header as MemberHeader};
+use crate::family_cursor::CursorHeader as FamilyCursor;
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -154,6 +155,23 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
         proof { image_exact(patch, &value); }
         assert(patch.same(&value));
     }
+}
+
+/// The issued revision precedes the intake and member epochs, leaving the entire keyset behind.
+pub fn family_cursor_preserves_position(
+    header: &FamilyCursor, stored: &[u8], Ghost(position): Ghost<Seq<u8>>,
+)
+    requires stored@ == header.ahead(position),
+{
+    proof {
+        reveal(FamilyCursor::__codec_pack);
+        reveal(Pair::__fits);
+        reveal(Pair::__ahead);
+        assert(header.fits());
+        assert(header.ahead(position) == header.context@ + (header.revision@ + (header.intake@ + (header.member@ + position))));
+    }
+    a_written_record_reads_back(header);
+    a_header_ends_where_it_was_written(header, stored, Ghost(position));
 }
 
 /// Restoring a cursor header and its first coordinate consumes neither another member nor the position suffix.

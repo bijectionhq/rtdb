@@ -34,6 +34,8 @@ pub mod census_cursor;
 pub mod posting_suffix;
 #[path = "../../../rust/crates/typed-memory/src/durable/stored.rs"]
 pub mod durable_headers;
+#[path = "../../../rust/crates/typed-memory/src/memory/family/stored.rs"]
+pub mod family_cursor;
 #[path = "../../../rust/crates/adapter-server/src/data/service/family_subjects/cursor/stored.rs"]
 pub mod member_cursor;
 #[path = "../../../rust/crates/index/src/read_token/stored.rs"]

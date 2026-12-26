@@ -11,10 +11,17 @@ use rtdb_typed::{
     filter::{Keyset, Predicate},
     query::effective_limit,
 };
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{
+    codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind},
+    labels::ReaderScope, timestamp::Timestamp,
+};
 
 use super::{ForkShare, LocalClock, MemoryDatabase};
 use super::family_step::{self, HeadEdit, Resume, ScanStep};
+use stored::CursorHeader;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stored;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
@@ -343,6 +350,25 @@ impl TokenPayload for SubjectCursor {
     fn invalid() -> Anomaly { invalid("Invalid family cursor") }
 }
 
+impl SubjectCursor {
+    fn write_body<E>(
+        context: [u8; 32], revision: u64, intake: u64, current: u64, position: &Option<Keyset>,
+    ) -> Result<Vec<u8>, ScanError<E>> {
+        let mut bytes = image(&CursorHeader {
+            context, revision: revision.to_le_bytes(), intake: intake.to_le_bytes(), member: current.to_le_bytes(),
+        });
+        bincode::serialize_into(&mut bytes, position).map_err(|_| ScanError::InvalidCursor)?;
+        Ok(bytes)
+    }
+
+    fn read_body<E>(bytes: &[u8]) -> Result<(CursorHeader, Option<Keyset>), ScanError<E>> {
+        let (header, tail) = CursorHeader::restore(bytes).map_err(|_| ScanError::InvalidCursor)?;
+        let position = bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+            .with_limit(tail.len() as u64).deserialize(tail).map_err(|_| ScanError::InvalidCursor)?;
+        Ok((header, position))
+    }
+}
+
 #[derive(Debug)]
 pub struct ScanFailure<E> {
     pub error: ScanError<E>,
@@ -394,10 +420,11 @@ impl Families {
         let (intake, mut current, mut position) = if let Some(after) = after {
             if after.len() > cursor_bytes { return Err(InvalidCursor); }
             let bytes = sealer.open::<SubjectCursor>(0, &root.key, after).map_err(|_| InvalidCursor)?;
-            let (given, issued, intake, current, position): ([u8; 32], u64, u64, u64, Option<Keyset>) =
-                bincode::DefaultOptions::new().with_fixint_encoding().with_limit(cursor_bytes as u64)
-                    .deserialize(bytes.as_slice()).map_err(|_| InvalidCursor)?;
-            match family_step::resume_scan(given == context, issued, revision, intake, self.epoch, current, position.is_some()) {
+            let (header, position) = SubjectCursor::read_body(bytes.as_slice())?;
+            let issued = u64::from_le_bytes(header.revision);
+            let intake = u64::from_le_bytes(header.intake);
+            let current = u64::from_le_bytes(header.member);
+            match family_step::resume_scan(header.context == context, issued, revision, intake, self.epoch, current, position.is_some()) {
                 Resume::Invalid => return Err(InvalidCursor),
                 Resume::Retired => return Err(ScanError::Retired(root.id)),
                 Resume::Admit => (intake, current, position),
@@ -439,7 +466,7 @@ impl Families {
             }
         };
         let next = if resume {
-            let body = bincode::serialize(&(context, revision, intake, current, position)).map_err(|_| InvalidCursor)?;
+            let body = SubjectCursor::write_body(context, revision, intake, current, &position)?;
             let bytes = sealer.seal::<SubjectCursor>(0, &root.key, &body).map_err(Database)?.into_bytes();
             if bytes.len() > cursor_bytes { return Err(Database(invalid("Family cursor exceeds its budget"))); }
             Some(bytes)
@@ -451,6 +478,30 @@ impl Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_cursor_coordinates_end_at_the_exact_keyset_boundary() {
+        use rtdb_typed::model::Value;
+        let context = [0x42; 32];
+        let revision = u64::MAX;
+        let intake = 0x0102_0304_0506_0708_u64;
+        let current = 0x1122_u64;
+        for key in [None, Some(Keyset(vec![Value::Int64(-3), Value::Id(vec![0, 1, 0])]))] {
+            let mut bytes = SubjectCursor::write_body::<()>(context, revision, intake, current, &key).unwrap();
+            assert_eq!(bytes, bincode::serialize(&(context, revision, intake, current, &key)).unwrap());
+            let (header, position) = SubjectCursor::read_body::<()>(&bytes).unwrap();
+            assert_eq!(header.context, context);
+            assert_eq!(u64::from_le_bytes(header.revision), revision);
+            assert_eq!(u64::from_le_bytes(header.intake), intake);
+            assert_eq!(u64::from_le_bytes(header.member), current);
+            assert_eq!(position, key);
+            for end in 0..bytes.len() {
+                assert!(matches!(SubjectCursor::read_body::<()>(&bytes[..end]), Err(ScanError::InvalidCursor)));
+            }
+            bytes.push(0);
+            assert!(matches!(SubjectCursor::read_body::<()>(&bytes), Err(ScanError::InvalidCursor)));
+        }
+    }
 
     #[test]
     fn the_last_turn_coalesces_heads_and_preserves_a_stationary_floor() {

@@ -2,7 +2,8 @@
   "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
   "caller_sources": [
     "rust/crates/format/src/vector_index_spec.rs",
-    "rust/crates/typed-memory/src/durable/writer.rs"
+    "rust/crates/typed-memory/src/durable/writer.rs",
+    "rust/crates/typed-memory/src/memory/family.rs"
   ],
   "macros": [
     "codec-derive"
@@ -37,6 +38,8 @@
     "posting_suffix",
     "--verify-module",
     "durable_headers",
+    "--verify-module",
+    "family_cursor",
     "--verify-module",
     "answer_handle",
     "--verify-module",
@@ -85,6 +88,7 @@
     "proof::laws::vector_declaration_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::durable_headers::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
     "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
+    "proof::laws::family_cursor_preserves_position": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_prefix_preserves_tail": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_cursor_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::successor_fields_read_back": "verification/verus/canonical_codec/laws.rs",
@@ -173,6 +177,19 @@
       "expect": [{
         "file": "verification/verus/canonical_codec/laws.rs",
         "function": "wal_prefix_is_not_a_whole_frame",
+        "category": "assertion failed"
+      }]
+    },
+    "family_cursor_swaps_epochs": {
+      "defect": "Reader and writer both exchange the intake epoch and the current member, so a round trip alone misses the error.",
+      "mutate": [{
+        "file": "rust/crates/typed-memory/src/memory/family/stored.rs",
+        "find": "    pub intake: [u8; 8],\n    pub member: [u8; 8],",
+        "replace": "    pub member: [u8; 8],\n    pub intake: [u8; 8],"
+      }],
+      "expect": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "function": "family_cursor_preserves_position",
         "category": "assertion failed"
       }]
     },

@@ -27880,9 +27880,11 @@ rust/crates/typed-memory/src/memory/family.rs	check_turn	shell	Propagates next_t
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth	shell	Takes the shared ledger lock and forwards the birth to fork_with_birth_locked.
 rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exhaustion to the intake diagnostic.
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
+rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded keyset decoder.
 rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the intake, retired roots and ordered membership records.
 rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
+rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encoded optional keyset to the derived cursor header and forwards serialization failure.
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_predecessor	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
