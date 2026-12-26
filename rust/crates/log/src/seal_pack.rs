@@ -198,18 +198,15 @@ pub fn evidence(
     {
         return Err(malformed());
     }
-    if through < position { return Err(malformed()); }
+    if seal_pack_step::ends_before(Some(through.0), position.0) { return Err(malformed()); }
     let suffix = seals_from(seals, position)?;
     let window = Window { before: Lsn(header.first.0 - 1), at: position, through: header.last };
     let (candidates, _) = suffix.split_at(max.min(suffix.len()));
     // A history cut may be inside the last requested batch. Its declared end is
     // only a stopping point until collect authenticates it and checks the join.
-    let count = if through < header.last {
-        candidates.iter().position(|bytes| BatchSeal::from_bytes(bytes).last >= through)
-            .map_or(candidates.len(), |index| index + 1)
-    } else {
-        candidates.len()
-    };
+    let count = seal_pack_step::requested_prefix(candidates, through.0, header.last.0, |bytes| {
+        !seal_pack_step::ends_before(Some(BatchSeal::from_bytes(bytes).last.0), through.0)
+    });
     let (offered, _) = candidates.split_at(count);
     window.collect(offered, |bytes| {
         VerifiedSeal::verify(&genesis, &BatchSeal::decode(bytes)?).ok()

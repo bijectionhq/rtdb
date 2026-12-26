@@ -83,6 +83,39 @@ pub(super) fn ends_before(last: Option<u64>, position: u64) -> bool {
     match last { Some(end) => end < position, None => false }
 }
 
+/// Include the first batch reaching an interior cut. At the pack end every candidate must be checked.
+/// A batch end is still only a claim here. The caller authenticates the entire returned prefix.
+#[allow(clippy::indexing_slicing, reason = "The loop reads below the candidate count.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|word: &T| #[trigger] reaches.requires((word,)),
+    ensures
+        out <= candidates@.len(),
+        out == 0 <==> candidates@.len() == 0,
+        through >= last ==> out == candidates@.len(),
+        through < last ==> forall|i: int| 0 <= i && i + 1 < out
+            ==> reaches.ensures((&#[trigger] candidates@[i],), false),
+        out < candidates@.len() ==> out > 0 && reaches.ensures((&candidates@[out - 1],), true),
+))]
+pub(super) fn requested_prefix<T, F: Fn(&T) -> bool>(
+    candidates: &[T], through: u64, last: u64, reaches: F,
+) -> usize {
+    if through >= last { return candidates.len(); }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= candidates@.len(),
+            through < last,
+            forall|word: &T| #[trigger] reaches.requires((word,)),
+            forall|i: int| 0 <= i < at ==> reaches.ensures((&#[trigger] candidates@[i],), false),
+        decreases candidates@.len() - at,
+    ))]
+    while at < candidates.len() {
+        if reaches(&candidates[at]) { return at + 1; }
+        at += 1;
+    }
+    at
+}
+
 /// Where the seals from the owner of a position on begin, if one of the `count` seals is left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -108,4 +141,28 @@ pub(super) fn birth_at_base(birth: bool, base: u64, first: u64) -> bool {
 ))]
 pub(super) fn header_end(length: usize, header: u64) -> Option<usize> {
     if header <= length as u64 { Some(header as usize) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{ends_before, requested_prefix};
+
+    #[test]
+    fn an_interior_cut_includes_its_first_covering_batch_only() {
+        let ends = [2, 5, 5, 8];
+        let prefix = |through| requested_prefix(&ends, through, 8, |end| !ends_before(Some(*end), through));
+        assert_eq!(prefix(2), 1);
+        assert_eq!(prefix(3), 2);
+        assert_eq!(prefix(5), 2);
+        assert_eq!(prefix(6), 4);
+        assert_eq!(requested_prefix(&[2u64], 3, 8, |end| *end >= 3), 1);
+        assert_eq!(requested_prefix(&[], 3, 8, |end: &u64| *end >= 3), 0);
+    }
+
+    #[test]
+    fn the_pack_end_keeps_later_words_for_authentication() {
+        for through in [8, 9] {
+            assert_eq!(requested_prefix(&[8, 8], through, 8, |_| true), 2);
+        }
+    }
 }

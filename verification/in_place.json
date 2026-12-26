@@ -55484,6 +55484,7 @@
         "rtdb_log::seal_pack::seal_pack_step::header_end": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::owner_at": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+        "rtdb_log::seal_pack::seal_pack_step::requested_prefix": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
         "rtdb_log::seal_pack::seek::extent": "rust/crates/log/src/seal_pack/seek.rs",
@@ -56950,6 +56951,18 @@
           "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
           "find": "    length as usize >= least\n",
           "replace": "    length as usize > least\n"
+        },
+        "w22_c01_prefix_discards_the_owner": {
+          "function": "rtdb_log::seal_pack::seal_pack_step::requested_prefix",
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "if reaches(&candidates[at]) { return at + 1; }",
+          "replace": "if reaches(&candidates[at]) { return at; }"
+        },
+        "w22_c01_prefix_trusts_the_first_word_at_the_pack_end": {
+          "function": "rtdb_log::seal_pack::seal_pack_step::requested_prefix",
+          "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+          "find": "if through >= last { return candidates.len(); }",
+          "replace": "if through >= last { return 0; }"
         },
         "w22_c01_seal_pack_owner_at": {
           "function": "rtdb_log::seal_pack::seal_pack_step::owner_at",

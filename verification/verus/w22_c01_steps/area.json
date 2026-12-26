@@ -69,6 +69,8 @@
     "proof::seal_pack_step::batch_span": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::ends_before": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::owner_at": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::seal_pack_step::requested_prefix": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
+    "proof::laws::first_cover_ends_the_prefix": "verification/verus/w22_c01_steps/laws.rs",
     "proof::seal_pack_step::birth_at_base": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::header_end": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::laws::a_folded_time_does_not_advance_the_clock_again": "verification/verus/w22_c01_steps/laws.rs",
@@ -627,6 +629,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c01_omits_covering_seal": {
+      "defect": "The evidence stops just before the batch covering an interior cut.",
+      "mutate": [{"file": "rust/crates/log/src/seal_pack/seal_pack_step.rs", "find": "if reaches(&candidates[at]) { return at + 1; }", "replace": "if reaches(&candidates[at]) { return at; }"}],
+      "expect": [{"file": "rust/crates/log/src/seal_pack/seal_pack_step.rs", "function": "requested_prefix", "category": "postcondition not satisfied"}]
     },
     "w22_c01_seal_pack_owner_at": {
       "defect": "Finds an owner after the last seal.",

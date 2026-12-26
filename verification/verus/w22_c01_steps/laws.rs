@@ -4,6 +4,37 @@ use crate::{aside_step, control_step, pool_keys_step, recorded_step, row_fate::R
 use vstd::prelude::*;
 
 verus! {
+
+/// No later seal, even an out-of-order one, changes the prefix for an interior cut.
+fn first_cover_ends_the_prefix(ends: &[u64], through: u64, last: u64, hit: usize)
+    requires
+        through < last,
+        hit < ends@.len(),
+        through <= ends@[hit as int],
+        forall|i: int| 0 <= i < hit ==> #[trigger] ends@[i] < through,
+{
+    let reaches = |end: &u64| -> (yes: bool)
+        ensures yes <==> through <= *end,
+    {
+        !seal_pack_step::ends_before(Some(*end), through)
+    };
+    let ghost rule = reaches;
+    let count = seal_pack_step::requested_prefix(ends, through, last, reaches);
+    proof {
+        if count <= hit {
+            assert(count > 0);
+            assert(rule.ensures((&ends@[count - 1],), true));
+            assert(ends@[count - 1] < through);
+            assert(false);
+        }
+        if hit + 1 < count {
+            assert(rule.ensures((&ends@[hit as int],), false));
+            assert(false);
+        }
+    }
+    assert(count == hit + 1);
+}
+
 fn a_read_without_a_cell_left_out_is_refused<T, C, E>(event: T, refusal: E) {
     let result = aside_step::set_aside(refusal, Some((event, Vec::<C>::new())));
     assert(result == Result::<(T, Vec<C>), E>::Err(refusal));

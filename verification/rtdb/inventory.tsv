@@ -4794,7 +4794,7 @@ rust/crates/log/src/seal_pack.rs	packet_cover	verus	keep	r-w1-log-link	Use one s
 rust/crates/log/src/seal_pack.rs	w22_c01_steps	verus	keep	r-w1-core	W22-C01: Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs. (w22_c01_steps)	inferred	active
 rust/crates/log/src/seal_pack/cuts.rs	packet_cover	verus	keep	r-w1-log-link	Store only interior relative boundaries for sparse packet indexes and frame opening offsets	design	active
 rust/crates/log/src/seal_pack/header.rs	packet_cover	verus	keep	r-w1-log-link	Bind both archive endpoints and the exact unit length to one canonical header	design	active
-rust/crates/log/src/seal_pack/seal_pack_step.rs	w22_c01_steps	verus	keep	r-w1-core	W22-C01: Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs. (w22_c01_steps)	design	active
+rust/crates/log/src/seal_pack/seal_pack_step.rs	w22_c01_steps	verus	keep	r-w1-core	W22-C01: The seal pack holds exact frame spans and hands authentication every candidate through the first batch covering an interior cut. (w22_c01_steps)	design	active
 rust/crates/log/src/seal_pack/seek.rs	packet_cover	verus	keep	r-w1-log-link	Select the least contiguous archive read from the entire sparse table and header	design	active
 rust/crates/log/src/seal_pack/window.rs	packet_cover	verus	keep	r-w1-log-link	Exact ordered window admission, first rejection cost and unique per-position coverage	design	active
 rust/crates/log/src/sealed_frame.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment sealed frame input	design	active

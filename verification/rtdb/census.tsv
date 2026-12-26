@@ -2955,7 +2955,7 @@ rust/crates/log/src/recovery_history.rs	rust/crates/log	kernel	9	0	0	0	0	3	0	6	0
 rust/crates/log/src/recovery_history/segments.rs	rust/crates/log	kernel	7	0	0	1	0	2	0	4	0	0	0	0	-
 rust/crates/log/src/recovery_history/segments/tests.rs	rust/crates/log	test	26	0	0	0	0	0	0	0	26	0	0	0	-
 rust/crates/log/src/recovery_history/ship_step.rs	rust/crates/log	kernel	8	7	0	0	0	0	0	0	0	1	7	0	shipped_copy
-rust/crates/log/src/refusal.rs	rust/crates/log	kernel+test	46	0	0	2	0	2	0	25	17	0	0	0	-
+rust/crates/log/src/refusal.rs	rust/crates/log	kernel+test	48	0	0	2	0	3	0	25	18	0	0	0	-
 rust/crates/log/src/refusal/refusal_step.rs	rust/crates/log	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w16_c07_steps
 rust/crates/log/src/refusal/word.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	told_word;w16_c07_steps
 rust/crates/log/src/region_answer.rs	rust/crates/log	kernel	3	1	1	0	0	0	0	0	0	1	2	0	region_answer
@@ -2974,7 +2974,7 @@ rust/crates/log/src/scoped_head/cut_walk.rs	rust/crates/log	kernel	12	7	0	0	0	0	
 rust/crates/log/src/scoped_head/draft_step.rs	rust/crates/log	kernel	14	9	0	0	0	0	0	0	0	5	9	0	seal_draft
 rust/crates/log/src/scoped_head/evidence.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	restore_spans;segment_collection
 rust/crates/log/src/scoped_head/head_step.rs	rust/crates/log	kernel	14	9	0	0	0	0	0	0	0	5	9	0	head_step
-rust/crates/log/src/scoped_head/installed_keepers.rs	rust/crates/log	kernel+test	21	0	0	0	0	0	0	14	6	1	0	0	-
+rust/crates/log/src/scoped_head/installed_keepers.rs	rust/crates/log	kernel+test	31	0	0	0	0	5	0	17	7	2	0	0	-
 rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w22_c02_steps
 rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	0	0	1	10	0	restore_spans
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
@@ -2987,7 +2987,7 @@ rust/crates/log/src/scoped_head/revision.rs	rust/crates/log	kernel	5	4	0	0	0	0	0
 rust/crates/log/src/seal_pack.rs	rust/crates/log	kernel+test	29	0	0	0	0	0	0	16	12	1	0	0	-
 rust/crates/log/src/seal_pack/cuts.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/seal_pack/header.rs	rust/crates/log	kernel	12	12	0	0	0	0	0	0	0	0	12	0	packet_cover
-rust/crates/log/src/seal_pack/seal_pack_step.rs	rust/crates/log	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w22_c01_steps
+rust/crates/log/src/seal_pack/seal_pack_step.rs	rust/crates/log	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	w22_c01_steps
 rust/crates/log/src/seal_pack/seek.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/seal_pack/window.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	packet_cover
 rust/crates/log/src/sealed_frame.rs	rust/crates/log	kernel+test	62	0	0	19	0	1	0	33	9	0	0	0	-
@@ -3004,9 +3004,9 @@ rust/crates/log/src/seat/settlement.rs	rust/crates/log	kernel+test	7	0	1	0	0	0	0
 rust/crates/log/src/seat/turn.rs	rust/crates/log	kernel	23	17	0	0	0	0	0	0	0	6	17	0	seat_turn
 rust/crates/log/src/seat_step.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	log_engine_steps
 rust/crates/log/src/segment_continuity.rs	rust/crates/log	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-
-rust/crates/log/src/segment_continuity/carried.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	packet_cover
+rust/crates/log/src/segment_continuity/carried.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	packet_cover
 rust/crates/log/src/segment_continuity/cold_install.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_install
-rust/crates/log/src/segment_continuity/tests.rs	rust/crates/log	test	25	0	0	0	0	0	0	0	25	0	0	0	-
+rust/crates/log/src/segment_continuity/tests.rs	rust/crates/log	test	24	0	0	0	0	0	0	0	24	0	0	0	-
 rust/crates/log/src/segment_log.rs	rust/crates/log	kernel+test	290	0	0	35	0	6	7	153	82	7	0	0	-
 rust/crates/log/src/segment_log/authority.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	append_landing
 rust/crates/log/src/segment_log/charge.rs	rust/crates/log	kernel	9	8	1	0	0	0	0	0	0	0	9	0	codec;retained_watch_ack
@@ -3054,7 +3054,7 @@ rust/crates/log/src/time/deadline.rs	rust/crates/log	kernel	5	5	0	0	0	0	0	0	0	0	
 rust/crates/log/src/time/time_step.rs	rust/crates/log	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c02_steps
 rust/crates/log/src/trim_basis.rs	rust/crates/log	kernel	6	0	0	3	0	2	0	1	0	0	0	0	-
 rust/crates/log/src/uncovered.rs	rust/crates/log	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
-rust/crates/log/src/unread.rs	rust/crates/log	kernel+test	44	0	0	1	0	3	0	27	8	5	0	0	-
+rust/crates/log/src/unread.rs	rust/crates/log	kernel+test	45	0	0	1	0	4	0	27	8	5	0	0	-
 rust/crates/log/src/unread/accounting.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	asked_history;loss_accounting;segment_account;uncovered_extent;uncovered_walk;w19_c19_steps
 rust/crates/log/src/unread/asked.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	asked_history;segment_account;uncovered_extent;uncovered_walk
 rust/crates/log/src/unread/descent.rs	rust/crates/log	kernel	5	2	1	0	0	0	0	0	0	2	3	0	loss_accounting;uncovered_extent
