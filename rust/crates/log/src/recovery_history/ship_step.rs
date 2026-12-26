@@ -116,18 +116,29 @@ pub(super) fn stands(object: Option<(bool, bool)>) -> Stands {
     }
 }
 
-/// Whether the dense export starts at this object's name, stays within the
-/// requested count and finishes at the end used by its retirement journal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (linked && 0 < records <= asked && in_order)))]
+/// Each recovery object has exactly the extent used by its retirement journal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (linked && 0 < records && records == asked && in_order),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.completeExport
 pub(super) fn continues(linked: bool, records: usize, asked: usize, in_order: bool) -> bool {
-    linked && records > 0 && records <= asked && in_order
+    linked && records > 0 && records == asked && in_order
 }
 
-/// A keeper export is dense. Its endpoints must agree with the chunk and its count must fit.
+/// Positions are implicit on disk. Check every slot before dropping its position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (0 < first && first + offset == point),
+))]
+// lean-link: frame_address = RTDB.Log.FrameAddress.exportSlot
+pub(super) fn export_slot(first: u64, offset: usize, point: u64) -> bool {
+    first > 0 && point >= first && point - first == offset as u64
+}
+
+/// Both endpoints and the exact count must agree, including for a short final chunk.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (
         0 < first <= last && last - first < 16 && start == Some(first) && finish == Some(last)
-            && 0 < records <= last - first + 1
+            && records == last - first + 1
     ),
 ))]
 pub(super) fn exported(first: u64, last: u64, start: Option<u64>, finish: Option<u64>, records: usize) -> bool {

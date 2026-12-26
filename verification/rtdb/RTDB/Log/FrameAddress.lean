@@ -129,6 +129,29 @@ theorem certified_tail_member {sameDb dropped samePool selected : Bool} {through
 
 #print axioms certified_tail_member
 
+def completeExport (linked : Bool) (count asked : Nat) (endsHere : Bool) : Prop :=
+  linked = true ∧ 0 < count ∧ count = asked ∧ endsHere = true
+
+def exportSlot (first offset point : Nat) : Prop :=
+  0 < first ∧ first + offset = point
+
+/-- Each position named by retirement corresponds to exactly one ordinal in the shipped chunk.
+The final position itself can be the largest word. -/
+theorem recovery_slot_iff {first count : Nat} {linked endsHere : Bool}
+    (span : completeExport linked count (last - first + 1) endsHere)
+    (low : 0 < first) (ordered : first ≤ last) :
+    first ≤ point ∧ point ≤ last ↔
+      ∃ i, i < count ∧ exportSlot first i point ∧ ∀ j, exportSlot first j point → j = i := by
+  obtain ⟨_, _, length, _⟩ := span
+  unfold exportSlot
+  constructor
+  · intro inside
+    exact ⟨point - first, by omega, ⟨low, by omega⟩, fun j h => by omega⟩
+  · rintro ⟨i, slot, ⟨_, pos⟩, _⟩
+    omega
+
+#print axioms recovery_slot_iff
+
 theorem singleton_iff :
     member base allowed previous last index true = some point ↔
       previous + 1 = base ∧ last = base ∧ point = base ∧ index = 0 ∧

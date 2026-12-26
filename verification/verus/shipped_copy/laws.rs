@@ -19,6 +19,17 @@ fn two_chunks(base: u64, end: u64) -> (out: Option<((u64, u64), (u64, u64))>)
     Some((first, last))
 }
 
+/// Every accepted ordinal reads back as a position in the very extent retirement walks.
+fn slot_in_retired_extent(first: u64, last: u64, count: usize, offset: usize, point: u64)
+{
+    let whole = exported(first, last, Some(first), Some(last), count);
+    let placed = export_slot(first, offset, point);
+    if offset < count && whole && placed {
+        assert(first <= point <= last);
+        assert(point == last <==> offset + 1 == count);
+    }
+}
+
 /// What stands under one name: nothing, an empty object, or a copy.
 #[derive(Clone, Copy)]
 pub enum Object {

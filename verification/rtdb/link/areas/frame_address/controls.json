@@ -21,6 +21,20 @@
     "theorem": "link_complete"
   },
   {
+    "name": "allow_a_short_export",
+    "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "find": "0 < records && records == asked",
+    "replace": "0 < records && records <= asked",
+    "theorem": "link_continues"
+  },
+  {
+    "name": "recover_a_different_position",
+    "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "find": "0 < first && first + offset == point",
+    "replace": "0 < first && first + offset >= point",
+    "theorem": "link_export_slot"
+  },
+  {
     "name": "a_position_ignores_the_offset",
     "file": "rust/crates/history/src/frame_header/version_line.rs",
     "find": "Some((version as int) - (offset as int))",

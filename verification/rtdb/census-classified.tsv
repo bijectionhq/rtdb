@@ -20863,6 +20863,7 @@ rust/crates/log/src/recovery_history.rs	unavailable	shell	attaches the object ke
 rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.
 rust/crates/log/src/recovery_history/segments.rs	chunks	shell	Maps the shared ship_step extent and each take_chunk result to an iterator of Lsn pairs.
 rust/crates/log/src/recovery_history/segments.rs	new	shell	Wraps a keeper inspection port and history bucket or formats the database and segment prefix.
+rust/crates/log/src/recovery_history/segments.rs	retire	shell	Tombstones the segment manifest and each chunk key from the same ship_step partition used by shipping, in the order bound by kept-evidence.
 rust/crates/log/src/refusal.rs	basis_refused	shell	names the refusal of a basis, and keeps that of another policy
 rust/crates/log/src/refusal.rs	checked_head	shell	checks a head by its evidence before it settles the served tails
 rust/crates/log/src/refusal.rs	fence_refused	shell	names the refusal of a fence

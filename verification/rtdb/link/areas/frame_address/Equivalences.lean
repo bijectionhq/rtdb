@@ -70,6 +70,17 @@ theorem link_complete (through cut : Nat) (selected : Bool) :
     complete through cut selected ↔ FrameAddress.tailComplete through cut selected := by
   rfl
 
+theorem link_continues (linked : Bool) (count asked : Nat) (endsHere : Bool) :
+    continues linked count asked endsHere ↔ FrameAddress.completeExport linked count asked endsHere := by
+  simp [continues, FrameAddress.completeExport, and_assoc]
+
+theorem link_export_slot (first offset point : Nat) :
+    export_slot first offset point ↔ FrameAddress.exportSlot first offset point := by
+  unfold export_slot FrameAddress.exportSlot
+  omega
+
+#print axioms link_continues
+#print axioms link_export_slot
 #print axioms link_basis
 #print axioms link_full_span
 #print axioms link_complete

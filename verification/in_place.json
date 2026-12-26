@@ -62949,6 +62949,7 @@
         "rtdb_log::probe::probe_step::repeat": "rust/crates/log/src/probe_step.rs",
         "rtdb_log::probe::probe_step::started": "rust/crates/log/src/probe_step.rs",
         "rtdb_log::recovery_history::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::export_slot": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
@@ -63859,6 +63860,30 @@
           "file": "rust/crates/log/src/recovery_history/ship_step.rs",
           "find": "if bytes > u32::MAX as usize",
           "replace": "if bytes >= u32::MAX as usize"
+        },
+        "recovery_history_short_chunk": {
+          "function": "rtdb_log::recovery_history::ship_step::continues",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "records > 0 && records == asked",
+          "replace": "records > 0 && records <= asked"
+        },
+        "recovery_history_repeated_position": {
+          "function": "rtdb_log::recovery_history::ship_step::export_slot",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "point - first == offset as u64",
+          "replace": "point - first <= offset as u64"
+        },
+        "recovery_history_acknowledges_other_chain": {
+          "function": "rtdb_log::recovery_history::ship_step::may_ship",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "-> bool { sound && linked && same_end }",
+          "replace": "-> bool { sound && linked }"
+        },
+        "recovery_history_resurrects_empty_object": {
+          "function": "rtdb_log::recovery_history::ship_step::stands",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "Some((true, _)) => Stands::Retired,",
+          "replace": "Some((true, _)) => Stands::Shipped,"
         },
         "recovery_history_export_loses_end": {
           "function": "rtdb_log::recovery_history::ship_step::exported",

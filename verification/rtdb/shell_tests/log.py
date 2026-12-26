@@ -2149,6 +2149,15 @@ class LogShellTests(ShellCase):
             "source.authenticate(CHUNK_RECORDS as u32)", ("source.unchecked(CHUNK_RECORDS as u32)",),
         )
         self.check_rejected_replacements(
+            shell, "recovery checks each physical position before omitting it from the stored bytes",
+            "ship_step::export_slot(first.0, offset, position.0)",
+            ("ship_step::export_slot(first.0, 0, position.0)", "ship_step::export_slot(first.0, offset, first.0)"),
+        )
+        self.check_rejected_replacements(
+            shell, "retirement fences the manifest and then every chunk of the same extent",
+            "self.history.retire(&keys.chunk(first)?).await?;", ("self.history.retire(&keys.chunk(base)?).await?;",),
+        )
+        self.check_rejected_replacements(
             shell, "only simultaneous exhaustion permits publication of the recovery manifest",
             "Supply::Missing | Supply::Extra => return Err(crate::log_error(Refusal::Corrupted)),",
             ("Supply::Missing | Supply::Extra => break,",),

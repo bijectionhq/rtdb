@@ -26,6 +26,13 @@ fn chunk_boundaries_include_the_final_lsn_and_reject_invalid_extents() {
     assert!(ship_step::exported(end, end, Some(end), Some(end), 1));
     assert!(!ship_step::exported(end, end, Some(end), Some(end), 2));
     assert!(!ship_step::exported(base, end - 1, Some(base), Some(end), 16));
+    assert!(ship_step::exported(base, end - 1, Some(base), Some(end - 1), 16));
+    assert!(!ship_step::exported(base, end - 1, Some(base), Some(end - 1), 15));
+    assert!(ship_step::export_slot(base, 7, base + 7));
+    assert!(!ship_step::export_slot(base, 7, base + 6));
+    assert!(!ship_step::export_slot(base, 7, base + 8));
+    assert!(ship_step::export_slot(end, 0, end));
+    assert!(!ship_step::export_slot(end, 1, 0));
 }
 
 struct Archive(MemoryRegisters);

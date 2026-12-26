@@ -77,7 +77,10 @@ impl SegmentShipper {
                 return Err(crate::log_error(Refusal::Corrupted));
             }
             let mut bytes = BytesMut::new();
-            for (_, record) in records {
+            for (offset, (position, record)) in records.into_iter().enumerate() {
+                if !ship_step::export_slot(first.0, offset, position.0) {
+                    return Err(crate::log_error(Refusal::Corrupted));
+                }
                 let length = ship_step::wire_length(record.bytes.len()).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
                 bytes.put_u32(length);
                 bytes.extend_from_slice(&record.plain_commit);
