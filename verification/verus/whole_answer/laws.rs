@@ -2,6 +2,7 @@
 
 use crate::whole_answer::*;
 use crate::group_limits::*;
+use crate::group_page_step::{Misshapen, misshapen, pages, resumption};
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +24,30 @@ fn accepted_terms_address_each_group(order: &[GroupOrder], width: (usize, usize)
     if first_invalid(order, width.0, width.1).is_none() && matches_width(keys, measures, width) {
         assert forall|i: int| 0 <= i < order@.len() implies addresses(#[trigger] order@[i], keys, measures) by {}
     }
+}
+
+/// A bad order term wins even when the group also has the wrong width.
+/// An admitted comparison indexes only columns present in this group.
+fn group_order_refusal(order: &[GroupOrder], width: (usize, usize), keys: usize, measures: usize) {
+    let bad = first_invalid(order, width.0, width.1);
+    let shared = matches_width(keys, measures, width);
+    let issue = misshapen(bad.is_none(), shared);
+    match issue {
+        Some(Misshapen::Term) => assert(bad is Some),
+        Some(Misshapen::Arity) => assert(bad is None && (keys != width.0 || measures != width.1)),
+        None => {
+            assert(keys == width.0 && measures == width.1);
+            assert forall|i: int| 0 <= i < order@.len() implies addresses(#[trigger] order@[i], keys, measures) by {}
+        }
+    }
+}
+
+/// The byte split and continuation of group_page_properties use the same permission.
+fn group_resumption_requires_a_clear_cut(pending: bool) {
+    let paged = pages(pending);
+    let next = resumption(paged);
+    assert((next is Forbidden) == pending);
+    assert((next is Recomputes) == paged);
 }
 
 /// When the charged slots fit, the bytes returned plus the bytes kept are the whole charge.

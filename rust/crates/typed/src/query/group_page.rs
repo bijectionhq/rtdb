@@ -271,8 +271,25 @@ mod tests {
     }
 
     #[test]
+    fn pending_erasure_forbids_both_byte_splitting_and_recomputation() {
+        use crate::algebra::{Continuation, CursorBinding, Disclosure, Properties, ValidTime};
+        let input = Properties::index_scan(vec!["region".into()], false, ValidTime::Atemporal, Disclosure::PUBLIC, true, Some(40));
+        let page = |pending| super::group_page_properties(&input, &[], &[], &[], pending, Some(10)).unwrap();
+        let held = page(true);
+        assert_eq!(held.continuation, Continuation::Forbidden);
+        assert!(!held.bounds.reply_byte_split);
+        let ready = page(false);
+        assert_eq!(ready.continuation, Continuation::RecomputesPerPage { binding: CursorBinding::FULL });
+        assert!(ready.bounds.reply_byte_split);
+        assert_eq!(held.bounds.logical_limit, Some(10));
+        assert_eq!(ready.bounds.logical_limit, held.bounds.logical_limit);
+    }
+
+    #[test]
     fn duplicate_keys_out_of_range_terms_and_unknown_positions_refuse() {
         let order = [GroupOrder { term: GroupTerm::Key(0), descending: false }];
+        assert!(order_groups(Vec::new(), (0, 1), &order, None, 4).is_err());
+        assert!(order_groups(vec![group("a", None)], (1, 2), &order, None, 4).is_err());
         assert!(order_groups(vec![group("a", None), group("a", Some(1))], (1, 1), &order, None, 4).is_err());
         assert!(order_groups(vec![group("a", None)], (1, 1), &[GroupOrder { term: GroupTerm::Measure(1), descending: false }], None, 4).is_err());
         assert!(order_groups(vec![group("a", None)], (1, 1), &order, Some(&[Value::Utf8("gone".into())]), 4).is_err());

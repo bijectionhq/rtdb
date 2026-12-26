@@ -7868,6 +7868,7 @@ rust/crates/typed/src/query/group_page.rs	w25_c03_steps	verus	keep	r-w1-core	W25
 rust/crates/typed/src/query/group_page.rs	whole_answer	verus	keep	r-w4-query	Group pages refuse stale keys and seal the last emitted key only while later groups remain	design	active
 rust/crates/typed/src/query/group_page.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-8: MIN, MAX and the terms of an ORDER BY and of a rank refuse a value whose type has no order (written_order)	inferred	active
 rust/crates/typed/src/query/group_page_step.rs	w25_c03_steps	verus	keep	r-w1-core	W25-C03: Compaction visits, bind-time folding, cap settlement, text erase evidence, complete group pages and operator request effects. (w25_c03_steps)	design	active
+rust/crates/typed/src/query/group_page_step.rs	whole_answer	verus	keep	r-w4-query	Group order validation, charge overflow and pending erasure govern complete group page admission and resumption	design	active
 rust/crates/typed/src/query/join_chain.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
 rust/crates/typed/src/query/join_chain.rs	run_order	verus	keep	r-w2-fold	The order of the relationships of a join (no Lean rule): each runs once, and behind every relation that it reads	inferred	active
 rust/crates/typed/src/query/join_chain.rs	typed_steps	verus	keep	r-w1-core	TYPED-STEPS-1: the deciding step of a dated admission, a page of global changes, a replaced window entry, a decimal cast, a seed reservation and a join conjunct keeps its law	design	active

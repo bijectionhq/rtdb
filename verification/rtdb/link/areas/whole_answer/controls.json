@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_bad_term_looks_like_wrong_width",
+    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "find": "else { Some(Misshapen::Term) }",
+    "replace": "else { Some(Misshapen::Arity) }",
+    "theorem": "link_misshapen_spec"
+  },
+  {
+    "name": "the_charge_overflowed_to_zero",
+    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "find": "None => u64::MAX as u64,",
+    "replace": "None => 0u64,",
+    "theorem": "link_held_or_full_spec"
+  },
+  {
+    "name": "an_erase_enables_splitting",
+    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "find": "pending == false",
+    "replace": "pending == true",
+    "theorem": "link_pages_spec"
+  },
+  {
+    "name": "the_unpaged_plan_recomputes",
+    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "find": "if !paged { Resumption::Forbidden }",
+    "replace": "if !paged { Resumption::Recomputes }",
+    "theorem": "link_resumption_spec"
+  },
+  {
     "name": "a_resumed_page_forgets_its_start",
     "file": "rust/crates/typed/src/query/whole_answer.rs",
     "find": "if start + size < len { start + size }",

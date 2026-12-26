@@ -22,6 +22,12 @@
     "proof::group_limits::next_distinct": "rust/crates/typed/src/query/group_limits.rs",
     "proof::group_limits::released": "rust/crates/typed/src/query/group_limits.rs",
     "proof::laws::accepted_terms_address_each_group": "verification/verus/whole_answer/laws.rs",
+    "proof::group_page_step::misshapen": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::held_or_full": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::pages": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::resumption": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::laws::group_order_refusal": "verification/verus/whole_answer/laws.rs",
+    "proof::laws::group_resumption_requires_a_clear_cut": "verification/verus/whole_answer/laws.rs",
     "proof::laws::a_commit_retains_the_new_slots_once": "verification/verus/whole_answer/laws.rs",
     "proof::whole_answer::page": "rust/crates/typed/src/query/whole_answer.rs",
     "proof::whole_answer::positioned_page": "rust/crates/typed/src/query/whole_answer.rs",
@@ -35,6 +41,26 @@
     "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "wrong_width_overrides_a_bad_term": {
+      "defect": "Bad arity can hide an invalid order term.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "find": "if !terms_known {", "replace": "if !terms_known && arity_shared {"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "function": "misshapen", "category": "postcondition not satisfied"}]
+    },
+    "overflow_undercharges_by_one": {
+      "defect": "A group whose size overflowed is allowed by a smaller budget.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "find": "None => u64::MAX,", "replace": "None => u64::MAX - 1,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "function": "held_or_full", "category": "postcondition not satisfied"}]
+    },
+    "always_split_groups": {
+      "defect": "A pending erase permits byte splitting.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "find": "    !pending_erasure\n", "replace": "    true\n"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "function": "pages", "category": "postcondition not satisfied"}]
+    },
+    "always_resume_groups": {
+      "defect": "A nonpaged group plan can be resumed.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "find": "else { Resumption::Forbidden }", "replace": "else { Resumption::Recomputes }"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_page_step.rs", "function": "resumption", "category": "postcondition not satisfied"}]
+    },
     "an_unknown_key_restarts_the_order": {
       "defect": "A stale key repeats the first page.",
       "mutate": [{"file": "rust/crates/typed/src/query/whole_answer.rs", "find": "Position::After(None) => return None,", "replace": "Position::After(None) => 0,"}],

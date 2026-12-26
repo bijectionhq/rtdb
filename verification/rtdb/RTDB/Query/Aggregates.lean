@@ -50,6 +50,42 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
 
 namespace RTDB.Query.Aggregates
 
+/-! ### Complete group pages -/
+
+inductive GroupIssue where
+  | unknownTerm
+  | arity
+
+def groupIssue (known shared : Bool) : Option GroupIssue :=
+  if known then (if shared then none else some .arity) else some .unknownTerm
+
+theorem group_admission (known shared : Bool) :
+    groupIssue known shared = none ↔ known = true ∧ shared = true := by
+  cases known <;> cases shared <;> simp [groupIssue]
+
+theorem bad_term_precedes_width (shared : Bool) : groupIssue false shared = some .unknownTerm := by
+  rfl
+
+def groupCharge (bytes : Option Nat) : Nat := bytes.getD 18446744073709551615
+
+theorem a_smaller_budget_needs_a_size (bytes : Option Nat) (budget : Nat)
+    (small : budget < 18446744073709551615) :
+    groupCharge bytes ≤ budget ↔ ∃ n, bytes = some n ∧ n ≤ budget := by
+  cases bytes <;> simp [groupCharge, Nat.not_le_of_lt small]
+
+inductive GroupResumption where
+  | forbidden
+  | recompute
+
+def groupPaged (pending : Bool) : Bool := !pending
+
+def groupResumption (paged : Bool) : GroupResumption :=
+  if paged then .recompute else .forbidden
+
+theorem pending_blocks_group_pages (pending : Bool) :
+    groupResumption (groupPaged pending) = .forbidden ↔ pending = true := by
+  cases pending <;> simp [groupResumption, groupPaged]
+
 section Bags
 
 variable {α : Type}

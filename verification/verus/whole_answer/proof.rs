@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/typed/src/query/group_limits.rs"]
 mod group_limits;
+#[path = "../../../rust/crates/typed/src/query/group_page_step.rs"]
+mod group_page_step;
 #[path = "../../../rust/crates/typed/src/query/whole_answer.rs"]
 mod whole_answer;
 
