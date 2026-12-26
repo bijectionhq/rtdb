@@ -41402,6 +41402,9 @@
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::selection_drops": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::typed_column": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
+        "rtdb_query_operators::window::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::begins_partition": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::breaks_pages": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::end_in_page": "rust/crates/query-operators/src/window/window_step.rs",
@@ -41423,6 +41426,24 @@
         "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs"
       },
       "controls": {
+        "page_capacity_defect": {
+          "function": "rtdb_query_operators::window::window_step::page_capacity",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if selected < page_rows { selected } else { page_rows }",
+          "replace": "selected"
+        },
+        "heap_growth_defect": {
+          "function": "rtdb_query_operators::window::window_step::heap_growth",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if held < remaining { held } else { remaining }",
+          "replace": "held"
+        },
+        "admits_heap_defect": {
+          "function": "rtdb_query_operators::window::window_step::admits_heap",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "count <= maximum && budget >= 256\n}",
+          "replace": "count <= maximum && budget > 256\n}"
+        },
         "needs_compaction_defect": {
           "function": "rtdb_query_operators::sort::top_rows::needs_compaction",
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",

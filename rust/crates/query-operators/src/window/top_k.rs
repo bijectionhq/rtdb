@@ -13,7 +13,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Schema, WindowExpr, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
 use rtdb_value::error::Result;
 
-use super::{WindowPartitions, window_size};
+use super::{WindowPartitions, window_size, window_step};
 use crate::keys::KeyWork;
 use crate::{invalid, sort::SortOptions};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
@@ -27,7 +27,7 @@ pub struct RowNumberLimit {
 impl RowNumberLimit {
     /// Applies runtime memory and top-k threshold options to a planner-decided [`WindowRowNumberLimit`].
     pub fn from_plan(plan: &WindowRowNumberLimit, options: SortOptions) -> Option<Self> {
-        if plan.count == 0 || plan.count > options.top_k_rows || options.memory_bytes < 256 {
+        if !window_step::admits_heap(plan.count, options.top_k_rows, options.memory_bytes) {
             return None;
         }
         Some(Self {
@@ -136,7 +136,7 @@ impl TopKWindow {
             batch.validate_readable(context)?;
             partitions.validate()?;
             if batch.len == 0 { continue; }
-            let next = seen.checked_add(batch.len).filter(|&total| i64::try_from(total).is_ok())
+            let next = window_step::rows_after(seen, batch.len)
                 .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
@@ -156,9 +156,9 @@ impl TopKWindow {
                 let order = (key, seen + row);
                 if heap.len() < self.limit.count {
                     if heap.len() == heap.capacity() {
-                        let additional = heap.len().max(1).min(self.limit.count - heap.len());
+                        let additional = window_step::heap_growth(heap.len(), self.limit.count);
                         let candidate_bytes = size_of::<Candidate<N>>() + size_of::<ColumnBatch>() + 2 * size_of::<usize>();
-                        admit(&mut inventory, additional.checked_mul(candidate_bytes).ok_or_else(window_size)?, self.options.memory_bytes)?;
+                        admit(&mut inventory, window_step::storage(additional, candidate_bytes, 0).ok_or_else(window_size)?, self.options.memory_bytes)?;
                         heap.reserve_exact(additional);
                     }
                     heap.push(Candidate { order, batch: Arc::clone(&batch), row });
@@ -178,11 +178,11 @@ impl TopKWindow {
         let page_rows = self.options.batch_rows;
         let selected = groups.iter().map(BinaryHeap::len).sum::<usize>();
         let mut rows = groups.into_iter().flat_map(|heap| heap.into_sorted_vec().into_iter().enumerate());
-        let capacity = selected.min(page_rows);
+        let capacity = window_step::page_capacity(selected, page_rows);
         let row_bytes = size_of::<(usize, Candidate<N>)>()
             + size_of::<&ColumnBatch>()
             + size_of::<(usize, usize)>();
-        let _scratch = context.memory().reserve(capacity.checked_mul(row_bytes).ok_or_else(window_size)?)?;
+        let _scratch = context.memory().reserve(window_step::storage(capacity, row_bytes, 0).ok_or_else(window_size)?)?;
         let mut page = Vec::with_capacity(capacity);
         let mut output = VecDeque::new();
         let mut output_inventory = context.memory().reserve(256)?;

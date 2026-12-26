@@ -155,3 +155,58 @@ pub(crate) fn text_cell(null_type: bool, nullable: bool, nothing: bool, utf8: bo
         TextCell::Other
     }
 }
+
+/// The partition heap needs a nonempty bound within policy and space for its initial inventory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> 0 < count <= maximum && budget >= 256,
+))]
+pub(crate) fn admits_heap(count: usize, maximum: usize, budget: usize) -> bool {
+    count != 0 && count <= maximum && budget >= 256
+}
+
+/// Reserve one slot at first, then double up to the partition limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held < limit,
+    ensures
+        0 < out,
+        held + out <= limit,
+        held == 0 ==> out == 1,
+        held > 0 ==> out == (if held + held <= limit { held as int } else { limit - held }),
+))]
+pub(crate) fn heap_growth(held: usize, limit: usize) -> usize {
+    if held == 0 { return 1; }
+    let remaining = limit - held;
+    if held < remaining { held } else { remaining }
+}
+
+/// One output page holds every selected row up to the configured page boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= selected, out <= page_rows, out == selected || out == page_rows,
+))]
+pub(crate) fn page_capacity(selected: usize, page_rows: usize) -> usize {
+    if selected < page_rows { selected } else { page_rows }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn heap_admission_includes_exact_limits() {
+        assert!(!admits_heap(0, 0, 256));
+        assert!(!admits_heap(1, 0, 256));
+        assert!(!admits_heap(1, 1, 255));
+        assert!(admits_heap(1, 1, 256));
+    }
+
+    #[test]
+    fn partition_and_output_growth_respect_distinct_bounds() {
+        assert_eq!(heap_growth(0, 1), 1);
+        assert_eq!(heap_growth(3, 7), 3);
+        assert_eq!(heap_growth(4, 7), 3);
+        assert_eq!(heap_growth(usize::MAX - 1, usize::MAX), 1);
+        assert_eq!(page_capacity(0, 4), 0);
+        assert_eq!(page_capacity(7, 4), 4);
+        assert_eq!(page_capacity(3, 4), 3);
+    }
+}

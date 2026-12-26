@@ -6,7 +6,8 @@
     "rust/crates/cell/src/head_access/logical_census.rs",
     "rust/crates/format/src/event_file.rs",
     "rust/crates/typed/src/read/work.rs",
-    "rust/crates/query-operators/src/window.rs"
+    "rust/crates/query-operators/src/window.rs",
+    "rust/crates/query-operators/src/window/top_k.rs"
   ],
   "flags": [
     "--edition",
@@ -65,7 +66,10 @@
     "proof::laws::a_mark_takes_no_final_totals_back": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_cover_ignores_the_order_of_its_stamps": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_counter_ignores_the_order_of_its_parts": "verification/verus/w18_c06_steps/laws.rs",
-    "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs"
+    "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs",
+    "proof::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
+    "proof::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
+    "proof::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs"
   },
   "controls": {
     "w18_c06_record_compressible": {
@@ -778,6 +782,57 @@
         {
           "file": "rust/crates/query-operators/src/window/window_step.rs",
           "function": "text_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admits_heap_defect": {
+      "defect": "Require spare inventory above the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "count <= maximum && budget >= 256\n}",
+          "replace": "count <= maximum && budget > 256\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "function": "admits_heap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "heap_growth_defect": {
+      "defect": "Always double a nonempty heap.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if held < remaining { held } else { remaining }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "function": "heap_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_capacity_defect": {
+      "defect": "Ignore the output page limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "if selected < page_rows { selected } else { page_rows }",
+          "replace": "selected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "function": "page_capacity",
           "category": "postcondition not satisfied"
         }
       ]

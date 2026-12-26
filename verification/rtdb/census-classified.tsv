@@ -19673,6 +19673,7 @@ rust/crates/query-operators/src/window.rs	tell_reuse	shell	sets one counter wher
 rust/crates/query-operators/src/window.rs	validate	shell	passes the keys to validate_distinct_types
 rust/crates/query-operators/src/window.rs	window_size	shell	names the refusal of an inventory that is too large
 rust/crates/query-operators/src/window.rs	with_input_order	shell	binds the partition column and opens the sort unless the input keeps its order
+rust/crates/query-operators/src/window/top_k.rs	from_plan	shell	Copies the planned count and order only when window_step::admits_heap accepts the runtime bounds
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/page_metadata.rs	build	shell	hands each kind of predicate to its own builder
 rust/crates/query-scan/src/page_metadata.rs	byte_slice	shell	the bytes of each kind of value, one arm each
