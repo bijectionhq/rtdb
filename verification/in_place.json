@@ -37,6 +37,12 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::certificate_of": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_opening_step::stated": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
         "rtdb_adapter_api::evidence::edep::edep_step::later": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
@@ -67,6 +73,9 @@
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::observation::Asked::judge": "rust/crates/adapter-api/src/evidence/observation.rs",
         "rtdb_adapter_api::evidence::observation::same_challenge": "rust/crates/adapter-api/src/evidence/observation.rs",
+        "rtdb_adapter_api::evidence::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+        "rtdb_adapter_api::evidence::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::are_numbered": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::bucket_holds": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -1901,6 +1910,60 @@
           "find": "    if left.len() != right.len() {\n        return false;",
           "replace": "    if left.len() != right.len() {\n        return true;",
           "defect": "Takes texts of two lengths for the same."
+        },
+        "w20_end_written_size": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::statement_items",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "    16\n",
+          "replace": "    15\n"
+        },
+        "w20_end_extended": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::is_statement",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "count == statement_items()",
+          "replace": "count >= statement_items()"
+        },
+        "w20_end_cut_size": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::shared_cut_items",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "    2\n",
+          "replace": "    1\n"
+        },
+        "w20_end_short_cut": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::is_shared_cut",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "count == shared_cut_items()",
+          "replace": "count <= shared_cut_items()"
+        },
+        "w20_end_false_order": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::order_item",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "Some(true) => None,",
+          "replace": "Some(true) => Some(OrderItem::ByNobody),"
+        },
+        "w20_end_other_birth": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::names_birth",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "    database && birth\n",
+          "replace": "    database\n"
+        },
+        "w20_end_lost_cut": {
+          "function": "rtdb_adapter_api::evidence::pool_step::write_end",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(3, None, None, None, Some(successor), shared),",
+          "replace": "(3, None, None, None, Some(successor), None),"
+        },
+        "w20_end_drop_has_heir": {
+          "function": "rtdb_adapter_api::evidence::pool_step::read_end",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "(1, unreadable_by, dropped_at, ordered, None, None) =>",
+          "replace": "(1, unreadable_by, dropped_at, ordered, _, None) =>"
+        },
+        "w20_end_other_pool": {
+          "function": "rtdb_adapter_api::evidence::pool_step::in_scope",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "    cell && pool && activation == selected\n",
+          "replace": "    cell && activation == selected\n"
         },
         "w20_edep_statement": {
           "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::stated",

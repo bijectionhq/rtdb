@@ -1,7 +1,8 @@
 //! Composition laws for the decisions used by the five production callers.
 
 use crate::{
-    database_end_step::{self, CauseFacts, CauseShape},
+    database_end_step,
+    pool_step::{self, EndCause, EndFields},
     expiry_carries_step, flight_step, lineage_masks_step, point_settling_step,
 };
 use vstd::prelude::*;
@@ -56,6 +57,30 @@ fn a_boundary_ignores_the_order_of_admissions(held: Option<i64>, a: i64, b: i64)
     (expiry_carries_step::boundary(Some(left), b), expiry_carries_step::boundary(Some(right), a))
 }
 
+/// M59: an encoded statement has the expected framing and the entire cause survives.
+fn a_written_cause_is_read_again<T, O, D, C>(cause: EndCause<T, O, D, C>)
+    -> (out: (bool, bool, bool, Option<EndCause<T, O, D, C>>))
+    ensures out == (true, true, false, Some(cause)),
+{
+    let count = database_end_step::statement_items();
+    let shared = database_end_step::shared_cut_items();
+    let statement_ok = database_end_step::is_statement(count);
+    let cut_ok = database_end_step::is_shared_cut(shared);
+    let mistaken = database_end_step::is_statement(shared);
+    let read = pool_step::read_end(pool_step::write_end(cause));
+    (statement_ok, cut_ok, mistaken, read)
+}
+
+/// Every accepted cause consumes exactly its own fields, including any optional facts.
+fn a_read_cause_has_its_own_facts<T, O, D, C>(wire: EndFields<T, O, D, C>)
+    -> (out: Option<EndFields<T, O, D, C>>)
+    ensures out == (if pool_step::end_shape(wire) { Some(wire) } else { None }),
+{
+    match pool_step::read_end(wire) {
+        Some(cause) => Some(pool_step::write_end(cause)),
+        None => None,
+    }
+}
 
 /// A longer body, header or buffer never lowers what a message is charged.
 proof fn a_charge_grows_with_its_bytes(one: int, other: int)

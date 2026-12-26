@@ -37,10 +37,10 @@
     "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
-    "proof::database_end_step::cause_code": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
-    "proof::database_end_step::cause_shape": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
-    "proof::database_end_step::names_signer": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::flight_step::header_charge": "rust/crates/format/src/ipc/flight_step.rs",
     "proof::flight_step::body_charge": "rust/crates/format/src/ipc/flight_step.rs",
@@ -74,6 +74,51 @@
     "proof::laws::an_erase_counts_at_every_cut": "verification/verus/w20_c07_steps/laws.rs"
   },
   "controls": {
+    "w20_end_written_size": {
+      "defect": "The statement omits a field from its array length.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    16\n", "replace": "    15\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "statement_items", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_extended": {
+      "defect": "The reader accepts an extra statement field.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "count == statement_items()", "replace": "count >= statement_items()"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "is_statement", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_cut_size": {
+      "defect": "The shared cut omits its timestamp slot.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    2\n", "replace": "    1\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "shared_cut_items", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_short_cut": {
+      "defect": "A truncated shared cut is accepted.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "count == shared_cut_items()", "replace": "count <= shared_cut_items()"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "is_shared_cut", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_false_order": {
+      "defect": "A true marker is taken to mean nobody ordered the drop.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "Some(true) => None,", "replace": "Some(true) => Some(OrderItem::ByNobody),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "order_item", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_other_birth": {
+      "defect": "A statement survives a different birth of its database ID.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    database && birth\n", "replace": "    database\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "names_birth", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_lost_cut": {
+      "defect": "The recorded shared cut is silently discarded.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(3, None, None, None, Some(successor), shared),", "replace": "(3, None, None, None, Some(successor), None),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "write_end", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_drop_has_heir": {
+      "defect": "A drop also names a successor.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(1, unreadable_by, dropped_at, ordered, None, None) =>", "replace": "(1, unreadable_by, dropped_at, ordered, _, None) =>"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "read_end", "category": "postcondition not satisfied"}]
+    },
+    "w20_end_other_pool": {
+      "defect": "A statement naming another pool passes the scope check.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "    cell && pool && activation == selected\n", "replace": "    cell && activation == selected\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "in_scope", "category": "postcondition not satisfied"}]
+    },
     "admit_empty_checkpoint": {
       "defect": "Accept an empty checkpoint.",
       "mutate": [

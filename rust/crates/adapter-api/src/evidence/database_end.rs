@@ -15,13 +15,11 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{observation::{Asked, Stale}, pool_step};
+use super::{database_end_step, observation::{Asked, Stale}, pool_step};
 
 pub const DATABASE_END_INVALID: Code = Code::new("rtdb.adapter/database-end-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// The statement is signed as it must be, and it answers another request or is too old. The caller asks again.
 pub const DATABASE_END_NOT_CURRENT: Code = Code::new("rtdb.adapter/database-end-not-current", Kind::Incorrect(IncorrectKind::Invalid));
-
-const FIELDS: u64 = 16;
 
 /// The highest position that a lost database and its successor share, and the time of its last batch at or below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +76,7 @@ impl Signable for DatabaseEnd {
         let Self { signer_version, stated } = self;
         let (cause, unreadable_by, dropped_at, ordered, successor, shared) = pool_step::write_end(stated.cause);
         super::cbor(|out| {
-            out.array(FIELDS).str(&stated.cell).str(&stated.pool).u64(*signer_version)
+            out.array(database_end_step::statement_items()).str(&stated.cell).str(&stated.pool).u64(*signer_version)
                 .bytes(stated.database.as_bytes()).bytes(&stated.birth_key_digest).u8(cause)
                 .u64(stated.head_version).u64(stated.position);
             for time in [unreadable_by, dropped_at] {
@@ -93,7 +91,7 @@ impl Signable for DatabaseEnd {
             match successor { Some(successor) => out.bytes(successor.as_bytes()), None => out.null() };
             match shared {
                 Some(SharedCut { position, time }) => {
-                    out.array(2).u64(position);
+                    out.array(database_end_step::shared_cut_items()).u64(position);
                     match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
                 }
                 None => { out.null(); }
@@ -104,7 +102,7 @@ impl Signable for DatabaseEnd {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut input = Reader::new(bytes);
-        if input.array()? != FIELDS { return None; }
+        if !database_end_step::is_statement(input.array()?) { return None; }
         let cell = input.str()?.to_owned();
         let pool = input.str()?.to_owned();
         let signer_version = input.u64()?;
@@ -118,7 +116,7 @@ impl Signable for DatabaseEnd {
         let recorded_at = or_null(&mut input, time)?;
         let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes()?).ok())?;
         let shared = or_null(&mut input, |input| {
-            if input.array()? != 2 { return None; }
+            if !database_end_step::is_shared_cut(input.array()?) { return None; }
             Some(SharedCut { position: input.u64()?, time: or_null(input, time)? })
         })?;
         let challenge = input.bytes()?.try_into().ok()?;
@@ -132,12 +130,11 @@ impl Signable for DatabaseEnd {
 }
 
 fn drop_ordered(input: &mut Reader<'_>) -> Option<DropOrdered> {
-    match input.bool() {
-        Some(false) => return Some(DropOrdered::ByNobody),
-        Some(true) => return None,
-        None => {}
+    use database_end_step::OrderItem;
+    match database_end_step::order_item(input.bool())? {
+        OrderItem::ByNobody => Some(DropOrdered::ByNobody),
+        OrderItem::ReadDigest => Some(DropOrdered::By(EndOrder::named(input.bytes()?.try_into().ok()?))),
     }
-    Some(DropOrdered::By(EndOrder::named(input.bytes()?.try_into().ok()?)))
 }
 
 fn time(input: &mut Reader<'_>) -> Option<Timestamp> { input.i64().map(Timestamp) }
@@ -203,7 +200,9 @@ fn stated_about(signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, ab
     if !pool_step::in_scope(stated.cell == cell, stated.pool == pool, signer_version, slot.version()) {
         return Err(invalid("The statement names another cell, pool or version of the signer"));
     }
-    if stated.database != about.database || stated.birth_key_digest != birth_key_digest(about.database, about.birth_key) {
+    if !database_end_step::names_birth(
+        stated.database == about.database, stated.birth_key_digest == birth_key_digest(about.database, about.birth_key),
+    ) {
         return Err(invalid("The statement is about another database or another birth of it"));
     }
     Ok(stated)
@@ -222,6 +221,16 @@ fn not_current(stale: Stale) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drop_order_requires_false_or_the_complete_digest() {
+        assert_eq!(drop_ordered(&mut Reader::new(&[0xf4])), Some(DropOrdered::ByNobody));
+        assert_eq!(drop_ordered(&mut Reader::new(&[0xf5])), None);
+        assert_eq!(drop_ordered(&mut Reader::new(&[0x41, 0])), None);
+        let digest = [7; 32];
+        let bytes = super::super::cbor(|writer| writer.bytes(&digest));
+        assert_eq!(drop_ordered(&mut Reader::new(&bytes)), Some(DropOrdered::By(EndOrder::named(digest))));
+    }
 
     #[test]
     fn end_tags_reject_foreign_fields_and_loss_requires_a_successor() {
