@@ -25,6 +25,8 @@
     "proof::keyed_index::list_under": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::relist": "rust/crates/value/src/keyed_index.rs",
     "proof::keyed_index::least_times": "rust/crates/value/src/keyed_index.rs",
+    "proof::laws::adding_events_never_shortens_history": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::repeated_events_ask_for_the_same_history": "verification/verus/keyed_index/laws.rs",
     "proof::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
     "proof::iid::Iid::cmp": "rust/crates/value/src/iid_order.rs",
     "proof::laws::a_change_of_one_entry_keeps_the_index": "verification/verus/keyed_index/laws.rs",
@@ -371,6 +373,57 @@
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "a_row_is_found_where_it_counts",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_future_row_enters_the_current_prefix": {
+      "defect": "The reader seeds the next row before it has consumed any event of that row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "        at += 1;",
+          "replace": "        if at + 1 < rows.len() {\n            let ahead = rows[at + 1].0;\n            if starts.get(&ahead).is_none() { starts.insert(ahead, now); }\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "least_times",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_extra_event_extends_the_history": {
+      "defect": "A later event is claimed to lower the earliest timestamp strictly, even for an unrelated row.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "first.contains_key(key) ==> second.contains_key(key) && second[key] <= first[key],",
+          "replace": "first.contains_key(key) ==> second.contains_key(key) && second[key] < first[key],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "adding_events_never_shortens_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_ignores_the_commit_floor": {
+      "defect": "Replaying an event after the commit starts its history at the event and drops the before-image at commit time.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "find": "    least_times(second, replay, now);",
+          "replace": "    least_times(second, replay, i64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "repeated_events_ask_for_the_same_history",
+          "category": "precondition not satisfied"
         }
       ]
     },

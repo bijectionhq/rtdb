@@ -197,16 +197,25 @@ pub fn least_times(asked: &mut BTreeMap<Iid, i64>, rows: &[(Iid, i64)], now: i64
             at <= rows@.len(),
             forall|i: int| 0 <= i < at ==> asked_by(starts@, (#[trigger] rows@[i]).0, rows@[i].1, now),
             forall|key: Iid| #[trigger] starts@.contains_key(key) ==>
-                starts@[key] <= now && supplied(rows@, key, starts@[key], now),
+                starts@[key] <= now && supplied(rows@.take(at as int), key, starts@[key], now),
         decreases rows@.len() - at,
     ))]
     while at < rows.len() {
         let (key, time) = rows[at];
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(rows@[at as int] == (key, time));
-            assert(supplied(rows@, key, time, now));
-            assert(supplied(rows@, key, now, now));
+            let prefix = rows@.take(at as int);
+            let next = rows@.take(at as int + 1);
+            assert(next[at as int] == (key, time));
+            assert(supplied(next, key, time, now));
+            assert(supplied(next, key, now, now));
+            assert forall|other: Iid| #[trigger] starts@.contains_key(other)
+                implies supplied(next, other, starts@[other], now) by {
+                assert(supplied(prefix, other, starts@[other], now));
+                let i = choose|i: int| 0 <= i < prefix.len() && (#[trigger] prefix[i]).0 == other
+                    && (starts@[other] == now || starts@[other] == prefix[i].1);
+                assert(next[i] == prefix[i]);
+            }
         }
         let from = match starts.get(&key) {
             Some(from) => *from,
@@ -215,6 +224,8 @@ pub fn least_times(asked: &mut BTreeMap<Iid, i64>, rows: &[(Iid, i64)], now: i64
         starts.insert(key, if time < from { time } else { from });
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(rows@.take(at as int) =~= rows@); }
     *asked = starts;
 }
 
@@ -244,6 +255,10 @@ mod tests {
         let mut asked = BTreeMap::new();
         least_times(&mut asked, &[(two, 30), (one, 70), (two, 20), (two, 60), (three, i64::MIN)], 50);
         assert_eq!(asked, BTreeMap::from([(one, 50), (two, 20), (three, i64::MIN)]));
+        let expected = asked.clone();
+        asked.insert(Iid([4; 16]), i64::MIN);
+        least_times(&mut asked, &[(three, i64::MIN), (two, 60), (two, 20), (one, 70), (two, 30), (two, 20)], 50);
+        assert_eq!(asked, expected);
         least_times(&mut asked, &[], 50);
         assert!(asked.is_empty());
     }

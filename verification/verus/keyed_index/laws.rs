@@ -1,13 +1,62 @@
 //! Laws of the indexes that stand beside a map.
 
 use crate::{
+    id::Iid,
     keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe},
-    keyed_index::{Noted, _VERUS_VERIFIED_relist, listed, no_empty_list, notes, relist, renote},
+    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, listed, no_empty_list, notes, relist, renote, supplied},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 verus! {
+
+/// Adding events can only extend a row's history towards earlier instants.
+proof fn adding_events_never_shortens_history(
+    rows: Seq<(Iid, i64)>, more: Seq<(Iid, i64)>, first: Map<Iid, i64>, second: Map<Iid, i64>, now: i64,
+)
+    requires
+        forall|i: int| 0 <= i < rows.len() ==> more.contains(#[trigger] rows[i]),
+        forall|key: Iid| #[trigger] first.contains_key(key) ==> supplied(rows, key, first[key], now),
+        forall|j: int| 0 <= j < more.len() ==> asked_by(second, (#[trigger] more[j]).0, more[j].1, now),
+    ensures
+        forall|key: Iid| #[trigger] first.contains_key(key) ==> second.contains_key(key) && second[key] <= first[key],
+{
+    assert forall|key: Iid| #[trigger] first.contains_key(key)
+        implies second.contains_key(key) && second[key] <= first[key] by {
+        assert(supplied(rows, key, first[key], now));
+        let i = choose|i: int| 0 <= i < rows.len() && (#[trigger] rows[i]).0 == key && (first[key] == now || first[key] == rows[i].1);
+        assert(more.contains(rows[i]));
+        let j = choose|j: int| 0 <= j < more.len() && more[j] == rows[i];
+        assert(asked_by(second, more[j].0, more[j].1, now));
+    }
+}
+
+/// Reordering or repeating events cannot change any history read, even when reusing two different scratch maps.
+fn repeated_events_ask_for_the_same_history(
+    rows: &[(Iid, i64)], replay: &[(Iid, i64)], now: i64,
+    first: &mut BTreeMap<Iid, i64>, second: &mut BTreeMap<Iid, i64>,
+)
+    requires
+        forall|i: int| 0 <= i < rows@.len() ==> replay@.contains(#[trigger] rows@[i]),
+        forall|j: int| 0 <= j < replay@.len() ==> rows@.contains(#[trigger] replay@[j]),
+    ensures final(first)@ == final(second)@,
+{
+    least_times(first, rows, now);
+    least_times(second, replay, now);
+    proof {
+        adding_events_never_shortens_history(rows@, replay@, first@, second@, now);
+        adding_events_never_shortens_history(replay@, rows@, second@, first@, now);
+        assert forall|key: Iid| #[trigger] first@.dom().contains(key) == second@.dom().contains(key) by {
+            assert(first@.contains_key(key) == first@.dom().contains(key));
+            assert(second@.contains_key(key) == second@.dom().contains(key));
+        }
+        assert(first@.dom() =~= second@.dom());
+        assert forall|key: Iid| first@.contains_key(key) implies #[trigger] first@[key] == second@[key] by {
+            assert(second@.contains_key(key));
+        }
+        assert(first@ =~= second@);
+    }
+}
 
 /// All three representations of a key agree about an empty standard group.
 fn standard_group_starts_empty() -> (out: bool)
