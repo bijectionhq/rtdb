@@ -57907,6 +57907,9 @@
         "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
+        "rtdb_sql::expression::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
@@ -58380,6 +58383,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_fraction_misses_order": {
+          "function": "rtdb_sql::expression::lowering_step::fraction_fits",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if quantified || ordered {\n        return FractionVerdict::Modifiers;",
+          "replace": "if quantified {\n        return FractionVerdict::Modifiers;"
+        },
+        "sql_mixed_cast_scale": {
+          "function": "rtdb_sql::expression::lowering_step::mixes_exact",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "SumInputs::Mixed => decimal,",
+          "replace": "SumInputs::Mixed => match decimal { Some((p, _)) => Some((p, 0)), None => None },"
+        },
+        "sql_date_trunc_zone_required": {
+          "function": "rtdb_sql::expression::lowering_step::zone_fits",
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
         },
         "sql_window_loses_priority": {
           "function": "rtdb_sql::expression::expression_step::aggregate_call",

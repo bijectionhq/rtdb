@@ -24929,6 +24929,7 @@ rust/crates/sql/src/expression.rs	trunc_field	shell	thin SQL planner/AST shell d
 rust/crates/sql/src/expression.rs	uri_component	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	validate_arity	shell	Maps builtins to scalar grammar rules and renders their diagnostics when accepts_arity refuses
 rust/crates/sql/src/expression.rs	validate_in_list_item	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Projects clock and DATE_TRUNC arguments to precision_ok, temporal_call_precision_ok, accepts_arity, trunc_field and zone_fits and renders the refusals in binding order
 rust/crates/sql/src/expression.rs	window_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/json_access.rs	lower	shell	Builds field and zero-based subscript expressions in path order and applies the text cast selected by JsonAccess::returns_text
 rust/crates/sql/src/json_access.rs	nonliteral	shell	Constructs the fixed NON_LITERAL_FIELD_ACCESS refusal

@@ -1,16 +1,71 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{expression_step as step, lease_step, lowering_step, member_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// A reachable NULLIF value or FORMAT operand restores the projection suspended by COALESCE.
+fn a_passed_projection_comes_back(usage: step::ArgumentUse, index: usize) {
+    let outer = step::argument_rule(step::ArgumentUse::Coalesce, 0, true);
+    let passed = step::argument_demand(step::EffectDemand::Projection, outer);
+    let rule = step::argument_rule(usage, index, true);
+    let restored = step::argument_demand(passed, rule);
+    let answer = step::sleep_answer(restored, false, true);
+    assert(answer is Attach <==> ((usage is Nullif && index == 0) || (usage is Format && index > 0)));
+}
 
+/// Skipped branches, bound-only array elements and forwarded null demands cannot attach a sleep.
+fn a_null_demand_reaches_no_effect(guard: Option<bool>, usage: step::ArgumentUse, index: usize) {
+    let closed = step::still_reaches(true, true);
+    let branch = step::result_demand(closed, guard);
+    let skipped = step::sleep_answer(branch, false, true);
+    let element = step::element_demand(step::EffectDemand::ArrayShape);
+    let bound = step::sleep_answer(element, false, true);
+    let rule = step::argument_rule(usage, index, true);
+    let demand = step::argument_demand(branch, rule);
+    let answer = step::sleep_answer(demand, false, true);
+    assert(skipped is Null && bound is Null);
+    assert(!(answer is Attach));
+    assert((rule is Forward || rule is Coalesce || rule is NullOnly) ==> answer is Null);
+}
 
+/// The same promoted decimal produces the same cast in either order of the input kinds.
+fn a_sum_ignores_the_order_of_types(a: step::SumInputs, b: step::SumInputs, decimal: Option<(i32, i32)>) {
+    let ab = step::sum_widens(a, b);
+    let ba = step::sum_widens(b, a);
+    let one = lowering_step::mixes_exact(ab, decimal);
+    let other = lowering_step::mixes_exact(ba, decimal);
+    assert(one == other);
+    assert(a != b ==> one == decimal);
+}
 
+/// Once a leg has supplied a numeric kind, subsequent legs cannot remove that kind.
+fn a_met_type_stays_met(seen: step::SumInputs, next: step::SumInputs) {
+    let both = step::sum_widens(seen, next);
+    assert(!(seen is Integers) ==> !(both is Integers));
+    assert(!(seen is Decimals) ==> !(both is Decimals));
+    assert(seen is Mixed ==> both is Mixed);
+}
 
+/// Only PG_ADVISORY_UNLOCK_ALL resolves with an empty argument list.
+fn a_bare_name_is_no_empty_call(name: step::CatalogName) {
+    let bare = step::constant_written(name, false, 1, None, false, false);
+    let empty = step::constant_written(name, false, 1, Some(0), false, false);
+    assert(bare is Null <==> (name is GetExpr || name is ExpandArray));
+    assert(empty is Null <==> name is UnlockAll);
+    assert(!(bare is Null && empty is Null));
+}
 
-
-
+/// Neither qualification nor quoting can make a hidden scalar visible.
+fn a_plain_name_is_hidden_least(visibility: step::Visibility, quoted: bool, parts: usize, catalog: bool) {
+    let plain = step::name_allowed(visibility, false, 1);
+    let spelled = step::name_allowed(visibility, quoted, parts);
+    let bare = step::bare_name_ok(quoted, parts, catalog);
+    assert(spelled ==> plain);
+    assert(plain <==> !(visibility is Hidden));
+    assert(bare ==> !quoted);
+}
 
 /// Joined deadlines leave what the shorter of the two leaves, at every reading of their clock.
 proof fn a_joined_deadline_leaves_the_shorter_time(one: i64, other: i64, now: i64)

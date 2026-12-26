@@ -15,17 +15,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::lowering_step::branch_demand": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::element_demand": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::argument_demand": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::sum_leg": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_rule": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::mixes_exact": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::bare_name_fits": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::catalog_verdict": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::order_fits": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::quantifier_fits": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::fraction_fits": "rust/crates/sql/src/expression/lowering_step.rs",
-    "proof::lowering_step::is_hidden": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::lowering_step::zone_fits": "rust/crates/sql/src/expression/lowering_step.rs",
     "proof::loss_step::names_database": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
     "proof::loss_step::is_statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_step.rs",
@@ -67,6 +71,159 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "sql_fraction_misses_order": {
+      "defect": "Admit a percentile with argument ordering.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "if quantified || ordered {\n        return FractionVerdict::Modifiers;",
+          "replace": "if quantified {\n        return FractionVerdict::Modifiers;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "fraction_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_mixed_cast_scale": {
+      "defect": "Erase the scale of a mixed SUM cast.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "SumInputs::Mixed => decimal,",
+          "replace": "SumInputs::Mixed => match decimal { Some((p, _)) => Some((p, 0)), None => None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "mixes_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_date_trunc_zone_required": {
+      "defect": "Reject a two-argument DATE_TRUNC because its zone is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/lowering_step.rs",
+          "function": "zone_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_template_restores_projection": {
+      "defect": "Claim FORMAT restores a projection on its template.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "(usage is Format && index > 0)",
+          "replace": "(usage is Format && index == 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_passed_projection_comes_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_skipped_branch_runs": {
+      "defect": "Claim a skipped CASE result still attaches a sleep.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "assert(skipped is Null && bound is Null);",
+          "replace": "assert(skipped is Attach && bound is Null);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_null_demand_reaches_no_effect",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_uniform_sum_cast": {
+      "defect": "Claim that equal input kinds always demand a cast.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "assert(a != b ==> one == decimal);",
+          "replace": "assert(a == b ==> one == decimal);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_sum_ignores_the_order_of_types",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_forget_mixed": {
+      "defect": "Claim that the next leg alone determines a mixed input.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "assert(seen is Mixed ==> both is Mixed);",
+          "replace": "assert(seen is Mixed ==> both == next);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_met_type_stays_met",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_bare_equals_empty": {
+      "defect": "Claim every bare catalog constant resolves as an empty call.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "assert(!(bare is Null && empty is Null));",
+          "replace": "assert(bare is Null ==> empty is Null);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_bare_name_is_no_empty_call",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_plain_accepts_every_spelling": {
+      "defect": "Claim that every visible plain scalar can be quoted or qualified.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "find": "assert(spelled ==> plain);",
+          "replace": "assert(plain ==> spelled);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c04_steps/laws.rs",
+          "function": "a_plain_name_is_hidden_least",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "w20_c04_lease_micros_left": {
       "defect": "Leaves a moment of every window.",
       "mutate": [

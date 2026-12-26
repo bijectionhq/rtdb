@@ -23,6 +23,9 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lowering_step;
+use lowering_step::{Fraction, FractionVerdict};
 use expression_step::{
     self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
     Quantifier, SleepAnswer, SumInputs, Visibility,
@@ -878,21 +881,23 @@ impl ExpressionBinder<'_, '_> {
         input: &mut Arc<Relation>,
         index: usize,
     ) -> Result<AggregateExpr> {
-        if distinct.is_some() || !order_by.is_empty() {
-            return Err(error("Percentile does not accept argument modifiers"));
-        }
-        let [ast::CallArg::Expr(fraction)] = args else {
-            return Err(error("Percentile requires one fraction"));
+        let candidate = match args {
+            [ast::CallArg::Expr(expr)] => Some(match &expr.kind {
+                ast::ExprKind::Literal(ast::Literal::Number(_)) => Fraction::Number(expr),
+                ast::ExprKind::Parameter { .. } => Fraction::Parameter(expr),
+                ast::ExprKind::Unary { op: ast::UnaryOp::Plus | ast::UnaryOp::Minus, expr: inner } => {
+                    Fraction::Signed(expr, matches!(inner.kind, ast::ExprKind::Literal(ast::Literal::Number(_))))
+                }
+                _ => Fraction::Other,
+            }),
+            _ => None,
         };
-        let numeric = |expr: &ast::Expr| matches!(expr.kind, ast::ExprKind::Literal(ast::Literal::Number(_)));
-        let allowed = match &fraction.kind {
-            ast::ExprKind::Literal(ast::Literal::Number(_)) | ast::ExprKind::Parameter { .. } => true,
-            ast::ExprKind::Unary { op: ast::UnaryOp::Plus | ast::UnaryOp::Minus, expr } => numeric(expr),
-            _ => false,
+        let fraction = match lowering_step::fraction_fits(distinct.is_some(), !order_by.is_empty(), candidate) {
+            FractionVerdict::Modifiers => return Err(error("Percentile does not accept argument modifiers")),
+            FractionVerdict::Arity => return Err(error("Percentile requires one fraction")),
+            FractionVerdict::NonNumeric => return Err(error("Percentile fraction must be a numeric literal or parameter")),
+            FractionVerdict::Bind(expr) => expr,
         };
-        if !allowed {
-            return Err(error("Percentile fraction must be a numeric literal or parameter"));
-        }
         let fraction = self.expr(fraction, &Schema::default(), &BTreeMap::new())?;
         let fraction = match &fraction {
             Expr::Parameter { index, .. } => PercentileFraction::Parameter { index: *index },
@@ -1065,7 +1070,12 @@ fn exact_sum_input(input: Expr) -> Expr {
             }
         });
     }
-    if let Some((SumInputs::Mixed, S::Decimal { precision, scale, .. })) = common
+    let Some((inputs, promoted)) = common else { return input };
+    let decimal = match promoted {
+        S::Decimal { precision, scale, .. } => Some((precision, scale)),
+        _ => None,
+    };
+    if let Some((precision, scale)) = lowering_step::mixes_exact(inputs, decimal)
         && let Ok(target) = CastTarget::decimal(Some(precision.into()), Some(scale.into()))
     {
         return Expr::cast_target(input, target);
@@ -1294,10 +1304,6 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
 }
 
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
-    let arg_expr = |idx: usize| match args.get(idx)? {
-        ast::CallArg::Expr(e) => Some(e),
-        ast::CallArg::Wildcard => None,
-    };
     let is_precision = |e: &ast::Expr| {
         matches!(
             &e.kind,
@@ -1315,13 +1321,14 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
             if !accepts_arity(ScalarArity::TwoOrThree, args.len()) {
                 return Err(error("DATE_TRUNC requires two or three arguments"));
             }
-            trunc_field(arg_expr(0).ok_or_else(|| error("Invalid DATE_TRUNC field"))?)?;
-            if args.len() == 3
-                && !matches!(
-                    arg_expr(2).map(|e| &e.kind),
-                    Some(ast::ExprKind::Literal(ast::Literal::String(_)))
-                )
-            {
+            let Some(ast::CallArg::Expr(field)) = args.first() else {
+                return Err(error("Invalid DATE_TRUNC field"));
+            };
+            trunc_field(field)?;
+            let zone = args.get(2).map(|arg| matches!(
+                arg, ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::String(_)), .. })
+            ));
+            if !lowering_step::zone_fits(zone) {
                 return Err(error("DATE_TRUNC timezone requires a character string literal"));
             }
         }

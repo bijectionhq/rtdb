@@ -73,7 +73,7 @@ rust/crates/scratch	kernel	83	12	0	10	0	0	2	45	13	1	31.88	12	17.39	0
 rust/crates/seal	kernel	104	20	0	20	0	0	0	49	13	2	44.94	20	22.47	0
 rust/crates/session	kernel	1714	226	10	211	0	139	12	739	254	123	33.43	234	17.50	0
 rust/crates/sim	not-shipped	51	0	0	0	0	0	0	0	51	0	-	0	-	0
-rust/crates/sql	kernel	1637	128	1	39	0	24	0	539	843	63	22.98	129	17.65	0
+rust/crates/sql	kernel	1644	131	1	39	0	23	0	540	845	65	23.30	132	17.98	0
 rust/crates/sql-ident	kernel	39	24	0	0	0	0	0	6	8	1	80.00	24	80.00	0
 rust/crates/sql-indexes	kernel	194	33	0	7	0	28	1	87	30	8	25.64	33	21.15	0
 rust/crates/sql-syntax	kernel	495	71	3	23	0	5	0	310	22	61	23.54	74	17.96	0
@@ -94,6 +94,6 @@ rust/crates/xtql	kernel	546	44	0	0	0	19	0	200	264	19	16.73	44	16.73	0
 rust/vendor/arrow-data	trusted	246	0	0	0	193	0	0	0	51	2	0.00	0	0.00	0
 rust/vendor/arrow-ipc	trusted	1226	0	0	0	977	0	0	0	202	47	0.00	0	0.00	0
 rust/vendor/rustls	trusted	2360	0	0	0	1811	0	0	0	455	94	0.00	0	0.00	0
-TOTAL	-	101451	15617	1088	5885	2982	7822	435	33810	28336	5476	33.40	16551	24.47	30
-# RTDB: covered 22590/67639 in scope = 33.40% [contract with a planted error 16551/67639 = 24.47%; decisions covered 22590/33829 = 66.78%; shells reviewed 33810/67639 = 49.99%] (verified 15617, linked 1088, glue 5885; trusted 2982, open 7822, schedule 435, reviewed shell 33810; out of scope 28336; types 5476); kernel tier 22590/64658 = 34.94%; Verus-only twins 0; unused links 0; order and time 435 (modelled 434, only tested 0, none 1; steps proved 0); assumed of our own code 30; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 432, named by a run of older source 0; contracts only assumed 0; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 198 functions, covered 14, open 184
+TOTAL	-	101458	15620	1088	5885	2982	7821	435	33811	28338	5478	33.40	16554	24.47	30
+# RTDB: covered 22593/67642 in scope = 33.40% [contract with a planted error 16554/67642 = 24.47%; decisions covered 22593/33831 = 66.78%; shells reviewed 33811/67642 = 49.99%] (verified 15620, linked 1088, glue 5885; trusted 2982, open 7821, schedule 435, reviewed shell 33811; out of scope 28338; types 5478); kernel tier 22593/64661 = 34.94%; Verus-only twins 0; unused links 0; order and time 435 (modelled 434, only tested 0, none 1; steps proved 0); assumed of our own code 30; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 432, named by a run of older source 0; contracts only assumed 0; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 198 functions, covered 14, open 184
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 24, in 4 files; assumed contracts of library functions 1
