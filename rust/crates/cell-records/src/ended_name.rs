@@ -7,11 +7,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_head_look::told_end::EndRead;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The head of the database after its name was bound.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BoundHead<S> {
     /// Nothing was ever born under this id.
     Absent,
@@ -21,6 +22,7 @@ pub enum BoundHead<S> {
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum NameNext<S> {
     /// The name serves the database.
     Serves,
@@ -34,6 +36,7 @@ pub enum NameNext<S> {
 /// What a pool says of a name of the database. `ours` says that the record is about this database.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum NameHeld {
     Unrecorded,
     Bound { ours: bool },
@@ -44,7 +47,7 @@ pub enum NameHeld {
     Retiring,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// What proves that nobody carries the database on.
@@ -66,9 +69,10 @@ pub open spec fn carried_on_by<S>(head: BoundHead<S>) -> Option<S> {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Serves <==> head is Living,
     out is Free <==> nobody_carries_on(head),
+    out is Keep <==> !(head is Living) && !nobody_carries_on(head) && carried_on_by(head) is None,
     out is PassOn <==> carried_on_by(head) is Some,
     out matches NameNext::PassOn(to) ==> carried_on_by(head) == Some(to),
 ))]
@@ -83,7 +87,7 @@ pub fn name_next<S>(head: BoundHead<S>) -> NameNext<S> {
 }
 
 /// Whether the pool still names the database as its own, bound or dropped there. Its cell binding then stays.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (held == (NameHeld::Bound { ours: true }) || held == (NameHeld::Dropped { ours: true })),
 ))]
 pub fn still_names(held: NameHeld) -> bool {

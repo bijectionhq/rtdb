@@ -9,6 +9,7 @@
 mod cyclic_inventory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod departure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ended_name;
 pub mod errors;
 pub mod extension;

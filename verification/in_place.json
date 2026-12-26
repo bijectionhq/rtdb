@@ -10968,11 +10968,12 @@
     },
     "rust/crates/cell-records": {
       "areas_only": [
-        "rust/crates/cell-records/src/ended_name.rs",
         "rust/crates/cell-records/src/records/control_family.rs"
       ],
       "required": {
         "rtdb_cell_records::departure::departure_step": "rust/crates/cell-records/src/departure.rs",
+        "rtdb_cell_records::ended_name::name_next": "rust/crates/cell-records/src/ended_name.rs",
+        "rtdb_cell_records::ended_name::still_names": "rust/crates/cell-records/src/ended_name.rs",
         "rtdb_cell_records::fences::census::census_step::is_listed_member": "rust/crates/cell-records/src/fences/census/census_step.rs",
         "rtdb_cell_records::fences::census::census_step::issued_at": "rust/crates/cell-records/src/fences/census/census_step.rs",
         "rtdb_cell_records::fences::census::census_step::joins_take": "rust/crates/cell-records/src/fences/census/census_step.rs",
@@ -11286,6 +11287,18 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "a_dropped_name_loses_its_claim": {
+          "function": "rtdb_cell_records::ended_name::still_names",
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,",
+          "replace": "NameHeld::Bound { ours } => ours, NameHeld::Dropped { .. } => false,"
+        },
+        "a_loss_keeps_the_successor_name": {
+          "function": "rtdb_cell_records::ended_name::name_next",
+          "file": "rust/crates/cell-records/src/ended_name.rs",
+          "find": "successor: Some(to) } => NameNext::PassOn(to),",
+          "replace": "successor: Some(_) } => NameNext::Keep,"
+        },
         "a_birth_under_way_is_gone": {
           "function": "rtdb_cell_records::gone_answer::gone_answer",
           "file": "rust/crates/cell-records/src/gone_answer.rs",

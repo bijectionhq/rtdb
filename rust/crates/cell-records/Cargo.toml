@@ -19,6 +19,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
+    "rtdb-head-look/verus",
     "rtdb-history/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
