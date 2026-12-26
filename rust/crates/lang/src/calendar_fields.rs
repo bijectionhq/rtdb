@@ -251,35 +251,55 @@ pub fn field_of(moment: Moment, field: TemporalField) -> i64 {
     }
 }
 
-/// The field that a name in lower case has.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+/// The lower-case vocabulary shared by EXTRACT and DATE_TRUNC.
+/// Only the three subsecond units accept both singular and plural.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "millennium"@ { Some(TemporalField::Millennium) }
+        else if name@ == "century"@ { Some(TemporalField::Century) }
+        else if name@ == "decade"@ { Some(TemporalField::Decade) }
+        else if name@ == "year"@ { Some(TemporalField::Year) }
+        else if name@ == "quarter"@ { Some(TemporalField::Quarter) }
+        else if name@ == "month"@ { Some(TemporalField::Month) }
+        else if name@ == "week"@ { Some(TemporalField::Week) }
+        else if name@ == "day"@ { Some(TemporalField::Day) }
+        else if name@ == "hour"@ { Some(TemporalField::Hour) }
+        else if name@ == "minute"@ { Some(TemporalField::Minute) }
+        else if name@ == "second"@ { Some(TemporalField::Second) }
+        else if name@ == "millisecond"@ || name@ == "milliseconds"@ { Some(TemporalField::Millisecond) }
+        else if name@ == "microsecond"@ || name@ == "microseconds"@ { Some(TemporalField::Microsecond) }
+        else if name@ == "nanosecond"@ || name@ == "nanoseconds"@ { Some(TemporalField::Nanosecond) }
+        else if name@ == "dow"@ { Some(TemporalField::Dow) }
+        else if name@ == "isodow"@ { Some(TemporalField::Isodow) }
+        else if name@ == "doy"@ { Some(TemporalField::Doy) }
+        else if name@ == "epoch"@ { Some(TemporalField::Epoch) }
+        else if name@ == "timezone"@ { Some(TemporalField::Timezone) }
+        else if name@ == "timezone_hour"@ { Some(TemporalField::TimezoneHour) }
+        else if name@ == "timezone_minute"@ { Some(TemporalField::TimezoneMinute) }
+        else { None },
+))]
 pub fn field_named(name: &str) -> Option<TemporalField> {
-    use TemporalField as F;
-    Some(match name {
-        "millennium" => F::Millennium,
-        "century" => F::Century,
-        "decade" => F::Decade,
-        "year" => F::Year,
-        "quarter" => F::Quarter,
-        "month" => F::Month,
-        "week" => F::Week,
-        "day" => F::Day,
-        "hour" => F::Hour,
-        "minute" => F::Minute,
-        "second" => F::Second,
-        "millisecond" | "milliseconds" => F::Millisecond,
-        "microsecond" | "microseconds" => F::Microsecond,
-        "nanosecond" | "nanoseconds" => F::Nanosecond,
-        "dow" => F::Dow,
-        "isodow" => F::Isodow,
-        "doy" => F::Doy,
-        "epoch" => F::Epoch,
-        "timezone" => F::Timezone,
-        "timezone_hour" => F::TimezoneHour,
-        "timezone_minute" => F::TimezoneMinute,
-        _ => return None,
-    })
+    if name == "millennium" { return Some(TemporalField::Millennium); }
+    if name == "century" { return Some(TemporalField::Century); }
+    if name == "decade" { return Some(TemporalField::Decade); }
+    if name == "year" { return Some(TemporalField::Year); }
+    if name == "quarter" { return Some(TemporalField::Quarter); }
+    if name == "month" { return Some(TemporalField::Month); }
+    if name == "week" { return Some(TemporalField::Week); }
+    if name == "day" { return Some(TemporalField::Day); }
+    if name == "hour" { return Some(TemporalField::Hour); }
+    if name == "minute" { return Some(TemporalField::Minute); }
+    if name == "second" { return Some(TemporalField::Second); }
+    if name == "millisecond" || name == "milliseconds" { return Some(TemporalField::Millisecond); }
+    if name == "microsecond" || name == "microseconds" { return Some(TemporalField::Microsecond); }
+    if name == "nanosecond" || name == "nanoseconds" { return Some(TemporalField::Nanosecond); }
+    if name == "dow" { return Some(TemporalField::Dow); }
+    if name == "isodow" { return Some(TemporalField::Isodow); }
+    if name == "doy" { return Some(TemporalField::Doy); }
+    if name == "epoch" { return Some(TemporalField::Epoch); }
+    if name == "timezone" { return Some(TemporalField::Timezone); }
+    if name == "timezone_hour" { return Some(TemporalField::TimezoneHour); }
+    if name == "timezone_minute" { return Some(TemporalField::TimezoneMinute); }
+    None
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -311,7 +331,17 @@ mod tests {
         ] {
             assert_eq!(field_of(moment, field_named(name).unwrap()), value, "{name}");
         }
-        assert_eq!(field_named("fortnight"), None);
+        for (name, field) in [
+            ("millisecond", TemporalField::Millisecond),
+            ("microsecond", TemporalField::Microsecond),
+            ("nanosecond", TemporalField::Nanosecond),
+        ] {
+            assert_eq!(field_named(name), Some(field));
+            assert_eq!(field_named(&format!("{name}s")), Some(field));
+        }
+        for unknown in ["", "fortnight", "days", "seconds", "DOW", "timezone_minute ", "μs"] {
+            assert_eq!(field_named(unknown), None);
+        }
     }
 
     /// (Unrun.)

@@ -1,5 +1,5 @@
 {
-  "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0, and DATE_TRUNC goes to the first year of it. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. Each field that EXTRACT gives is that field of the moment. The ISO week, the weekday and the day of the year are proved in the area civil_date. Read, not proved: which field a name calls (field_named), and that temporal.rs fills the moment from the date and the clock of its argument.",
+  "summary": "Every year lies in one century, one millennium and one decade, numbered as PostgreSQL's documentation numbers them, with no century 0, and DATE_TRUNC goes to the first year of it. A quarter has three months. The hours, minutes and seconds of a day add up to it, and the hours and minutes of an offset have its sign. The lower-case name identifies the field or refuses it. Each field that EXTRACT gives is that field of the moment. The ISO week, the weekday and the day of the year are proved in the area civil_date. The caller supplies the normalized spelling and constructs the moment from the calendar and clock.",
   "caller_sources": [
     "rust/crates/lang/src/functions/temporal.rs"
   ],
@@ -14,9 +14,36 @@
     "proof::calendar_fields::clock_of": "rust/crates/lang/src/calendar_fields.rs",
     "proof::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs",
     "proof::calendar_fields::age_start": "rust/crates/lang/src/calendar_fields.rs",
+    "proof::calendar_fields::field_named": "rust/crates/lang/src/calendar_fields.rs",
     "proof::calendar_fields::field_of": "rust/crates/lang/src/calendar_fields.rs"
   },
   "controls": {
+    "iso_sunday_is_sunday_zero": {
+      "defect": "ISODOW selects DOW, changing Sunday from seven to zero.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/calendar_fields.rs",
+        "find": "return Some(TemporalField::Isodow);",
+        "replace": "return Some(TemporalField::Dow);"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/calendar_fields.rs",
+        "function": "field_named",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "unknown_field_becomes_seconds": {
+      "defect": "An unrecognized unit silently selects SECOND.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/calendar_fields.rs",
+        "find": "return Some(TemporalField::TimezoneMinute); }\n    None",
+        "replace": "return Some(TemporalField::TimezoneMinute); }\n    Some(TemporalField::Second)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/calendar_fields.rs",
+        "function": "field_named",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "the_year_2000_opens_a_century": {
       "defect": "The year 2000 lies in the 21st century.",
       "mutate": [

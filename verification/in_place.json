@@ -48933,6 +48933,7 @@
         "rtdb_lang::calendar_fields::age_start": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::clock_of": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::decade_of": "rust/crates/lang/src/calendar_fields.rs",
+        "rtdb_lang::calendar_fields::field_named": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::field_of": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::quarter_of": "rust/crates/lang/src/calendar_fields.rs",
@@ -49835,6 +49836,12 @@
           "file": "rust/crates/lang/src/integer_result.rs",
           "find": "if widens(left, right) { right } else { left }",
           "replace": "if widens(left, right) { left } else { right }"
+        },
+        "calendar_loses_plural_microseconds": {
+          "function": "rtdb_lang::calendar_fields::field_named",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "name == \"microsecond\" || name == \"microseconds\"",
+          "replace": "name == \"microsecond\""
         },
         "the_year_2000_opens_a_century": {
           "function": "rtdb_lang::calendar_fields::age_of",

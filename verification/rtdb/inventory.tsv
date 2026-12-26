@@ -4282,7 +4282,7 @@ rust/crates/lang/src/aggregate_step.rs	w20_c17_steps	verus	keep	r-w1-core	W20-C1
 rust/crates/lang/src/arithmetic_step.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	design	active
 rust/crates/lang/src/arrow_kernel.rs	lang_kernel	verus	keep	r-w4-query	Native kernels preserve missing constants and NULL arrays and downcast only unannotated arrays (lang_kernel).	design	active
 rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Missing operands suppress type and count errors before width-preserving bit operations (bits)	design	active
-rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
+rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	EXTRACT and DATE_TRUNC recognize the same field names and subsecond plurals. The selected field reads the calendar and clock (calendar_fields).	design	active
 rust/crates/lang/src/cast.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/lang/src/cast.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/cast.rs	cut_tick	verus	keep	r-w4-query	The tick that TIMESTAMP(n), TIME(n), DURATION(n) and DATE_TRUNC cut a time off to (cut_tick).	design	active
