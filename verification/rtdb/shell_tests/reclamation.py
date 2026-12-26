@@ -173,6 +173,21 @@ class ReclamationShellTests(ShellCase):
             ("let descriptor = &file.descriptor;\n                        let source = sources.bind(catalog.database_id())?;",),
         )
 
+    def test_only_a_matching_incident_can_excuse_missing_disposal_coverage(self):
+        ending = "only a dropped ending names a position for an unread incident"
+        lookup = "retirement is consulted only on an absent tombstone and read failures propagate"
+        admission = "unknown stored coverage requires a durable incident matching the admitted drop"
+        for law, original, mutant in (
+            (ending, "DisposalEnd::DeclaredLoss => step::Ending::Other", "DisposalEnd::DeclaredLoss => step::Ending::Drop(0)"),
+            (lookup, "records.tombstones(database).await?.first()", "records.tombstones(database).await.unwrap_or_default().first()"),
+            (lookup, "step::after_tombstone(first)", "step::after_tombstone(None)"),
+            (lookup, "records.final_retirement(database).await?", "records.final_retirement(database).await.unwrap_or(None)"),
+            (admission, "admitted_end(&records, database).await?", "Some(0)"),
+            (admission, "DisposedUnread::of(store, database).await?.map(|incident| incident.end)", "Some(end)"),
+            (admission, "step::incident_matches(end, incident)", "incident.is_some()"),
+        ):
+            self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
+
     def test_no_claim_is_admitted_beside_a_closed_disposal(self):
         ask = "        ending::require_open(store, self.database, self.claimant.kind()).await?;\n"
         put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"

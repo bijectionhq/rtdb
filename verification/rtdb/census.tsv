@@ -1305,10 +1305,11 @@ rust/crates/erasure/src/passes/collection/catalog_candidates.rs	rust/crates/eras
 rust/crates/erasure/src/passes/collection/checkpoint_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c03_steps
 rust/crates/erasure/src/passes/collection/claims_after.rs	rust/crates/erasure	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/collection_step.rs	rust/crates/erasure	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w16_c08_steps
-rust/crates/erasure/src/passes/collection/coverage.rs	rust/crates/erasure	kernel	10	0	0	3	0	7	0	0	0	0	0	0	-
+rust/crates/erasure/src/passes/collection/coverage.rs	rust/crates/erasure	kernel	12	0	0	3	0	0	0	9	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/coverage/certified.rs	rust/crates/erasure	kernel+test	16	9	0	0	0	0	0	0	7	0	9	0	generation_gaps
 rust/crates/erasure/src/passes/collection/coverage/gaps.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	generation_gaps
 rust/crates/erasure/src/passes/collection/coverage/leftover.rs	rust/crates/erasure	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	generation_gaps
+rust/crates/erasure/src/passes/collection/coverage_step.rs	rust/crates/erasure	kernel+test	12	8	0	0	0	0	0	0	2	2	8	0	w22_c17_steps
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	rust/crates/erasure	kernel+test	39	0	0	2	0	5	0	17	10	5	0	0	-
 rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs	rust/crates/erasure	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w16_c09_steps
 rust/crates/erasure/src/passes/collection/disposal_plan.rs	rust/crates/erasure	kernel	22	16	0	0	0	0	0	0	0	6	16	0	collection_steps

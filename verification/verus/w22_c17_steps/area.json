@@ -79,6 +79,7 @@
     "proof::laws::a_fully_settled_window_resumes_at_its_first_row": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::the_advance_counts_only_unsettled_rows": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_drop_incident_is_specific_to_its_end": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::a_tombstone_controls_the_incident": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {

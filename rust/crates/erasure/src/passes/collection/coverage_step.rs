@@ -120,3 +120,28 @@ pub(super) fn needs_sort(ranges: &[(u64, u64)]) -> bool {
 pub(super) fn has_gap(count: usize) -> bool {
     count != 0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_non_drop_tombstone_precludes_even_a_matching_retirement() {
+        assert!(matches!(after_tombstone(Some(Ending::Other)), Lookup::Resolved(None)));
+        assert!(matches!(after_tombstone(Some(Ending::Drop(0))), Lookup::Resolved(Some(0))));
+        assert!(matches!(after_tombstone(None), Lookup::Retirement));
+        assert_eq!(drop_end(None), None);
+        assert_eq!(drop_end(Some(Ending::Other)), None);
+        assert_eq!(drop_end(Some(Ending::Drop(u64::MAX))), Some(u64::MAX));
+    }
+
+    #[test]
+    fn neither_an_absent_incident_nor_a_neighboring_drop_excuses_a_gap() {
+        assert!(needs_ending(false));
+        assert!(!needs_ending(true));
+        assert!(!incident_matches(0, None));
+        assert!(!incident_matches(7, Some(6)));
+        assert!(!incident_matches(7, Some(8)));
+        assert!(incident_matches(7, Some(7)));
+    }
+}
