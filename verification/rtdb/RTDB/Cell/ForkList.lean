@@ -69,4 +69,29 @@ theorem a_list_that_reads_the_register_first_is_not_enough :
       ∧ (∀ t, list.judged ≤ t → stops t) ∧ fork.admitted stops ∧ ¬ list.names fork :=
   ⟨fun t => 3 ≤ t, ⟨3, 0⟩, ⟨1, 2⟩, by decide, by decide, fun _ later => later, by simp [Fork.admitted], by simp [Listing.names]⟩
 
+/-- The selected end agrees with the position read from a terminal head. -/
+def selectedEnd (ended : Bool) (recorded selected : Nat) : Prop :=
+  ended = true ∧ recorded = selected
+
+def atInheritance (cap last source : Nat) : Prop := source = last ∧ last = cap
+
+def probeRoot (cap last : Nat) : Option (Bool × Nat) → Option Nat
+  | some (true, source) => if source = last ∧ last = cap then some cap else none
+  | _ => none
+
+def unregisteredCut (cut : Nat) (registered : Bool) : Option Nat :=
+  if registered then none else some cut
+
+theorem only_an_unwritten_child_can_skip_coverage (ended registered : Bool) (recorded selected cap source : Nat)
+    (same : selectedEnd ended recorded selected) :
+    (probeRoot cap selected (some (true, source))).bind (fun cut => unregisteredCut cut registered) = some recorded ↔
+      atInheritance cap recorded source ∧ registered = false := by
+  rw [← same.2]
+  by_cases h : source = recorded ∧ recorded = cap
+  · cases registered <;> simp [probeRoot, unregisteredCut, atInheritance, h.1, h.2]
+  · simp [probeRoot, atInheritance, h]
+
+theorem no_root_probe_for_a_loss_successor (cap last source : Nat) :
+    probeRoot cap last (some (false, source)) = none := rfl
+
 end RTDB.Cell.ForkList

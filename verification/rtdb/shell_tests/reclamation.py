@@ -1899,18 +1899,19 @@ class ReclamationShellTests(ShellCase):
             )
         judged = "only a born fork without a registered root at its inherited log position is disposed as unwritten"
         for original, replacement in (
-            ("ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;",
-             "ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?; } else { ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;"),
+            ("ended = LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))?;",
+             "ended = LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))?; } else { ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;"),
             ("let step = self.dispose_step(ended, &order, over_restore).await;",
              "let order = SelectedOrder::Unnamed; let step = self.dispose_step(ended, &order, over_restore).await;"),
-            ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(cap.0, ended.end().0, cap.0)"),
-            ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(ended.end().0, ended.end().0, parent.source_through)"),
-            ("LogEnded::unsealed_fork(db.0, &head.value, *cap)", "LogEnded::unsealed_fork(db.0, &head.value, ended.end())"),
-            ("manifest.born_of.is_some_and(|parent| {", "manifest.born_of.is_none_or(|parent| {"),
+            ("parent.birth.fork_at().is_some(), parent.source_through", "parent.birth.fork_at().is_some(), cap"),
+            ("unwritten_cut(store.as_ref(), db, cap.0, ended.end().0)", "unwritten_cut(store.as_ref(), db, ended.end().0, ended.end().0)"),
+            ("LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))", "LogEnded::unsealed_fork(db.0, &head.value, ended.end())"),
+            ("manifest.born_of.map(|parent| (parent.birth.fork_at().is_some(), parent.source_through))", "Some((true, cap))"),
+            ("parent.birth.fork_at().is_some()", "true"),
             ("RootBasis::Fork { cap, .. },", "RootBasis::Genesis,"),
             ("} = &head.value\n                && memo.is_empty()", "} = &head.value\n                && true"),
-            (".read_root_register(db.0)\n                    .await?\n                    .is_none()",
-             ".read_root_register(db.0).await?.is_some()"),
+            ("unregistered_cut(cut, root.is_some())", "unregistered_cut(cut, root.is_none())"),
+            ("new(store).read_root_register(db.0).await?", "new(store).read_root_register(Uuid::nil()).await?"),
         ):
             self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
         self.check_rejected_replacements(

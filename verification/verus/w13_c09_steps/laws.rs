@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn skipped_coverage_requires_a_selected_child_without_writes(
+    recorded: u64, selected: u64, cap: u64, birth: Option<(bool, u64)>, terminal: bool, registered: bool,
+) {
+    if disposal_step::selected_end(terminal, recorded, selected) {
+        if let Some(cut) = disposal_step::probe_root(cap, selected, birth) {
+            let skip = disposal_step::unregistered_cut(cut, registered);
+            assert(skip is Some ==> terminal && !registered && birth == Some((true, recorded)));
+            assert(skip matches Some(at) ==> at == cap && at == recorded && at == selected);
+        }
+    }
+}
+
 proof fn release_needs_a_different_replacement(same: bool, elsewhere: bool)
     ensures
         installer_step::may_bind(true, same) ==> !same,

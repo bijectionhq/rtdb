@@ -295,16 +295,8 @@ impl DisposalRunner {
                 && memo.is_empty()
             {
                 let store = self.databases.opener().store();
-                let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
-                if manifest.born_of.is_some_and(|parent| {
-                    matches!(parent.birth, rtdb_lineage::lineage::Birth::Fork { .. } | rtdb_lineage::lineage::Birth::BitemporalFork { .. })
-                        && disposal_step::unwritten_fork(cap.0, ended.end().0, parent.source_through)
-                }) && rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref())
-                    .read_root_register(db.0)
-                    .await?
-                    .is_none()
-                {
-                    ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;
+                if let Some(inherited) = unwritten_cut(store.as_ref(), db, cap.0, ended.end().0).await? {
+                    ended = LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))?;
                 }
             }
         }
@@ -407,6 +399,14 @@ impl DisposalRunner {
         }
         Ok(next)
     }
+}
+
+async fn unwritten_cut(store: &rtdb_unit_store::unit_store::UnitStore, db: Db, cap: u64, end: u64) -> Result<Option<u64>> {
+    let manifest = rtdb_lineage::lineage::lineage(store, db.0).await?;
+    let birth = manifest.born_of.map(|parent| (parent.birth.fork_at().is_some(), parent.source_through));
+    let Some(cut) = disposal_step::probe_root(cap, end, birth) else { return Ok(None) };
+    let root = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).read_root_register(db.0).await?;
+    Ok(disposal_step::unregistered_cut(cut, root.is_some()))
 }
 
 /// The closed masking mark stays, so that no late publisher can open a new one.

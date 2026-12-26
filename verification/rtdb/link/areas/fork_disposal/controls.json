@@ -1,0 +1,30 @@
+[
+  {
+    "name": "wrong_selected_end",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (ended && recorded == selected)",
+    "replace": "out == (ended || recorded == selected)",
+    "theorem": "link_selected_end"
+  },
+  {
+    "name": "ignores_basis",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (end == cap && end == birth_cut)",
+    "replace": "out == (end == birth_cut)",
+    "theorem": "link_unwritten_fork"
+  },
+  {
+    "name": "probes_loss_instead_of_fork",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "birth == Some((true, end))",
+    "replace": "birth == Some((false, end))",
+    "theorem": "link_probe_root"
+  },
+  {
+    "name": "a_registered_child_can_skip_coverage",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == if registered { None } else { Some(cut) }",
+    "replace": "out == if registered { Some(cut) } else { None }",
+    "theorem": "link_unregistered_cut"
+  }
+]

@@ -96,6 +96,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-lineage = { workspace = true, features = ["test-support"] }
 rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }

@@ -24,6 +24,22 @@ fn reaching_the_imported_parents_version_does_not_make_a_written_fork_empty() {
     assert!(!unwritten_fork(8, 9, 8));
 }
 
+#[tokio::test]
+async fn only_a_fork_still_at_its_birth_cut_without_a_root_can_skip_coverage() {
+    use lineage::{Birth, BornOn};
+    let [parent, child, loss] = [1, 2, 3].map(Uuid::from_u128);
+    let store = rtdb_unit_store::memory::units();
+    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), None);
+    lineage::record_loss(&store, parent, loss, 8, None, BornOn::default()).await.unwrap();
+    assert_eq!(unwritten_cut(&store, Db(loss), 8, 8).await.unwrap(), None);
+    lineage::record_child(&store, parent, child, Birth::Fork { at: 8, as_of: None }, None, BornOn::default()).await.unwrap();
+    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), Some(8));
+    assert_eq!(unwritten_cut(&store, Db(child), 8, 108).await.unwrap(), None);
+    rtdb_reclaim_ledger::collection::CollectionRecords::new(&store)
+        .write_root_register(child, 1, [(8, [9; 32])], None).await.unwrap();
+    assert_eq!(unwritten_cut(&store, Db(child), 8, 8).await.unwrap(), None);
+}
+
 struct TestDatabases {
     opener: DatabaseOpener,
     collection: Arc<crate::erasure_bridge::DomainCollection>,

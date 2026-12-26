@@ -5259,6 +5259,7 @@ rust/crates/cell/src/decide.rs	wake	shell	thin orchestration/IO shell delegating
 rust/crates/cell/src/decide.rs	wake_refused	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide/quiet_window.rs	admit	shell	rate_inflated supplies the longest wait and loss_budget_fits judges it against ACT_TIMEOUT before mapping refusal
 rust/crates/cell/src/decide/quiet_window.rs	from_limits	shell	has_quiet_interval checks the keeper limit before rate_inflated applies the host rate
+rust/crates/cell/src/disposal.rs	unwritten_cut	shell	reads the fork birth and only probes the same child register at the cut selected by probe_root, propagating either read error
 rust/crates/cell/src/disposal.rs	answered	shell	forwards the unexpected keeper answer to incident reporting
 rust/crates/cell/src/disposal.rs	collect_drop_record	shell	checks expiry and witnessed time before arming cleanup and removing the drop
 rust/crates/cell/src/disposal.rs	deferrals	shell	stores the verified deferral count and clears it on progress

@@ -1078,8 +1078,8 @@ rust/crates/cell/src/decide/terminal_step.rs	terminal_step	verus	keep	r-w1-core	
 rust/crates/cell/src/disposal.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
 rust/crates/cell/src/disposal.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	inferred	active
 rust/crates/cell/src/disposal.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	inferred	active
-rust/crates/cell/src/disposal.rs	w13_c09_steps	verus	keep	r-w1-core	W13-C09: Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement. (w13_c09_steps)	inferred	active
-rust/crates/cell/src/disposal/disposal_step.rs	w13_c09_steps	verus	keep	r-w1-core	W13-C09: Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement. (w13_c09_steps)	design	active
+rust/crates/cell/src/disposal.rs	w13_c09_steps	verus	keep	r-w1-core	RTDB.Cell.ForkList ties the selected drop to the inherited fork cut and absence of a registered root (w13_c09_steps)	design	active
+rust/crates/cell/src/disposal/disposal_step.rs	w13_c09_steps	verus	keep	r-w1-core	RTDB.Cell.ForkList ties the selected drop to the inherited fork cut and absence of a registered root (w13_c09_steps)	design	active
 rust/crates/cell/src/edge/front.rs	peer_opening	verus	keep	r-w2-fold	The node selects a client protocol it serves, with pgwire first [rtdb-cell]	inferred	active
 rust/crates/cell/src/edge/ingress.rs	peer_opening	verus	keep	r-w2-fold	The edge admits connections within its global and per-pool limits [rtdb-cell]	inferred	active
 rust/crates/cell/src/edge/ingress.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	inferred	active

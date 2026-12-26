@@ -707,9 +707,9 @@ rust/crates/cell/src/decide/evidence_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0
 rust/crates/cell/src/decide/quiet_window.rs	rust/crates/cell	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/cell/src/decide/terminal_step.rs	rust/crates/cell	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	terminal_step
 rust/crates/cell/src/decide/tests.rs	rust/crates/cell	test	36	0	0	0	0	0	0	0	36	0	0	0	-
-rust/crates/cell/src/disposal.rs	rust/crates/cell	kernel+test	57	0	0	2	0	6	0	27	19	3	0	0	-
-rust/crates/cell/src/disposal/disposal_step.rs	rust/crates/cell	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w13_c09_steps
-rust/crates/cell/src/disposal/tests.rs	rust/crates/cell	test	17	0	0	0	0	0	0	0	17	0	0	0	-
+rust/crates/cell/src/disposal.rs	rust/crates/cell	kernel+test	58	0	0	2	0	6	0	28	19	3	0	0	-
+rust/crates/cell/src/disposal/disposal_step.rs	rust/crates/cell	kernel	14	9	4	0	0	0	0	0	0	1	13	0	w13_c09_steps
+rust/crates/cell/src/disposal/tests.rs	rust/crates/cell	test	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/cell/src/edge/front.rs	rust/crates/cell	kernel+test	9	0	0	0	0	1	0	5	3	0	0	0	-
 rust/crates/cell/src/edge/ingress.rs	rust/crates/cell	kernel	15	0	0	0	0	0	2	11	0	2	0	0	-
 rust/crates/cell/src/edge/ingress/tests.rs	rust/crates/cell	test	7	0	0	0	0	0	0	0	7	0	0	0	-
