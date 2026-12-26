@@ -2,6 +2,7 @@
 //! admission proof-level requirements, fixed-width byte extraction, and sole pool-target header cardinality.
 
 use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number, ActorProof, AuthorityArm, PROOF_NAMED, PROOF_PROVED};
+use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
@@ -64,6 +65,31 @@ fn nested_frame_round_trip<const N: usize>(input: &[u8], width: usize) {
         },
         None => { assert(width > input@.len()); },
     }
+}
+
+/// A positive page ceiling carries the exact row coordinate into event decoding.
+/// Neither the limit nor the position can substitute for the event interest.
+fn row_bound_preserves_identity(position: u64, ceiling: u64, time: i64, bytes: &[u8], interest: u64)
+    requires position > 0, ceiling > 0, bytes@.len() == 32,
+{
+    let bound = delivery_limit(LimitClass::PageBytes, Some(position), Some(ceiling));
+    assert(bound == DeliveryLimit::Bytes(position, ceiling));
+    if let DeliveryLimit::Bytes(at, _) = bound {
+        let row = row_delivery(at, Some(time), Some((bytes, interest)));
+        assert(row is Event);
+        assert(row matches RowDelivery::Event { time_micros, key, interest: id } ==>
+            time_micros == time && key@ == bytes@ && id == interest);
+    }
+}
+
+/// A present event with a malformed key cannot be read as a row at any position.
+fn malformed_event_key_never_crosses(position: u64, time: Option<i64>, bytes: &[u8], interest: u64)
+    requires bytes@.len() != 32,
+{
+    let row = row_delivery(position, time, Some((bytes, interest)));
+    assert(!(row is Event));
+    assert(row is InvalidCommit <==> position == 0 || time is None);
+    assert(row is InvalidEvent <==> position > 0 && time is Some);
 }
 
 /// A reusable record in any form rules out the unwitnessed mode.

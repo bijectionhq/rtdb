@@ -46,6 +46,8 @@
     "proof::laws::child_route_preserves_index": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::row_bound_preserves_identity": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::malformed_event_key_never_crosses": "verification/verus/wire_rules/laws.rs",
     "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
@@ -475,6 +477,40 @@
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "nested_frame_round_trip",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "lost_delivery_ceiling": {
+      "defect": "A positioned byte bound loses the actual ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(n) => DeliveryLimit::Bytes(value, n),",
+          "replace": "Some(n) => DeliveryLimit::Bytes(value, 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_delivery_time": {
+      "defect": "The event time is replaced by the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(t) => t,",
+          "replace": "Some(t) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "row_delivery",
+          "category": "postcondition not satisfied"
         }
       ]
     },
