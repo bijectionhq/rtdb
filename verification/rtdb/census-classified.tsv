@@ -30703,6 +30703,8 @@ rust/crates/writer/src/due.rs	seal_number	shell	projects due timing, owner scope
 rust/crates/writer/src/due.rs	sealed_lsn	shell	projects due timing, owner scope and report stage through due_step
 rust/crates/writer/src/due.rs	serialize	shell	passes the call on with its own arguments
 rust/crates/writer/src/due.rs	standing_index_stages	shell	reads registry stages and delivers expiry invitations to the reporter
+rust/crates/writer/src/errors.rs	held_scope	shell	Copies the database and writer epoch with pool and cell names from the supplied log reference
+rust/crates/writer/src/errors.rs	writer_epoch_stale	shell	Attaches the current held scope to WRITER_EPOCH_STALE after the caller rejects the epoch
 rust/crates/writer/src/flush_cut.rs	batch_time_rows	shell	copies the batch times that `coverage::unfiled` names and reserves what `cut_step::with_label` counts
 rust/crates/writer/src/flush_cut.rs	cancelled	shell	puts one fixed error code and its text together
 rust/crates/writer/src/flush_cut.rs	check_cancelled	shell	refuses where the token is cancelled
@@ -30736,7 +30738,10 @@ rust/crates/writer/src/image_export.rs	export_park_image	shell	assembles a root-
 rust/crates/writer/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
 rust/crates/writer/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors
 rust/crates/writer/src/image_export.rs	unrooted	shell	attaches the recovery root anomaly code to the supplied diagnostic
+rust/crates/writer/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
 rust/crates/writer/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
+rust/crates/writer/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
+rust/crates/writer/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place
@@ -30934,6 +30939,7 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	trim_basis	shell	trim_decision d
 rust/crates/writer/src/pipeline/cut_evidence.rs	trim_decision	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	with_committed_entry	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	idle_time_checkpoint	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	owner_certificate_required	shell	Formats CERTIFICATE_REQUIRED with the supplied cut version after the caller rejects the evidence
 rust/crates/writer/src/pipeline/erasure.rs	admit_erase_ancestry	shell	erasure_step::ancestry_probe_needed decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	all_ancestors_ended	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	arm_after_erase	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -31070,6 +31076,7 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	turn_page	shell	reads the undone
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	whole_masks_of	shell	reads the masking ledger and hands its answer on
 rust/crates/writer/src/pipeline/erasure/hold.rs	with_capture_masks	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/expiry.rs	sweep_error	shell	Wraps the supplied diagnostic in the fixed EXPIRY_SWEEP refusal
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
 rust/crates/writer/src/pipeline/expiry/owner.rs	arm	shell	comes_first decides; keeps the earlier deadline
 rust/crates/writer/src/pipeline/expiry/owner.rs	automatic_expiry_index	shell	opens the index over the store of the writer
@@ -31322,20 +31329,25 @@ rust/crates/writer/src/pipeline/fork.rs	settle_fork_caps	shell	one arm for each 
 rust/crates/writer/src/pipeline/fork.rs	shared_birth	shell	birth_window checks the window; builds the fork root over the registered pin
 rust/crates/writer/src/pipeline/fork.rs	still_applies	shell	holds_stand decides; compares each frozen fact with the present one
 rust/crates/writer/src/pipeline/fork.rs	unrooted	shell	builds one fixed refusal
+rust/crates/writer/src/pipeline/fork/boundary.rs	ambiguous	shell	Constructs LOSS_BOUNDARY_AMBIGUOUS from the boundary diagnostic supplied by the caller
 rust/crates/writer/src/pipeline/fork/census.rs	new	shell	builds the value from its own arguments
+rust/crates/writer/src/pipeline/fork/import.rs	mismatch	shell	Packages an import mismatch as the fixed IncorrectKind::Invalid refusal
 rust/crates/writer/src/pipeline/fresh.rs	certify_leased_read_index	shell	admits the scope and forwards a confirmed lease to read_index_at, preserving absence
 rust/crates/writer/src/pipeline/fresh.rs	certify_read_index	shell	admits the scope, confirms the cut and passes both witnesses to read_index_at
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_head	shell	captures the confirmed prefix and requires a current erasure reading before returning its mark
 rust/crates/writer/src/pipeline/fresh.rs	confirmed_prefix	shell	requires the current prefix and refuses when ReadThrough::held_by rejects its database or applied head
 rust/crates/writer/src/pipeline/fresh.rs	read_index_at	shell	rechecks append authority and the confirmed prefix before resolving the position through the stream
 rust/crates/writer/src/pipeline/fresh.rs	reader_confirmation	shell	passes ready and retained heads separately to confirm_reader with the round and database
+rust/crates/writer/src/pipeline/fresh.rs	unprobed	shell	Constructs FRESH_UNPROBED for a caller that found no probe
 rust/crates/writer/src/pipeline/grant.rs	in_scope	shell	adds the scope to a refusal; open callees: with_context (value/src/error.rs)
+rust/crates/writer/src/pipeline/grant.rs	retired_epoch	shell	Formats the retired epoch in the Gone refusal before the caller adds the current scope
 rust/crates/writer/src/pipeline/grant.rs	retired_suspension	shell	builds one refusal
 rust/crates/writer/src/pipeline/log_pressure.rs	log_crowded	shell	reads the current keeper response from the seat when present
 rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quiet deadline and relief mark, applies quiet_probe_goes and schedules the selected step
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
 rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::projected_relief decides; open callees: facts (this file)
 rust/crates/writer/src/pipeline/log_pressure.rs	relief_mark	shell	copies the segment, floor and latest root position from the seat and applied prefix
+rust/crates/writer/src/pipeline/park.rs	tail_moving	shell	Builds PARK_TAIL_MOVING after the caller has detected a moving log tail
 rust/crates/writer/src/pipeline/quarantine.rs	check_quarantine	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/replay.rs	answer	shell	opens the receipt with its evidence, or refuses
@@ -32161,6 +32173,7 @@ rust/crates/writer/src/pipeline/writer/recovery/space.rs	tell_space	shell	record
 rust/crates/writer/src/pipeline/writer/recovery/space.rs	told	shell	finds the first visible mark and returns its cause
 rust/crates/writer/src/pipeline/writer/revocations.rs	append_trust_only	shell	passes the call on with its own arguments; open callees: trust_only_entry (tx/src/transact/entry.rs)
 rust/crates/writer/src/pipeline/writer/revocations.rs	revocation_head	shell	gives back what it holds; open callees: durable_transactions (writer/src/pipeline.rs)
+rust/crates/writer/src/pipeline/writer/revocations.rs	unavailable	shell	Constructs the fixed unavailable refusal for a missing authenticated terminal observation
 rust/crates/writer/src/pipeline/writer/row_deadlines.rs	after_head_compare	shell	names the four answers of a head compare for after_compare
 rust/crates/writer/src/pipeline/writer/row_deadlines.rs	after_prefix	shell	thin row-deadline wrapper delegating decode-skip, restore, reaction-cursor, and reserve decisions to row_deadline_step
 rust/crates/writer/src/pipeline/writer/row_deadlines.rs	apply_owner_reactions	shell	thin row-deadline wrapper delegating decode-skip, restore, reaction-cursor, and reserve decisions to row_deadline_step
@@ -32348,7 +32361,9 @@ rust/crates/writer/src/publication/directory.rs	stored_body	shell	CoW-tree stagi
 rust/crates/writer/src/publication/directory.rs	stored_charge	shell	part_charge decides
 rust/crates/writer/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
 rust/crates/writer/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
+rust/crates/writer/src/reclaim.rs	missing_cold_evidence_anomaly	shell	Formats missing reachability evidence in ROOT_MISSING after the reachability decision
 rust/crates/writer/src/record_protection.rs	birth_address	shell	passes the call on with its own arguments
+rust/crates/writer/src/record_protection.rs	invalid_opening	shell	Constructs PLAIN_COMMITMENT for a metadata mismatch detected by the caller
 rust/crates/writer/src/record_protection.rs	log_record_keys	shell	builds the value from its own arguments
 rust/crates/writer/src/record_protection.rs	open	shell	passes the call on with its own arguments; open callees: open_payload (this file)
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
