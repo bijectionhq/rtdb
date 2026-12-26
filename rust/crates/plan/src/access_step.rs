@@ -62,6 +62,16 @@ pub(crate) fn standing_claim(at_cut: bool, reads_ended_versions: bool) -> bool {
     at_cut && !reads_ended_versions
 }
 
+/// A claim offered by its own provider must name one exact declaration on the scanned table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (same_table && provider_kind && same_name && declared == claimed),
+))]
+pub(crate) fn declared_claim(
+    same_table: bool, provider_kind: bool, same_name: bool, declared: u64, claimed: u64,
+) -> bool {
+    same_table && provider_kind && same_name && declared == claimed
+}
+
 /// Only an unannotated UTF-8 run can be read as a plain identity cell.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (utf8 && outer_metadata == 0 && child_metadata == 0),

@@ -4265,6 +4265,7 @@ rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-
 rust/crates/plan/src/selection_step.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/selection_step.rs	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
 rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
+rust/crates/plan/src/side_index.rs	plan_access	verus	keep	r-w4-query	Require a side-index claim to match one scanned table declaration including its generation (plan_access)	design	active
 rust/crates/plan/src/sorted_prefix.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/test_places.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/test_places.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active

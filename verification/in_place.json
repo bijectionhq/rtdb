@@ -39819,6 +39819,7 @@
         "rtdb_plan::optimize::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
         "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
+        "rtdb_plan::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::coverage": "rust/crates/plan/src/access_step.rs",
@@ -39934,6 +39935,12 @@
           "file": "rust/crates/plan/src/sorted_prefix.rs",
           "find": "Some(0) | None => None,",
           "replace": "None => None,"
+        },
+        "plan_stale_declaration": {
+          "function": "rtdb_plan::access_step::declared_claim",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "same_name && declared == claimed\n}",
+          "replace": "same_name && declared >= claimed\n}"
         },
         "plan_identity_read": {
           "function": "rtdb_plan::access_step::identity_read",

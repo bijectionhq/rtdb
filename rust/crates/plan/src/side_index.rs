@@ -68,8 +68,10 @@ pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>
             let kind = provider.kind();
             provider.propose(context).into_iter().filter(move |claim| {
                 claim.kind == kind && context.declarations.iter().any(|decl| {
-                    decl.table == context.table.name.table && decl.kind == kind
-                        && decl.name == claim.declaration_name && decl.generation == claim.declaration_generation
+                    crate::access_step::declared_claim(
+                        decl.table == context.table.name.table, decl.kind == kind,
+                        decl.name == claim.declaration_name, decl.generation, claim.declaration_generation,
+                    )
                 })
             })
         })
@@ -389,6 +391,14 @@ mod tests {
             declarations: &declarations,
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
+        let mut unrelated = declarations[0].clone();
+        unrelated.table = TableRef::new("other", "docs");
+        let mut renamed = declarations[0].clone();
+        renamed.name = "docs_title".into();
+        let mut different_kind = declarations[0].clone();
+        different_kind.kind = a.kind();
+        let mismatches = [unrelated, renamed, different_kind];
+        assert_eq!(select_claim(&[&b], &ClaimContext { declarations: &mismatches, ..context }), None);
         let foreign = StaticProvider { kind: a.kind(), claim: Some(cheap.clone()) };
         let stale = StaticProvider {
             kind: b.kind(), claim: Some(AccessClaim { declaration_generation: 2, ..cheap }),
