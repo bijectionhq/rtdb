@@ -4041,6 +4041,8 @@ rust/crates/cell-membership/src/routing.rs	route_to	shell	routes only a serving 
 rust/crates/cell-membership/src/routing.rs	routed_name	shell	reads or populates the route cache and reports unknown names
 rust/crates/cell-records/src/errors.rs	receipt_expired	shell	constructs RECEIPT_EXPIRED with prior use unknown
 rust/crates/cell-records/src/errors.rs	receipt_skew	shell	constructs RECEIPT_SKEW with the KeyFromFuture remedy
+rust/crates/cell-records/src/extension.rs	deserialize	shell	Reads Serde text and forwards the standard base64 decoder result, mapping its error to the deserializer.
+rust/crates/cell-records/src/extension.rs	serialize	shell	Passes the standard base64 encoding of exactly the supplied bytes to Serde.
 rust/crates/cell-records/src/extension.rs	unsupported	shell	constructs EXTENSION_UNSUPPORTED with fixed wording
 rust/crates/cell-records/src/feed_keys.rs	feed_key	shell	reads the named birth once and renders the selected lookup result as bytes or a register refusal
 rust/crates/cell-records/src/feed_keys.rs	register_error	shell	projects register denial, uncertainty and busy status into refusal and formats the failed read
@@ -4596,6 +4598,7 @@ rust/crates/cell-records/src/records/quarantine.rs	read_quarantine_evidence	shel
 rust/crates/cell-records/src/records/quarantine.rs	record_quarantine	shell	performs the bounded exchange and translates its classified result to the register errors
 rust/crates/cell-records/src/records/quarantine.rs	require_clear_quarantine	shell	reads the current record and maps an active quarantine to its typed refusal
 rust/crates/cell-records/src/records/reads.rs	binding	shell	forwards the cell and database to the underlying binding read
+rust/crates/cell-records/src/records/reads.rs	ended_binding	shell	Reads binding and ended_audience for the same database, propagates absence and errors, and pairs the birth with the final access.
 rust/crates/cell-records/src/records/reads.rs	loss_record	shell	forwards the cell and loss identifier to the underlying loss_record read
 rust/crates/cell-records/src/records/receipt_clock.rs	acquire_cell_policy	shell	helps pending publication and conditionally stores the joined bounds
 rust/crates/cell-records/src/records/receipt_clock.rs	acquire_pool_policy	shell	publishes joined pool bounds when the persisted floor differs
@@ -4779,8 +4782,10 @@ rust/crates/cell-records/src/records/terminal_principal_revocations.rs	revocatio
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	scan	shell	reads pages under ListingWalk and passes only complete_page results to take_page
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	unavailable	shell	wraps the supplied wording in STORE
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	verify_revocation_row	shell	identified_row checks identity and cell before the exact principal key is compared
+rust/crates/cell-records/src/registers.rs	control_records	shell	Lends the shared register objects and observation guard and forwards the optional route appender unchanged.
 rust/crates/cell-records/src/registers.rs	in_memory	shell	wraps SharedRegisters::in_memory
 rust/crates/cell-records/src/registers.rs	new	shell	wraps SharedRegisters::new for the supplied space
+rust/crates/cell-records/src/registers.rs	on	shell	Assembles the supplied store with a fresh observation guard and no configured appender.
 rust/crates/cell-records/src/seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
 rust/crates/cell-records/src/seal_history.rs	batch	shell	requires a present seal that passes nonempty and VerifiedSeal::verify for the supplied genesis
 rust/crates/cell-records/src/seal_history.rs	check_anchor	shell	usable_genesis and held_anchor check the witness while probe dispatches lookups at the same signed end

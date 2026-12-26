@@ -445,6 +445,24 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
+    def test_retired_extension_and_ended_read_projections(self):
+        for law, original, replacement in (
+            ("the retired extension envelope carries the exact payload as standard base64",
+             "STANDARD.encode(bytes)", "STANDARD.encode([])"),
+            ("the retired extension envelope carries the exact payload as standard base64",
+             "engine::general_purpose::STANDARD", "engine::general_purpose::URL_SAFE as STANDARD"),
+            ("the extension reader propagates both string and base64 errors",
+             "String::deserialize(deserializer)?", "String::deserialize(deserializer).unwrap_or_default()"),
+            ("the extension reader propagates both string and base64 errors",
+             "STANDARD.decode(encoded).map_err(D::Error::custom)", "Ok(STANDARD.decode(encoded).unwrap_or_default())"),
+            ("an ended read needs both the database birth and its final audience",
+             "self.0.ended_audience(cell, db).await? else { return Ok(None) }",
+             "self.0.ended_audience(cell, db).await? else { return Ok(Some(binding)) }"),
+            ("an ended read needs both the database birth and its final audience",
+             "Ok(Some(DatabaseBinding { access, ..binding }))", "Ok(Some(binding))"),
+        ):
+            self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
+
     def test_hosted_database_lifecycle_uses_bound_assignment_authority(self):
         for law, original, replacement in (
             ("hosted database lifecycle binds only a capability admitted on its pool",
@@ -926,9 +944,14 @@ class ControlPlaneShellTests(ShellCase):
                 ("let write = use_current(current)?;\n        drop(held);\n        write.await",),
             ),
             (
+                "the register assembly starts with its supplied store and a fresh observation guard",
+                "shared, revocation_observations: Arc::default(),",
+                ("shared: SharedRegisters::in_memory(), revocation_observations: Arc::default(),",),
+            ),
+            (
                 "all Control facades from one register assembly share accepted observations",
                 ".with_revocation_observations(Arc::clone(&self.revocation_observations));",
-                ".with_revocation_observations(Arc::default());",
+                (".with_revocation_observations(Arc::default());",),
             ),
             (
                 "writers can read and only Control can conditionally create terminal rows",
@@ -1756,6 +1779,10 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_one_route_appender_per_pool_orders_under_its_tenure(self):
         for law, original, mutants in (
+            ("the register facade preserves the configured route appender",
+             "self.route_appender = Some(route_appender);", ("self.route_appender = None;",)),
+            ("the register facade preserves the configured route appender",
+             "Some(appender) => records.with_route_appender(appender.clone()),", ("Some(_) => records,",)),
             ("the pool rendezvous winner fences the previous appender before ordering",
              "let owns = self.authority.owns(pool).await?;", ("let owns = true;",)),
             ("the pool rendezvous winner fences the previous appender before ordering",

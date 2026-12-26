@@ -62,6 +62,7 @@
         "rust/crates/cell-records/src/registers.rs"
       ],
       "require": {
+        "the register assembly starts with its supplied store and a fresh observation guard": "fn on\\(shared: SharedRegisters\\) -> Self \\{\\s*Self \\{\\s*shared, revocation_observations: Arc::default\\(\\),\\s*route_appender: None,\\s*\\}\\s*\\}",
         "all Control facades from one register assembly share accepted observations": "fn control_records\\(&self\\) -> crate::records::ControlRecords \\{\\s*let records = crate::records::ControlRecords::on\\(self\\.shared\\.objects\\(\\)\\.clone\\(\\)\\)\\s*\\.with_revocation_observations\\(Arc::clone\\(&self\\.revocation_observations\\)\\);"
       }
     },

@@ -215,6 +215,14 @@
     },
     {
       "paths": [
+        "rust/crates/cell-records/src/registers.rs"
+      ],
+      "require": {
+        "the register facade preserves the configured route appender": "(?s)pub fn with_route_appender\\(mut self, route_appender: Arc<crate::records::RouteAppends>\\) -> Self \\{\\s*self\\.route_appender = Some\\(route_appender\\);\\s*self\\s*\\}.*?pub fn control_records\\(&self\\).*?\\.with_revocation_observations\\(Arc::clone\\(&self\\.revocation_observations\\)\\);\\s*match &self\\.route_appender \\{\\s*Some\\(appender\\) => records\\.with_route_appender\\(appender\\.clone\\(\\)\\),\\s*None => records,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records/routes/transition.rs"
       ],
       "require": {

@@ -543,7 +543,7 @@ rust/crates/cell-records/src/cyclic_inventory.rs	rust/crates/cell-records	test	1
 rust/crates/cell-records/src/departure.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	departure
 rust/crates/cell-records/src/ended_name.rs	rust/crates/cell-records	kernel+test	6	2	0	0	0	0	0	0	1	3	2	0	ended_name
 rust/crates/cell-records/src/errors.rs	rust/crates/cell-records	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
-rust/crates/cell-records/src/extension.rs	rust/crates/cell-records	kernel	6	0	0	3	0	2	0	1	0	0	0	0	-
+rust/crates/cell-records/src/extension.rs	rust/crates/cell-records	kernel	6	0	0	3	0	0	0	3	0	0	0	0	-
 rust/crates/cell-records/src/feed_keys.rs	rust/crates/cell-records	kernel+test	5	0	0	1	0	0	0	2	2	0	0	0	-
 rust/crates/cell-records/src/feed_keys/step.rs	rust/crates/cell-records	kernel	4	0	2	0	0	0	0	0	0	2	2	0	-
 rust/crates/cell-records/src/fences.rs	rust/crates/cell-records	kernel+test	83	0	0	3	0	1	0	47	27	5	0	0	-
@@ -616,7 +616,7 @@ rust/crates/cell-records/src/records/quarantine.rs	rust/crates/cell-records	kern
 rust/crates/cell-records/src/records/quarantine/step.rs	rust/crates/cell-records	kernel	3	2	0	0	0	0	0	0	0	1	2	0	quarantine_record
 rust/crates/cell-records/src/records/quarantine_step.rs	rust/crates/cell-records	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w23_c11_steps
 rust/crates/cell-records/src/records/raise_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	raised_time
-rust/crates/cell-records/src/records/reads.rs	rust/crates/cell-records	kernel	4	0	0	1	0	1	0	2	0	0	0	0	-
+rust/crates/cell-records/src/records/reads.rs	rust/crates/cell-records	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
 rust/crates/cell-records/src/records/rebuildable.rs	rust/crates/cell-records	kernel	3	2	0	0	0	0	0	0	0	1	2	0	rebuildable
 rust/crates/cell-records/src/records/receipt_clock.rs	rust/crates/cell-records	kernel+test	23	0	0	2	0	0	1	11	8	1	0	0	-
 rust/crates/cell-records/src/records/receipt_clock_step.rs	rust/crates/cell-records	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c12_steps
@@ -648,7 +648,7 @@ rust/crates/cell-records/src/records/terminal_evidence_cutover.rs	rust/crates/ce
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	rust/crates/cell-records	kernel+test	28	0	0	1	0	2	4	11	10	0	0	0	-
 rust/crates/cell-records/src/records/tests.rs	rust/crates/cell-records	test	69	0	0	0	0	0	0	0	69	0	0	0	-
 rust/crates/cell-records/src/records/witness_step.rs	rust/crates/cell-records	kernel	10	7	1	0	0	0	0	0	0	2	8	0	record_witness
-rust/crates/cell-records/src/registers.rs	rust/crates/cell-records	kernel	7	0	0	2	0	3	0	2	0	0	0	0	-
+rust/crates/cell-records/src/registers.rs	rust/crates/cell-records	kernel	7	0	0	2	0	1	0	4	0	0	0	0	-
 rust/crates/cell-records/src/registers_step.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	registers_step
 rust/crates/cell-records/src/restore_points.rs	rust/crates/cell-records	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/cell-records/src/seal_history.rs	rust/crates/cell-records	kernel	22	0	0	3	0	2	0	13	0	4	0	0	-

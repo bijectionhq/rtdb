@@ -159,6 +159,8 @@
         "rust/crates/cell-records/src/extension.rs"
       ],
       "require": {
+        "the retired extension envelope carries the exact payload as standard base64": "(?s)pub struct ExtensionPayload \\{\\s*family: String,\\s*#\\[serde\\(with = \"base64_payload\"\\)\\]\\s*payload: Vec<u8>,\\s*\\}.*?mod base64_payload \\{\\s*use base64::\\{Engine as _, engine::general_purpose::STANDARD\\};.*?fn serialize<S: Serializer>\\(bytes: &\\[u8\\], serializer: S\\) -> Result<S::Ok, S::Error> \\{\\s*serializer\\.serialize_str\\(&STANDARD\\.encode\\(bytes\\)\\)\\s*\\}",
+        "the extension reader propagates both string and base64 errors": "fn deserialize<'de, D: Deserializer<'de>>\\(deserializer: D\\) -> Result<Vec<u8>, D::Error> \\{\\s*let encoded = String::deserialize\\(deserializer\\)\\?;\\s*STANDARD\\.decode\\(encoded\\)\\.map_err\\(D::Error::custom\\)\\s*\\}",
         "the shared extension refusal uses the named Cell code": "pub fn unsupported\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::EXTENSION_UNSUPPORTED,"
       }
     },
@@ -251,6 +253,7 @@
       ],
       "require": {
         "the read view of the desk keeps the desk to itself": "pub struct DeskReads\\(Arc<LifecycleDesk>\\);",
+        "an ended read needs both the database birth and its final audience": "pub async fn ended_binding\\(&self, cell: &Cell, db: Db\\) -> Result<Option<DatabaseBinding>> \\{\\s*let Some\\(binding\\) = self\\.0\\.binding\\(cell, db\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let Some\\(access\\) = self\\.0\\.ended_audience\\(cell, db\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(DatabaseBinding \\{ access, \\.\\.binding \\}\\)\\)\\s*\\}",
         "the read view of the records keeps the records to itself": "pub struct RecordReads<'a>\\(&'a ControlRecords\\);"
       },
       "forbid": {
