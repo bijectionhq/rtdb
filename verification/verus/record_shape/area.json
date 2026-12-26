@@ -12,7 +12,8 @@
     "proof::laws::a_deadline_at_or_after_the_commit_passes": "verification/verus/record_shape/laws.rs",
     "proof::laws::an_erase_without_a_deadline_never_passes": "verification/verus/record_shape/laws.rs",
     "proof::record_shape::addresses_match": "rust/crates/tx/src/transact/record_shape.rs",
-    "proof::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs"
+    "proof::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs"
   },
   "controls": {
     "an_erase_states_no_deadline": {
@@ -156,14 +157,31 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/record_shape.rs",
-          "find": "    same_cut && admitted && erases && covered",
-          "replace": "    same_cut && admitted && erases"
+          "find": "    text_section_allowed(same_cut, admitted) && erases && covered",
+          "replace": "    text_section_allowed(same_cut, admitted) && erases"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/record_shape.rs",
           "function": "text_erase_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_at_another_cut": {
+      "defect": "A text section can cross the receipt's timed cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    same_cut && admitted\n",
+          "replace": "    admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "text_section_allowed",
           "category": "postcondition not satisfied"
         }
       ]

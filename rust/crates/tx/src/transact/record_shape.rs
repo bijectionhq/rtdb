@@ -11,6 +11,21 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: record_shape = RTDB.Writer.RecordShape.textSection
+pub open spec fn text_section_allowed_spec(same_cut: bool, admitted: bool) -> bool {
+    admitted && same_cut
+}
+
+// lean-link: record_shape = RTDB.Writer.RecordShape.correction
+pub open spec fn text_erase_allowed_spec(erases: bool, same_cut: bool, admitted: bool, covered: bool) -> bool {
+    erases && covered && text_section_allowed_spec(same_cut, admitted)
+}
+
+// lean-link: record_shape = RTDB.Writer.RecordShape.addresses
+pub open spec fn addresses_match_spec(position: u64, version: u64, database: u128, owner: u128) -> bool {
+    database == owner && position == version
+}
+
 /// The time that the deadline of an erase runs from: its commit, or the earlier time that it was `asked` for at.
 pub(super) open spec fn runs_from(committed: i64, asked: Option<i64>) -> i64 {
     match asked {
@@ -52,17 +67,27 @@ pub(super) fn is_outcome_kept(refused: bool, metadata: bool, framed: bool, effec
     !refused || !metadata && (framed || !effects)
 }
 
+/// Writes and corrections each need their own schema at the receipt's timed cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == text_section_allowed_spec(same_cut, admitted),
+))]
+pub(super) fn text_section_allowed(same_cut: bool, admitted: bool) -> bool {
+    same_cut && admitted
+}
+
 /// Text corrections must name only tables erased by this record, even when the table list is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (erases && same_cut && admitted && covered),
+    ensures out == text_erase_allowed_spec(erases, same_cut, admitted, covered),
+        out <==> (erases && same_cut && admitted && covered),
 ))]
 pub(super) fn text_erase_allowed(erases: bool, same_cut: bool, admitted: bool, covered: bool) -> bool {
-    same_cut && admitted && erases && covered
+    text_section_allowed(same_cut, admitted) && erases && covered
 }
 
 /// A shared address belongs to the database and version being installed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (position == version && database == owner),
+    ensures out == addresses_match_spec(position, version, database, owner),
+        out <==> (position == version && database == owner),
 ))]
 pub(super) fn addresses_match(position: u64, version: u64, database: u128, owner: u128) -> bool {
     version == position && owner == database
@@ -74,6 +99,10 @@ mod tests {
 
     #[test]
     fn corrections_and_addresses_stay_with_their_record() {
+        assert!(text_section_allowed(true, true));
+        assert!(!text_section_allowed(true, false));
+        assert!(!text_section_allowed(false, true));
+        assert!(!text_section_allowed(false, false));
         assert!(text_erase_allowed(true, true, true, true));
         assert!(!text_erase_allowed(false, true, true, true));
         assert!(!text_erase_allowed(true, false, true, true));

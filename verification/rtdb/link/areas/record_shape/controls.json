@@ -1,0 +1,23 @@
+[
+  {
+    "name": "ignore_section_schema",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "admitted && same_cut",
+    "replace": "same_cut",
+    "theorem": "link_text_section_allowed_spec"
+  },
+  {
+    "name": "correct_without_erase",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "erases && covered && text_section_allowed_spec(same_cut, admitted)",
+    "replace": "covered && text_section_allowed_spec(same_cut, admitted)",
+    "theorem": "link_text_erase_allowed_spec"
+  },
+  {
+    "name": "adopt_wrong_version",
+    "file": "rust/crates/tx/src/transact/record_shape.rs",
+    "find": "database == owner && position == version",
+    "replace": "database == owner",
+    "theorem": "link_addresses_match_spec"
+  }
+]

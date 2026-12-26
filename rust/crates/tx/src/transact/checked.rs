@@ -140,10 +140,11 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
         use rtdb_fold_persisted::sections::TextWriteUpdates;
         use rtdb_value::schema::Schema;
 
-        if updates.cut() != receipt.timed_cut()
-            || !before.meta.admitted_schemas().schemas()
-                .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
-        {
+        if !record_shape::text_section_allowed(
+            updates.cut() == receipt.timed_cut(),
+            before.meta.admitted_schemas().schemas()
+                .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID),
+        ) {
             return Err(invalid_record());
         }
     }

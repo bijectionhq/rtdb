@@ -67705,6 +67705,7 @@
         "rtdb_tx::transact::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::record_shape::text_erase_allowed": "rust/crates/tx/src/transact/record_shape.rs",
+        "rtdb_tx::transact::record_shape::text_section_allowed": "rust/crates/tx/src/transact/record_shape.rs",
         "rtdb_tx::transact::recorded::Origin::append": "rust/crates/tx/src/transact/recorded.rs",
         "rtdb_tx::transact::recorded::Origin::len": "rust/crates/tx/src/transact/recorded.rs",
         "rtdb_tx::transact::recorded::Origin::read_time": "rust/crates/tx/src/transact/recorded.rs",
@@ -68452,8 +68453,14 @@
         "record_shape_record_shape_wrong_text_erase_allowed": {
           "function": "rtdb_tx::transact::record_shape::text_erase_allowed",
           "file": "rust/crates/tx/src/transact/record_shape.rs",
-          "find": "    same_cut && admitted && erases && covered",
-          "replace": "    same_cut && admitted && erases"
+          "find": "    text_section_allowed(same_cut, admitted) && erases && covered",
+          "replace": "    text_section_allowed(same_cut, admitted) && erases"
+        },
+        "record_shape_unadmitted_text_section": {
+          "function": "rtdb_tx::transact::record_shape::text_section_allowed",
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "    same_cut && admitted\n",
+          "replace": "    same_cut\n"
         },
         "replay_chain_fold_accepts_unaligned_bytes": {
           "function": "rtdb_tx::replay::chain::fold",

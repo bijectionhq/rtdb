@@ -4055,7 +4055,7 @@ rust/crates/tx/src/transact/receipts/retained.rs	rust/crates/tx	kernel	10	9	0	0	
 rust/crates/tx/src/transact/receipts/status.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_boundary
 rust/crates/tx/src/transact/receipts/vacant.rs	rust/crates/tx	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
 rust/crates/tx/src/transact/record_floor.rs	rust/crates/tx	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/tx/src/transact/record_shape.rs	rust/crates/tx	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	record_shape
+rust/crates/tx/src/transact/record_shape.rs	rust/crates/tx	kernel+test	8	2	3	0	0	0	0	0	3	0	5	0	record_shape
 rust/crates/tx/src/transact/recorded.rs	rust/crates/tx	kernel	9	1	8	0	0	0	0	0	0	0	9	0	codec;receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/refusal_label.rs	rust/crates/tx	kernel	3	3	0	0	0	0	0	0	0	0	3	0	receipt_lifetime;receipt_visibility
 rust/crates/tx/src/transact/row_shown.rs	rust/crates/tx	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	row_shown
