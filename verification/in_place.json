@@ -20221,14 +20221,14 @@
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
         "rtdb_domain::cell::interval::CellRange::checked": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::cell::interval::CellRange::checked_end": "rust/crates/domain/src/cell.rs",
-        "rtdb_domain::cell::interval::CellRange::contains": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::contains": "rust/crates/domain/src/cell/ownership.rs",
         "rtdb_domain::cell::interval::CellRange::covers": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::end_parts": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::end_wide": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::intersect": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::is_place_aligned": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::narrow": "rust/crates/domain/src/cell/interval.rs",
-        "rtdb_domain::cell::interval::CellRange::of_place": "rust/crates/domain/src/cell.rs",
+        "rtdb_domain::cell::interval::CellRange::of_place": "rust/crates/domain/src/cell/ownership.rs",
         "rtdb_domain::cell::interval::CellRange::overlaps": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::interval::CellRange::wide": "rust/crates/domain/src/cell/interval.rs",
         "rtdb_domain::cell::hash_range::KeyHashRange::contains": "rust/crates/domain/src/cell/hash_range.rs",
@@ -20471,7 +20471,7 @@
         },
         "a_place_ends_a_cell_early": {
           "function": "rtdb_domain::cell::interval::CellRange::of_place",
-          "file": "rust/crates/domain/src/cell.rs",
+          "file": "rust/crates/domain/src/cell/ownership.rs",
           "find": "u128::from(start) + u128::from(PLACE_CELLS)",
           "replace": "u128::from(start) + u128::from(PLACE_CELLS - 1)"
         },
@@ -20681,7 +20681,7 @@
         },
         "the_home_cell_lies_in_every_range": {
           "function": "rtdb_domain::cell::interval::CellRange::contains",
-          "file": "rust/crates/domain/src/cell.rs",
+          "file": "rust/crates/domain/src/cell/ownership.rs",
           "find": "        match cell {\n            Cell::Home => false,",
           "replace": "        match cell {\n            Cell::Home => true,"
         },

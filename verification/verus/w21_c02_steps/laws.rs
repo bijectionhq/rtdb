@@ -1,11 +1,82 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{
+    CellRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
+    id::Place, interval::{end_of, top}, record_step,
+};
 use vstd::prelude::*;
 
 verus! {
 
+/// Adjacent places meet at an excluded bound. The last one's end is the top of the space.
+fn a_place_ends_where_the_next_one_starts(prefix: [u8; 4], next: [u8; 4]) {
+    let place = Place::At(prefix);
+    let next_place = Place::At(next);
+    let here = CellRange::of_place(place);
+    let there = CellRange::of_place(next_place);
+    let anchor = next_place.anchor_cell();
+    match (here, there, anchor) {
+        (Some(left), Some(right), Cell::At(first)) => {
+            let end = left.end_wide();
+            let reaches = left.contains(Cell::At(first));
+            let enters = right.contains(Cell::At(first));
+            assert(enters && right.start == first);
+            assert(value32(prefix@) + 1 == value32(next@) ==> end == first && !reaches);
+            assert(value32(prefix@) == u32::MAX ==> end == top() && left.end is None);
+        },
+        _ => { assert(here is Some && there is Some && anchor is At); },
+    }
+}
 
+/// The low word selects a cell within the range of the prefix read back from it.
+fn a_cell_lies_in_the_place_that_names_it(prefix: [u8; 4], coordinate: u32) {
+    let routed = Cell::in_place(Place::At(prefix), coordinate);
+    let number = routed.number();
+    let named = routed.place();
+    let cells = CellRange::of_place(named);
+    match (named, number, cells) {
+        (Place::At(high), Some(n), Some(range)) => {
+            proof { assert(bytes(n).take(4) =~= prefix@); }
+            assert(high@ == prefix@);
+            assert(n == range.start + coordinate);
+            let inside = range.contains(routed);
+            assert(inside);
+        },
+        _ => { assert(named is At && number is Some && cells is Some); },
+    }
+}
 
+/// A common cell witnesses overlap and survives in the intersection with the earlier end.
+fn ranges_that_share_a_cell_cross(left: CellRange, right: CellRange, cell: Cell) {
+    let in_left = left.contains(cell);
+    let in_right = right.contains(cell);
+    if in_left && in_right {
+        match cell {
+            Cell::Home => { assert(!in_left); },
+            Cell::At(n) => {
+                assert(left.holds(n as int) && right.holds(n as int));
+                assert(left.stands() && right.stands());
+                let overlap = left.overlaps(&right);
+                assert(overlap);
+                match left.intersect(&right) {
+                    Some(both) => proof {
+                        assert(both.holds(n as int));
+                        let last = end_of(both.end) - 1;
+                        assert(both.holds(last));
+                        assert(left.holds(last) && right.holds(last));
+                        let stop = end_of(both.end);
+                        assert(!both.holds(stop));
+                        assert(!left.holds(stop) || !right.holds(stop));
+                        assert(stop == (if end_of(left.end) <= end_of(right.end) {
+                            end_of(left.end)
+                        } else { end_of(right.end) }));
+                    },
+                    None => { assert(!right.holds(n as int)); },
+                }
+            },
+        }
+    }
+}
 
 /// After a read paid what it owed, its budget covers all that it holds.
 proof fn a_paid_budget_covers_what_is_held(held: int, charged: int)
@@ -37,11 +108,6 @@ proof fn two_allocations_have_two_names(one: Seq<u8>, other: Seq<u8>)
 {
     assert(coord_step::produced(one).subrange(16, 32) =~= one);
     assert(coord_step::produced(other).subrange(16, 32) =~= other);
-}
-
-
-
-{
 }
 
 }
