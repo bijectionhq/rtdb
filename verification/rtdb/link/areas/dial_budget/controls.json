@@ -1,0 +1,16 @@
+[
+  {
+    "name": "retry_at_expiry",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (left_nanos > 0),",
+    "replace": "ensures out == (left_nanos >= 0),",
+    "theorem": "link_may_dial"
+  },
+  {
+    "name": "round_away_last_nanosecond",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "ensures out == (left_nanos > 0),",
+    "replace": "ensures out == (left_nanos > 1),",
+    "theorem": "link_may_dial"
+  }
+]

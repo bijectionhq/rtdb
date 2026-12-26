@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Resolving the name and failing an earlier address both spend the same deadline.
+fn retries_cannot_renew_a_dial(start: u128, budget: u128, resolved: u128, retry: u128)
+    requires start <= resolved <= retry,
+{
+    let deadline = start.saturating_add(budget);
+    let first = deadline.saturating_sub(resolved);
+    let remaining = deadline.saturating_sub(retry);
+    let initial = net_step::may_dial(first);
+    let again = net_step::may_dial(remaining);
+    assert(again <==> retry < deadline);
+    assert(again ==> initial && remaining <= first);
+    assert(again ==> retry as int - start + remaining <= budget);
+    assert(again && resolved < retry ==> remaining < first);
+}
+
 /// A ready expiry timer vetoes even a sample that was live on all three clocks.
 fn io_requires_a_live_sample_and_pending_timer(
     closed: bool, regressed: bool, reversed: bool, due: bool, elapsed: u128, lifetime: u128,

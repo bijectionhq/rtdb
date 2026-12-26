@@ -57,6 +57,7 @@
     "proof::net_step::has_leaf": "rust/crates/net/src/net_step.rs",
     "proof::net_step::duplex_window": "rust/crates/net/src/net_step.rs",
     "proof::net_step::may_dial": "rust/crates/net/src/net_step.rs",
+    "proof::laws::retries_cannot_renew_a_dial": "verification/verus/w16_c03_steps/laws.rs",
     "proof::ast_step::slot": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::needed": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::placeholder": "rust/crates/xtql/src/ast_step.rs",
@@ -73,6 +74,11 @@
     "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
   },
   "controls": {
+    "retry_refunds_previous_dial": {
+      "defect": "The next address receives the amount left at resolution instead of the current balance.",
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let remaining = deadline.saturating_sub(retry);","replace":"let remaining = deadline.saturating_sub(resolved);"}],
+      "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"retries_cannot_renew_a_dial","category":"assertion failed"}]
+    },
     "short_write_sends_tail": {
       "defect": "A short write sends the tail, even when both halves have the same length.",
       "mutate": [{"file":"rust/crates/net/src/net_step.rs","find":"return buf.split_at(width).0;","replace":"return buf.split_at(width).1;"}],

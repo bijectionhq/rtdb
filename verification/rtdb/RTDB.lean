@@ -260,6 +260,7 @@ import RTDB.Repr.Temporal
 import RTDB.Trace.Temporal
 import RTDB.Query.All
 import RTDB.Trust.CertificateEnd
+import RTDB.Trust.DialBudget
 import RTDB.Trust.ListenerWait
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope

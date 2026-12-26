@@ -160,8 +160,9 @@ pub(crate) fn names_memory(len: usize) -> bool {
 
 /// Whether the budget of a dial allows another address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> left_nanos > 0,
+    ensures out == (left_nanos > 0),
 ))]
+// lean-link: dial_budget = RTDB.Trust.DialBudget.positive
 pub(crate) fn may_dial(left_nanos: u128) -> bool {
     left_nanos > 0
 }

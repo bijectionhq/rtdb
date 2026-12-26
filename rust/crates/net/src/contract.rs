@@ -529,6 +529,30 @@ mod tests {
     }
 
     #[test]
+    fn named_dial_charges_resolution_to_the_connection_deadline() {
+        let delay = |operation: &str| StreamRule {
+            process: None,
+            domain: "network".into(),
+            operation: Some(operation.into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: StreamFault::Delay(Duration::from_secs(3)),
+        };
+        let plan = FaultPlan::empty().with_stream_rule(delay("resolve")).with_stream_rule(delay("dial"));
+        let det = DeterministicEffects::new(Seed(52), plan).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let net = Faulty::new(MemoryNetwork::new(clock.clone()), consultation, ProcessIdentity::new("client"));
+            let _listener = net.bind(NetAddress::memory("node-1:7000")).await.unwrap();
+            let start = clock.now();
+            let error = crate::dial_name(&net, "node-1:7000", WITHIN).await.err().unwrap();
+            assert_eq!(error.code, crate::errors::DIAL_FAILED);
+            assert_eq!(clock.now() - start, WITHIN);
+        });
+    }
+
+    #[test]
     fn faulty_dial_delay_is_bounded_by_virtual_time() {
         let plan = FaultPlan::empty().with_stream_rule(StreamRule {
             process: None,
