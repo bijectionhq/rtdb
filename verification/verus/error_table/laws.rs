@@ -86,6 +86,33 @@ fn a_duration_crosses(secs: u64, nanos: u32) -> (read: Option<(u64, u32)>)
     duration_from_wire(wire_secs, wire_nanos)
 }
 
+/// Every accepted retry-after has exactly one wire representation.
+fn a_read_duration_reencodes(seconds: i64, nanos: i32) -> (encoded: Option<(i64, i32)>)
+    ensures
+        encoded == if seconds >= 0 && 0 <= nanos < 1_000_000_000 {
+            Some((seconds, nanos))
+        } else {
+            None
+        },
+{
+    match duration_from_wire(seconds, nanos) {
+        None => None,
+        Some((s, n)) => Some(duration_to_wire(s, n)),
+    }
+}
+
+/// Clamping a native duration preserves its fraction and stabilizes after one crossing.
+fn an_oversized_duration_stabilizes(secs: u64, nanos: u32) -> (encoded: Option<(i64, i32)>)
+    requires secs > i64::MAX as u64, nanos < 1_000_000_000,
+    ensures encoded == Some((i64::MAX, nanos as i32)),
+{
+    let (seconds, fraction) = duration_to_wire(secs, nanos);
+    match duration_from_wire(seconds, fraction) {
+        Some((s, n)) => Some(duration_to_wire(s, n)),
+        None => None,
+    }
+}
+
 /// Every error kind maps to a non-Ok gRPC status code, and the three interrupted families map to distinct codes.
 fn interrupted_has_three_grpc_codes()
 {

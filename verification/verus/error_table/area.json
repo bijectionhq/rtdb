@@ -53,6 +53,8 @@
     "proof::laws::an_unknown_number_is_no_kind": "verification/verus/error_table/laws.rs",
     "proof::laws::a_missing_number_names_nothing": "verification/verus/error_table/laws.rs",
     "proof::laws::a_refused_limit_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::a_read_duration_reencodes": "verification/verus/error_table/laws.rs",
+    "proof::laws::an_oversized_duration_stabilizes": "verification/verus/error_table/laws.rs",
     "proof::laws::a_duration_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::interrupted_has_three_grpc_codes": "verification/verus/error_table/laws.rs",
     "proof::laws::an_unreadable_kind_is_internal_fault": "verification/verus/error_table/laws.rs"
@@ -517,6 +519,40 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "interrupted_has_three_grpc_codes",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "duration_includes_one_billion_nanos": {
+      "defect": "A full second in the fractional field passes the decoder.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    if seconds < 0 || nanos < 0 || nanos >= 1_000_000_000 {",
+          "replace": "    if seconds < 0 || nanos < 0 || nanos > 1_000_000_000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "duration_from_wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_clamp_resets_seconds": {
+      "defect": "Unrepresentable seconds become zero at the retry boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "let seconds = if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX };",
+          "replace": "let seconds = if secs <= i64::MAX as u64 { secs as i64 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "duration_to_wire",
+          "category": "postcondition not satisfied"
         }
       ]
     },
