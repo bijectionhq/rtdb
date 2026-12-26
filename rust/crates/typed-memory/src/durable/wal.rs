@@ -32,6 +32,10 @@ verus! {
             self.grouping
         }
 
+        pub closed spec fn has_mirror(&self) -> bool {
+            self.mirror is Some
+        }
+
         pub closed spec fn has_stopped(&self) -> bool {
             self.failed
         }
@@ -103,7 +107,7 @@ impl<F: Medium> Log<F> {
     /// The log of `file`, whose bytes all crossed its barrier and end with the decision `sequence`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires settled(file),
-        ensures out.wf(), out.decisions() == sequence, !out.has_stopped(),
+        ensures out.wf(), out.decisions() == sequence, !out.has_stopped(), !out.has_mirror(),
     ))]
     pub fn opened(file: F, sequence: u64) -> Self {
         Self {
@@ -139,6 +143,7 @@ impl<F: Medium> Log<F> {
         if self.sequence == u64::MAX { None } else { Some(self.sequence + 1) }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_mirror()))]
     pub fn mirrored(&self) -> bool {
         self.mirror.is_some()
     }
@@ -146,7 +151,7 @@ impl<F: Medium> Log<F> {
     /// Whether the log stands between two decisions, with one file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
-        ensures out ==> self.answered(),
+        ensures out ==> self.answered() && !self.has_mirror() && !self.grouped(),
     ))]
     pub fn idle(&self) -> bool {
         let idle = !self.failed && !self.grouping && self.mirror.is_none() && self.buffer.is_empty();
@@ -296,7 +301,8 @@ impl<F: Medium> Log<F> {
     /// Writes every later decision to `mirror` too.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(), settled(mirror),
-        ensures final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
+        ensures final(self).has_mirror(),
+            final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
             final(self).accepted() == old(self).accepted(), final(self).decisions() == old(self).decisions(),
     ))]
     pub fn mirror_to(&mut self, mirror: F) {
@@ -305,9 +311,10 @@ impl<F: Medium> Log<F> {
 
     /// Ends the mirror, and with `switch` writes to it alone from here on.
     /// Answers whether there was one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).wf(),
-        ensures final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
+        ensures out == old(self).has_mirror(), !final(self).has_mirror(),
+            final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
             final(self).decisions() == old(self).decisions(),
     ))]
     pub fn end_mirror(&mut self, switch: bool) -> bool {

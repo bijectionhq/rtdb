@@ -23,6 +23,16 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "mirror_status_inverted": {
+      "defect": "The caller sees a single recovery file while mirroring is active.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "        self.mirror.is_some()\n    }", "replace": "        self.mirror.is_none()\n    }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "mirrored", "category": "postcondition not satisfied"}]
+    },
+    "absent_mirror_reported_as_ended": {
+      "defect": "Ending an absent mirror reports a successful switch.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "let Some(mirror) = self.mirror.take() else { return false };", "replace": "let Some(mirror) = self.mirror.take() else { return true };"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "end_mirror", "category": "postcondition not satisfied"}]
+    },
     "failed_sync_answers": {
       "defect": "A decision is answered although the barrier of the file failed.",
       "mutate": [
