@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_restored_view_ignores_its_time_cap",
+    "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "find": "Some(limit) => time <= limit, None => true",
+    "replace": "Some(limit) => true, None => true",
+    "theorem": "link_asked_spec"
+  },
+  {
+    "name": "a_lookup_skips_the_head_itself",
+    "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "find": "Some(newest) => position <= newest, None => true",
+    "replace": "Some(newest) => position < newest, None => true",
+    "theorem": "link_asked_spec"
+  },
+  {
+    "name": "an_earlier_request_confirms_a_later_record",
+    "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "find": "Some(stamp) => stamp == requested, None => false",
+    "replace": "Some(stamp) => requested <= stamp, None => false",
+    "theorem": "link_confirms_spec"
+  },
+  {
     "name": "a_grant_may_precede_the_last_batch",
     "file": "rust/crates/tx/src/model/granted.rs",
     "find": "Some(above) => last <= above,",

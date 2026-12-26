@@ -6,9 +6,29 @@ use rtdb_value::logical::TimeUnit;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: batch_clock = RTDB.System.Compose.WriterClock.looksUp
+pub(super) open spec fn asked_spec(
+    staged: bool, position: i64, time: i64, cap: Option<i64>, head: Option<i64>,
+) -> bool {
+    !staged && 0 <= position
+        && (match cap { Some(limit) => time <= limit, None => true })
+        && (match head { Some(newest) => position <= newest, None => true })
+}
+
+// lean-link: batch_clock = RTDB.System.Compose.WriterClock.confirmsTime
+pub(super) open spec fn confirms_spec(recorded: Option<i64>, requested: i64) -> bool {
+    match recorded { Some(stamp) => stamp == requested, None => false }
+}
+
+}
+
 /// The position of the transaction `(position, time)`, where a snapshot can record it. A snapshot with staged writes answers for
 /// none, and none is recorded above the snapshot's cap or its newest transaction `head`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> asked_spec(staged, position, time, cap, head),
     out is Some <==> !staged && position >= 0 && (cap matches Some(cap) ==> time <= cap) && (head matches Some(head) ==> position <= head),
     out matches Some(at) ==> at == position,
 ))]
@@ -51,6 +71,7 @@ pub(super) fn recorded_time(ticks: i64, unit: TimeUnit) -> Option<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> confirms_spec(recorded, requested),
     out <==> recorded == Some(requested),
 ))]
 pub(super) fn confirms(recorded: Option<i64>, requested: i64) -> bool {

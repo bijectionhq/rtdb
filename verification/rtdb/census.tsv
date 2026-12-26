@@ -1755,7 +1755,7 @@ rust/crates/fold-persisted/src/partition.rs	rust/crates/fold-persisted	kernel+te
 rust/crates/fold-persisted/src/partition_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c10_steps
 rust/crates/fold-persisted/src/persisted/basis_head.rs	rust/crates/fold-persisted	kernel+test	14	10	1	0	0	0	0	0	1	2	11	0	own_cut;segment_boundary
 rust/crates/fold-persisted/src/persisted/batch_times.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	2	0	5	2	0	0	0	-
-rust/crates/fold-persisted/src/persisted/batch_times/asked.rs	rust/crates/fold-persisted	kernel+test	15	10	0	0	0	0	0	0	5	0	10	0	batch_asked
+rust/crates/fold-persisted/src/persisted/batch_times/asked.rs	rust/crates/fold-persisted	kernel+test	15	8	2	0	0	0	0	0	5	0	10	0	batch_asked
 rust/crates/fold-persisted/src/persisted/cold_manifests.rs	rust/crates/fold-persisted	kernel+test	14	0	0	1	0	6	0	0	7	0	0	0	-
 rust/crates/fold-persisted/src/persisted/first_ids.rs	rust/crates/fold-persisted	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	first_ids
 rust/crates/fold-persisted/src/persisted/history.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	1	0	1	0	1	0	0	-

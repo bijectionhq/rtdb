@@ -24,7 +24,8 @@ Proved here: `Run.stamped`, `Run.clocked`, `Run.bounds`, `order_time_clocked`, `
 does not bound the batches after it. A restored head answers a read with that earlier time (`trailing`), and the
 successor of a declared loss starts from it.
 
-Linked to production: `assign` (area `system_time`); `covers`, `later`, `readOrder` and `trailing` (area `batch_clock`).
+The `system_time` area links `assign` to production.
+The `batch_clock` area links `covers`, `later`, `readOrder`, `trailing`, `looksUp` and `confirmsTime`.
 
 Read, not proved: that every batch frame is written through `at_head` or `rebound`; that a stored head is read back
 with the time it was written with; that replay folds every slot after its image; and that `DbHead::read_order_time` hands
@@ -338,6 +339,34 @@ theorem undone_is_later {h : List (Database.Slot V)} {held : Option Int} (run : 
   rw [← parts] at advanced
   exact batch (covers_antisymm advanced covered)
 
+/-- A durable transaction lookup must fit both the time and the position of its snapshot. -/
+def looksUp (staged : Bool) (position time : Int) (cap head : Option Int) : Prop :=
+  staged = false ∧ 0 ≤ position ∧
+    (∀ bound, cap = some bound → time ≤ bound) ∧
+    (∀ newest, head = some newest → position ≤ newest)
+
+/-- The row at the requested position has to supply exactly the requested time. -/
+def confirmsTime (recorded : Option Int) (requested : Int) : Prop :=
+  recorded = some requested
+
+theorem own_batch_lookup (position time : Int) (nonnegative : 0 ≤ position) :
+    looksUp false position time (some time) (some position) ∧ confirmsTime (some time) time := by
+  simp [looksUp, confirmsTime, nonnegative]
+
+/-- Even a stale copy of the last batch cannot confirm a request through a restored time cap. -/
+theorem undone_batch_refused {h : List (Database.Slot V)} {held : Option Int} (run : Run h held) (n : Nat)
+    (changed : lastTime none h ≠ lastTime none (h.take n))
+    {cap : Int} (surviving : lastTime none (h.take n) = some cap)
+    (staged : Bool) (position requested : Int) (head : Option Int) :
+    ¬ (looksUp staged position requested (some cap) head ∧ confirmsTime (lastTime none h) requested) := by
+  rintro ⟨allowed, recorded⟩
+  apply undone_is_later run n changed
+  change lastTime none h = some requested at recorded
+  rw [surviving, recorded]
+  exact allowed.2.2.1 cap rfl
+
+#print axioms own_batch_lookup
+#print axioms undone_batch_refused
 #print axioms Run.stamped
 #print axioms Run.survives
 #print axioms Run.clocked
