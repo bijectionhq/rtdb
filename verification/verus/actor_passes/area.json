@@ -11,10 +11,80 @@
   ],
   "required_functions": {
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::passes::Passes::is_ending": "rust/crates/effects/src/actor/passes.rs",
+    "proof::passes::Passes::step": "rust/crates/effects/src/actor/passes.rs",
     "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
     "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
   },
   "controls": {
+    "a_completion_starts_unrequested_work": {
+      "defect": "A pass that received no report restarts at completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Resting, false),",
+          "replace": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Passing { again: false }, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_completion_invents_a_running_pass": {
+      "defect": "An idle completion changes the state even though no pass starts.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Resting, PassNews::Ended) => (Self::Resting, false),",
+          "replace": "(Self::Resting, PassNews::Ended) => (Self::Passing { again: false }, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restart_owes_another_restart": {
+      "defect": "A coalesced report remains pending even after it starts the new pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Passing { again: true }, PassNews::Ended) => (Self::Passing { again: false }, true),",
+          "replace": "(Self::Passing { again: true }, PassNews::Ended) => (Self::Passing { again: true }, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_drops_its_requested_start": {
+      "defect": "The actor dispatches no effect when the transition starts a pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "if starts {\n            started.push(StartPass);",
+          "replace": "if !starts {\n            started.push(StartPass);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "step",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_run_starts_no_pass": {
       "defect": "A run of the actor is promised to have no pass open.",
       "mutate": [

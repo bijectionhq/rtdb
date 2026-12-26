@@ -89,6 +89,10 @@ impl Passes {
         ensures
             !(news is Ended) ==> out.0.runs() == self.runs() + (if out.1 { 1nat } else { 0nat }),
             news is Ended && self.runs() == 1 ==> out.0.runs() == (if out.1 { 1nat } else { 0nat }),
+            news is Ended && self.runs() == 0 ==> out.0 == self,
+            out.1 <==> ((self is Resting && news is Due)
+                || (self == (Passes::Passing { again: true }) && news is Ended)),
+            (out.0 == (Passes::Passing { again: true })) <==> (self is Passing && news is Due),
             out.0.ending() <==> self.ending() || news is Stop,
             out.0.ending() ==> !out.1,
             news is Due && !self.ending() ==> out.1 || out.0 == (Passes::Passing { again: true }),

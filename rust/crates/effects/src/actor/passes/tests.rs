@@ -17,6 +17,14 @@ fn what_falls_due_during_a_pass_needs_one_more_pass() {
 }
 
 #[test]
+fn a_completion_without_owed_work_starts_nothing() {
+    use PassNews::{Due, Ended, Stop};
+    assert_eq!(told([Ended]), (Passes::Resting, 0));
+    assert_eq!(told([Due, Ended, Ended]), (Passes::Resting, 1));
+    assert_eq!(told([Stop, Ended]), (Passes::Stopped, 0));
+}
+
+#[test]
 fn no_pass_starts_after_a_stop() {
     use PassNews::{Due, Ended, Stop};
     assert_eq!(told([Stop, Due]), (Passes::Stopped, 0));

@@ -18983,6 +18983,18 @@
           "find": "Self::Resting | Self::Passing { again: _ } => false,",
           "replace": "Self::Resting | Self::Passing { again: _ } => true,"
         },
+        "a_completion_starts_unrequested_work": {
+          "function": "rtdb_effects::actor::passes::Passes::turn",
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Resting, false),",
+          "replace": "(Self::Passing { again: false }, PassNews::Ended) => (Self::Passing { again: false }, true),"
+        },
+        "a_restart_owes_another_restart": {
+          "function": "rtdb_effects::actor::passes::Passes::turn",
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Passing { again: true }, PassNews::Ended) => (Self::Passing { again: false }, true),",
+          "replace": "(Self::Passing { again: true }, PassNews::Ended) => (Self::Passing { again: true }, true),"
+        },
         "passes_step_returns_stopped": {
           "function": "rtdb_effects::actor::passes::Passes::step",
           "file": "rust/crates/effects/src/actor/passes.rs",
