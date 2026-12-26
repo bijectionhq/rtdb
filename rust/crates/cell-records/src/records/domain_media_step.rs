@@ -29,6 +29,28 @@ pub(super) fn confirmation<T>(record: Option<(bool, T)>) -> Result<(), Option<T>
     }
 }
 
+/// A first binding may create a record. A confirmation always needs one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match bound {
+        Some(pair) => if pair.0 { Ok(()) } else { Err(pair.1) },
+        None => Ok(()),
+    }),
+))]
+pub(super) fn binding<T>(bound: Option<(bool, T)>) -> Result<(), T> {
+    match confirmation(bound) {
+        Err(Some(actual)) => Err(actual),
+        Ok(()) | Err(None) => Ok(()),
+    }
+}
+
+/// A missing media record in a domain with any pools belongs to a move.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if pools@.len() == 0 { Ok(()) } else { Err(pools) },
+))]
+pub(super) fn initial_media<T>(pools: Vec<T>) -> Result<(), Vec<T>> {
+    if pools.is_empty() { Ok(()) } else { Err(pools) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> byte == 47,
 ))]

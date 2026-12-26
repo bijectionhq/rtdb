@@ -132,7 +132,8 @@
       ],
       "require": {
         "the old names are gone before the pools and their processes are listed, and the new ones are bound last": "medias\\.delete_tagged\\([\\s\\S]*?for pool in self\\.bound_pools\\(domain\\)\\.await\\? \\{\\s*if let Err\\(running\\) = self\\.require_stopped\\(&pool, clock\\)\\.await \\{\\s*self\\.bind_media\\(from\\)\\.await\\?;\\s*return Err\\(running\\);\\s*\\}\\s*\\}\\s*self\\.bind_media\\(to\\)\\.await\\s*\\}",
-        "a domain without media that has pools takes none but by its move": "if self\\.domain_media\\(&binding\\.domain\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let pools = self\\.bound_pools\\(&binding\\.domain\\)\\.await\\?;\\s*if !pools\\.is_empty\\(\\) \\{\\s*return Err\\(refused"
+        "a pool with another domain is refused before its media are read": "let bound = self\\.pool_domain\\(pool\\)\\.await\\?\\.map\\(\\|bound\\| \\(bound == record, bound\\)\\);\\s+step::binding\\(bound\\)\\.map_err\\(\\|other\\| other_domain\\(pool, &other, &record\\)\\)\\?;\\s+if self\\.domain_media\\(&binding\\.domain\\)",
+        "a domain without media that has pools takes none but by its move": "if self\\.domain_media\\(&binding\\.domain\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let pools = self\\.bound_pools\\(&binding\\.domain\\)\\.await\\?;\\s*if let Err\\(pools\\) = step::initial_media\\(pools\\) \\{\\s*return Err\\(refused"
       }
     }
   ]

@@ -47,12 +47,11 @@ impl ControlRecords {
     /// [`Self::move_domain_media`] gives a domain other media.
     pub async fn bind_pool_domain(&self, pool: &Pool, binding: &StorageBinding) -> Result<()> {
         let record = PoolDomainRecord { domain: binding.domain.clone() };
-        if let Some(bound) = self.pool_domain(pool).await? && bound != record {
-            return Err(other_domain(pool, &bound, &record));
-        }
+        let bound = self.pool_domain(pool).await?.map(|bound| (bound == record, bound));
+        step::binding(bound).map_err(|other| other_domain(pool, &other, &record))?;
         if self.domain_media(&binding.domain).await?.is_none() {
             let pools = self.bound_pools(&binding.domain).await?;
-            if !pools.is_empty() {
+            if let Err(pools) = step::initial_media(pools) {
                 return Err(refused(format!(
                     "Storage domain {} has no media although it has the pools {}: complete the move of its media first",
                     binding.domain, named(&pools),
@@ -160,6 +159,17 @@ mod tests {
 
     use super::*;
     use crate::records::{EndEvidence, MemberRecord, MemberRole};
+
+    #[test]
+    fn a_first_binding_can_fill_only_an_unused_domain() {
+        assert_eq!(step::confirmation::<u8>(None), Err(None));
+        assert_eq!(step::binding::<u8>(None), Ok(()));
+        assert_eq!(step::binding(Some((true, 2))), Ok(()));
+        assert_eq!(step::binding(Some((false, 2))), Err(2));
+        assert_eq!(step::initial_media::<u8>(vec![]), Ok(()));
+        assert_eq!(step::initial_media(vec![4]), Err(vec![4]));
+        assert_eq!(step::initial_media(vec![4, 9]), Err(vec![4, 9]));
+    }
 
     fn moved(domain: &str) -> StorageBinding {
         let mut binding = StorageBinding::in_memory(domain);

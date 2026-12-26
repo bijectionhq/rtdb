@@ -3952,7 +3952,7 @@ rust/crates/cell-records/src/records/control_members.rs	withdraw	shell	withdrawa
 rust/crates/cell-records/src/records/control_members.rs	write_record	shell	record_expectation decides what the one compare-and-set expects
 rust/crates/cell-records/src/records/control_members.rs	write_seat	shell	names the write and builds its lease; held_seat decides what the caller holds
 rust/crates/cell-records/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-records/src/records.rs)
-rust/crates/cell-records/src/records/domain_media.rs	bind_pool_domain	shell	Checks existing bindings and media before binding the domain and pool in order.
+rust/crates/cell-records/src/records/domain_media.rs	bind_pool_domain	shell	Reads the existing domain and any pools, then carries out binding and initial_media before the two ordered writes.
 rust/crates/cell-records/src/records/domain_media.rs	bound_pools	shell	Lists canonical pool records and keeps bindings to this domain.
 rust/crates/cell-records/src/records/domain_media.rs	confirm_pool_domain	shell	Checks the pool record before fetching and checking its media.
 rust/crates/cell-records/src/records/domain_media.rs	domain_media	shell	one read of the media of the domain

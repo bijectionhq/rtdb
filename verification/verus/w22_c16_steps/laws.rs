@@ -56,6 +56,13 @@ proof fn begin_is_checked_exactly_when_reported(declared: set_step::Declared)
     }
 }
 
+fn a_confirmation_and_a_binding_disagree_only_for_an_unbound_pool(bound: Option<(bool, u64)>) {
+    let confirmed = domain_media_step::confirmation(bound);
+    let binding = domain_media_step::binding(bound);
+    assert((binding is Ok && confirmed is Err) <==> bound is None);
+    assert(binding matches Err(other) ==> confirmed == Err(Some(other)));
+}
+
 proof fn an_unresolved_census_cannot_establish_a_stop(complete: bool, unresolved: usize)
     requires unresolved > 0,
     ensures !domain_media_step::readable(complete, unresolved),

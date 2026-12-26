@@ -24,6 +24,9 @@
     "proof::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
     "proof::descendant_step::denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
     "proof::descendant_step::failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+    "proof::domain_media_step::binding": "rust/crates/cell-records/src/records/domain_media_step.rs",
+    "proof::domain_media_step::initial_media": "rust/crates/cell-records/src/records/domain_media_step.rs",
+    "proof::laws::a_confirmation_and_a_binding_disagree_only_for_an_unbound_pool": "verification/verus/w22_c16_steps/laws.rs",
     "proof::domain_media_step::confirmation": "rust/crates/cell-records/src/records/domain_media_step.rs",
     "proof::domain_media_step::separator": "rust/crates/cell-records/src/records/domain_media_step.rs",
     "proof::domain_media_step::pool_end": "rust/crates/cell-records/src/records/domain_media_step.rs",
@@ -139,6 +142,40 @@
         "function": "failure",
         "category": "postcondition not satisfied"
       }]
+    },
+    "w22_c16_domain_media_rebind": {
+      "defect": "A pool takes a different storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "find": "Err(Some(actual)) => Err(actual),",
+          "replace": "Err(Some(_)) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c16_domain_media_displaced": {
+      "defect": "A first binding replaces the media of a domain whose sole pool is moving.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "find": "if pools.is_empty() { Ok(()) }",
+          "replace": "if pools.len() <= 1 { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "function": "initial_media",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c16_domain_media_confirmation": {
       "defect": "Allows a process to open missing media.",

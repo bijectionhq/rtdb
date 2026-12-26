@@ -14565,6 +14565,8 @@
         "rtdb_cell_records::records::damaged::step::told_apart": "rust/crates/cell-records/src/records/damaged/step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::belongs": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::complete_census": "rust/crates/cell-records/src/records/domain_media_step.rs",
+        "rtdb_cell_records::records::domain_media::domain_media_step::binding": "rust/crates/cell-records/src/records/domain_media_step.rs",
+        "rtdb_cell_records::records::domain_media::domain_media_step::initial_media": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::confirmation": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::listed": "rust/crates/cell-records/src/records/domain_media_step.rs",
         "rtdb_cell_records::records::domain_media::domain_media_step::pool_end": "rust/crates/cell-records/src/records/domain_media_step.rs",
@@ -16344,6 +16346,18 @@
           "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
           "find": "    complete && unresolved == 0\n",
           "replace": "    complete\n"
+        },
+        "w22_c16_domain_media_rebind": {
+          "function": "rtdb_cell_records::records::domain_media::domain_media_step::binding",
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "find": "Err(Some(actual)) => Err(actual),",
+          "replace": "Err(Some(_)) => Ok(()),"
+        },
+        "w22_c16_domain_media_displaced": {
+          "function": "rtdb_cell_records::records::domain_media::domain_media_step::initial_media",
+          "file": "rust/crates/cell-records/src/records/domain_media_step.rs",
+          "find": "if pools.is_empty() { Ok(()) }",
+          "replace": "if pools.len() <= 1 { Ok(()) }"
         },
         "w22_c16_domain_media_confirmation": {
           "function": "rtdb_cell_records::records::domain_media::domain_media_step::confirmation",
