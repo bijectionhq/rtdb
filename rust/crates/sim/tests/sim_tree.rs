@@ -183,6 +183,29 @@ fn l0_compaction_backlog_clears_across_extra_flushes_without_deadline_exceeded()
 }
 
 #[test]
+fn cold_replay_folds_opening_flush_cut_before_subsequent_flush_cut() {
+    let rec: Recording = concat!(
+        "bijection/dst-run/1\n",
+        "suite rtdb-cluster\n",
+        "steps 3\n",
+        "2 4 1 fault site writer.flush.force_due_on_policy\n",
+        "2 331 1 fault site keys::delay_lease_lookup\n",
+        "2 349 1 fault site keys::delay_lease_lookup\n",
+        "2 354 1 fault site keys::delay_lease_lookup\n",
+        "2 6 1 fault site writer.flush.force_bytes_due\n",
+        "2 8 1 fault site writer.flush.force_due_on_policy\n",
+        "2 1695 1 fault site keys::delay_lease_lookup\n",
+        "2 1701 1 fault site keys::delay_lease_lookup\n",
+        "2 1706 1 fault site keys::delay_lease_lookup\n",
+        "2 1708 1 fault site keys::delay_lease_lookup\n",
+    )
+    .parse()
+    .unwrap();
+    let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
+    assert_eq!(outcome.broken, None, "{:?}", outcome.story);
+}
+
+#[test]
 fn the_same_choices_give_the_same_cluster() {
     let taken = |step, name: &'static str, option| Taken { step, name: name.into(), nth: 0, option };
     let choices = [

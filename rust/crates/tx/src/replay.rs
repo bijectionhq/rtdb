@@ -2419,8 +2419,9 @@ impl Committed {
                             Misplaced::NotAdjacent => invalid("A boundary cut is not the record after the boundary it names"),
                             Misplaced::NotFirst => invalid("A boundary cut is not the first record of a segment that continues a sealed one"),
                         })?;
-                    self.opened_before_publish = self.opened_before_publish && matches!(action, CutReplay::Opening);
-                    if matches!(action, CutReplay::Pending) {
+                    let rooted = self.rooted_catalog(lsn);
+                    self.opened_before_publish = !rooted && self.opened_before_publish && matches!(action, CutReplay::Opening);
+                    if !rooted && matches!(action, CutReplay::Pending) {
                         // An own tip and a sealed boundary are both the record before the cut.
                         let consumed = self.consumed_at(Lsn(rtdb_value::counter::previous_or_first(physical.0)));
                         let (head, tip, hi) = match cut {
