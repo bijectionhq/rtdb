@@ -5,6 +5,7 @@
     "rust/crates/catalog/src/registry.rs",
     "rust/crates/cell-membership/src/membership.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
+    "rust/crates/writer/src/pipeline/lineage_masks.rs",
     "rust/crates/row-deadlines/src/lib.rs"
   ],
   "flags": [
@@ -15,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::erasure_step::unreflected_erase": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::publish_record_step::cold_compartment_valid": "rust/crates/catalog/src/publish_record_step.rs",
     "proof::publish_record_step::unit_set_cardinality_valid": "rust/crates/catalog/src/publish_record_step.rs",
     "proof::publish_record_step::seal_shape_verdict": "rust/crates/catalog/src/publish_record_step.rs",
@@ -111,6 +113,40 @@
     "proof::laws::fired_transition_partitions_outcomes": "verification/verus/coord_engine_steps/laws.rs"
   },
   "controls": {
+    "later_position": {
+      "defect": "An erase newer than the recorded position is silently accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "if position > through => Some(position),",
+          "replace": "if position < through => Some(position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "unreflected_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_prefix": {
+      "defect": "A missing prefix suppresses a newly observed ancestor erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "find": "(Some(position), None) => Some(position),",
+          "replace": "(Some(_), None) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+          "function": "unreflected_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cold_compartment_skips_unit_count": {
       "defect": "Cold compartment accepts non-singleton unit count.",
       "mutate": [

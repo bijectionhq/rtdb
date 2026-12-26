@@ -11,7 +11,7 @@ use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::Db;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use super::{WriterCore, writer::{fewer_rows, row_deadlines::reactions::MaskedPlaces}};
+use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::reactions::MaskedPlaces}};
 
 /// About how many bytes of row evidence one mask record carries, where the erases it names can be divided.
 const EVIDENCE_BYTES: u64 = 1 << 20;
@@ -39,9 +39,7 @@ impl WriterCore {
         let mut erases = Vec::new();
         for database in databases {
             let applied_erase = head.reflected_erase_prefix(database);
-            if let Some(position) = ledgers.newest(database)
-                && Some(position) > applied_erase
-            {
+            if let Some(position) = unreflected_erase(ledgers.newest(database), applied_erase) {
                 erases.push((database, position));
             }
         }
@@ -54,7 +52,7 @@ impl WriterCore {
         let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
         let ledgers = read.mark();
         let own = self.options.database;
-        if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
+        if unreflected_erase(ledgers.newest(*own.as_bytes()), Some(recorded)).is_some() {
             return Ok(false);
         }
         if !self.unapplied_lineage_masks(ledgers)?.is_empty() {
@@ -304,5 +302,19 @@ impl WriterCore {
             Arc::clone(&self.store), self.options.units.units().clone(), self.options.domain.clone(), self.options.database,
             self.options.masking_marks.clone(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unreflected_erase;
+
+    #[test]
+    fn only_a_reflected_position_covers_an_observed_erase() {
+        assert_eq!(unreflected_erase(None, None), None);
+        assert_eq!(unreflected_erase(Some(0), None), Some(0));
+        assert_eq!(unreflected_erase(Some(0), Some(0)), None);
+        assert_eq!(unreflected_erase(Some(7), Some(8)), None);
+        assert_eq!(unreflected_erase(Some(u64::MAX), Some(u64::MAX - 1)), Some(u64::MAX));
     }
 }

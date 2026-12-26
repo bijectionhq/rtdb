@@ -18,6 +18,7 @@ mod adoption;
 mod cover_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure_step;
+pub(super) use erasure_step::unreflected_erase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};

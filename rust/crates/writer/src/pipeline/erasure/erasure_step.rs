@@ -282,3 +282,21 @@ pub fn ledger_growth_incident(
 ) -> bool {
     held > before && (!charged || !room_free)
 }
+
+/// A missing reflected prefix covers no position, including zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match newest {
+        None => None,
+        Some(position) => match reflected {
+            Some(through) if position <= through => None,
+            _ => Some(position),
+        },
+    }),
+))]
+pub fn unreflected_erase(newest: Option<u64>, reflected: Option<u64>) -> Option<u64> {
+    match (newest, reflected) {
+        (Some(position), Some(through)) if position > through => Some(position),
+        (Some(position), None) => Some(position),
+        _ => None,
+    }
+}
