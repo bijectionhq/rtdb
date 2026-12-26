@@ -10554,6 +10554,7 @@ verification/rtdb/shells/rows-only.json	-	shell	keep	r-w1-core	Every writer of A
 verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals before runtime use, log replay, rotating due repair, claims and public wire decode	S3-R9	active
 verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	retire	r-w2-fold	the anchor table of units is gone with the placed runtime	design	retired
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	selected field and counter puts, reached mutation checks, a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
+verification/rtdb/shells/scalar-list-reads.json	-	shell	keep	r-w1-core	Forward each active Arrow row, extension flag and validity bit to its scalar reader [rtdb-value]	design	active
 verification/rtdb/shells/scalar-trace.json	-	shell	keep	r-w4-query	Scalar evaluation, serial selection funding and residual fallback [rtdb-sql; rtdb-query-operators]	design	active
 verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active
 verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	point and range folds consume the captured basis and its admitted erasures [rtdb-fold-core, rtdb-fold-persisted, rtdb-query-scan]	design	active

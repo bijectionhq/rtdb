@@ -61,7 +61,7 @@ impl ScalarList {
 
     pub fn leaf_type(field: &Field) -> Option<LogicalType> {
         let nested = matches!(field.data_type(), DataType::Union(..) | DataType::RunEndEncoded(..));
-        match leaf_storage(Self::supported_type(field), nested, numeric_list::numeric_input(field)) {
+        match leaf_storage(Self::supported_type(field), nested, numeric_list::supported_scalar(field, true)) {
             Leaf::Scalar(scalar) => Some(LogicalType::Scalar(scalar)),
             Leaf::Number => Some(numeric_list::scalar_type(field)),
             Leaf::Other => None,
@@ -249,4 +249,19 @@ fn judge_local_time(array: &dyn Array, index: usize) -> Result<()> {
     if !judges_row(counts_local_seconds(array.data_type()), array.is_valid(index)) { return Ok(()); }
     let ticks = array.as_primitive::<TimestampSecondType>().value(index);
     refusal(Entering::LocalTime { ticks, unit: TimeUnit::Second }).map_or(Ok(()), |refused| Err(refused.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_numeric_child_does_not_make_its_container_a_scalar_leaf() {
+        let child = Arc::new(Field::new("values", DataType::Int32, false));
+        let ends = Arc::new(Field::new("run_ends", DataType::Int16, false));
+        let field = Field::new("runs", DataType::RunEndEncoded(ends, child.clone()), false);
+        assert!(ScalarList::leaf_type(&child).is_some());
+        assert!(numeric_list::numeric_input(&field));
+        assert_eq!(ScalarList::leaf_type(&field), None);
+    }
 }

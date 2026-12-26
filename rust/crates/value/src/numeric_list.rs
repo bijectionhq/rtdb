@@ -109,7 +109,7 @@ fn supported_decimal_metadata(field: &Field, allow_annotations: bool) -> bool {
         && (allow_annotations || field.metadata().keys().all(|key| matches!(key.as_str(), INTERNAL_DECIMAL_SCALE_KEY | INTERNAL_DECIMAL_PRECISION_KEY)))
 }
 
-fn supported_scalar(field: &Field, allow_annotations: bool) -> bool {
+pub(super) fn supported_scalar(field: &Field, allow_annotations: bool) -> bool {
     if !inert_metadata(field) { return false; }
     if decimal_parameters(field.data_type()).is_some() {
         return supported_decimal_metadata(field, allow_annotations);

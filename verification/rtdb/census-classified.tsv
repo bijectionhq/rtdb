@@ -31255,9 +31255,6 @@ rust/crates/value/src/calendar.rs	two_digit_part	shell	two_digits decides
 rust/crates/value/src/calendar.rs	written_year	shell	is_year and all_digits decide; signed_year gives the year
 rust/crates/value/src/codec.rs	commit	shell	proved against the contract of Committed where canonical_codec verifies the module; codec_step gives the words and tags of the numbers
 rust/crates/value/src/codec.rs	restore	shell	proved against the contract of CanonicalCodec where canonical_codec verifies the module; codec_step gives the widths and numbers
-rust/crates/value/src/column_type.rs	of_schema	shell	gives a schema as the fields of a struct without a name; open callees: of (this file)
-rust/crates/value/src/column_type.rs	of_type	shell	gives a type its zone and its children; open callees: of (this file)
-rust/crates/value/src/column_type.rs	sorted	shell	puts the metadata of a field in the order of its keys
 rust/crates/value/src/epochs.rs	admit_domain	shell	declares and has_room decide; the shell collects the known domains and words the refusals
 rust/crates/value/src/epochs.rs	advance	shell	next_epoch advances each epoch and DomainEpoch::advance each domain that the mask names
 rust/crates/value/src/epochs.rs	advanced	shell	advances a copy; advance decides
@@ -31714,28 +31711,12 @@ rust/crates/value/src/retry_identity.rs	perpetual_digest	shell	hands the digest 
 rust/crates/value/src/retry_identity.rs	receipt	shell	hands the principal to derived of receipt
 rust/crates/value/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/value/src/scalar_list.rs	active_cell	shell	follows the tag of a union to its leg
-rust/crates/value/src/scalar_list.rs	admit_signed	shell	takes the signed layout that numeric_list gives
 rust/crates/value/src/scalar_list.rs	binary	shell	lends_cell decides; lends the bytes
-rust/crates/value/src/scalar_list.rs	bytes_value	shell	one reader for each type that is kept as bytes
-rust/crates/value/src/scalar_list.rs	clock_ticks	shell	one reader for each layout of a date or a time of day
-rust/crates/value/src/scalar_list.rs	counts_local_seconds	shell	names the one type that can leave the calendar
-rust/crates/value/src/scalar_list.rs	duration_ticks	shell	one reader for each unit
-rust/crates/value/src/scalar_list.rs	has_local_leg	shell	looks for that type among the legs of a dense union
-rust/crates/value/src/scalar_list.rs	is_mixture	shell	plain_mixture decides on the legs of a dense union
 rust/crates/value/src/scalar_list.rs	judge_local_time	shell	judges_row decides whether refusal of coercion is asked
-rust/crates/value/src/scalar_list.rs	judge_local_times	shell	judged_rows decides which arrays are judged
-rust/crates/value/src/scalar_list.rs	leaf_type	shell	leaf_storage decides; names the type
-rust/crates/value/src/scalar_list.rs	new	shell	takes_storage decides; judges the local times and keeps the array
-rust/crates/value/src/scalar_list.rs	observed_type	shell	observed decides on the missing values; names the type
-rust/crates/value/src/scalar_list.rs	scalar_value	shell	one reader for each scalar type
+rust/crates/value/src/scalar_list.rs	leaf_type	shell	maps the result of leaf_storage using scalar and numeric field readers, with supported_type still open
+rust/crates/value/src/scalar_list.rs	new	shell	passes the source types to takes_storage and propagates the time check, with supported_type, is_mixture and judge_local_times still open
 rust/crates/value/src/scalar_list.rs	slice	shell	slices the array
-rust/crates/value/src/scalar_list.rs	supported_type	shell	lists the scalar types that have a reader here
-rust/crates/value/src/scalar_list.rs	temporal_raw	shell	hands the array to the reader of its type
-rust/crates/value/src/scalar_list.rs	temporal_value	shell	one value for each type of time; day_number decides on a date
-rust/crates/value/src/scalar_list.rs	ticks	shell	reads one primitive value as 64 bits
-rust/crates/value/src/scalar_list.rs	timestamp_ticks	shell	one reader for each unit
 rust/crates/value/src/scalar_list.rs	utf8	shell	lends_cell decides; lends the text
-rust/crates/value/src/scalar_list.rs	value	shell	reads the cell by the scalar type of its list or leg, or as a number
 rust/crates/value/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
 rust/crates/value/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
 rust/crates/value/src/sql_time.rs	date_field_message	shell	month_index, day_possible, day_exists and leap_day decide; words the refusal

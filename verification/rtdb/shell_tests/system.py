@@ -43,6 +43,35 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("exact-sum-output", law, original, (mutant,))
 
+    def test_scalar_list_reads(self):
+        for law, original, mutant in (
+            ("the list stores the original array only after storage admission and local time checks",
+             "judge_local_times(array.as_ref())?;", "let _ = judge_local_times(array.as_ref());"),
+            ("the list stores the original array only after storage admission and local time checks",
+             "takes_storage(field.data_type() == array.data_type(),", "takes_storage(true,"),
+            ("a leaf uses only the scalar numeric reader even for a rejected nested field",
+             "numeric_list::supported_scalar(field, true)", "numeric_list::numeric_input(field)"),
+            ("a leaf uses only the scalar numeric reader even for a rejected nested field",
+             "leaf_storage(Self::supported_type(field), nested,", "leaf_storage(Self::supported_type(field), false,"),
+            ("a slice preserves the field and the scalar reader",
+             "self.array.slice(offset, len)", "self.array.slice(0, len)"),
+            ("a union reads the field and child for one tag at the corresponding offset",
+             "let offset = union.value_offset(index);", "let offset = index;"),
+            ("a union reads the field and child for one tag at the corresponding offset",
+             "let tag = union.type_id(index);", "let tag = union.type_id(0);"),
+            ("text is lent only from the validated UTF8 row",
+             "array.as_string::<i32>().value(row)", "array.as_string::<i32>().value(index)"),
+            ("bytes are lent only from the validated binary row",
+             "array.as_binary::<i32>().value(row)", "array.as_binary::<i32>().value(index)"),
+            ("a valid local second is checked at its own row and carries the refusal",
+             "judges_row(counts_local_seconds(array.data_type()), array.is_valid(index))",
+             "judges_row(counts_local_seconds(array.data_type()), false)"),
+            ("a valid local second is checked at its own row and carries the refusal",
+             "refusal(Entering::LocalTime { ticks, unit: TimeUnit::Second })",
+             "refusal(Entering::LocalTime { ticks, unit: TimeUnit::Millisecond })"),
+        ):
+            self.check_rejected_replacements("scalar-list-reads", law, original, (mutant,))
+
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
             ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { other }"),
