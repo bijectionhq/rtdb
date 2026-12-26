@@ -8,6 +8,7 @@
     "rust/crates/typed/src/changes.rs",
     "rust/crates/typed/src/changes/declared_key.rs",
     "rust/crates/typed/src/changes/events.rs",
+    "rust/crates/typed/src/changes/hash_range.rs",
     "rust/crates/typed/src/changes/transition.rs",
     "rust/crates/typed/src/query/ranked.rs",
     "rust/crates/eval/src/run/column.rs",
@@ -86,6 +87,7 @@
     "proof::temporal_step::range_bins_origin_micros": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::age_prev_month": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::epoch_nanos_checked": "rust/crates/lang/src/temporal_step.rs",
+    "proof::changes_step::keyed_place_valid": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::marker_visible": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::transition_source": "rust/crates/typed/src/changes/changes_step.rs",
     "proof::changes_step::transition_selection": "rust/crates/typed/src/changes/changes_step.rs",
@@ -161,6 +163,23 @@
     "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "w11_chg_keyed_place_valid": {
+      "defect": "An empty place admits a keyed feed without an exact address.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "find": "bytes != 0 && bytes <= limit",
+          "replace": "bytes <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/changes_step.rs",
+          "function": "keyed_place_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_mark_build_key_meta_drops_512": {
       "defect": "Omits 512-byte header addition.",
       "mutate": [

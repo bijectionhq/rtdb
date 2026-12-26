@@ -23,7 +23,7 @@ impl KeyedSelection {
     }
 
     pub fn new(table: TableName, place: Vec<u8>, range: KeyHashRange, key: KeySelector, ids_only: bool) -> Result<Self> {
-        if place.is_empty() || place.len() > MAX_KEY_BYTES {
+        if !super::changes_step::keyed_place_valid(place.len(), MAX_KEY_BYTES) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A keyed feed requires an exact typed place"));
         }
@@ -43,4 +43,20 @@ impl KeyedSelection {
     pub fn range(&self) -> KeyHashRange { self.range }
 
     pub fn key(&self) -> &KeySelector { &self.key }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_feed_place_uses_the_inclusive_key_budget() {
+        let table = TableName::new("app", "jobs").unwrap();
+        let range = KeyHashRange::new(0, 1).unwrap();
+        let feed = |size| KeyedSelection::row_id(table.clone(), vec![0; size], range, true);
+        assert!(feed(0).is_err());
+        assert_eq!(feed(1).unwrap().place(), &[0]);
+        assert_eq!(feed(MAX_KEY_BYTES).unwrap().place().len(), MAX_KEY_BYTES);
+        assert!(feed(MAX_KEY_BYTES + 1).is_err());
+    }
 }

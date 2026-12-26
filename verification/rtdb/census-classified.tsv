@@ -25501,6 +25501,12 @@ rust/crates/typed/src/changes.rs	visible_history_len	shell	thin changes wrapper 
 rust/crates/typed/src/changes.rs	window_closure	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed/src/changes.rs	window_edges	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed/src/changes.rs	with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/typed/src/changes/declared_key.rs	changed	shell	constructs the typed key-change anomaly with table and column context
+rust/crates/typed/src/changes/declared_key.rs	encode_row	shell	passes the validated cell to the declared key encoder
+rust/crates/typed/src/changes/declared_key.rs	value	shell	looks up the declared cell with the model null default and delegates admission to projected_cell_valid
+rust/crates/typed/src/changes/events.rs	admits_reader	shell	maps the reader scope to the unrestricted case for changes_step::marker_visible
+rust/crates/typed/src/changes/hash_range.rs	place	shell	borrows the single place installed by KeyedSelection::new
+rust/crates/typed/src/changes/hash_range.rs	row_id	shell	supplies the row-id selector to KeyedSelection::new
 rust/crates/typed/src/changes/lanes.rs	advance	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	covering	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step
 rust/crates/typed/src/changes/lanes.rs	existing	shell	thin reaction-lanes shell delegating partition, frontier, prefix and member rules to lanes_step

@@ -56,6 +56,14 @@ pub(crate) enum ChangeActionTag {
     Schema,
 }
 
+/// An exact feed address has a nonempty place within the typed key budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (0 < bytes && bytes <= limit),
+))]
+pub(crate) fn keyed_place_valid(bytes: usize, limit: usize) -> bool {
+    bytes != 0 && bytes <= limit
+}
+
 /// A marker has no surviving labels with which to admit a restricted reader.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> governed && !unrestricted))]
 pub(crate) fn marker_visible(governed: bool, unrestricted: bool) -> bool {

@@ -5460,6 +5460,7 @@ rust/crates/typed/src/changes/events.rs	w11_ttqel_steps	verus	keep	r-w1-core	Vis
 rust/crates/typed/src/changes/feed_end.rs	feed_end	verus	keep	r-w1-core	Why a feed ends (no Lean rule): a reader of every row is told of a lost history only below the readable floor and of a cut by an erase otherwise, a further cut names a later head, and a reader of labels gets one end for every cause	design	active
 rust/crates/typed/src/changes/feed_hold_step.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-typed]	design	active
 rust/crates/typed/src/changes/feed_page.rs	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+rust/crates/typed/src/changes/hash_range.rs	w11_ttqel_steps	verus	keep	r-w1-core	A keyed feed requires a nonempty place within the key budget	design	active
 rust/crates/typed/src/changes/lane_birth.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
 rust/crates/typed/src/changes/lane_split.rs	lane_split	verus	keep	r-w2-fold	Windows of a lane (no Lean rule): moving the frontier of a lane keeps the frontier of each hash outside it	inferred	active
 rust/crates/typed/src/changes/lanes.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
