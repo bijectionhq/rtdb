@@ -40729,6 +40729,8 @@
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::project": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::keys::batch::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+        "rtdb_query_operators::keys::batch::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+        "rtdb_query_operators::keys::batch::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
         "rtdb_query_operators::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_tiles::a_row_has_one_tile": "rust/crates/query-operators/src/row_tiles.rs",
         "rtdb_query_operators::row_tiles::starts_after": "rust/crates/query-operators/src/row_tiles.rs",
@@ -40936,6 +40938,18 @@
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
           "find": "    ListNode::List(reader, start, end)",
           "replace": "    ListNode::List(reader, 0, end)"
+        },
+        "flat_key_count": {
+          "function": "rtdb_query_operators::keys::batch::list_node::ListNode::count",
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "{ *end - *start }",
+          "replace": "{ 0 }"
+        },
+        "flat_key_member": {
+          "function": "rtdb_query_operators::keys::batch::list_node::ListNode::member",
+          "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+          "find": "Self::Cell(*reader, *start + at)",
+          "replace": "Self::Cell(*reader, *start)"
         },
         "a_full_page_ends_the_offset": {
           "function": "rtdb_query_operators::row_slice::RowSlice::take",

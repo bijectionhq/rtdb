@@ -15,6 +15,8 @@
   ],
   "required_functions": {
     "proof::list_node::list": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::count": "rust/crates/query-operators/src/keys/batch/list_node.rs",
+    "proof::list_node::ListNode::member": "rust/crates/query-operators/src/keys/batch/list_node.rs",
     "proof::flat_key::FlatKey::equal": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::flat_key::FlatKey::order_key": "rust/crates/query-operators/src/scalar_key/flat_key.rs",
     "proof::laws::a_flat_key_answers_as_its_order_key": "verification/verus/flat_key/laws.rs",
