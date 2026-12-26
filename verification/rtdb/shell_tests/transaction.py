@@ -21,9 +21,12 @@ class TransactionShellTests(ShellCase):
                 self.check_rejected_replacements("bound-judge", law, original, (mutant,))
 
     def test_erase_corrections_bind_the_held_place_and_every_source_history(self):
+        marks = "whole erases keep the write's system time and transaction version and each row's ordinal"
         held = "text erase corrections use the held checkpoint or the partials at the same place"
         sources = "the erase selects only the owner's retired sources and requires every checkpoint history"
         for law, original, mutant in (
+            (marks, "step::mark_version(key.tx_id.0)", "0"),
+            (marks, "EraseMark { time, version, ordinal }", "EraseMark { time, version, ordinal: 0 }"),
             (held, "meta.text_epochs(key, place)", "meta.text_epochs(key, &[])"),
             (held, "step::asks_partials(epochs)", "false"),
             (held, "meta.holds_text_partials(key, place)", "meta.holds_text_partials(key, &[])"),

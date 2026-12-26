@@ -72,7 +72,7 @@ proof fn a_condition_keeps_every_node(operands: Seq<bool>)
 
 /// A place that a checkpoint holds keeps its correction, whatever its partials say.
 proof fn a_checkpoint_keeps_its_correction(partials: Option<bool>)
-    ensures text_erase_step::held(true, partials),
+    ensures text_erase_step::still_held_spec(true, partials),
 {
 }
 

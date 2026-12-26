@@ -1,0 +1,44 @@
+[
+  {
+    "name": "keeps_negative_transaction_numbers",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "if tx_id < 0 { 0 } else { tx_id as int }",
+    "replace": "if tx_id < 0 { tx_id as int } else { tx_id as int }",
+    "theorem": "link_mark_version_spec"
+  },
+  {
+    "name": "rejects_a_place_held_only_by_partials",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "epochs || partials == Some(true)",
+    "replace": "epochs && partials == Some(true)",
+    "theorem": "link_still_held_spec"
+  },
+  {
+    "name": "skips_the_lookup_without_a_checkpoint",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "!still_held_spec(epochs, None)",
+    "replace": "!still_held_spec(epochs, Some(true))",
+    "theorem": "link_asks_partials_spec"
+  },
+  {
+    "name": "drops_single_source_retirements",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "retired >= 1",
+    "replace": "retired > 1",
+    "theorem": "link_corrects_spec"
+  },
+  {
+    "name": "skips_the_first_checkpoint",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "0 <= i < live.len()",
+    "replace": "0 < i < live.len()",
+    "theorem": "link_every_live"
+  },
+  {
+    "name": "later_live_history_repairs_a_missing_prefix",
+    "file": "rust/crates/tx/src/text_erase_step.rs",
+    "find": "live && before",
+    "replace": "live || before",
+    "theorem": "link_still_live_spec"
+  }
+]
