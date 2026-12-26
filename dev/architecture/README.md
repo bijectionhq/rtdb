@@ -24,7 +24,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-analytical-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
@@ -395,7 +395,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
+**Crates.** `rtdb-analytical-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
 **Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
 It also owns the client half of gRPC over one connected `NetStream` (`client::channel`): every relay, ingress and operator client opens its channel there, and the stream's leaf (dial, TLS, relay) stays with its caller.
@@ -413,6 +413,8 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell-membership::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
+`rtdb-analytical-client` uses the Data bindings and shared field admission from `rtdb-wire` for one exact-cut PrimaryRows query.
+It depends on Foundation alone, leaving transport and delivery to the consumer.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.

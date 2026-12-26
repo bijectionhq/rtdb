@@ -1,0 +1,156 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+//! A single exact-cut PrimaryRows query, its continuation and its admitted answer.
+//!
+//! The caller carries the request and its required names together on each Data.Read call.
+//! It owns authentication, the transport, budget, retry and delivery, including a final successful gRPC status.
+//! This reader trusts the authenticated server. It neither requests nor verifies a signed cut or audit proof.
+
+use bytes::Bytes;
+
+mod data {
+    pub mod v1 {
+        include!("../../wire/data.rs");
+    }
+}
+
+mod admission;
+mod request;
+mod refusal;
+#[cfg(test)]
+mod tests;
+
+pub use data::v1::CompareOp as TypedCompareOp;
+pub use refusal::{ReadError, ReadStatus, ERROR_HEADER};
+pub use rtdb_value::MAX_ANSWER_ROWS as MAX_PRIMARY_ROWS_PAGE_LIMIT;
+pub use rtdb_wire::{requirement::{DATA_READ_PATH, REQUIRE_HEADER}, told::cut::Named as TypedCut};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedTable {
+    pub schema: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypedColumn {
+    Id,
+    Units,
+    ValidFrom,
+    ValidTo,
+    Expires,
+    Field(String),
+}
+
+/// Scalar `rtdb.data.v1.TypedValue` arms used in filters and `PrimaryRows` keysets.
+#[derive(Clone, Debug)]
+pub enum TypedValue {
+    Null,
+    Bool(bool),
+    Int64(i64),
+    Float64(f64),
+    Utf8(String),
+    Binary(Vec<u8>),
+    TimestampMicros(i64),
+    Id(Vec<u8>),
+}
+
+impl PartialEq for TypedValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Null, Self::Null) => true,
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Int64(a), Self::Int64(b)) => a == b,
+            (Self::Float64(a), Self::Float64(b)) => a.to_bits() == b.to_bits(),
+            (Self::Utf8(a), Self::Utf8(b)) => a == b,
+            (Self::Binary(a), Self::Binary(b)) => a == b,
+            (Self::TimestampMicros(a), Self::TimestampMicros(b)) => a == b,
+            (Self::Id(a), Self::Id(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for TypedValue {}
+
+/// `rtdb.data.v1.Keyset` carried in `Query.PrimaryRows.after` and `Answer.Rows.resume`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypedKeyset {
+    pub values: Vec<TypedValue>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypedFilter {
+    Compare {
+        column: TypedColumn,
+        op: TypedCompareOp,
+        value: TypedValue,
+    },
+    In {
+        column: TypedColumn,
+        values: Vec<TypedValue>,
+    },
+    IsNull(TypedColumn),
+    And(Vec<TypedFilter>),
+    Or(Vec<TypedFilter>),
+    Not(Box<TypedFilter>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypedValidSelect {
+    All,
+    AtMicros(i64),
+    Overlaps {
+        from_micros: i64,
+        to_micros: Option<i64>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypedProjection {
+    All,
+    Columns(Vec<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedPredicate {
+    pub table: TypedTable,
+    pub places: Vec<Vec<u8>>,
+    pub valid: TypedValidSelect,
+    pub filter: Option<TypedFilter>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedPrimaryRows {
+    pub project: TypedProjection,
+    pub limit: u32,
+    pub after: Option<TypedKeyset>,
+    pub include_system_from: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedReadRequest {
+    pub database: String,
+    pub database_id: [u8; 16],
+    pub at: u64,
+    pub predicate: TypedPredicate,
+    pub primary_rows: TypedPrimaryRows,
+    pub max_page_bytes: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypedRowsAnswer {
+    pub arrow_ipc: Bytes,
+    pub resume: Option<TypedKeyset>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedReadPage {
+    pub cut: TypedCut,
+    pub answer: TypedRowsAnswer,
+    pub complete: bool,
+    /// The newest custody version that RTDB observed. `None` is its word that
+    /// it looked up to the page's cut and observed none. A page that does not
+    /// say is refused.
+    pub edep_evidence: Option<u64>,
+}

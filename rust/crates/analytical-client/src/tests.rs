@@ -1,0 +1,169 @@
+use bytes::Bytes;
+use prost::Message;
+
+use super::{
+    ReadError, ReadStatus, TypedColumn, TypedCompareOp, TypedFilter, TypedKeyset, TypedPredicate,
+    TypedPrimaryRows, TypedProjection, TypedReadPage, TypedReadRequest, TypedTable, TypedValidSelect, TypedValue,
+    data::v1::{self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough},
+        read_reply::Outcome, refusal::{LimitKind, Reason}},
+};
+
+fn request() -> TypedReadRequest {
+    TypedReadRequest {
+        database: "db".into(), database_id: [7; 16], at: 9,
+        predicate: TypedPredicate {
+            table: TypedTable { schema: "app".into(), name: "items".into() },
+            places: vec![vec![3]],
+            valid: TypedValidSelect::Overlaps { from_micros: 0, to_micros: None },
+            filter: Some(TypedFilter::Compare {
+                column: TypedColumn::Field("price".into()), op: TypedCompareOp::Eq, value: TypedValue::Int64(0),
+            }),
+        },
+        primary_rows: TypedPrimaryRows {
+            project: TypedProjection::Columns(vec!["price".into()]),
+            limit: 1, include_system_from: true, after: None,
+        },
+        max_page_bytes: None,
+    }
+}
+
+fn evidence(observation: Observation) -> Option<wire::EdepEvidence> {
+    Some(wire::EdepEvidence { observation: Some(observation) })
+}
+
+fn footprint(edep_evidence: Option<wire::EdepEvidence>) -> Option<wire::ReadFootprint> {
+    Some(wire::ReadFootprint { edep_evidence, ..Default::default() })
+}
+
+fn page(observation: Observation) -> wire::ReadPage {
+    let edep_evidence = evidence(observation);
+    let rows = Rows {
+        arrow_ipc: Bytes::from_static(b"ipc"),
+        footprint: footprint(edep_evidence.clone()),
+        ..Default::default()
+    };
+    wire::ReadPage {
+        cut: Some(wire::Cut { database_id: vec![7; 16].into(), position: Some(9), time_micros: None }),
+        complete: true,
+        answers: vec![wire::Answer {
+            answer: Some(Answer::Rows(rows)),
+            summary_footprint: footprint(edep_evidence.clone()),
+            ..Default::default()
+        }],
+        edep_evidence,
+        ..Default::default()
+    }
+}
+
+fn rows(page: &mut wire::ReadPage) -> &mut Rows {
+    let Some(Answer::Rows(rows)) = &mut page.answers[0].answer else { panic!("expected Rows") };
+    rows
+}
+
+fn reply(outcome: Outcome) -> Bytes {
+    wire::ReadReply { database_id: vec![7; 16].into(), outcome: Some(outcome) }.encode_to_vec().into()
+}
+
+fn admit(page: wire::ReadPage) -> Result<TypedReadPage, ReadError> {
+    request().admit_reply(reply(Outcome::Page(page)))
+}
+
+#[test]
+fn explicit_zeroes_survive_the_generated_request_and_system_from_requires_the_selected_build() {
+    let mut read = request();
+    read.at = 0;
+    let revision = "a".repeat(40);
+    let names = read.primary_rows.requirements(&revision).unwrap();
+    assert_eq!(names, format!("admission.served-revision,admission.served-revision={revision},typed.primary-rows,typed.primary-rows-system-from"));
+    assert!(read.primary_rows.requirements(&"A".repeat(40)).is_none());
+    assert!(read.primary_rows.requirements(&format!("{revision}|{revision}")).is_none());
+    let message = wire::ReadRequest::decode(read.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(message.selector, Some(wire::read_request::Selector::At(0)));
+    let query = &message.queries[0];
+    assert!(matches!(query.shape.as_ref(), Some(wire::query::Shape::PrimaryRows(rows)) if rows.include_system_from));
+    let predicate = query.predicate.as_ref().unwrap();
+    assert_eq!(predicate.valid.as_ref().unwrap().encode_to_vec(), [26, 2, 8, 0]);
+    let Some(wire::filter::Filter::Compare(compare)) = &predicate.filter.as_ref().unwrap().filter else { panic!() };
+    assert_eq!(compare.op, Some(0));
+    assert_eq!(compare.value.as_ref().unwrap().value, Some(wire::typed_value::Value::Int64(0)));
+}
+
+#[test]
+fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
+    for observation in [Base(0), NoneThrough(9), NoneThrough(10)] {
+        assert!(admit(page(observation.clone())).is_ok());
+        let mut no_footprints = page(observation.clone());
+        rows(&mut no_footprints).footprint = None;
+        no_footprints.answers[0].summary_footprint = None;
+        assert!(admit(no_footprints).is_ok());
+        for other in [None, Some(wire::EdepEvidence::default()), evidence(Base(8)), evidence(NoneThrough(11))] {
+            let mut answer = page(observation.clone());
+            rows(&mut answer).footprint = footprint(other.clone());
+            assert!(admit(answer).is_err());
+            let mut summary = page(observation.clone());
+            summary.answers[0].summary_footprint = footprint(other);
+            assert!(admit(summary).is_err());
+        }
+    }
+    assert!(admit(page(NoneThrough(8))).is_err());
+    let mut missing = page(Base(0));
+    missing.edep_evidence = None;
+    assert!(admit(missing).is_err());
+}
+
+#[test]
+fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
+    let mut wrong = page(Base(3));
+    wrong.cut.as_mut().unwrap().position = Some(8);
+    assert_eq!(admit(wrong), Err(ReadError::SelectionUnavailable));
+    let mut absent = page(Base(3));
+    absent.cut.as_mut().unwrap().position = None;
+    assert!(admit(absent).is_err());
+    let mut incomplete = page(Base(3));
+    incomplete.complete = false;
+    assert!(admit(incomplete).is_err());
+    let mut unwitnessed = page(Base(3));
+    rows(&mut unwitnessed).footprint.as_mut().unwrap().dependency =
+        Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
+    assert!(admit(unwitnessed).is_err());
+    let mut ranked = page(Base(3));
+    rows(&mut ranked).ranked_meta = Some(Default::default());
+    assert!(admit(ranked).is_err());
+    let mut extra = page(Base(3));
+    extra.answers.push(extra.answers[0].clone());
+    assert!(admit(extra).is_err());
+    let mut bytes = reply(Outcome::Page(page(Base(3)))).to_vec();
+    bytes.extend([0x18, 0]);
+    assert!(request().admit_reply(bytes.into()).is_err());
+}
+
+#[test]
+fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
+    let cursor = |start: Option<i64>| {
+        let mut values = vec![TypedValue::Binary(vec![1])];
+        values.extend(start.map(TypedValue::TimestampMicros));
+        TypedKeyset { values }
+    };
+    let mut read = request();
+    read.primary_rows.after = Some(cursor(Some(0)));
+    for (time, valid) in [(Some(1), true), (Some(0), false), (Some(-1), false), (None, false)] {
+        let mut page = page(Base(3));
+        rows(&mut page).resume = Some((&cursor(time)).into());
+        assert_eq!(read.admit_reply(reply(Outcome::Page(page))).is_ok(), valid);
+    }
+}
+
+#[test]
+fn erasure_and_byte_limits_survive_refusal_admission() {
+    let refusal = |reason| request().admit_reply(reply(Outcome::Refusal(wire::Refusal {
+        reason: Some(reason), ..Default::default()
+    }))).unwrap_err();
+    assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
+    for kind in [LimitKind::PageBytes, LimitKind::MessageSize, LimitKind::MemoryBudget] {
+        let error = refusal(Reason::LimitExceeded(wire::refusal::LimitExceeded { kind: kind as i32, ..Default::default() }));
+        assert_eq!(error.page_size_exceeded(), kind != LimitKind::MemoryBudget);
+    }
+    let error = rtdb_value::error::Anomaly::from_code(rtdb_value::error::ERASED_SINCE_BASIS, "erased");
+    let bytes = rtdb_wire::error_codec::encode_error_bytes(&error);
+    assert!(matches!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { .. })));
+}

@@ -284,6 +284,10 @@
 -- A Cell, installation or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read, and so is one that names an admission.served-revision set.
 -- A relay forwards the names of a call, may add the feature that the relay itself needs on a Data call, returns a refusal of a name as it is, and never repeats the call without the name.
 -- An admission.served-revision set lists the accepted RTDB commits and admits only a process whose compiled commit is in it; a process that states no commit is refused.
+-- Each analytical PrimaryRows request requires its selected revision and its projection features, including probes, continuations and retries.
+-- The analytical client accepts one complete committed Rows answer for the requested database and position.
+-- Each present row or summary footprint repeats its page's custody observation exactly, including the extent of an observation of absence.
+-- A continuation advances the storage key and optional valid time in order, even after an empty page.
 -- The accepted commits are an unordered set, so an upgrade lists both builds.
 -- The set is compatibility only: whether the process may still write is control-plane.allium StoreAdmission, judged at the append whatever the call lists.
 -- A request that carries a field which the serving build does not read, unknown or retired, in any of its messages, is refused InvalidRequest before it is decoded.

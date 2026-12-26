@@ -12,7 +12,17 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-analytical-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+
+## Analytical client
+
+`rtdb-analytical-client` exposes one exact-cut PrimaryRows request and the requirements for that page.
+Its transport supplies the selected revision, authenticates the connection and verifies the final gRPC status before delivery.
+The client and the adapter generate Data messages from the same schema with the same configuration.
+Both check field membership before decoding and use the same cut, observation and footprint rules.
+An admitted page carries Arrow bytes and a continuation or completion at that cut.
+This is the authenticated reader contract and makes no claim to independent certificate verification.
+An application that needs continuity across pages still checks its erasure basis and authority at delivery.
 
 ## Durable retry evidence
 
