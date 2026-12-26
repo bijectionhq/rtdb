@@ -57,6 +57,33 @@ pub fn beneath(step: Step, wanted: Option<usize>) -> Option<usize> {
     }
 }
 
+/// An omitted offset starts at zero. An unresolved offset cannot bound a scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (fetch is Some && (offset is None || (offset->0) is Some)
+            && (if offset is None { 0int } else { (offset->0)->0 as int }) + fetch->0 <= usize::MAX),
+        out is Some ==> out->0 == (if offset is None { 0int } else { (offset->0)->0 as int }) + fetch->0,
+))]
+pub fn literal_rows(offset: Option<Option<usize>>, fetch: Option<usize>) -> Option<usize> {
+    let start = match offset {
+        None => 0,
+        Some(None) => return None,
+        Some(Some(rows)) => rows,
+    };
+    match fetch {
+        None => None,
+        Some(count) => rows_wanted(start, count),
+    }
+}
+
+/// A point restriction can discard index candidates even without a predicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if predicates == 0 && !points { wanted } else { None::<usize> }),
+))]
+pub fn scan_rows(predicates: usize, points: bool, wanted: Option<usize>) -> Option<usize> {
+    beneath(Step::Scan { narrowed: predicates != 0 || points }, wanted)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -64,6 +91,18 @@ mod tests {
     #[test]
     fn a_page_wants_the_rows_before_it_too() {
         assert_eq!((rows_wanted(2, 3), rows_wanted(usize::MAX, 1), rows_wanted(usize::MAX, 0)), (Some(5), None, Some(usize::MAX)));
+    }
+
+    #[test]
+    fn only_a_resolved_page_and_an_unrestricted_scan_bound_the_index() {
+        assert_eq!(literal_rows(None, Some(4)), Some(4));
+        assert_eq!(literal_rows(Some(None), Some(4)), None);
+        assert_eq!(literal_rows(Some(Some(5)), None), None);
+        assert_eq!(literal_rows(Some(Some(usize::MAX)), Some(1)), None);
+        let wanted = literal_rows(Some(Some(5)), Some(4));
+        assert_eq!(scan_rows(0, false, wanted), Some(9));
+        assert_eq!(scan_rows(0, true, wanted), None);
+        assert_eq!(scan_rows(1, false, wanted), None);
     }
 
     #[test]

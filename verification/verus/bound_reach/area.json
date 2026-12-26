@@ -10,7 +10,9 @@
     "proof::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::beneath": "rust/crates/plan/src/bound_reach.rs",
     "proof::laws::a_page_reads_no_later_row": "verification/verus/bound_reach/laws.rs",
-    "proof::laws::a_filter_wants_every_row": "verification/verus/bound_reach/laws.rs"
+    "proof::laws::a_filter_wants_every_row": "verification/verus/bound_reach/laws.rs",
+    "proof::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs"
   },
   "controls": {
     "the_offset_is_forgotten": {
@@ -94,6 +96,40 @@
         {
           "file": "verification/verus/bound_reach/laws.rs",
           "function": "a_filter_wants_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_literal_rows": {
+      "defect": "Treats an unresolved offset as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(None) => return None,",
+          "replace": "Some(None) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "literal_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_scan_rows": {
+      "defect": "Stops early at a point-restricted scan without predicates.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "predicates != 0 || points",
+          "replace": "predicates != 0 && points"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "scan_rows",
           "category": "postcondition not satisfied"
         }
       ]

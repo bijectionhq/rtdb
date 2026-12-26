@@ -18662,6 +18662,9 @@ rust/crates/plan/src/rules/decorrelate.rs	unwrap_plain_projections	shell	thin de
 rust/crates/plan/src/rules/decorrelate.rs	unwrap_unnest_projection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	variable_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	widen_expr_to_target	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
+rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
+rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
 rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
 rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
 rust/crates/pool-feed/src/lib.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order

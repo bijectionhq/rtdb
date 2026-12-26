@@ -4,7 +4,7 @@ use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::bound_reach::{Step, beneath, rows_wanted};
+use crate::bound_reach::{Step, beneath, literal_rows, scan_rows};
 use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
 
 /// The shape of a side-index access claim placed on a `Scan`.
@@ -100,8 +100,7 @@ fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
         Expr::Literal(value) => usize::try_from(rtdb_value::numeric::integer(value)?).ok(),
         _ => None,
     };
-    let offset = match offset { Some(offset) => rows(offset)?, None => 0 };
-    rows_wanted(offset, rows(fetch?)?)
+    literal_rows(offset.map(rows), fetch.and_then(rows))
 }
 
 fn attach_claims_inner(
@@ -226,7 +225,7 @@ fn attach_claims_inner(
                 columns: &scan.columns,
                 predicates: &scan.predicates,
                 order_by: enclosing_order,
-                top_k: beneath(Step::Scan { narrowed: !scan.predicates.is_empty() || scan.access.points().is_some() }, top_k),
+                top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), top_k),
                 declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
             };
             let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
