@@ -14,10 +14,52 @@
     "proof::series_members::member_at": "rust/crates/lang/src/series_members.rs",
     "proof::laws::a_member_lies_between_the_ends": "verification/verus/series_members/laws.rs",
     "proof::laws::the_end_is_the_only_difference": "verification/verus/series_members/laws.rs",
+    "proof::series_members::IntegerSeries::new": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::IntegerSeries::row_count": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "integer_series_new_wrong": {
+      "defect": "Misclassify a zero step as excess length.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "Err(why) => return Err(why),",
+        "replace": "Err(why) => return Err(Uncounted::TooMany),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "new",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "integer_series_row_count_wrong": {
+      "defect": "Report every series as empty.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "self.len as usize",
+        "replace": "0usize"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "row_count",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "integer_series_at_wrong": {
+      "defect": "Repeat the start instead of advancing.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "member_at(self.start, self.step, index as u32)",
+        "replace": "self.start"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "at",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "skip_months": {
       "defect": "Ignore months when a stride has mixed components.",
       "mutate": [

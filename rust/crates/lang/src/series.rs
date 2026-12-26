@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
-    CalendarStep, Direction, Uncounted, advances, calendar_step, carry_nanos, direction, growth, member_at, member_count,
+    CalendarStep, Direction, Uncounted, advances, calendar_step, carry_nanos, direction, growth,
 }};
 
 fn mismatch() -> Anomaly {
@@ -120,31 +120,7 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
     Ok(S::Timestamp { unit, timezone })
 }
 
-#[derive(Clone, Copy)]
-pub struct IntegerSeries {
-    start: i64,
-    step: i64,
-    len: u32,
-}
-
-impl IntegerSeries {
-    fn new(start: i64, end: i64, step: i64, inclusive: bool) -> Result<Self> {
-        let len = member_count(start, end, step, inclusive).map_err(|why| match why {
-            Uncounted::NoStep => Anomaly::from_code(errors::DIVISION_BY_ZERO, "data exception - division by zero"),
-            Uncounted::TooMany => overflow(),
-        })?;
-        Ok(Self { start, step, len })
-    }
-
-    pub fn row_count(self) -> usize {
-        self.len as usize
-    }
-
-    pub fn at(self, index: usize) -> i64 {
-        assert!(index < self.row_count());
-        member_at(self.start, self.step, index as u32)
-    }
-}
+pub use crate::series_members::IntegerSeries;
 
 pub enum Series {
     Null,
@@ -178,7 +154,10 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         _ => None,
     };
     if let (Some(start), Some(end), Some(step)) = (signed(start), signed(end), signed(step)) {
-        return IntegerSeries::new(start, end, step, inclusive).map(Series::Integer);
+        return IntegerSeries::new(start, end, step, inclusive).map(Series::Integer).map_err(|why| match why {
+            Uncounted::NoStep => Anomaly::from_code(errors::DIVISION_BY_ZERO, "data exception - division by zero"),
+            Uncounted::TooMany => overflow(),
+        });
     }
     let bound = [start, end, step]
         .into_iter()

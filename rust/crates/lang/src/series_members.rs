@@ -190,6 +190,78 @@ pub fn member_at(start: i64, step: i64, index: u32) -> i64 {
     (start as i128 + step as i128 * index as i128) as i64
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct IntegerSeries {
+    start: i64,
+    step: i64,
+    len: u32,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl IntegerSeries {
+    pub closed spec fn length(self) -> int { self.len as int }
+
+    pub closed spec fn number(self, index: int) -> int {
+        member(self.start as int, self.step as int, index)
+    }
+
+    pub closed spec fn valid(self) -> bool {
+        self.length() <= 0x7fff_ffff && forall|i: int| 0 <= i < self.length() ==>
+            i64::MIN <= #[trigger] self.number(i) <= i64::MAX
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl IntegerSeries {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == Err::<IntegerSeries, Uncounted>(Uncounted::NoStep) <==> step == 0,
+        out == Err::<IntegerSeries, Uncounted>(Uncounted::TooMany) ==>
+            gives(member(start as int, step as int, 0x7fff_ffff), end as int, step as int, inclusive),
+        out matches Ok(s) ==> s.valid() && 0 <= s.length() <= 0x7fff_ffff
+            && forall|i: int| 0 <= i ==> (#[trigger] s.number(i) == member(start as int, step as int, i)
+                && (i < s.length() <==> gives(s.number(i), end as int, step as int, inclusive))),
+    ))]
+    pub(crate) fn new(start: i64, end: i64, step: i64, inclusive: bool) -> Result<Self, Uncounted> {
+        let len = match member_count(start, end, step, inclusive) {
+            Ok(count) => count,
+            Err(why) => return Err(why),
+        };
+        let series = Self { start, step, len };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < series.length() implies
+                i64::MIN <= #[trigger] series.number(i) <= i64::MAX by {
+                assert(gives(member(start as int, step as int, i), end as int, step as int, inclusive));
+                if step > 0 {
+                    assert(step * i >= 0) by (nonlinear_arith) requires step > 0, i >= 0;
+                } else {
+                    assert(step * i <= 0) by (nonlinear_arith) requires step < 0, i >= 0;
+                }
+            }
+        }
+        Ok(series)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.length()))]
+    pub fn row_count(self) -> usize {
+        self.len as usize
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(), index < self.length(),
+        ensures out == self.number(index as int),
+    ))]
+    pub fn at(self, index: usize) -> i64 {
+        assert!(index < self.row_count());
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(i64::MIN <= self.number(index as int) <= i64::MAX); }
+        member_at(self.start, self.step, index as u32)
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -233,6 +305,11 @@ mod tests {
                         let count = member_count(start, end, step, inclusive).unwrap();
                         let members: Vec<i64> = (0..count).map(|index| member_at(start, step, index)).collect();
                         assert_eq!(members, walked, "{start} {end} {step} {inclusive}");
+                        let series = IntegerSeries::new(start, end, step, inclusive).unwrap();
+                        assert_eq!(series.row_count(), walked.len());
+                        for (index, expected) in walked.iter().enumerate() {
+                            assert_eq!(series.at(index), *expected);
+                        }
                     }
                 }
             }

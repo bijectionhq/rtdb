@@ -37362,6 +37362,9 @@
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::IntegerSeries::new": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::IntegerSeries::row_count": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::advances": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs",
@@ -37735,6 +37738,24 @@
           "file": "rust/crates/lang/src/series_members.rs",
           "find": "if months != 0 { months as i64 }",
           "replace": "if months != 0 { nanos }"
+        },
+        "series_members_new": {
+          "function": "rtdb_lang::series_members::IntegerSeries::new",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "Err(why) => return Err(why),",
+          "replace": "Err(why) => return Err(Uncounted::TooMany),"
+        },
+        "series_members_row_count": {
+          "function": "rtdb_lang::series_members::IntegerSeries::row_count",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "self.len as usize",
+          "replace": "0usize"
+        },
+        "series_members_at": {
+          "function": "rtdb_lang::series_members::IntegerSeries::at",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "member_at(self.start, self.step, index as u32)",
+          "replace": "self.start"
         },
         "series_members_growth": {
           "function": "rtdb_lang::series_members::growth",
