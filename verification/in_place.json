@@ -60004,7 +60004,10 @@
         "rtdb_lang::series_args_step::member": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_args_step::series_route": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_members::CalendarCursor::begin": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::CalendarCursor::take": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::cardinality": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::lookup": "rust/crates/lang/src/series_members.rs",
@@ -60805,6 +60808,24 @@
           "file": "rust/crates/lang/src/series_members.rs",
           "find": "member_at(self.start, self.step, index as u32)",
           "replace": "self.start"
+        },
+        "series_invalid_flag_propagates_null": {
+          "function": "rtdb_lang::series_args_step::series_route",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "Argument::Mismatch => return SeriesRoute::BadFlag,",
+          "replace": "Argument::Mismatch => return SeriesRoute::Null,"
+        },
+        "series_cursor_starts_full": {
+          "function": "rtdb_lang::series_members::CalendarCursor::begin",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "emitted: 0, finished: false",
+          "replace": "emitted: MAX_ITEMS, finished: false"
+        },
+        "series_cursor_loses_count": {
+          "function": "rtdb_lang::series_members::CalendarCursor::take",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "self.emitted = count;",
+          "replace": "self.emitted = 0;"
         },
         "series_members_calendar_step": {
           "function": "rtdb_lang::series_members::calendar_step",

@@ -90,6 +90,54 @@ pub(crate) fn calendar_step(
     CalendarStep::Emit { count: emitted + 1, last }
 }
 
+/// Progress is committed when a point is admitted, before the caller materializes it.
+/// The temporal evaluator owns the date or timestamp and its calendar conversion.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct CalendarCursor {
+    pub(crate) way: Direction,
+    inclusive: bool,
+    emitted: usize,
+    finished: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl CalendarCursor {
+    pub(crate) closed spec fn state(&self) -> (Direction, bool, usize, bool) {
+        (self.way, self.inclusive, self.emitted, self.finished)
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CalendarCursor {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.state() == (way, inclusive, 0usize, false),
+    ))]
+    pub(crate) fn begin(way: Direction, inclusive: bool) -> Self {
+        Self { way, inclusive, emitted: 0, finished: false }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        ({
+            let prior = old(self).state();
+            &&& calendar_result(prior.0, at, end, prior.1, prior.2, prior.3, out)
+            &&& final(self).state() == match out {
+                CalendarStep::Emit { count, last } => (prior.0, prior.1, count, last),
+                CalendarStep::Done | CalendarStep::TooMany => prior,
+            }
+        }),
+    ))]
+    pub(crate) fn take(&mut self, at: (i64, i64), end: (i64, i64)) -> CalendarStep {
+        let step = calendar_step(self.way, at, end, self.inclusive, self.emitted, self.finished);
+        if let CalendarStep::Emit { count, last } = step {
+            self.emitted = count;
+            self.finished = last;
+        }
+        step
+    }
+}
+
 /// At a full buffer, double capacity with a minimum increment of sixteen, capped by the list limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == growth_slots(used),
@@ -342,6 +390,20 @@ impl IntegerSeries {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_final_endpoint_exhausts_the_cursor_before_the_limit_check() {
+        use CalendarStep::{Done, Emit, TooMany};
+        let mut cursor = CalendarCursor::begin(Direction::Descending, true);
+        assert_eq!(cursor.take((1, 1), (1, 0)), Emit { count: 1, last: false });
+        cursor.emitted = MAX_ITEMS - 1;
+        assert_eq!(cursor.take((1, 0), (1, 0)), Emit { count: MAX_ITEMS, last: true });
+        assert_eq!(cursor.take((1, 0), (1, 0)), Done);
+        let mut full = CalendarCursor::begin(Direction::Ascending, true);
+        full.emitted = MAX_ITEMS;
+        assert_eq!(full.take((1, 0), (1, 0)), TooMany);
+        assert_eq!(full.take((1, 1), (1, 0)), Done);
+    }
 
     #[test]
     fn a_descending_series_ends_at_its_cardinality() {

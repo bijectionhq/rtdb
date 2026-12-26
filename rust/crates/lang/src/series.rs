@@ -12,10 +12,10 @@ use rtdb_value::{
 };
 
 use crate::date_shift::{series_point, series_ticks};
-use crate::series_args_step::{Argument, inclusive_flag, operands, scratch_total, typed_operands};
+use crate::series_args_step::{Argument, SeriesRoute, SeriesValue, operands, scratch_total, series_route, typed_operands};
 use crate::series_step;
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
-    CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction,
+    CalendarCursor, CalendarStep, ClockStep, Uncounted, clock_step, direction,
 }};
 
 fn mismatch() -> Anomaly {
@@ -105,25 +105,28 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         Value::Null | Value::Undefined => Argument::Null,
         _ => Argument::Mismatch,
     };
-    let absent = |value: &Value| matches!(value, Value::Null | Value::Undefined);
-    let inclusive = match inclusive_flag(flag, absent(start), absent(end), absent(step)) {
-        Argument::Null => return Ok(Series::Null),
-        Argument::Mismatch => return Err(mismatch()),
-        Argument::Present(flag) => flag,
+    let input = |value: &Value| match *value {
+        Value::Null | Value::Undefined => SeriesValue::Absent,
+        Value::I8(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I16(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I32(value) => SeriesValue::Signed(i64::from(value)),
+        Value::I64(value) => SeriesValue::Signed(value),
+        _ => SeriesValue::Other,
     };
-    let signed = |value: &Value| match *value {
-        Value::I8(value) => Some(i64::from(value)),
-        Value::I16(value) => Some(i64::from(value)),
-        Value::I32(value) => Some(i64::from(value)),
-        Value::I64(value) => Some(value),
-        _ => None,
-    };
-    if let (Some(start), Some(end), Some(step)) = (signed(start), signed(end), signed(step)) {
-        return IntegerSeries::new(start, end, step, inclusive).map(Series::Integer).map_err(|why| match why {
-            Uncounted::NoStep => Anomaly::from_code(errors::DIVISION_BY_ZERO, "data exception - division by zero"),
-            Uncounted::TooMany => overflow(),
-        });
+    match series_route(input(start), input(end), input(step), flag) {
+        SeriesRoute::Null => Ok(Series::Null),
+        SeriesRoute::BadFlag => Err(mismatch()),
+        SeriesRoute::Integer { start, end, step, inclusive } => {
+            IntegerSeries::new(start, end, step, inclusive).map(Series::Integer).map_err(|why| match why {
+                Uncounted::NoStep => Anomaly::from_code(errors::DIVISION_BY_ZERO, "data exception - division by zero"),
+                Uncounted::TooMany => overflow(),
+            })
+        }
+        SeriesRoute::CheckTemporal { inclusive } => prepare_temporal(start, end, step, inclusive, scope),
     }
+}
+
+fn prepare_temporal(start: &Value, end: &Value, step: &Value, inclusive: bool, scope: &AllocationScope) -> Result<Series> {
     let bound = [start, end, step]
         .into_iter()
         .try_fold(512usize, |bytes, value| scratch_total(bytes, value.retained_bytes()?).ok_or_else(overflow))?;
@@ -165,10 +168,7 @@ pub fn prepare(arguments: &[Value], scope: &AllocationScope) -> Result<Series> {
         .ok_or_else(|| Anomaly::from_code(errors::DIVISION_BY_ZERO, "A series stride may not be zero"))?;
     Ok(Series::Temporal(TemporalSeries {
         position,
-        direction,
-        inclusive,
-        emitted: 0,
-        finished: false,
+        cursor: CalendarCursor::begin(direction, inclusive),
     }))
 }
 
@@ -231,10 +231,7 @@ enum Position {
 
 pub struct TemporalSeries {
     position: Position,
-    direction: Direction,
-    inclusive: bool,
-    emitted: usize,
-    finished: bool,
+    cursor: CalendarCursor,
 }
 
 impl TemporalSeries {
@@ -244,13 +241,11 @@ impl TemporalSeries {
             Position::Date { current, end, .. } => ((*current, 0), (*end, 0)),
             Position::Timestamp { current, end, .. } => (*current, *end),
         };
-        let (count, last) = match calendar_step(self.direction, at, end, self.inclusive, self.emitted, self.finished) {
+        let last = match self.cursor.take(at, end) {
             CalendarStep::Done => return Ok(None),
             CalendarStep::TooMany => return Err(overflow()),
-            CalendarStep::Emit { count, last } => (count, last),
+            CalendarStep::Emit { last, .. } => last,
         };
-        self.finished = last;
-        self.emitted = count;
         let result = match &mut self.position {
             Position::Date {
                 current, months, ..
@@ -279,7 +274,7 @@ impl TemporalSeries {
                     } else {
                         second
                     };
-                    *current = match clock_step(self.direction, *current, stepped, stride.nanos) {
+                    *current = match clock_step(self.cursor.way, *current, stepped, stride.nanos) {
                         ClockStep::Overflow => return Err(overflow()),
                         ClockStep::WrongDirection => return Err(mismatch()),
                         ClockStep::Move(next) => next,

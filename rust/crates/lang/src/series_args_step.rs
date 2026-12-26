@@ -167,6 +167,55 @@ pub(crate) fn null_series(start_null: bool, end_null: bool, step_null: bool) -> 
     start_null || end_null || step_null
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SeriesValue { Absent, Signed(i64), Other }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SeriesRoute {
+    BadFlag,
+    Null,
+    Integer { start: i64, end: i64, step: i64, inclusive: bool },
+    CheckTemporal { inclusive: bool },
+}
+
+/// A malformed flag wins over absent operands.
+/// Only three present signed values may bypass temporal validation and its scratch charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match flag {
+        Argument::Mismatch => out is BadFlag,
+        Argument::Null => out is Null,
+        Argument::Present(inclusive) => {
+            if start is Absent || end is Absent || step is Absent { out is Null }
+            else {
+                match (start, end, step) {
+                    (SeriesValue::Signed(a), SeriesValue::Signed(b), SeriesValue::Signed(s)) =>
+                        out == (SeriesRoute::Integer { start: a, end: b, step: s, inclusive }),
+                    _ => out == (SeriesRoute::CheckTemporal { inclusive }),
+                }
+            }
+        }
+    },
+))]
+pub(crate) fn series_route(
+    start: SeriesValue, end: SeriesValue, step: SeriesValue, flag: Argument<bool>,
+) -> SeriesRoute {
+    let inclusive = match inclusive_flag(
+        flag, matches!(start, SeriesValue::Absent), matches!(end, SeriesValue::Absent), matches!(step, SeriesValue::Absent),
+    ) {
+        Argument::Mismatch => return SeriesRoute::BadFlag,
+        Argument::Null => return SeriesRoute::Null,
+        Argument::Present(value) => value,
+    };
+    match (start, end, step) {
+        (SeriesValue::Signed(start), SeriesValue::Signed(end), SeriesValue::Signed(step)) =>
+            SeriesRoute::Integer { start, end, step, inclusive },
+        _ => SeriesRoute::CheckTemporal { inclusive },
+    }
+}
+
 /// Fold retained bytes into the scratch charge in argument order, refusing the first overflow.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> held + retained <= usize::MAX,
@@ -179,6 +228,17 @@ pub(crate) fn scratch_total(held: usize, retained: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_signed_triple_avoids_temporal_validation() {
+        use SeriesValue::{Absent, Other, Signed};
+        assert_eq!(series_route(Absent, Signed(1), Other, Argument::Mismatch), SeriesRoute::BadFlag);
+        assert_eq!(series_route(Signed(2), Other, Absent, Argument::Present(true)), SeriesRoute::Null);
+        assert_eq!(series_route(Signed(2), Other, Signed(-1), Argument::Present(true)),
+            SeriesRoute::CheckTemporal { inclusive: true });
+        assert_eq!(series_route(Signed(2), Signed(1), Signed(-1), Argument::Present(false)),
+            SeriesRoute::Integer { start: 2, end: 1, step: -1, inclusive: false });
+    }
 
     #[test]
     fn series_members_preserve_calendar_dates_precision_and_zone_agreement() {

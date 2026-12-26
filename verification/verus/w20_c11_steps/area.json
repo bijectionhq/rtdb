@@ -18,6 +18,7 @@
   "required_functions": {
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
     "proof::series_args_step::member": "rust/crates/lang/src/series_args_step.rs",
+    "proof::series_args_step::series_route": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
@@ -83,6 +84,11 @@
     "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
   },
   "controls": {
+    "signed_series_swaps_stride_and_endpoint": {
+      "defect": "The last signed value becomes the end and the second becomes the stride.",
+      "mutate": [{"file":"rust/crates/lang/src/series_args_step.rs","find":"SeriesRoute::Integer { start, end, step, inclusive },","replace":"SeriesRoute::Integer { start, end: step, step: end, inclusive },"}],
+      "expect": [{"file":"rust/crates/lang/src/series_args_step.rs","function":"series_route","category":"postcondition not satisfied"}]
+    },
     "series_promote_year_month": {
       "defect": "A monthly series between dates is widened to a timestamp.",
       "mutate": [{

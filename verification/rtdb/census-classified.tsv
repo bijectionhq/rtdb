@@ -20069,12 +20069,16 @@ rust/crates/lang/src/regex.rs	replace	shell	Feeds engine matches and UTF-8 width
 rust/crates/lang/src/regex.rs	replacement_parts	shell	Splits the template at literal_prefix and reference boundaries, resolves capture names in engine order and copies parts into funded storage.
 rust/crates/lang/src/row_codes.rs	is_of_a_row	shell	Supplies the kind, code name and projected name list to failure_scope and checks for Row.
 rust/crates/lang/src/row_codes.rs	of_a_row	shell	Forwards successes and sends the original anomaly to place_failure with the result of failure_scope. The constant list projects names from the declared codes.
-rust/crates/lang/src/series.rs	cardinality	shell	Wraps IntegerSeries::cardinality as a SQL INTEGER and maps null or temporal results of prepare to NULL or a type refusal. Open callee prepare.
+rust/crates/lang/src/series.rs	cardinality	shell	Wraps IntegerSeries::cardinality as a SQL INTEGER and maps null or temporal results of prepare to NULL or a type refusal.
 rust/crates/lang/src/series.rs	element	shell	Projects the three scalar types into SeriesInput, calls member and wraps its element type or mismatch.
-rust/crates/lang/src/series.rs	materialize	shell	Reserves the slots selected by series_step and appends successive members under check_due. Open callees prepare and next_value.
+rust/crates/lang/src/series.rs	materialize	shell	Reserves the slots selected by series_step and appends successive members under check_due.
 rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to the fixed GENERATE_SERIES argument diagnostic.
-rust/crates/lang/src/series.rs	nth	shell	Converts an integer operand to the subscript for IntegerSeries::lookup and wraps a missing cell as NULL. Open callee prepare.
+rust/crates/lang/src/series.rs	next_value	shell	Materializes the point admitted by CalendarCursor::take and passes the zone or date operation to the calendar library, preserving clock_step refusals.
+rust/crates/lang/src/series.rs	nth	shell	Converts an integer operand to the subscript for IntegerSeries::lookup and wraps a missing cell as NULL.
 rust/crates/lang/src/series.rs	of	shell	Projects the fields of each interval value and uses millis_to_nanos for the day-time representation.
+rust/crates/lang/src/series.rs	prepare	shell	Projects evaluated values into series_route, wraps the admitted IntegerSeries or prepares the temporal operands and renders typed refusals.
+rust/crates/lang/src/series.rs	prepare_temporal	shell	Reserves scratch_total, materializes the date or timestamp shape from element and starts the cursor with the direction selected from the interval.
+rust/crates/lang/src/series.rs	result_type	shell	Traverses the Cartesian product of the legs selected by operands and joins the results of series_type, propagating its first refusal.
 rust/crates/lang/src/series.rs	series_type	shell	Projects scalar and Boolean type legs into typed_operands, wraps an admitted element as a list and translates null and mismatch.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
 rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use lift_elementwise_column, which remains open.

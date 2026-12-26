@@ -1,8 +1,22 @@
 use vstd::prelude::*;
 
-use crate::series_members::{IntegerSeries, gives, member};
+use crate::series_members::{CalendarCursor, CalendarStep, Direction, IntegerSeries, gives, member};
 
 verus! {
+
+/// Repeating a read at a singleton endpoint cannot duplicate its member.
+pub(crate) fn singleton_exhausts_cursor(way: Direction, end: (i64, i64), inclusive: bool)
+    -> (out: (CalendarStep, CalendarStep))
+    ensures
+        out.0 == if inclusive { CalendarStep::Emit { count: 1, last: true } } else { CalendarStep::Done },
+        out.1 is Done,
+{
+    let mut cursor = CalendarCursor::begin(way, inclusive);
+    let first = cursor.take(end, end);
+    let second = cursor.take(end, end);
+    assert(second is Done);
+    (first, second)
+}
 
 /// Exactly the nonnegative subscripts below the SQL cardinality have a value.
 pub fn cardinality_bounds_lookup(series: IntegerSeries, subscript: i128) -> (found: bool)

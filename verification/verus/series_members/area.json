@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::series_members::CalendarCursor::begin": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::CalendarCursor::take": "rust/crates/lang/src/series_members.rs",
+    "proof::laws::singleton_exhausts_cursor": "verification/verus/series_members/laws.rs",
     "proof::places::element_index": "rust/crates/lang/src/places.rs",
     "proof::series_members::IntegerSeries::cardinality": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::IntegerSeries::lookup": "rust/crates/lang/src/series_members.rs",
@@ -27,6 +30,21 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "cursor_skips_first_member": {
+      "defect": "A fresh cursor charges one slot before emitting a member.",
+      "mutate": [{"file":"rust/crates/lang/src/series_members.rs","find":"emitted: 0, finished: false","replace":"emitted: 1, finished: false"}],
+      "expect": [{"file":"rust/crates/lang/src/series_members.rs","function":"begin","category":"postcondition not satisfied"}]
+    },
+    "cursor_forgets_endpoint": {
+      "defect": "Reading an inclusive endpoint never exhausts the cursor.",
+      "mutate": [{"file":"rust/crates/lang/src/series_members.rs","find":"self.finished = last;","replace":"self.finished = false;"}],
+      "expect": [{"file":"rust/crates/lang/src/series_members.rs","function":"take","category":"postcondition not satisfied"}]
+    },
+    "repeat_singleton": {
+      "defect": "A second read repeats the first read at an inclusive endpoint.",
+      "mutate": [{"file":"verification/verus/series_members/laws.rs","find":"let second = cursor.take(end, end);","replace":"let second = first;"}],
+      "expect": [{"file":"verification/verus/series_members/laws.rs","function":"singleton_exhausts_cursor","category":"assertion failed"}]
+    },
     "series_sql_count_loses_a_member": {
       "defect": "Report half the number of members to CARDINALITY.",
       "mutate": [{

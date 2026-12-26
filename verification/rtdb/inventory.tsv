@@ -4955,13 +4955,13 @@ rust/crates/lang/src/scalar_id.rs	sql_calls	verus	keep	r-w4-query	Session-sensit
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/series.rs	date_shift	verus	keep	r-w4-query	Series use the finest unit, retain exact endpoint instants and refuse out-of-range timestamp ticks (date_shift)	design	active
 rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
-rust/crates/lang/src/series.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+rust/crates/lang/src/series.rs	series_members	verus	keep	r-w4-query	Use the counted integer walk or materialize each point admitted by CalendarCursor::take (series_members).	design	active
 rust/crates/lang/src/series.rs	w19_c15_steps	verus	keep	r-w1-core	W19-C15: Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities. (w19_c15_steps)	inferred	active
 rust/crates/lang/src/series.rs	w20_c11_steps	verus	keep	r-w4-query	Type inference and evaluation read the same series endpoints, stride and inclusive flag and supply the defaults at omitted positions (w20_c11_steps).	design	active
 rust/crates/lang/src/series_args_step.rs	date_shift	verus	keep	r-w4-query	The result timestamp keeps the finest precision of both endpoints and the stride (date_shift).	design	active
 rust/crates/lang/src/series_args_step.rs	w19_c15_steps	verus	keep	r-w4-query	The element decision consumes the signed integer and endpoint zone policies (w19_c15_steps).	design	active
-rust/crates/lang/src/series_args_step.rs	w20_c11_steps	verus	keep	r-w4-query	Series arity, default positions, typed null propagation, element type, zone and resolution, execution flag precedence and checked temporary storage (w20_c11_steps).	design	active
-rust/crates/lang/src/series_members.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
+rust/crates/lang/src/series_args_step.rs	w20_c11_steps	verus	keep	r-w4-query	Series arity, default positions, typed null propagation, element type, zone and resolution, execution flag precedence, signed triple routing and checked temporary storage (w20_c11_steps).	design	active
+rust/crates/lang/src/series_members.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets. A temporal cursor commits the admitted count and finishes on its sole inclusive endpoint (series_members).	design	active
 rust/crates/lang/src/series_members.rs	w19_c15_steps	verus	keep	r-w4-query	Series choose direction from the leading component, emit an inclusive endpoint once and stay within the list bound (w19_c15_steps)	design	active
 rust/crates/lang/src/series_members.rs	w20_c11_steps	verus	keep	r-w4-query	Series request at most the remaining slots on growth (w20_c11_steps)	design	active
 rust/crates/lang/src/series_step.rs	series_members	verus	keep	r-w4-query	A full temporal series buffer uses the bounded growth rule (series_members)	design	active
