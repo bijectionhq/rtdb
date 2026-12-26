@@ -1,12 +1,64 @@
 {
-  "summary": "Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
+  "summary": "Each admitted regex flag sets its own bit and preserves every earlier bit. Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "regex_wrong_line_flag": {
+      "defect": "Multiline mode enables dot matching across lines.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "next.multi_line = true;",
+          "replace": "next.dot_matches_new_line = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "function": "with_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "regex_unknown_flag": {
+      "defect": "An unrecognized regex flag is silently ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "else { return None; }",
+          "replace": "else { return Some(next); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "function": "with_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "regex_duplicate_toggles": {
+      "defect": "A repeated flag clears an earlier selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "next.case_insensitive = true;",
+          "replace": "next.case_insensitive = !next.case_insensitive;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "function": "with_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "double_the_input_allowance": {
       "defect": "Replacement can spend twice the per-byte allowance.",
       "mutate": [{

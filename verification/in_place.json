@@ -34081,6 +34081,7 @@
         "rtdb_lang::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
+        "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
@@ -34187,6 +34188,24 @@
           "file": "rust/crates/lang/src/volatility.rs",
           "find": "        matches!(self, Self::Volatile)",
           "replace": "        matches!(self, Self::Stable)"
+        },
+        "regex_wrong_line_flag": {
+          "function": "rtdb_lang::regex_work::RegexFlags::with_flag",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "next.multi_line = true;",
+          "replace": "next.dot_matches_new_line = true;"
+        },
+        "regex_unknown_flag": {
+          "function": "rtdb_lang::regex_work::RegexFlags::with_flag",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "else { return None; }",
+          "replace": "else { return Some(next); }"
+        },
+        "regex_duplicate_toggles": {
+          "function": "rtdb_lang::regex_work::RegexFlags::with_flag",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "next.case_insensitive = true;",
+          "replace": "next.case_insensitive = !next.case_insensitive;"
         },
         "regex_work_double_the_input_allowance": {
           "function": "rtdb_lang::regex_work::search_budget",

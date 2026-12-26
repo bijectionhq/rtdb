@@ -1,9 +1,41 @@
-//! Search work for REGEXP_REPLACE, measured in byte positions including the end of each suffix.
+//! Regex flag admission and search work for REGEXP_REPLACE.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct RegexFlags {
+    pub case_insensitive: bool,
+    pub dot_matches_new_line: bool,
+    pub multi_line: bool,
+    pub ignore_whitespace: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RegexFlags {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> (ch == 'i' || ch == 's' || ch == 'm' || ch == 'x'),
+            out matches Some(next) ==> next.case_insensitive == (self.case_insensitive || ch == 'i'),
+            out matches Some(next) ==> next.dot_matches_new_line == (self.dot_matches_new_line || ch == 's'),
+            out matches Some(next) ==> next.multi_line == (self.multi_line || ch == 'm'),
+            out matches Some(next) ==> next.ignore_whitespace == (self.ignore_whitespace || ch == 'x'),
+    ))]
+    pub(crate) fn with_flag(self, ch: char) -> Option<Self> {
+        let mut next = self;
+        if ch == 'i' { next.case_insensitive = true; }
+        else if ch == 's' { next.dot_matches_new_line = true; }
+        else if ch == 'm' { next.multi_line = true; }
+        else if ch == 'x' { next.ignore_whitespace = true; }
+        else { return None; }
+        Some(next)
+    }
+}
 
 /// Allow 64 MiB of work plus 128 positions per input byte, capped at the machine limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

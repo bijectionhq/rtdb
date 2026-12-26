@@ -15973,6 +15973,7 @@ rust/crates/lang/src/functions/temporal.rs	ts_local_ty	shell	thin temporal scala
 rust/crates/lang/src/functions/temporal.rs	tstz_ty	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/temporal.rs	unpack_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
+rust/crates/lang/src/regex.rs	parse	shell	Folds regex_work::RegexFlags::with_flag over characters and reports the first refused character as INVALID_FLAG.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	arithmetic_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	bind_timezone	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

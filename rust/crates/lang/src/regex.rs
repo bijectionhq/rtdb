@@ -68,32 +68,17 @@ pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -
     Ok(program.is_match(&hex_bytes(input)))
 }
 
-/// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RegexFlags {
-    pub case_insensitive: bool,
-    pub dot_matches_new_line: bool,
-    pub multi_line: bool,
-    pub ignore_whitespace: bool,
-}
+pub use crate::regex_work::RegexFlags;
 
 impl RegexFlags {
     /// Parses a flag string containing only `i`, `s`, `m`, `x`; any other character refuses.
     pub fn parse(flags: &str) -> Result<Self> {
         let mut parsed = Self::default();
         for ch in flags.chars() {
-            match ch {
-                'i' => parsed.case_insensitive = true,
-                's' => parsed.dot_matches_new_line = true,
-                'm' => parsed.multi_line = true,
-                'x' => parsed.ignore_whitespace = true,
-                other => {
-                    return Err(Anomaly::from_code(
-                        crate::errors::INVALID_FLAG,
-                        format!("Unsupported regular expression flag '{other}'"),
-                    ));
-                }
-            }
+            parsed = parsed.with_flag(ch).ok_or_else(|| Anomaly::from_code(
+                crate::errors::INVALID_FLAG,
+                format!("Unsupported regular expression flag '{ch}'"),
+            ))?;
         }
         Ok(parsed)
     }
@@ -378,6 +363,10 @@ mod tests {
     #[test]
     fn query_patterns_apply_flags_and_admit_compilation() {
         let scope = AllocationScope::new(&MemoryBudget::new(1 << 22)).unwrap();
+        assert_eq!(RegexFlags::parse("imimi").unwrap(), RegexFlags {
+            case_insensitive: true, multi_line: true, ..RegexFlags::default()
+        });
+        assert_eq!(RegexFlags::parse("ixé").unwrap_err().code, crate::errors::INVALID_FLAG);
         let program = RegexProgram::compile("^ a . b $", "ismx", &scope).unwrap();
         assert!(program.is_match("ignored\nA\nb\nignored"));
         assert!(!program.is_match("a\\nb"));
