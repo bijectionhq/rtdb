@@ -1,5 +1,12 @@
 [
   {
+    "name": "an_unrelated_scope_supplies_the_patch",
+    "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+    "find": "recorded == reader",
+    "replace": "recorded != reader",
+    "theorem": "link_same_scope_spec"
+  },
+  {
     "name": "the_greatest_ordinal_is_given_again",
     "file": "rust/crates/keys/src/keyrings/edit_step.rs",
     "find": "Some(greatest) => greatest + 1, None => 0",

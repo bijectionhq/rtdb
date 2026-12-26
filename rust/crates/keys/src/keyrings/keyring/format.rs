@@ -223,6 +223,21 @@ mod tests {
     }
 
     #[test]
+    fn lineage_order_precedes_patch_order_and_requires_the_entire_scope() {
+        let leaf = Leaf { object: 1, page: 1 };
+        let parent = successor("a", 1);
+        let child = Successor { scope: [8; 16], ..successor("z", 2) };
+        let mut other = child.scope;
+        other[15] ^= 1;
+        let mut ring = keyring();
+        ring.successors.insert(leaf, [parent.clone(), child.clone()].into());
+        assert_eq!(ring.successor_for(leaf, &[child.scope, parent.scope]), Some(&child));
+        assert_eq!(ring.successor_for(leaf, &[other, parent.scope]), Some(&parent));
+        assert_eq!(ring.successor_for(leaf, &[other]), None);
+        assert_eq!(ring.successor_for(leaf, &[]), None);
+    }
+
+    #[test]
     fn successor_fields_keep_the_run_order_and_refuse_extra_bytes() {
         let head = image(&SourcePage { object: 0x01020304, page: 0x05060708 });
         let mut tail = image(&PatchPage { page: 0x090a0b0c, scope: [13; 16], segment: 0x0e0f101112131415 });

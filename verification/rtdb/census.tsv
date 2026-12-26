@@ -2860,7 +2860,7 @@ rust/crates/keys/src/kek_run.rs	rust/crates/keys	kernel	6	2	0	0	0	0	0	0	0	4	1	0	
 rust/crates/keys/src/key_state.rs	rust/crates/keys	kernel	9	4	0	0	0	0	0	0	0	5	4	0	end_runs;family_key_run;kek_run;key_state;lease_run;make_run;ring_step;series_runs
 rust/crates/keys/src/keyrings.rs	rust/crates/keys	kernel+test	176	0	0	20	0	0	9	69	69	9	0	0	-
 rust/crates/keys/src/keyrings/custody.rs	rust/crates/keys	kernel+test	3	0	0	1	0	1	0	0	1	0	0	0	-
-rust/crates/keys/src/keyrings/edit_step.rs	rust/crates/keys	kernel	6	1	3	0	0	0	0	0	0	2	4	0	keyring_edit
+rust/crates/keys/src/keyrings/edit_step.rs	rust/crates/keys	kernel	7	1	4	0	0	0	0	0	0	2	5	0	keyring_edit
 rust/crates/keys/src/keyrings/ggm.rs	rust/crates/keys	kernel+test	26	0	0	7	0	0	0	13	6	0	0	0	-
 rust/crates/keys/src/keyrings/ggm/apart.rs	rust/crates/keys	kernel+test	3	1	0	0	0	0	0	0	2	0	1	0	puncture_cover;tree_tiles
 rust/crates/keys/src/keyrings/ggm/cut.rs	rust/crates/keys	kernel	3	2	0	0	0	0	0	0	0	1	2	0	puncture_cover
@@ -2869,10 +2869,10 @@ rust/crates/keys/src/keyrings/ggm/tiles.rs	rust/crates/keys	kernel	1	1	0	0	0	0	0
 rust/crates/keys/src/keyrings/ggm_step.rs	rust/crates/keys	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w20_c18_steps
 rust/crates/keys/src/keyrings/keyring.rs	rust/crates/keys	kernel	49	0	0	5	0	1	1	38	0	4	0	0	-
 rust/crates/keys/src/keyrings/keyring/commit_step.rs	rust/crates/keys	kernel	4	2	0	0	0	0	0	0	0	2	2	0	keyring_commit
-rust/crates/keys/src/keyrings/keyring/format.rs	rust/crates/keys	kernel+test	22	0	0	3	0	2	0	10	7	0	0	0	-
+rust/crates/keys/src/keyrings/keyring/format.rs	rust/crates/keys	kernel+test	23	0	0	3	0	2	0	10	8	0	0	0	-
 rust/crates/keys/src/keyrings/keyring/format_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c12_steps
 rust/crates/keys/src/keyrings/keyring/keyring_step.rs	rust/crates/keys	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w15_c06_steps
-rust/crates/keys/src/keyrings/keyring/rotation.rs	rust/crates/keys	kernel	6	0	0	0	0	3	0	3	0	0	0	0	-
+rust/crates/keys/src/keyrings/keyring/rotation.rs	rust/crates/keys	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/keys/src/keyrings/keyring/stored.rs	rust/crates/keys	kernel	6	5	0	0	0	0	0	0	0	1	5	0	stored_keyring
 rust/crates/keys/src/keyrings/keyrings_step.rs	rust/crates/keys	kernel	19	11	0	0	0	0	0	0	0	8	11	0	auth_db_engine_steps
 rust/crates/keys/src/keyrings/lease_step.rs	rust/crates/keys	kernel	4	1	3	0	0	0	0	0	0	0	4	0	lease_step

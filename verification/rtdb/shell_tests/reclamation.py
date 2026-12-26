@@ -1547,6 +1547,25 @@ class ReclamationShellTests(ShellCase):
             "page-successors", "the keyring takes the first matching scope from the reader's lineage",
             order, (order.replace(".iter().find_map", ".iter().rev().find_map"),),
         )
+        self.check_rejected_replacements(
+            "page-successors", "the keyring takes the first matching scope from the reader's lineage",
+            "u128::from_be_bytes(*database)", ("u128::from_be_bytes(successor.scope)",),
+        )
+
+    def test_a_leaf_replacement_cannot_erase_siblings_or_skip_validation(self):
+        law = "replacement removes only the named leaf and validates the whole incoming set"
+        self.check_rejected_replacements(
+            "page-successors", law, "keyring.successors.remove(&leaf);", ("keyring.successors.clear();",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law, "next.iter().try_for_each", ("next.iter().take(1).try_for_each",),
+        )
+
+    def test_an_invalid_leaf_does_not_count_as_punctured(self):
+        self.check_rejected_replacements(
+            "page-successors", "only a missing cover punctures a valid leaf",
+            "Err(Error::Punctured)", ("Err(_)",),
+        )
 
     def test_cell_refusals_raise_their_owner_declared_codes(self):
         for shell, law, original, replacement in (

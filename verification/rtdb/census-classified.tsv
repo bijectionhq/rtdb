@@ -19397,7 +19397,7 @@ rust/crates/keys/src/keyrings.rs	retire	shell	thin keyring orchestration shell d
 rust/crates/keys/src/keyrings.rs	ring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	settle	shell	passes the answer of the key home to regions; open callees: regions (this file), settle (keys/src/keyrings/keyring.rs)
 rust/crates/keys/src/keyrings.rs	successor	shell	fetches the keyring and passes the leaf to successor_for; open callees: keyring (this file)
-rust/crates/keys/src/keyrings.rs	successor_for	shell	passes the leaf to Keyring::successor_for; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings.rs	successor_for	shell	Forwards the page's leaf and the reader lineage to Keyring::successor_for
 rust/crates/keys/src/keyrings.rs	successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	swap_closed_through	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	with_clock	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -19414,7 +19414,7 @@ rust/crates/keys/src/keyrings/ggm.rs	puncture	shell	applies cut parts with sibli
 rust/crates/keys/src/keyrings/ggm.rs	seed_at_depth12	shell	fills the prefix cache lazily along the bucket path
 rust/crates/keys/src/keyrings/ggm.rs	split	shell	partitions names using the proved child boundary and visits both subtrees
 rust/crates/keys/src/keyrings/ggm.rs	without	shell	collects and sorts named and free spans for the tiling check
-rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	rotation::add_successor decides; open callees: add_successor (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	add_successor	shell	Forwards the leaf and its arguments to rotation::add_successor
 rust/crates/keys/src/keyrings/keyring.rs	bind	shell	ring_step::bind decides
 rust/crates/keys/src/keyrings/keyring.rs	close_swaps	shell	passes the bound to close_through of the key home
 rust/crates/keys/src/keyrings/keyring.rs	closed_through	shell	reads the closed bound of one stored keyring
@@ -19423,7 +19423,7 @@ rust/crates/keys/src/keyrings/keyring.rs	confirm_swaps	shell	passes the closure 
 rust/crates/keys/src/keyrings/keyring.rs	create	shell	offers one keyring; ring_step::created decides
 rust/crates/keys/src/keyrings/keyring.rs	gone_whole	shell	asks each puncture whether it contains the object
 rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	reads one keyring of the primary region and lists its names; ring_step::look decides
-rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	rotation::is_punctured decides; open callees: is_punctured (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	Forwards the leaf and its arguments to rotation::is_punctured
 rust/crates/keys/src/keyrings/keyring.rs	jitter	shell	draws two bytes; keyring_step::wait_bound and wait_millis decide the wait
 rust/crates/keys/src/keyrings/keyring.rs	keep	shell	words an error as unsettled while a send has no answer; MutationSends decides
 rust/crates/keys/src/keyrings/keyring.rs	look	shell	compares the payload with the fence; ring_step::look decides
@@ -19443,12 +19443,12 @@ rust/crates/keys/src/keyrings/keyring.rs	read	shell	reads one keyring and opens 
 rust/crates/keys/src/keyrings/keyring.rs	read_primary	shell	reads one keyring of the primary region and opens it; open callees: open (this file)
 rust/crates/keys/src/keyrings/keyring.rs	read_to_lease	shell	reads one keyring and opens it with the lease of its family key
 rust/crates/keys/src/keyrings/keyring.rs	refusal	shell	table from each reason to keep a keyring to its text
-rust/crates/keys/src/keyrings/keyring.rs	replace_successors	shell	rotation::replace_successors decides; open callees: replace_successors (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	replace_successors	shell	Forwards the leaf and its arguments to rotation::replace_successors
 rust/crates/keys/src/keyrings/keyring.rs	require_intact	shell	refuses where keyring_step::punctures says so of any puncture
 rust/crates/keys/src/keyrings/keyring.rs	retire	shell	passes the retirement of one keyring to commit of the key home
 rust/crates/keys/src/keyrings/keyring.rs	seal	shell	fetches the lineage key and passes it to format::seal
 rust/crates/keys/src/keyrings/keyring.rs	settle	shell	commits the kept revision; ring_step::look decides
-rust/crates/keys/src/keyrings/keyring.rs	successor_for	shell	rotation::successor_for decides; open callees: successor_for (keys/src/keyrings/keyring/rotation.rs)
+rust/crates/keys/src/keyrings/keyring.rs	successor_for	shell	Forwards the leaf and its arguments to rotation::successor_for
 rust/crates/keys/src/keyrings/keyring.rs	successors	shell	rotation::successors decides
 rust/crates/keys/src/keyrings/keyring.rs	update_in_step	shell	applies one change and settles a recovery region that is behind
 rust/crates/keys/src/keyrings/keyring/format.rs	aad	shell	Concatenates the format word and path for authenticated data
@@ -19462,7 +19462,10 @@ rust/crates/keys/src/keyrings/keyring/format.rs	seal	shell	Checks cover exclusio
 rust/crates/keys/src/keyrings/keyring/format.rs	sealed_payload	shell	Splits the format word and returns the payload only for a supported header
 rust/crates/keys/src/keyrings/keyring/format.rs	text	shell	Maps UTF-8 decoding failure to the typed corruption error
 rust/crates/keys/src/keyrings/keyring/rotation.rs	add_successor	shell	Leaf::index validates the leaf and keyring_step::names_object validates the patch before set insertion
+rust/crates/keys/src/keyrings/keyring/rotation.rs	is_punctured	shell	Projects only the Punctured error from Cover::leaf
 rust/crates/keys/src/keyrings/keyring/rotation.rs	puncture	shell	passes the subtree to Cover::puncture and records it in the puncture set
+rust/crates/keys/src/keyrings/keyring/rotation.rs	replace_successors	shell	Removes exactly the selected leaf and propagates each add_successor validation failure
+rust/crates/keys/src/keyrings/keyring/rotation.rs	successor_for	shell	Walks the supplied lineage in order and returns the first successor accepted by edit_step::same_scope
 rust/crates/keys/src/keyrings/keyring/rotation.rs	successors	shell	iterates the set stored under one leaf
 rust/crates/keys/src/keyrings/leases.rs	answer	shell	performs the requested clock read, key I/O or cache write
 rust/crates/keys/src/keyrings/leases.rs	can_use	shell	asks the lease rules whether a shared attempt is needed

@@ -70,6 +70,19 @@ pub(super) open spec fn edited(landed: bool, same_base: bool) -> SuccessorStep {
     if landed { SuccessorStep::Keep } else if same_base { SuccessorStep::Write } else { SuccessorStep::Refuse }
 }
 
+// lean-link: keyring_edit = RTDB.Erase.PageSuccessors.nearest
+pub(super) open spec fn same_scope_spec(recorded: nat, reader: nat) -> bool {
+    recorded == reader
+}
+
+}
+
+/// One lookup in a nearest-first walk. Each identifier is the complete 16-byte database name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_scope_spec(scope as nat, database as nat),
+))]
+pub(super) fn same_scope(scope: u128, database: u128) -> bool {
+    scope == database
 }
 
 /// The ordinal for an object that the keyring names at `named`, with `greatest` the greatest ordinal that has a name.

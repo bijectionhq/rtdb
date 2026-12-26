@@ -59,6 +59,17 @@ theorem fresh_ordinal_reserves {N : Type} (s : RTDB.Erase.OrdinalAllocation.Stat
 
 open RTDB.Erase.PageSuccessors
 
+/-- A candidate supplies this scope only on an exact match.
+Otherwise the search continues at the next ancestor. -/
+theorem link_same_scope_spec (scope database : Nat) (patch : Leaf) (ancestors : List Nat) :
+    (if same_scope_spec scope database then some patch
+     else nearest (fun s => if scope = s then some patch else none) ancestors) =
+      RTDB.Erase.PageSuccessors.nearest (fun s => if scope = s then some patch else none)
+        (database :: ancestors) := by
+  by_cases same : scope = database <;> simp [same_scope_spec, nearest, same]
+
+#print axioms link_same_scope_spec
+
 /-- The leaf that a step leaves, `none` for one that writes nothing. -/
 def written (current : LeafState) (addition : RTDB.Erase.PageSuccessors.Link) (outside : Bool) :
     SuccessorStep → Option LeafState

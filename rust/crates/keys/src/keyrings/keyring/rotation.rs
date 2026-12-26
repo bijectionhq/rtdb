@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use keyhome::{Error, Result};
 
-use super::super::ggm::{Leaf, Subtree};
+use super::super::{edit_step, ggm::{Leaf, Subtree}};
 
 use super::format::{Keyring, Successor};
 
@@ -22,7 +22,9 @@ pub(super) fn successor_for<'a>(
     lineage: &[[u8; 16]],
 ) -> Option<&'a Successor> {
     lineage.iter().find_map(|database| {
-        successors(keyring, leaf).find(|successor| successor.scope == *database)
+        successors(keyring, leaf).find(|successor| {
+            edit_step::same_scope(u128::from_be_bytes(successor.scope), u128::from_be_bytes(*database))
+        })
     })
 }
 

@@ -2,12 +2,14 @@
   "summary": "One edit of a keyring. A new object takes the ordinal after every one that has a name (next_ordinal), and the walk over the names that finds its place passes over none (ordinal_among), an ordinal keeps its one name (name_step), and a change of a leaf's successors is written only over the successors that it was built from, once (successor_step).",
   "caller_sources": [
     "rust/crates/keys/src/keyrings.rs",
-    "rust/crates/keys/src/keyrings/keyring.rs"
+    "rust/crates/keys/src/keyrings/keyring.rs",
+    "rust/crates/keys/src/keyrings/keyring/rotation.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::edit_step::same_scope": "rust/crates/keys/src/keyrings/edit_step.rs",
     "proof::edit_step::next_ordinal": "rust/crates/keys/src/keyrings/edit_step.rs",
     "proof::edit_step::name_step": "rust/crates/keys/src/keyrings/edit_step.rs",
     "proof::edit_step::successor_step": "rust/crates/keys/src/keyrings/edit_step.rs",
@@ -19,6 +21,23 @@
     "proof::laws::ordinals_are_ordered": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
+    "a_patch_follows_another_database": {
+      "defect": "A page follows the successor of a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "scope == database",
+          "replace": "scope != database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "function": "same_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_object_shares_an_ordinal": {
       "defect": "A new object takes the greatest ordinal that has a name.",
       "mutate": [

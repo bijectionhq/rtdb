@@ -282,7 +282,9 @@
         "rust/crates/keys/src/keyrings/keyring/rotation.rs"
       ],
       "require": {
-        "the keyring takes the first matching scope from the reader's lineage": "lineage\\.iter\\(\\)\\.find_map\\(\\|database\\|\\s*\\{\\s*successors\\(keyring,\\s*leaf\\)\\.find\\(\\|successor\\|\\s*successor\\.scope\\s*==\\s*\\*database\\)\\s*\\}\\)"
+        "the keyring takes the first matching scope from the reader's lineage": "lineage\\.iter\\(\\)\\.find_map\\(\\|database\\| \\{\\s*successors\\(keyring, leaf\\)\\.find\\(\\|successor\\| \\{\\s*edit_step::same_scope\\(u128::from_be_bytes\\(successor\\.scope\\), u128::from_be_bytes\\(\\*database\\)\\)\\s*\\}\\)\\s*\\}\\)",
+        "only a missing cover punctures a valid leaf": "fn is_punctured\\(keyring: &Keyring, leaf: Leaf\\) -> bool \\{\\s*matches!\\(keyring\\.cover\\.leaf\\(leaf\\), Err\\(Error::Punctured\\)\\)\\s*\\}",
+        "replacement removes only the named leaf and validates the whole incoming set": "keyring\\.successors\\.remove\\(&leaf\\);\\s*next\\.iter\\(\\)\\.try_for_each\\(\\|successor\\| add_successor\\(keyring, leaf, successor\\.clone\\(\\)\\)\\)"
       }
     },
     {
