@@ -354,6 +354,23 @@ theorem retry_preserves_failure {condition keys residuals : List (Option Truth)}
   rw [retained]
   exact failed_key_and_residuals split
 
+/-- A page of the opposite input witnesses that an error can affect a cross product. -/
+def crossWitness (rows : Nat) : Bool := decide (0 < rows)
+
+theorem cross_failure_observed {A B : Type} (row : A) (pages : List (List B)) :
+    pages.any (fun page => crossWitness page.length) = true ↔ cross [row] pages.flatten ≠ [] := by
+  induction pages with
+  | nil => simp [cross]
+  | cons page rest ih =>
+    cases page with
+    | nil => simpa [List.any_cons, crossWitness] using ih
+    | cons first tail =>
+      constructor
+      · intro _
+        simp [cross]
+      · intro _
+        simp [List.any_cons, crossWitness]
+
 /-- An unmatched anti or preserved probe row contributes to an empty build. -/
 def readsProbeAlone (anti kept : Bool) : Bool :=
   if anti then OuterJoin.keepsMember false false else OuterJoin.extendsProbe kept false
@@ -968,6 +985,7 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
 #print axioms compact_failed_rows
 #print axioms compacting_does_not_renumber
 #print axioms retry_preserves_failure
+#print axioms cross_failure_observed
 #print axioms empty_build_probe_error
 #print axioms discarding_a_residual_exposes_a_failure
 #print axioms unknown_vetoes_failed_keys

@@ -9,6 +9,10 @@ theorem link_failed_row {E : Type} [Nonempty E] (row : Nat) (failure : Option E)
     failed_row row failure = Failures.failedRow row failure := by
   cases failure <;> rfl
 
+theorem link_nonempty (rows : Nat) :
+    nonempty rows ↔ Failures.crossWitness rows = true := by
+  simp [nonempty, Failures.crossWitness]
+
 theorem link_retry_key_rows (fallible localError : Bool) :
     retry_key_rows fallible localError ↔ Failures.retryKeyRows fallible localError = true := by
   simp [retry_key_rows, Failures.retryKeyRows]
@@ -28,6 +32,7 @@ theorem link_probe_error_ignored_on_empty_build (rows : Nat) (alone : Bool) :
   cases alone <;> simp [probe_error_ignored_on_empty_build, Failures.ignoresProbeError]
 
 #print axioms link_failed_row
+#print axioms link_nonempty
 #print axioms link_retry_key_rows
 #print axioms link_need_beside_keys_residual
 #print axioms link_reads_probe_alone

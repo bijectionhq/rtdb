@@ -25,8 +25,9 @@ pub(crate) fn skip_pages(offset: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> rows > 0,
+    ensures out == (rows > 0),
 ))]
+// lean-link: join_failures = RTDB.Query.Failures.crossWitness
 pub(crate) fn nonempty(rows: usize) -> bool {
     rows != 0
 }

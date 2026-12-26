@@ -42,6 +42,7 @@
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
@@ -52,6 +53,16 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "cross_poll_too_early": {
+      "defect": "Read the next right page before the current page met the entire left input.",
+      "mutate": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "find": "let advance = !current || at == pages.len();", "replace": "let advance = !current || at <= pages.len();"}],
+      "expect": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
+    },
+    "cross_forgets_restart": {
+      "defect": "A new right page tries to resume at the end of the left input.",
+      "mutate": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "find": "replay_page(pages, if advance { 0 } else { at })", "replace": "replay_page(pages, at)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/batch_shape.rs", "function": "cross_pair", "category": "postcondition not satisfied"}]
+    },
     "compact_equal_size": {
       "defect": "Try compact gathering even when it would not reduce the row count.",
       "mutate": [{"file": "rust/crates/query-operators/src/keys/selection/selection_step.rs", "find": "    picked < available", "replace": "    picked <= available"}],

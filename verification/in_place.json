@@ -72288,6 +72288,7 @@
         "rtdb_query_operators::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::cross_pair": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
@@ -73279,6 +73280,18 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "backing > visible.saturating_add(visible)",
           "replace": "backing >= visible.saturating_add(visible)"
+        },
+        "cross_forgets_restart": {
+          "function": "rtdb_query_operators::batch_shape::cross_pair",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "replay_page(pages, if advance { 0 } else { at })",
+          "replace": "replay_page(pages, at)"
+        },
+        "cross_poll_too_early": {
+          "function": "rtdb_query_operators::batch_shape::cross_pair",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "let advance = !current || at == pages.len();",
+          "replace": "let advance = !current || at <= pages.len();"
         },
         "decoded_group_loses_absent_keys": {
           "function": "rtdb_query_operators::keys::purpose::groups_absent",

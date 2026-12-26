@@ -23605,7 +23605,10 @@ rust/crates/query-operators/src/compiled.rs	row_batches	shell	Caches the result 
 rust/crates/query-operators/src/compiled.rs	shape	shell	Stores and clones the complete shape result, including absence and refusal, without inspecting its contents.
 rust/crates/query-operators/src/compiled.rs	state_bound	shell	Stores and clones the full state bound result without inspecting its contents.
 rust/crates/query-operators/src/compiled.rs	template	shell	Reuses a cached Arc or publishes the successfully built template through OnceLock.
+rust/crates/query-operators/src/cross.rs	cross_batch	shell	Uses product_rows, joined_width and nonempty to allocate an empty page or expand both sides with the right page length as stride.
+rust/crates/query-operators/src/cross.rs	next_batch	shell	Buffers the left input, checks the opposite pages with nonempty on error and follows cross_pair for the right poll, retained left page and successor.
 rust/crates/query-operators/src/cross.rs	product	shell	Translates batch_shape::product_rows refusal to CROSS_JOIN_SIZE
+rust/crates/query-operators/src/cross.rs	size_error	shell	Attaches CROSS_JOIN_SIZE to a rejected product.
 rust/crates/query-operators/src/cursors.rs	next_batch	shell	Takes the sole page, projects the next input, or gathers spans under coalesce, gather_inventory and gather_extent.
 rust/crates/query-operators/src/cursors.rs	projected_bound	shell	Forwards the primary order only with permission and clears IID provenance under the sort-cutoff shell law.
 rust/crates/query-operators/src/cursors.rs	remaining	shell	Delegates the projection bound to projected_bound with the stored preservation flag.

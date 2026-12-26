@@ -4,6 +4,7 @@
     "rust/crates/format/src/parquet/write.rs",
     "rust/crates/query-operators/src/batch_shape.rs",
     "rust/crates/query-operators/src/batches.rs",
+    "rust/crates/query-operators/src/cross.rs",
     "rust/crates/database/src/delivery.rs",
     "rust/crates/lang/src/series_args_step.rs",
     "rust/crates/lang/src/series.rs",

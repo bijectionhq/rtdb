@@ -129,6 +129,21 @@ pub(crate) fn replay_page<T>(pages: &[T], at: usize) -> Option<(&T, usize)> {
     if at < pages.len() { Some((&pages[at], at + 1)) } else { None }
 }
 
+/// One right page pairs with every left page in order.
+/// A fresh right page always restarts the left replay at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (!current || at == pages@.len()),
+    out.1 is Some <==> (if out.0 { 0int } else { at as int }) < pages@.len(),
+    out.1 matches Some((page, next)) ==> (
+        0 < next && next <= pages@.len() && *page == pages@[next - 1]
+        && next == (if out.0 { 1int } else { at + 1 })
+    ),
+))]
+pub(crate) fn cross_pair<T>(pages: &[T], at: usize, current: bool) -> (bool, Option<(&T, usize)>) {
+    let advance = !current || at == pages.len();
+    (advance, replay_page(pages, if advance { 0 } else { at }))
+}
+
 /// A run returned by columnar picks can borrow this single batch only on page zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -301,6 +316,16 @@ mod expansion_tests {
         assert_eq!(replay_page(&pages, 1), Some((&9, 2)));
         assert_eq!(replay_page(&pages, 2), None);
         assert_eq!(replay_page(&pages, usize::MAX), None);
+    }
+
+    #[test]
+    fn a_new_right_page_restarts_the_entire_left_replay() {
+        let pages = [7, 9];
+        assert_eq!(cross_pair(&pages, 0, false), (true, Some((&7, 1))));
+        assert_eq!(cross_pair(&pages, 1, true), (false, Some((&9, 2))));
+        assert_eq!(cross_pair(&pages, 2, true), (true, Some((&7, 1))));
+        assert_eq!(cross_pair(&pages, 1, false), (true, Some((&7, 1))));
+        assert_eq!(cross_pair::<usize>(&[], 0, false), (true, None));
     }
 
     #[test]

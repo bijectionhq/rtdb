@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_singleton_hides_the_opposite_failure",
+    "file": "rust/crates/query-operators/src/batches_step.rs",
+    "find": "ensures out == (rows > 0),",
+    "replace": "ensures out == (rows > 1),",
+    "theorem": "link_nonempty"
+  },
+  {
     "name": "attribute_every_error_to_row_zero",
     "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "find": "Some(first) => Some(((0usize, row), first)),",

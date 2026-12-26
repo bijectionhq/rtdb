@@ -4,7 +4,7 @@ use rtdb_budget::paid::PaidVec;
 use rtdb_value::error::Result;
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, RowExpansion, expanded_column, poll_nested_batch, size_error as column_size_error};
 
-use crate::invalid;
+use crate::{batch_shape::cross_pair, batches_step::nonempty, invalid};
 
 enum State {
     Pending { left: BoxBatchCursor,right: BoxBatchCursor },
@@ -34,7 +34,7 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
                     // The product is empty without a right row, whatever the left side is.
                     Err(error) => {
                         while let Some(page) = poll_nested_batch(right.as_mut()).await? {
-                            if page.len > 0 { return Err(error); }
+                            if nonempty(page.len) { return Err(error); }
                         }
                         self.work.check_cancelled()?;
                         return Ok(None);
@@ -48,10 +48,11 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
             self.state = state;
         }
         let State::Ready { left,right,current,next_left } = &mut self.state else { return Ok(None); };
-        if current.is_none() || *next_left == left.len() {
+        let (advance, pair) = cross_pair(left, *next_left, current.is_some());
+        if advance {
             *current = None;
             *current = match poll_nested_batch(right.as_mut()).await {
-                Err(_) if left.iter().all(|page| page.len == 0) => {
+                Err(_) if !left.iter().any(|page| nonempty(page.len)) => {
                     self.work.check_cancelled()?;
                     None
                 }
@@ -59,17 +60,18 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
             };
             *next_left = 0;
         }
-        let (Some(left),Some(right)) = (left.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
-        let output = cross_batch(left, right, product(left.len, right.len)?, &self.work)?;
-        *next_left += 1;
+        let (Some((left, next)), Some(right)) = (pair, current.as_ref()) else { self.state = State::Done; return Ok(None); };
+        let output = cross_batch(left, right, &self.work)?;
+        *next_left = next;
         Ok(Some(output))
     }
 }
 
-pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, context: &dyn BatchWork) -> Result<ColumnBatch> {
+pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, context: &dyn BatchWork) -> Result<ColumnBatch> {
+    let rows = product(left.len, right.len)?;
     let memory = context.memory();
     let width = crate::batch_shape::joined_width(left.columns.len(), right.columns.len()).ok_or_else(column_size_error)?;
-    if rows == 0 { return ColumnBatch::empty_with_width(width, memory); }
+    if !nonempty(rows) { return ColumnBatch::empty_with_width(width, memory); }
     let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
     for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
         for (position, column) in batch.columns.iter().enumerate() {
@@ -199,7 +201,7 @@ mod tests {
         let left = input(Arc::clone(&left_source));
         let right = input(Arc::clone(&right_source));
         let before = context.memory.used_bytes();
-        let result = cross_batch(&left, &right, product(left.len, right.len).unwrap(), &context).unwrap();
+        let result = cross_batch(&left, &right, &context).unwrap();
         assert!(context.memory.used_bytes() - before < 16 * 1024);
         drop((left, right));
 
@@ -242,7 +244,7 @@ mod tests {
         let right = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("number", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![0; 8]))]).unwrap();
         let left = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(left, &context.memory).unwrap(), &context.memory).unwrap();
         let right = ColumnBatch::from_funded(rtdb_columnar::FundedBatch::admit_raw(right, &context.memory).unwrap(), &context.memory).unwrap();
-        let result = cross_batch(&left, &right, 8, &context).unwrap();
+        let result = cross_batch(&left, &right, &context).unwrap();
         let Column::Selected(_) = &result.columns[0] else { panic!("Expected selected null cells"); };
         drop(left);
         for row in 0..result.len {
