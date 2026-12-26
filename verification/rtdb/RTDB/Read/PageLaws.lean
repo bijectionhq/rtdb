@@ -22,6 +22,27 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+def rankedIdentity (valid region zero table fused : Bool) (id place cap : Nat) : Prop :=
+  valid = true ∧ (region = true → zero = true) ∧ table = fused ∧
+    0 < id ∧ id ≤ cap ∧ 0 < place ∧ place ≤ cap
+
+def rankedPosition (valid region : Bool) (cell : Nat) : Prop :=
+  valid = true ∧ (region = true ∨ cell = 0)
+
+def rankedSuccessor (valid sameCut sameGeneration later : Bool) : Prop :=
+  valid = true ∧ sameCut = true ∧ sameGeneration = true ∧ later = true
+
+/-- A nonzero leaf cell can only belong to a region hit with positive zero score. -/
+theorem ranked_cell_has_zero_score {valid region zero table fused : Bool} {id place cap cell : Nat}
+    (key : rankedIdentity valid region zero table fused id place cap)
+    (position : rankedPosition true region cell) (leaf : cell ≠ 0) : zero = true :=
+  key.2.1 (position.2.resolve_right leaf)
+
+theorem ranked_cursor_progress {valid cut generation : Bool} {before after : Nat}
+    (step : rankedSuccessor valid cut generation (decide (before < after))) :
+    cut = true ∧ generation = true ∧ before < after :=
+  ⟨step.2.1, step.2.2.1, of_decide_eq_true step.2.2.2⟩
+
 def samePrecision (lower upper : Option Bool) : Prop :=
   lower = none ∨ upper = none ∨ lower = upper
 

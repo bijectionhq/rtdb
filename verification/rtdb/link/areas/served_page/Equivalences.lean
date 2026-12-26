@@ -9,6 +9,25 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_ranked_identity (valid region zero table fused : Bool) (id place cap : Nat) :
+    ranked_identity valid region zero table fused id place cap ↔
+      PageLaws.rankedIdentity valid region zero table fused id place cap := by
+  cases region <;> simp [ranked_identity, PageLaws.rankedIdentity, and_assoc]
+
+theorem link_ranked_position (valid region : Bool) (cell : Nat) :
+    ranked_position valid region cell ↔ PageLaws.rankedPosition valid region cell := by
+  rfl
+
+theorem link_ranked_successor (valid cut generation later : Bool) :
+    ranked_successor valid cut generation later ↔ PageLaws.rankedSuccessor valid cut generation later := by
+  simp [ranked_successor, PageLaws.rankedSuccessor, and_assoc]
+
+#print axioms link_ranked_identity
+#print axioms link_ranked_position
+#print axioms link_ranked_successor
+#print axioms PageLaws.ranked_cell_has_zero_score
+#print axioms PageLaws.ranked_cursor_progress
+
 theorem link_ordered_end_spec (selected precise : Bool) (advanced covered : Option Bool) :
     ordered_end_spec selected precise advanced covered ↔ PageLaws.orderedEnd selected precise advanced covered := by
   cases selected <;> cases precise <;>

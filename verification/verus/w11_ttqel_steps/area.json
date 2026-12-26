@@ -117,6 +117,9 @@
     "proof::ranked_step::described_item_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::position_heap_total_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_score_valid": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_identity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_position": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_successor": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_order_max_hits": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::first_batch_window_len": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::may_include_equal_prefix": "rust/crates/typed/src/query/ranked/ranked_step.rs",
@@ -1761,6 +1764,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ranked_fused_without_table": {
+      "defect": "Admits an anonymous leg of a fused page.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "find": "(zero || !region) && fused == table",
+        "replace": "(zero || !region) && (!table || fused)"
+      }],
+      "expect": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "function": "ranked_identity",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ranked_distance_with_cell": {
+      "defect": "Accepts a nonzero cell in a distance cursor.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "find": "(cell == 0 || region) && valid",
+        "replace": "(cell <= 1 || region) && valid"
+      }],
+      "expect": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "function": "ranked_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ranked_cursor_repeats": {
+      "defect": "Accepts the same ranked position twice.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "find": "same_cut && same_generation && prior_valid && later",
+        "replace": "same_cut && same_generation && prior_valid"
+      }],
+      "expect": [{
+        "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "function": "ranked_successor",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w11_rnk_score_valid_ignores_nonneg": {
       "defect": "Admits negative ranked score.",

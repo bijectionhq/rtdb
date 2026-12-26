@@ -481,23 +481,25 @@ impl RankedPageOrder {
     pub fn limit(self, requested: u32) -> usize { self.order().limit(requested) }
 
     fn admits_key(self, hit: RankedHitKey<'_>) -> bool {
-        ranked_step::ranked_score_valid(hit.score.0.is_finite(), hit.score.0 >= 0.0)
-            && (self != Self::SpatialRegion || hit.score == F64(0.0))
-            && hit.table.is_some() == (self == Self::Fused)
-            && [hit.id.len(), hit.place.len()].into_iter().all(|len| (1..=crate::model::MAX_KEY_BYTES).contains(&len))
+        ranked_step::ranked_identity(
+            ranked_step::ranked_score_valid(hit.score.0.is_finite(), hit.score.0 >= 0.0),
+            self == Self::SpatialRegion, hit.score == F64(0.0), hit.table.is_some(), self == Self::Fused,
+            hit.id.len(), hit.place.len(), crate::model::MAX_KEY_BYTES,
+        )
     }
 
     fn admits_position(self, at: &RankedPosition) -> bool {
-        (self == Self::SpatialRegion || at.cell == 0) && self.admits_key(RankedHitKey::of(at))
+        ranked_step::ranked_position(self.admits_key(RankedHitKey::of(at)), self == Self::SpatialRegion, at.cell)
     }
 
     /// Check the full position even on an empty candidate page. The ranking seal binds the
     /// individual position. Only the engine can recompute it on redemption with its plan inputs.
     pub fn advances(self, after: Option<&RankedCursor>, next: &RankedCursor) -> bool {
         self.admits_position(&next.position) && after.is_none_or(|prior| {
-            prior.cut == next.cut && prior.generation == next.generation
-                && self.admits_position(&prior.position)
-                && self.order().compare_positions(&next.position, &prior.position).is_gt()
+            ranked_step::ranked_successor(
+                self.admits_position(&prior.position), prior.cut == next.cut, prior.generation == next.generation,
+                self.order().compare_positions(&next.position, &prior.position).is_gt(),
+            )
         })
     }
 
@@ -1125,6 +1127,31 @@ mod tests {
         next.cut = prior.cut;
         next.generation[0] ^= 1;
         assert!(!admits(&next));
+    }
+
+    #[test]
+    fn projected_rank_keys_bind_table_cell_score_and_both_address_widths() {
+        let table = TableName::new("app", "docs").unwrap();
+        let bytes = vec![1; crate::model::MAX_KEY_BYTES];
+        let oversized = vec![1; crate::model::MAX_KEY_BYTES + 1];
+        let hit = RankedHitKey { score: F64(0.0), table: None, id: &bytes, place: &bytes, valid_from: 0 };
+        let named = RankedHitKey { table: Some(&table), ..hit };
+        assert!(RankedPageOrder::Fused.admits_key(named));
+        assert!(!RankedPageOrder::Fused.admits_key(hit));
+        assert!(!RankedPageOrder::Vector.admits_key(named));
+        for bad in [&[][..], oversized.as_slice()] {
+            assert!(!RankedPageOrder::Vector.admits_key(RankedHitKey { id: bad, ..hit }));
+            assert!(!RankedPageOrder::Vector.admits_key(RankedHitKey { place: bad, ..hit }));
+        }
+        for score in [1.0, -0.0, f64::INFINITY, f64::NAN] {
+            assert!(!RankedPageOrder::SpatialRegion.admits_key(RankedHitKey { score: F64(score), ..hit }));
+        }
+        let at = RankedPosition {
+            table: None, score: F64(0.0), cell: 1, id: vec![1], place: vec![2],
+            version: Version(1), ordinal: 0, valid_from: 0,
+        };
+        assert!(RankedPageOrder::SpatialRegion.admits_position(&at));
+        assert!(!RankedPageOrder::SpatialDistance.admits_position(&at));
     }
 
     #[test]

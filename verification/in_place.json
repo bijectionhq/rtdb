@@ -87473,8 +87473,11 @@
         "rtdb_typed::query::ranked::ranked_step::meta_frequencies_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::page_byte_capacity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::position_heap_total_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::ranked_identity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::ranked_order_max_hits": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::ranked_position": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::ranked_score_valid": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+        "rtdb_typed::query::ranked::ranked_step::ranked_successor": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::ranked::ranked_step::recall_bound_index": "rust/crates/typed/src/query/ranked/ranked_step.rs",
         "rtdb_typed::query::region_end::depends_through": "rust/crates/typed/src/query/region_end.rs",
         "rtdb_typed::query::region_end::next_entry": "rust/crates/typed/src/query/region_end.rs",
@@ -90662,6 +90665,24 @@
           "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
           "find": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required - 1)\n    }",
           "replace": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required)\n    }"
+        },
+        "ranked_fused_without_table": {
+          "function": "rtdb_typed::query::ranked::ranked_step::ranked_identity",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "(zero || !region) && fused == table",
+          "replace": "(zero || !region) && (!table || fused)"
+        },
+        "ranked_distance_with_cell": {
+          "function": "rtdb_typed::query::ranked::ranked_step::ranked_position",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "(cell == 0 || region) && valid",
+          "replace": "(cell <= 1 || region) && valid"
+        },
+        "ranked_cursor_repeats": {
+          "function": "rtdb_typed::query::ranked::ranked_step::ranked_successor",
+          "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+          "find": "same_cut && same_generation && prior_valid && later",
+          "replace": "same_cut && same_generation && prior_valid"
         },
         "w11_rnk_score_valid_ignores_nonneg": {
           "function": "rtdb_typed::query::ranked::ranked_step::ranked_score_valid",

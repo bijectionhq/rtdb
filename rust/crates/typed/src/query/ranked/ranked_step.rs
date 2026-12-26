@@ -195,6 +195,35 @@ pub(crate) fn ranked_score_valid(is_finite: bool, non_negative: bool) -> bool {
     is_finite && non_negative
 }
 
+/// Fused hits carry the table of their leg. A region ranks by cell alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (score_valid && (!region || zero) && table == fused
+        && 0 < id && id <= cap && 0 < place && place <= cap),
+))]
+// lean-link: served_page = RTDB.Read.PageLaws.rankedIdentity
+pub(crate) fn ranked_identity(
+    score_valid: bool, region: bool, zero: bool, table: bool, fused: bool,
+    id: usize, place: usize, cap: usize,
+) -> bool {
+    score_valid && (zero || !region) && fused == table
+        && id != 0 && place != 0 && id <= cap && place <= cap
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (valid && (region || cell == 0))))]
+// lean-link: served_page = RTDB.Read.PageLaws.rankedPosition
+pub(crate) fn ranked_position(valid: bool, region: bool, cell: u64) -> bool {
+    (cell == 0 || region) && valid
+}
+
+/// This compares two bound cursors. The position seal changes with the hit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (prior_valid && same_cut && same_generation && later),
+))]
+// lean-link: served_page = RTDB.Read.PageLaws.rankedSuccessor
+pub(crate) fn ranked_successor(prior_valid: bool, same_cut: bool, same_generation: bool, later: bool) -> bool {
+    same_cut && same_generation && prior_valid && later
+}
+
 /// Selects the maximum hit cap for a `RankedWindow` (`max_answer_rows` for spatial, `max_ranked_hits` otherwise).
 #[cfg_attr(verus_keep_ghost, verus_spec(most =>
     ensures

@@ -1,5 +1,26 @@
 [
   {
+    "name": "ranked_place_may_be_empty",
+    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "find": "&& 0 < place && place <= cap",
+    "replace": "&& place <= cap",
+    "theorem": "link_ranked_identity"
+  },
+  {
+    "name": "every_order_may_carry_a_leaf",
+    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "find": "out == (valid && (region || cell == 0))",
+    "replace": "out == valid",
+    "theorem": "link_ranked_position"
+  },
+  {
+    "name": "ranked_cursor_crosses_generation",
+    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "find": "prior_valid && same_cut && same_generation && later",
+    "replace": "prior_valid && same_cut && later",
+    "theorem": "link_ranked_successor"
+  },
+  {
     "name": "ordered_cursor_loses_its_ties",
     "file": "rust/crates/typed/src/query/row_admission_step.rs",
     "find": "selected && precise && advanced != Some(false)",

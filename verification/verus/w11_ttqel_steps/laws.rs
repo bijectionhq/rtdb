@@ -171,6 +171,13 @@ fn changes_step_invariants_hold(limit: usize, unit_len: usize) {
 /// separate Row/Slice/Version equal-prefix cursor rules, and guard recall indices in bounds.
 fn ranked_step_invariants_hold(limit: usize, available: usize, required: usize, held_len: usize, cursor_vf: i64) {
     let score_bad = ranked_step::ranked_score_valid(false, true);
+    let region = ranked_step::ranked_identity(true, true, true, false, false, 1, 1, 1);
+    let missing_leg = ranked_step::ranked_identity(true, false, true, false, true, 1, 1, 1);
+    let leaf = ranked_step::ranked_position(region, true, 1);
+    let distance = ranked_step::ranked_position(region, false, 1);
+    let changed = ranked_step::ranked_successor(leaf, true, false, true);
+    let repeat = ranked_step::ranked_successor(leaf, true, true, false);
+    assert(leaf && !distance && !missing_leg && !changed && !repeat);
     let sp_cap = ranked_step::ranked_order_max_hits(true, 1000usize, 128usize);
     let rk_cap = ranked_step::ranked_order_max_hits(false, 1000usize, 128usize);
     assert(!score_bad && sp_cap == 1000usize && rk_cap == 128usize);
