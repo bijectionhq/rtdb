@@ -47,8 +47,8 @@ def attachRecovery (receipt : Option (Bool × Bool)) (claim : Option (Option (Bo
   | some (false, false), some (some (true, true)) => (true, true)
   | _, _ => (false, false)
 
-def attachAbandoned (discardSelected : Bool) (disposition : Option Bool) : Prop :=
-  discardSelected = true ∧ disposition = some true
+def attachAbandoned {E : Type} (discardSelected : Bool) (disposition : Except E (Option Bool)) : Prop :=
+  discardSelected = true ∧ disposition = .ok (some true)
 
 theorem deletion_needs_an_unfinished_foreign_receipt (receipt : Option (Bool × Bool))
     (claim : Option (Option (Bool × Bool))) :
@@ -64,8 +64,8 @@ theorem an_attach_continues_only_under_its_own_claim (receipt : Option (Bool × 
   rcases receipt with _ | ⟨(_ | _), (_ | _)⟩ <;>
     rcases claim with _ | (_ | ⟨(_ | _), (_ | _)⟩) <;> simp [attachRecovery]
 
-theorem unreadable_disposition_leaves_the_attach_open (selected : Bool) :
-    ¬ attachAbandoned selected none := by
+theorem unreadable_disposition_leaves_the_attach_open {E : Type} (selected : Bool) (error : E) :
+    ¬ attachAbandoned selected (.error error) ∧ ¬ attachAbandoned (E := E) selected (.ok none) := by
   simp [attachAbandoned]
 
 #print axioms deletion_needs_an_unfinished_foreign_receipt

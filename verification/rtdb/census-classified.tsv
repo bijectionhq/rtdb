@@ -6105,7 +6105,7 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	fork_receipt	shell	Projects the
 rust/crates/cell/src/lifecycle/desk/admission.rs	fork_retry_digest	shell	Serializes the complete receipt key and passes the domain, identity and request fingerprint to the digest in that order. The lifecycle-receipts gate fixes all three inputs.
 rust/crates/cell/src/lifecycle/desk/admission.rs	free_attach_receipt	shell	Projects the receipt and disposition into attach_recovery. Only its delete verdict removes the unfinished receipt under the observed fingerprint. Returns its continuation verdict.
 rust/crates/cell/src/lifecycle/desk/admission.rs	freeze_for_drop	shell	admits a suspension and reads the epoch and the fence from its answer
-rust/crates/cell/src/lifecycle/desk/admission.rs	gave_up_attach	shell	Reads the disposition only for ForkDiscardSelected, reports an unreadable or absent disposition as missing, and returns attach_abandoned on the never_attached evidence.
+rust/crates/cell/src/lifecycle/desk/admission.rs	gave_up_attach	shell	Reads the disposition only for ForkDiscardSelected, passes each read failure separately from an absent disposition, and returns attach_abandoned on the never_attached evidence.
 rust/crates/cell/src/lifecycle/desk/admission.rs	keeps_every_receipt	shell	hands the route of each home to keeps_every_receipt of receipt_step
 rust/crates/cell/src/lifecycle/desk/admission.rs	never_born	shell	reads the record and the head of the kept fork
 rust/crates/cell/src/lifecycle/desk/admission.rs	planned	shell	gives the database that each claim plans

@@ -13164,14 +13164,14 @@
         "attach_final_without_discard": {
           "function": "rtdb_cell::lifecycle::receipt_step::attach_abandoned",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "discard_selected && matches!(disposition, Some(true))",
-          "replace": "matches!(disposition, Some(true))"
+          "find": "discard_selected && matches!(disposition, Ok(Some(true)))",
+          "replace": "matches!(disposition, Ok(Some(true)))"
         },
         "attach_final_on_failed_read": {
           "function": "rtdb_cell::lifecycle::receipt_step::attach_abandoned",
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "discard_selected && matches!(disposition, Some(true))",
-          "replace": "discard_selected && !matches!(disposition, Some(false))"
+          "find": "discard_selected && matches!(disposition, Ok(Some(true)))",
+          "replace": "discard_selected && !matches!(disposition, Ok(Some(false)))"
         },
         "fork_replay_foreign_receipt": {
           "function": "rtdb_cell::lifecycle::receipt_step::fork_replay_step",

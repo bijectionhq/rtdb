@@ -117,8 +117,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "discard_selected && matches!(disposition, Some(true))",
-          "replace": "matches!(disposition, Some(true))"
+          "find": "discard_selected && matches!(disposition, Ok(Some(true)))",
+          "replace": "matches!(disposition, Ok(Some(true)))"
         }
       ],
       "expect": [
@@ -134,8 +134,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "discard_selected && matches!(disposition, Some(true))",
-          "replace": "discard_selected && !matches!(disposition, Some(false))"
+          "find": "discard_selected && matches!(disposition, Ok(Some(true)))",
+          "replace": "discard_selected && !matches!(disposition, Ok(Some(false)))"
         }
       ],
       "expect": [

@@ -37,8 +37,8 @@
   {
     "name": "an_unreadable_disposition_confirms_abandonment",
     "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-    "find": "discard_selected && disposition == Some(true)",
-    "replace": "discard_selected && disposition != Some(false)",
+    "find": "discard_selected && disposition == Ok(Some(true))",
+    "replace": "discard_selected && disposition != Ok(Some(false))",
     "theorem": "link_attach_abandoned_spec"
   },
   {

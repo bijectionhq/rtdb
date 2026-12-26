@@ -43,7 +43,7 @@ theorem link_attach_recovery_spec (receipt : Option (Bool × Bool)) (claim : Opt
     rcases claim with _ | (_ | ⟨(_ | _), (_ | _)⟩) <;>
     simp [attach_recovery_spec, RTDB.Cell.ReceiptRace.attachRecovery]
 
-theorem link_attach_abandoned_spec (selected : Bool) (disposition : Option Bool) :
+theorem link_attach_abandoned_spec {E : Type} [Nonempty E] (selected : Bool) (disposition : Except E (Option Bool)) :
     attach_abandoned_spec selected disposition ↔ RTDB.Cell.ReceiptRace.attachAbandoned selected disposition := by
   simp [attach_abandoned_spec, RTDB.Cell.ReceiptRace.attachAbandoned]
 

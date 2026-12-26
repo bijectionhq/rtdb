@@ -663,9 +663,9 @@ impl LifecycleDesk {
     async fn gave_up_attach(&self, pool: &Pool, child: Db, refused: &Anomaly) -> bool {
         let selected = refused.is(&Kind::Conflict(ConflictKind::ForkDiscardSelected));
         let disposition = if selected {
-            self.records.fork_disposition(pool, child).await.ok().flatten().map(|state| state.value.never_attached())
+            self.records.fork_disposition(pool, child).await.map(|found| found.map(|state| state.value.never_attached()))
         } else {
-            None
+            Ok(None)
         };
         attach_abandoned(selected, disposition)
     }

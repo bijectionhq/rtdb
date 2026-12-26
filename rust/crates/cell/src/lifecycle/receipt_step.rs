@@ -23,8 +23,8 @@ pub open spec fn attach_recovery_spec(
 }
 
 // lean-link: receipt_step = RTDB.Cell.ReceiptRace.attachAbandoned
-pub open spec fn attach_abandoned_spec(discard_selected: bool, disposition: Option<bool>) -> bool {
-    discard_selected && disposition == Some(true)
+pub open spec fn attach_abandoned_spec<E>(discard_selected: bool, disposition: Result<Option<bool>, E>) -> bool {
+    discard_selected && disposition == Ok(Some(true))
 }
 
 /// `checks`' expiry refusal: the key was issued at or below the confirmed watermark.
@@ -305,8 +305,8 @@ pub(crate) fn attach_recovery(held: Option<(bool, bool)>, claim: Option<Option<(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == attach_abandoned_spec(discard_selected, disposition),
 ))]
-pub(crate) fn attach_abandoned(discard_selected: bool, disposition: Option<bool>) -> bool {
-    discard_selected && matches!(disposition, Some(true))
+pub(crate) fn attach_abandoned<E>(discard_selected: bool, disposition: Result<Option<bool>, E>) -> bool {
+    discard_selected && matches!(disposition, Ok(Some(true)))
 }
 
 /// The claim alone decides what the fork publishes. So the receipt of another request says nothing once its claim is gone, and
@@ -498,10 +498,11 @@ mod tests {
 
     #[test]
     fn a_discard_refusal_needs_a_disposition_that_rules_out_publication() {
-        assert!(!attach_abandoned(false, Some(true)));
-        assert!(!attach_abandoned(true, None));
-        assert!(!attach_abandoned(true, Some(false)));
-        assert!(attach_abandoned(true, Some(true)));
+        assert!(!attach_abandoned(false, Ok::<_, ()>(Some(true))));
+        assert!(!attach_abandoned(true, Err(())));
+        assert!(!attach_abandoned(true, Ok::<_, ()>(None)));
+        assert!(!attach_abandoned(true, Ok::<_, ()>(Some(false))));
+        assert!(attach_abandoned(true, Ok::<_, ()>(Some(true))));
     }
 
     #[test]
