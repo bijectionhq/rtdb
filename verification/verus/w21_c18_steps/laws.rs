@@ -1,6 +1,6 @@
 //! Composition laws for admitted evidence, bounds and restore precedence.
 
-use crate::{cut_step, literals_step, open_basis_step, open_step, publication_step, register_access_step};
+use crate::{cut_step, literals_step, open_basis_step, open_step, publication_step, register_access_step, seal_step};
 use vstd::prelude::*;
 
 verus! {
@@ -20,7 +20,7 @@ proof fn a_frame_needs_a_seal(sealed: bool)
 }
 
 proof fn the_writer_and_reader_agree_on_seal_arity()
-    ensures publication_step::seal_shape(publication_step::seal_width()),
+    ensures seal_step::seal_shape(seal_step::seal_width()),
 {
 }
 

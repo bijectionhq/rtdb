@@ -3,6 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;
 
+use super::seal_step;
 use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use prost::Message as _;
@@ -66,17 +67,17 @@ impl Signable for PublicationReplySeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(publication_step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.commitment))
+        super::cbor(|b| b.array(seal_step::seal_items()).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.commitment))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if !publication_step::is_seal(decoder.array()?) { return None; }
+        if !seal_step::is_seal(decoder.array()?) { return None; }
         let activation = decoder.u64()?;
         let cell = decoder.str()?.to_owned();
         let pool = decoder.str()?.to_owned();
         let commitment = decoder.bytes()?.try_into().ok()?;
-        publication_step::finish_seal(decoder.finished(), Self { activation, cell, pool, commitment })
+        seal_step::finish_seal(decoder.finished(), Self { activation, cell, pool, commitment })
     }
 }
 

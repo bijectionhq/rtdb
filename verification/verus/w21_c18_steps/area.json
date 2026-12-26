@@ -32,9 +32,9 @@
     "proof::publication_step::last_finite": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::last_cell": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
     "proof::publication_step::manifest_span": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::seal_items": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::is_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-    "proof::publication_step::finish_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+    "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+    "proof::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::try_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -321,14 +321,14 @@
       "defect": "Encodes a seal with one field missing.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    4\n",
           "replace": "    3\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "function": "seal_items",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Admits an extra seal field.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    items == 4\n",
           "replace": "    items >= 4\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "function": "is_seal",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "Ignores trailing bytes after the seal.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    if finished { Some(seal) } else { None }\n",
           "replace": "    Some(seal)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "function": "finish_seal",
           "category": "postcondition not satisfied"
         }

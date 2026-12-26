@@ -110,13 +110,10 @@
         "rtdb_adapter_api::evidence::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::at_activation": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::binds_digest": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-        "rtdb_adapter_api::evidence::publication::publication_step::finish_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-        "rtdb_adapter_api::evidence::publication::publication_step::is_seal": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::last_cell": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::last_finite": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::manifest_span": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::part_location": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
-        "rtdb_adapter_api::evidence::publication::publication_step::seal_items": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::publication::publication_step::span_bounds": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
@@ -169,6 +166,9 @@
         "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
         "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+        "rtdb_adapter_api::evidence::seal_step::finish_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+        "rtdb_adapter_api::evidence::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
+        "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
@@ -2267,14 +2267,14 @@
           "replace": "(false, true) => Some(false),"
         },
         "w21_c18_publication_finish_seal": {
-          "function": "rtdb_adapter_api::evidence::publication::publication_step::finish_seal",
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "function": "rtdb_adapter_api::evidence::seal_step::finish_seal",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    if finished { Some(seal) } else { None }\n",
           "replace": "    Some(seal)\n"
         },
         "w21_c18_publication_is_seal": {
-          "function": "rtdb_adapter_api::evidence::publication::publication_step::is_seal",
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "function": "rtdb_adapter_api::evidence::seal_step::is_seal",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    items == 4\n",
           "replace": "    items >= 4\n"
         },
@@ -2303,8 +2303,8 @@
           "replace": "    location\n"
         },
         "w21_c18_publication_seal_items": {
-          "function": "rtdb_adapter_api::evidence::publication::publication_step::seal_items",
-          "file": "rust/crates/adapter-api/src/evidence/publication/publication_step.rs",
+          "function": "rtdb_adapter_api::evidence::seal_step::seal_items",
+          "file": "rust/crates/adapter-api/src/evidence/seal_step.rs",
           "find": "    4\n",
           "replace": "    3\n"
         },

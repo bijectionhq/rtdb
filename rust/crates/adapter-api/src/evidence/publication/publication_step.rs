@@ -1,4 +1,4 @@
-//! Publication address normalization and seal framing.
+//! Publication address normalization, activation and digest binding.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -28,10 +28,6 @@ verus! {
 pub open spec fn limit(end: Option<u64>) -> int {
     match end { Some(n) => n as int, None => u64::MAX + 1 }
 }
-
-pub open spec fn seal_width() -> u64 { 4 }
-
-pub open spec fn seal_shape(items: u64) -> bool { items == 4 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -76,25 +72,4 @@ pub(crate) fn last_cell(end: Option<u64>) -> u64 {
 ))]
 pub(crate) fn manifest_span(start: u64, end: Option<u64>) -> Option<(u64, u64)> {
     Some((start, last_cell(end)))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == seal_width(),
-))]
-pub(crate) fn seal_items() -> u64 {
-    4
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> seal_shape(items),
-))]
-pub(crate) fn is_seal(items: u64) -> bool {
-    items == 4
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if finished { Some(seal) } else { None },
-))]
-pub(crate) fn finish_seal<T>(finished: bool, seal: T) -> Option<T> {
-    if finished { Some(seal) } else { None }
 }
