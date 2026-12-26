@@ -1,5 +1,5 @@
 {
-  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
+  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits), carrying the exact held batch, roll source or park fence when the route has one (dispatch). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
   "flags": [
     "--edition",
     "2024",
@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::end_step::admits": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::dispatch": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::parks": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::is_this_wake": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
@@ -25,6 +26,40 @@
     "proof::end_step::left_by_a_loss": "rust/crates/log/src/database_scope/end_step.rs"
   },
   "controls": {
+    "an_end_drops_its_held_batch": {
+      "defect": "A terminal successor of a quarantined writer discards the held batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),",
+          "replace": "Route::EndHeld(_) => (Act::End, Delivery::Plain),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retained_fence_authorizes_a_move": {
+      "defect": "A private park fence authorizes a pool move instead of a park.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "Route::ParkFromFence(fence) => (Act::Park, Delivery::ParkFromFence(fence)),",
+          "replace": "Route::ParkFromFence(fence) => (Act::Move, Delivery::ParkFromFence(fence)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_wake_may_end_a_head": {
       "defect": "A wake may write an ended head.",
       "mutate": [

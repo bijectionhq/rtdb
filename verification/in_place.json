@@ -63943,6 +63943,7 @@
         "rtdb_log::database_scope::change_step::same_seal": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::swept": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::end_step::admits": "rust/crates/log/src/database_scope/end_step.rs",
+        "rtdb_log::database_scope::end_step::dispatch": "rust/crates/log/src/database_scope/end_step.rs",
         "rtdb_log::database_scope::end_step::fenced": "rust/crates/log/src/database_scope/end_step.rs",
         "rtdb_log::database_scope::end_step::form": "rust/crates/log/src/database_scope/end_step.rs",
         "rtdb_log::database_scope::end_step::is_this_wake": "rust/crates/log/src/database_scope/end_step.rs",
@@ -64895,6 +64896,12 @@
           "file": "rust/crates/log/src/head_annex/control.rs",
           "find": "matches!(fence, WriteFence::Move(_) | WriteFence::Resume)",
           "replace": "matches!(fence, WriteFence::Move(_))"
+        },
+        "an_end_drops_its_held_batch": {
+          "function": "rtdb_log::database_scope::end_step::dispatch",
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),",
+          "replace": "Route::EndHeld(_) => (Act::End, Delivery::Plain),"
         },
         "head_annex_control_drops_neutral_digest": {
           "function": "rtdb_log::head_annex::control::control_flags",

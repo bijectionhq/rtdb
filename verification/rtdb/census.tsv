@@ -3021,8 +3021,8 @@ rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	
 rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	264	0	0	43	0	8	0	188	12	13	0	0	-
 rust/crates/log/src/database_scope/change_step.rs	rust/crates/log	kernel	8	6	0	0	0	0	0	0	0	2	6	0	moved_head
 rust/crates/log/src/database_scope/dead_keys.rs	rust/crates/log	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
-rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	8	1	0	0	0	0	0	0	8	9	0	head_gives_way
-rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	11	0	0	2	0	3	0	4	1	1	0	0	-
+rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	20	9	1	0	0	0	0	0	0	10	10	0	head_gives_way
+rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	10	0	0	2	0	0	0	6	2	0	0	0	-
 rust/crates/log/src/database_scope/history_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	refused_read
 rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	21	0	0	2	0	1	0	13	4	1	0	0	-
 rust/crates/log/src/database_scope/keeper_release_step.rs	rust/crates/log	kernel+test	14	5	6	0	0	0	0	0	2	1	11	0	w19_c19_steps

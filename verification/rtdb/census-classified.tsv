@@ -20845,7 +20845,9 @@ rust/crates/log/src/database_scope.rs	walked	shell	thin adapter delegating to lo
 rust/crates/log/src/database_scope.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
 rust/crates/log/src/database_scope/dead_keys.rs	delete_segment_key	shell	one delete of the key; its error is translated
+rust/crates/log/src/database_scope/head_acts.rs	after	shell	Projects each Next variant to the matching After tag checked by seal-evidence.
 rust/crates/log/src/database_scope/head_acts.rs	birth	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/head_acts.rs	replace	shell	dispatch selects the refusal or exact evidence. The port sends that envelope once through seal or park_from_fence.
 rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads

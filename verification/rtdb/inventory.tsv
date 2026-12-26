@@ -5090,8 +5090,8 @@ rust/crates/log/src/database_scope.rs	staged_over	verus	keep	r-w1-core	A publica
 rust/crates/log/src/database_scope.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	inferred	active
 rust/crates/log/src/database_scope.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
 rust/crates/log/src/database_scope/change_step.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
-rust/crates/log/src/database_scope/end_step.rs	head_gives_way	verus	keep	r-w1-core	When a head may give way and when RTDB.Log.RecordedEpochs.replayWake identifies the installed writer	design	active
-rust/crates/log/src/database_scope/head_acts.rs	head_gives_way	verus	keep	r-w1-core	When a head may give way	design	active
+rust/crates/log/src/database_scope/end_step.rs	head_gives_way	verus	keep	r-w1-core	Which successor and evidence each route admits and when RTDB.Log.RecordedEpochs.replayWake identifies the installed writer	design	active
+rust/crates/log/src/database_scope/head_acts.rs	head_gives_way	verus	keep	r-w1-core	HeadActs sends only the admitted successor with the original held batch, roll source or park fence	design	active
 rust/crates/log/src/database_scope/history_step.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
 rust/crates/log/src/database_scope/keeper_release.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
 rust/crates/log/src/database_scope/keeper_release.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active

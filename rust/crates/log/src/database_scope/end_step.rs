@@ -43,6 +43,68 @@ pub(super) fn admits(act: Act, after: After) -> bool {
     }
 }
 
+/// Why RTDB replaces a head. Lean `SuccessorCut.Route` treats both fence sources as Park
+/// and includes `Reseal` for the writer's own roll, which Logkeeper's writer seals itself.
+#[derive(Clone, Debug)]
+pub(super) enum Route<H, S, F> {
+    /// `DatabaseLog::seal`.
+    Seal,
+    /// A takeover of the head whose control section the caller read.
+    Decided,
+    /// The hand-off wake at one Hot revision.
+    HandOff,
+    /// The successor of a quarantined writer. The seal ends at the batch that a keeper held.
+    Recover(H),
+    /// The writer's change of its own segment.
+    Roll(S),
+    /// The wake of a prepared Resume.
+    Resume,
+    /// The pool move of a parked head.
+    Move,
+    Park,
+    /// The private segment was fenced before the restore receipt became durable.
+    ParkFromFence(F),
+    End,
+    /// The End of a quarantined database. The seal ends at the batch that the incident recorded.
+    EndHeld(H),
+}
+
+/// The one call to make with an admitted envelope, carrying its original evidence.
+pub(super) enum Delivery<H, S, F> {
+    Plain,
+    Recover(H),
+    Roll(S),
+    ParkFromFence(F),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match route {
+        Route::Seal => Some(Delivery::Plain),
+        Route::Decided | Route::HandOff | Route::Resume => if after is Hot { Some(Delivery::Plain) } else { None },
+        Route::Recover(held) => if after is Hot { Some(Delivery::Recover(held)) } else { None },
+        Route::Roll(from) => if after is Hot { Some(Delivery::Roll(from)) } else { None },
+        Route::Move => if after is Moved { Some(Delivery::Plain) } else { None },
+        Route::Park => if after is Parked { Some(Delivery::Plain) } else { None },
+        Route::ParkFromFence(fence) => if after is Parked { Some(Delivery::ParkFromFence(fence)) } else { None },
+        Route::End => if after is Ended { Some(Delivery::Plain) } else { None },
+        Route::EndHeld(held) => if after is Ended { Some(Delivery::Recover(held)) } else { None },
+    },
+))]
+pub(super) fn dispatch<H, S, F>(route: Route<H, S, F>, after: After) -> Option<Delivery<H, S, F>> {
+    let (act, delivery) = match route {
+        Route::Seal => (Act::Any, Delivery::Plain),
+        Route::Decided | Route::HandOff | Route::Resume => (Act::Wake, Delivery::Plain),
+        Route::Recover(held) => (Act::Wake, Delivery::Recover(held)),
+        Route::Roll(from) => (Act::Wake, Delivery::Roll(from)),
+        Route::Move => (Act::Move, Delivery::Plain),
+        Route::Park => (Act::Park, Delivery::Plain),
+        Route::ParkFromFence(fence) => (Act::Park, Delivery::ParkFromFence(fence)),
+        Route::End => (Act::End, Delivery::Plain),
+        Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),
+    };
+    if admits(act, after) { Some(delivery) } else { None }
+}
+
 /// How a park treats a head that moved.
 pub(super) enum Park {
     Refused,

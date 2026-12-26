@@ -8,46 +8,9 @@ use logkeeper_contract::{
 };
 
 use crate::scoped_head::{ScopedHeadRegisters, ScopedHeads};
-use super::end_step::{Act, After, admits};
+use super::end_step::{self, After, Delivery, dispatch};
 
-/// Why RTDB replaces a head. Lean `SuccessorCut.Route` treats both fence sources as Park
-/// and includes `Reseal` for the writer's own roll, which Logkeeper's writer seals itself.
-#[derive(Clone, Debug)]
-pub(super) enum Route {
-    /// `DatabaseLog::seal`.
-    Seal,
-    /// A takeover of the head whose control section the caller read.
-    Decided,
-    /// The hand-off wake at one Hot revision.
-    HandOff,
-    /// The successor of a quarantined writer. The seal ends at the batch that a keeper held.
-    Recover(BatchSeal),
-    /// The writer's change of its own segment.
-    Roll(SegmentId),
-    /// The wake of a prepared Resume.
-    Resume,
-    /// The pool move of a parked head.
-    Move,
-    Park,
-    /// The private segment was fenced before the restore receipt became durable.
-    ParkFromFence(Box<ParkCheckpoint>),
-    End,
-    /// The End of a quarantined database. The seal ends at the batch that the incident recorded.
-    EndHeld(BatchSeal),
-}
-
-impl Route {
-    fn admits(&self, next: &Next) -> bool {
-        let act = match self {
-            Self::Seal => Act::Any,
-            Self::Decided | Self::HandOff | Self::Recover(_) | Self::Roll(_) | Self::Resume => Act::Wake,
-            Self::Move => Act::Move,
-            Self::Park | Self::ParkFromFence(_) => Act::Park,
-            Self::End | Self::EndHeld(_) => Act::End,
-        };
-        admits(act, after(next))
-    }
-}
+pub(super) type Route = end_step::Route<BatchSeal, SegmentId, Box<ParkCheckpoint>>;
 
 pub(super) fn after(next: &Next) -> After {
     match next {
@@ -76,12 +39,12 @@ impl HeadActs {
     /// A writer requires the receipt of this call's own CAS. A private park can also settle when another finisher
     /// installed the identical record. Only a settled Cold head comes back from that operation.
     pub(super) async fn replace(&self, route: Route, envelope: SealEnvelope) -> WriteResult<Sealed> {
-        if !route.admits(envelope.next()) { return Err(Refusal::InvalidBasis.into()); }
-        let envelope = match route {
-            Route::Recover(held) | Route::EndHeld(held) => envelope.recovering(held),
-            Route::Roll(from) => envelope.rolling_from(from),
-            Route::ParkFromFence(fence) => return self.0.park_from_fence(envelope, fence).await.map(Sealed::Settled),
-            _ => envelope,
+        let envelope = match dispatch(route, after(envelope.next())) {
+            None => return Err(Refusal::InvalidBasis.into()),
+            Some(Delivery::Plain) => envelope,
+            Some(Delivery::Recover(held)) => envelope.recovering(held),
+            Some(Delivery::Roll(from)) => envelope.rolling_from(from),
+            Some(Delivery::ParkFromFence(fence)) => return self.0.park_from_fence(envelope, fence).await.map(Sealed::Settled),
         };
         self.0.seal(envelope).await
     }
@@ -113,11 +76,27 @@ mod tests {
         let hot = Next::Hot { checkpoint: None, last_allowed: None };
         let end = crate::terminal::drop_seal(logkeeper_contract::Lsn(3));
         for route in [Route::Decided, Route::HandOff, Route::Roll(SegmentId(1)), Route::Resume] {
-            assert!(route.admits(&hot) && !route.admits(&end));
+            assert!(dispatch(route.clone(), after(&hot)).is_some());
+            assert!(dispatch(route, after(&end)).is_none());
         }
-        assert!(Route::End.admits(&end) && !Route::End.admits(&hot));
+        assert!(matches!(dispatch(Route::End, after(&end)), Some(Delivery::Plain)));
+        assert!(dispatch(Route::End, after(&hot)).is_none());
         for route in [Route::Move, Route::Park] {
-            assert!(!route.admits(&hot) && !route.admits(&end));
+            assert!(dispatch(route.clone(), after(&hot)).is_none());
+            assert!(dispatch(route, after(&end)).is_none());
         }
+    }
+
+    #[test]
+    fn only_a_matching_successor_takes_the_exact_evidence() {
+        type Change = end_step::Route<u32, u16, u8>;
+        assert!(matches!(dispatch(Change::Recover(17), After::Hot), Some(Delivery::Recover(17))));
+        assert!(matches!(dispatch(Change::EndHeld(19), After::Ended), Some(Delivery::Recover(19))));
+        assert!(matches!(dispatch(Change::ParkFromFence(23), After::Parked), Some(Delivery::ParkFromFence(23))));
+        assert!(matches!(dispatch(Change::Roll(29), After::Hot), Some(Delivery::Roll(29))));
+        assert!(dispatch(Change::Recover(17), After::Ended).is_none());
+        assert!(dispatch(Change::EndHeld(19), After::Hot).is_none());
+        assert!(dispatch(Change::ParkFromFence(23), After::Moved).is_none());
+        assert!(dispatch(Change::Roll(29), After::Parked).is_none());
     }
 }
