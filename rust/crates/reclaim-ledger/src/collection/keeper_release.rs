@@ -4,7 +4,7 @@
 //! Settlement writes the final state before removing the index. A delayed handover can restore a name but never a debt.
 //! Disposal and ended-node cleanup sweep the journal after closing keeper registration permanently.
 
-use std::{convert::Infallible, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{
@@ -333,7 +333,36 @@ impl CollectionRecords<'_> {
     /// Whether a keeper of any pool still owes bytes of `database`.
     pub async fn owes_keeper_releases(&self, database: Uuid) -> Result<bool> {
         let prefix = CollectionKind::KeeperRelease.of(database)?.into_key();
-        Ok(!self.store.list(Some(&prefix)).await?.is_empty())
+        for object in self.store.list(Some(&prefix)).await? {
+            // A delayed handover can restore a settled name after its source pool has retired.
+            // Any pool can remove that index from durable evidence. An invalid name still blocks disposal.
+            if release_of(&object.key, database).is_err() || self.keeper_release(database, &object.key).await?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Called only after the public chain has left this pool. A failed head swap or an abandoned
+    /// restore can leave an installation outside that chain. Logkeeper can independently retire its
+    /// orphan key. Hand the roster to the journal before forgetting it, then check the work index last.
+    pub async fn pool_releases_complete(&self, log: &DatabaseLog) -> Result<bool> {
+        let pool = log.scope().pool;
+        // Avoid writing a new departure fence on every retry while the worker still has work.
+        if self.pool_owes_keeper_releases(log.database(), pool.name.as_str()).await? { return Ok(false); }
+        let mut waiting = false;
+        for entry in log.departing_keepers().await.map_err(rtdb_log::log_error)? {
+            match log.confirm_tombstoned_segment_drop(entry.segment).await {
+                Ok(Some(_)) => self.take_over_listed(log, entry.segment).await?,
+                Ok(None) => waiting = true,
+                Err(error) => {
+                    tracing::warn!(database = %log.database(), segment = ?entry.segment, code = %error.code,
+                        "Could not confirm retirement of a departing pool's segment");
+                    waiting = true;
+                }
+            }
+        }
+        Ok(!waiting && !self.pool_owes_keeper_releases(log.database(), pool.name.as_str()).await?)
     }
 
     /// Whether a keeper of `pool` still owes bytes of `database`. That pool may not retire while one does.
@@ -382,27 +411,42 @@ impl CollectionRecords<'_> {
         Ok(page.next)
     }
 
-    /// Retry targets for `pool`, in key order. An unaddressable duty stays in the ledger.
+    /// Count valid pending names for `pool` and take one pass in key order, wrapping after the last name.
+    /// The cursor is the last attempted name, even if it has since been deleted.
     /// Disposal and hold release use their own strict database listings, never this selection.
-    pub async fn keeper_release_keys(&self, pool: &str) -> Result<Vec<(Uuid, ObjectKey)>> {
-        let mut keys = Vec::new();
-        for object in self.store.list(Some(&CollectionKind::KeeperRelease.directory()?)).await? {
-            let Some((_, database, _)) = CollectionKind::read(&object.key) else {
-                tracing::error!(target: "rtdb::incident", key = %object.key, "A keeper release names no database. Its duty remains outstanding");
-                continue;
-            };
-            match release_of(&object.key, database) {
-                Ok((_, owner)) => {
-                    if owner == pool { keys.push((database, object.key)); }
+    pub async fn keeper_release_window(
+        &self, pool: &str, after: Option<&ObjectKey>,
+    ) -> Result<(usize, Vec<(Uuid, ObjectKey)>)> {
+        let directory = CollectionKind::KeeperRelease.directory()?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        let mut window = BTreeMap::new();
+        let mut owed = 0;
+        while let Some(continuation) = walk.asks() {
+            let page = self.store.list_page(&directory, continuation, KEEPER_RELEASES_PER_PASS).await?;
+            walk.advance(page.next, Some(&directory))?;
+            for object in page.entries {
+                let key = object.key;
+                let Some((_, database, _)) = CollectionKind::read(&key) else {
+                    tracing::error!(target: "rtdb::incident", %key, "A keeper release names no database. Its duty remains outstanding");
+                    continue;
+                };
+                match release_of(&key, database) {
+                    Ok((_, owner)) if owner == pool => {
+                        owed += 1;
+                        // Pages are unordered. Names through the cursor sort after every name beyond it.
+                        let wrapped = after.is_some_and(|last| &key <= last);
+                        window.insert((wrapped, key), database);
+                        if window.len() > KEEPER_RELEASES_PER_PASS { window.pop_last(); }
+                    }
+                    Ok(_) => {}
+                    Err(error) => tracing::error!(
+                        target: "rtdb::incident", %database, %key, code = %error.code,
+                        "A keeper release has an invalid key. Its duty remains outstanding"
+                    ),
                 }
-                Err(error) => tracing::error!(
-                    target: "rtdb::incident", %database, key = %object.key, code = %error.code,
-                    "A keeper release has an invalid key. Its duty remains outstanding"
-                ),
             }
         }
-        keys.sort_by(|(_, a), (_, b)| a.as_str().cmp(b.as_str()));
-        Ok(keys)
+        Ok((owed, window.into_iter().map(|((_, key), database)| (database, key)).collect()))
     }
 
     /// Read the journal after the index. A stale name can survive a crash between the final
@@ -632,6 +676,10 @@ mod tests {
         let (bytes, _) = store.get_tagged(&journal).await.unwrap().unwrap();
         let paid = KeeperRelease::decode(&key, database, &bytes).unwrap();
         assert_eq!(paid.members, [MemberBytes::Released, MemberBytes::Released, MemberBytes::StoreDestroyed]);
+        // Even if no worker of the old pool remains, disposal can recognize a paid index.
+        store.create(&key, Bytes::new()).await.unwrap();
+        assert!(reopened.drops_completed(database, true).await.unwrap().is_some());
+        assert!(store.get_tagged(&key).await.unwrap().is_none());
         reopened.sweep_keeper_journal(database).await.unwrap();
         reopened.owe_keeper_release(kept).await.unwrap();
         assert!(store.get_tagged(&journal).await.unwrap().is_none());
@@ -668,6 +716,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn release_passes_resume_by_name_across_insertions_and_deletions() {
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let database = Uuid::from_u128(7);
+        let capacity = KEEPER_RELEASES_PER_PASS;
+        let rows: Vec<_> = (0..capacity + 2).map(|id| {
+            let key = CollectionKey::KeeperRelease {
+                database, segment: Uuid::from_u128(id as u128), pool: "pool".into(),
+            }.encode().unwrap();
+            (database, key)
+        }).collect();
+        for (_, key) in &rows[1..] {
+            store.create(key, Bytes::new()).await.unwrap();
+        }
+        let (owed, first) = ledger.keeper_release_window("pool", None).await.unwrap();
+        assert_eq!(owed, capacity + 1);
+        assert_eq!(first, rows[1..=capacity]);
+
+        store.create(&rows[0].1, Bytes::new()).await.unwrap();
+        let (owed, second) = ledger.keeper_release_window("pool", Some(&first.last().unwrap().1)).await.unwrap();
+        assert_eq!(owed, capacity + 2);
+        assert_eq!(second, [&rows[capacity + 1..], &rows[..capacity - 1]].concat());
+
+        let last = &second.last().unwrap().1;
+        store.delete(&rows[0].1).await.unwrap();
+        store.delete(last).await.unwrap();
+        let (owed, third) = ledger.keeper_release_window("pool", Some(last)).await.unwrap();
+        assert_eq!(owed, capacity);
+        assert_eq!(third, [&rows[capacity - 1..], &rows[1..capacity - 2]].concat());
+    }
+
+    #[tokio::test]
     async fn malformed_names_do_not_block_other_retries_or_clear_their_own_database() {
         let store = rtdb_unit_store::memory::units();
         let ledger = CollectionRecords::new(&store);
@@ -681,8 +761,9 @@ mod tests {
         for name in [invalid, unnamed.clone(), key("pool"), key("other")] {
             store.create(&name, Bytes::from_static(b"unread")).await.unwrap();
         }
-        assert_eq!(ledger.keeper_release_keys("pool").await.unwrap(), [(database, key("pool"))]);
-        assert_eq!(ledger.keeper_release_keys("other").await.unwrap(), [(database, key("other"))]);
+        assert_eq!(ledger.keeper_release_window("pool", None).await.unwrap(), (1, vec![(database, key("pool"))]));
+        assert_eq!(ledger.keeper_release_window("other", None).await.unwrap(), (1, vec![(database, key("other"))]));
+        assert_eq!(ledger.keeper_release_window("absent", None).await.unwrap(), (0, vec![]));
         assert!(ledger.drops_completed(damaged, true).await.unwrap().is_none());
         assert!(ledger.pool_owes_keeper_releases(damaged, "pool").await.is_err());
         assert!(store.get_tagged(&unnamed).await.unwrap().is_some());

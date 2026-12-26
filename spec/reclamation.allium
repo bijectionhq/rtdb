@@ -293,7 +293,9 @@ entity KeeperRelease {
     -- Registration writes that entry and a pending index naming the segment's pool before retiring the key or handing over the installation.
     -- A retry must match the pool, segment, issue time and roster and preserves partial and complete settlement.
     -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
-    -- The head's annex records the members of every segment before the head swap that installs it, so before its first record (installed-keepers). The record of a segment goes only after its row is stored.
+    -- Before a head swap can install a segment, installed-keepers records its pool and members in the head's annex.
+    -- Only an installed segment can take its first record.
+    -- Even a failed swap leaves that entry until the journal and pending index take over.
     -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
     -- An ended log settles from its journal alone only when no record is left and no row names a segment outside the journal (release::journal_settles_log). Otherwise the complete key listing settles it.
     -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
@@ -317,13 +319,23 @@ entity KeeperRelease {
     -- The same rule applies to an ended node's own logs before its served-log record goes.
     -- A bounded journal scan cleans late creates after the seal, even if a crash left no index.
     -- RTDB owns retries from this durable row. Each pool node waits KEEPER_RELEASE_RETRY before a pass.
+    -- Each pool worker visits pending objects in sorted name order.
+    -- It resumes strictly after the last name attempted and wraps to the first name at the end.
+    -- Adding or removing earlier names leaves the cursor in place.
     -- A completed pass advances its retry cursor independently of hold cleanup and the journal scan.
     -- An invalid index name is reported and left in place. It cannot stop retries for other entries or authorize disposal.
     -- Logkeeper runs one attempt per requested member, including any fence and second drop required in that attempt.
     -- keeper_release_passes counts visits to a fixed backlog at full pass capacity.
     -- Neither a visit nor elapsed time establishes physical destruction. There is no deadline for a covering checkpoint.
     -- Disposal waits for all pending indexes and all segment keys to settle (release::drops_complete). Its root objects do not wait for the keepers.
-    -- The hold on the pool a database left ends only when no segment of that pool has a live key and no pending index names the pool.
+    -- After a move, the old pool remains responsible for every installed-keepers entry naming it, even outside the public chain.
+    -- Hold cleanup checks the live chain, then installed-keepers, then the pending index.
+    -- A parked terminal head at zero on an empty basis or at its inherited fork cap has no local chain.
+    -- Before the final inventory, the installed-keepers counter advances to exclude delayed registrations.
+    -- An independently retired orphan key requires confirmed regional retirement before its roster passes to the release journal.
+    -- A pending name restored after pool retirement can be removed during disposal from durable settlement alone.
+    -- A segment with a live key, an installation entry or a pending release in that pool keeps the hold.
+    -- Any read error keeps the hold.
     -- A declared loss takes that hold before its End, and for a lost log the search for live keys starts at the lost segment.
     members: List<MemberBytes>
     key_tombstoned: Boolean

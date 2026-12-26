@@ -2050,14 +2050,11 @@ impl ScopedHeadRegisters {
             let roll = envelope.and_then(SealEnvelope::roll);
             let (current, on_record) = match &condition {
                 Condition::Matches(expected) => {
-                    // A segment's members are durable before the swap that installs it, so a segment that can hold a
-                    // record can always be dropped from its keepers. The two calls run together to save a round trip.
-                    let installs = async {
-                        if envelope.is_some() { self.record_installed_keepers(&next).await } else { Ok(KeepersOnRecord::nothing()) }
+                    let (object, on_record) = if envelope.is_some() && matches!(&next.head, Head::Hot { .. }) {
+                        self.record_installed_keepers(&next, expected).await?
+                    } else {
+                        (self.matching_head(key, expected).await?, KeepersOnRecord::nothing())
                     };
-                    let (held, on_record) = futures::try_join!(self.head_object(key), installs)?;
-                    let Some(object) = held else { return Err(RegisterError::Lost); };
-                    if object.tag() != expected { return Err(RegisterError::Lost); }
                     (Some(object), on_record)
                 }
                 Condition::Absent => (None, KeepersOnRecord::nothing()),

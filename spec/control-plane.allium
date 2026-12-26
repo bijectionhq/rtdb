@@ -2812,6 +2812,10 @@ rule RetirePoolAtTheSettledRouteTip {
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
     -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
     -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
+    -- The hold covers every installed-keepers entry naming that pool, including attempts that never reached the public chain.
+    -- RTDB records the release in the journal and pending index before removing the installation entry.
+    -- Cleanup checks the live chain, then installed-keepers, then the pending index.
+    -- It keeps the hold if any read fails or any of the three still names work for this pool.
     -- A declared loss records the same hold before its End, because the lost segment stays on this pool's keepers after the route is gone.
     -- Each leaving writes the hold anew, and a release removes only the hold that it read before it found the pool empty, so a release that lands late leaves the hold of a later leaving.
     -- A pool with such a hold refuses PoolNotEmpty too, and this check follows the one of the route references.

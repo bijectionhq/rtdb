@@ -12740,12 +12740,9 @@
         "rtdb_cell::head_evidence::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::first_row": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::inspect_ledger": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::next_start": "rust/crates/cell/src/keeper_releases_step.rs",
+        "rtdb_cell::keeper_releases::keeper_releases_step::last_attempted": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::take_rows": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::window": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -17430,41 +17427,23 @@
           "find": "Some(false) | None => 0",
           "replace": "Some(false) | None => 1"
         },
-        "w22_c17_keeper_releases_first_row": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::first_row",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "    start % rows",
-          "replace": "    0usize"
-        },
         "w22_c17_keeper_releases_inspect_ledger": {
           "function": "rtdb_cell::keeper_releases::keeper_releases_step::inspect_ledger",
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
           "find": "matches!(live, Some(false))",
           "replace": "matches!(live, Some(true))"
         },
-        "w22_c17_keeper_releases_next_start": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::next_start",
+        "w22_c17_keeper_releases_last_attempted": {
+          "function": "rtdb_cell::keeper_releases::keeper_releases_step::last_attempted",
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "{ past - settled }",
-          "replace": "{ past }"
+          "find": "Some(&rows[rows.len() - 1].1)",
+          "replace": "Some(&rows[0].1)"
         },
         "w22_c17_keeper_releases_outstanding": {
           "function": "rtdb_cell::keeper_releases::keeper_releases_step::outstanding",
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
           "find": "{ Some(rows - settled) }",
           "replace": "{ Some(rows) }"
-        },
-        "w22_c17_keeper_releases_take_rows": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::take_rows",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "    if rows < limit { rows } else { limit }",
-          "replace": "    if rows < limit { limit } else { rows }"
-        },
-        "w22_c17_keeper_releases_window": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::window",
-          "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "if rows == 0 { return None; }",
-          "replace": "if rows == 0 { return Some((0, 0)); }"
         },
         "w22_c18_placed_caller_claimed_child": {
           "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::claimed_child",

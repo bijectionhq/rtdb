@@ -91,6 +91,11 @@ enum Link {
     Named { db: DbRef, id: SegmentId, members: Vec<Member> },
 }
 
+/// Use the same terminal cut as disposal. An inherited image does not make the parent's segments local.
+fn ended_at_birth(rests: release_step::Rests, end: u64) -> bool {
+    matches!(release_step::newest(release_step::Ended::Parked, rests, end, end), release_step::Newest::Never)
+}
+
 impl Link {
     fn named(header: &SegmentHeader) -> Self {
         Self::Named { db: header.db.clone(), id: header.id(), members: header.members.clone() }
@@ -219,6 +224,14 @@ impl DatabaseLog {
                 }
                 None => return Ok(step::uncheckpointed(match &head.value {
                     Head::Cold(image) => Some(matches!(&image.basis, RootBasis::Empty | RootBasis::Fork { .. })),
+                    Head::End { cause: EndCause::Terminal { last: None, .. }, basis, end, .. } => {
+                        let rests = match basis {
+                            RootBasis::Empty => release_step::Rests::Nothing,
+                            RootBasis::Fork { cap, .. } => release_step::Rests::Fork { cap: cap.0 },
+                            _ => return Ok(true),
+                        };
+                        Some(ended_at_birth(rests, end.0))
+                    }
                     Head::End { .. } | Head::Hot { .. } => None,
                 })),
             },
@@ -270,6 +283,17 @@ impl DatabaseLog {
         }
     }
 
+    /// Once the public head has moved or ended, exclude any delayed installation under its old tag
+    /// before the final inventory. Even a failed head swap can leave a roster outside the chain.
+    pub async fn departing_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
+        self.require_public_head()?;
+        let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        heads.fence_installations(&self.db).await?;
+        let mut installed = heads.installed_keepers(&self.db).await?;
+        installed.retain(|entry| entry.db.pool == self.db.pool);
+        Ok(installed)
+    }
+
     /// Hands the recorded keepers of `only`, or of every recorded segment, to the collection ledger. `owe` stores the row
     /// that asks one segment's keepers to drop it. The log forgets an entry only after `owe` stored its row.
     pub async fn hand_over_installed<F>(
@@ -279,7 +303,12 @@ impl DatabaseLog {
         F: Future<Output = rtdb_value::error::Result<()>>,
     {
         match &self.scoped_heads {
-            Some(heads) => heads.hand_over_installed(&self.db, only, owe).await,
+            Some(heads) => {
+                if only.is_none() {
+                    heads.fence_installations(&self.db).await.map_err(crate::log_error)?;
+                }
+                heads.hand_over_installed(&self.db, only, owe).await
+            }
             None => Ok(()),
         }
     }
@@ -322,6 +351,17 @@ mod tests {
     use logkeeper_testkit::TestIdentities;
 
     use super::*;
+
+    #[test]
+    fn only_a_terminal_cut_at_the_exact_birth_has_no_local_chain() {
+        use release_step::Rests;
+        assert!(ended_at_birth(Rests::Nothing, 0));
+        assert!(!ended_at_birth(Rests::Nothing, 1));
+        assert!(ended_at_birth(Rests::Fork { cap: 8 }, 8));
+        assert!(!ended_at_birth(Rests::Fork { cap: 8 }, 7));
+        assert!(!ended_at_birth(Rests::Fork { cap: 8 }, 9));
+        assert!(!ended_at_birth(Rests::Lost, 0));
+    }
 
     #[test]
     fn only_the_owning_pool_can_inspect_the_segment() {

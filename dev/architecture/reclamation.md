@@ -177,6 +177,14 @@ Root collection grants keys through the ranking of the [root retention model](..
   Ended nodes' served and probe logs close registration the same way before the node is forgotten.
   A separate cursor visits one page of journals per pass to remove late writes after the seal.
   Invalid pending names remain visible to the strict disposal and pool hold paths while the retry scan skips them.
+  The pool worker visits pending objects in sorted name order.
+  It resumes strictly after the last name attempted and wraps to the first name at the end.
+  Adding or removing earlier names leaves its position unchanged.
+  The worker reads unordered pages and retains at most one window of names while counting the backlog.
+  After the old pool retires, disposal can remove a restored index for a settled journal entry without a keeper call.
+  A departing pool advances the installation counter before its last roster read.
+  Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
+  For an orphan retired independently by Logkeeper, the old pool confirms both tombstones and hands the roster to the journal.
   The release cursor advances even if reading the pool holds fails.
   The worker reports how many full-capacity passes would visit the remaining rows once.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
@@ -186,7 +194,13 @@ Root collection grants keys through the ranking of the [root retention model](..
   An ended database keeps the same obligations until every store settles.
   The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
   The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
-  The register records each installation beside the head read. When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
+  When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
+  After a move, every entry naming the old pool keeps that pool open.
+  A failed head swap can leave such an entry for a segment that never joined the public chain.
+  RTDB records the release in the journal and pending index before removing the installation entry.
+  Hold cleanup checks the live chain, then `installed-keepers`, then `keeper-release`.
+  This order catches a duty handed over during cleanup.
+  A read error at any step keeps the hold.
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.

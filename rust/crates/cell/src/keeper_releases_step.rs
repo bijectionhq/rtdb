@@ -8,43 +8,20 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn quota(rows: int, limit: int) -> int {
-    if limit < rows { limit } else { rows }
-}
-
-pub(crate) open spec fn resume(first: int, taken: int, settled: int) -> int {
-    if settled < first + taken { first + taken - settled } else { 0 }
-}
-
 pub(crate) open spec fn remaining(rows: int, settled: int) -> int {
     if rows > settled { rows - settled } else { 0 }
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires rows > 0,
-    ensures out == start % rows, out < rows,
-))]
-pub(super) fn first_row(start: usize, rows: usize) -> usize {
-    start % rows
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == quota(rows as int, limit as int), out <= rows, out <= limit,
-))]
-pub(super) fn take_rows(rows: usize, limit: usize) -> usize {
-    if rows < limit { rows } else { limit }
-}
-
+/// Resume after the last selection even when the row disappears before the next listing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        None => rows == 0,
-        Some((first, taken)) => rows > 0 && first == start % rows && taken == quota(rows as int, limit as int),
+        None => rows@.len() == 0,
+        Some(key) => rows@.len() > 0 && *key == rows@.last().1,
     },
 ))]
-pub(super) fn window(start: usize, rows: usize, limit: usize) -> Option<(usize, usize)> {
-    if rows == 0 { return None; }
-    Some((first_row(start, rows), take_rows(rows, limit)))
+pub(super) fn last_attempted<D, K>(rows: &[(D, K)]) -> Option<&K> {
+    if rows.is_empty() { None } else { Some(&rows[rows.len() - 1].1) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -63,15 +40,6 @@ pub(super) fn credit(outcome: Option<bool>) -> usize {
 ))]
 pub(super) fn accumulate(total: usize, one: usize) -> usize {
     total + one
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires first + taken <= usize::MAX,
-    ensures out == resume(first as int, taken as int, settled as int),
-))]
-pub(super) fn next_start(first: usize, taken: usize, settled: usize) -> usize {
-    let past = first + taken;
-    if settled < past { past - settled } else { 0 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

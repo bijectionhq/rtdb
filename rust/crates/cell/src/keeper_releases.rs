@@ -13,12 +13,13 @@ use keeper_releases_step as step;
 use std::sync::Arc;
 
 use futures::{StreamExt, stream};
+use rtdb_blob::key::ObjectKey;
 use rtdb_cell_records::records::{ControlRecords, HeldPoolSegments};
 use rtdb_effects::Effects;
 use rtdb_log::PoolLog;
 use rtdb_reclaim_ledger::collection::{
     CollectionRecords,
-    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, KEEPER_RELEASES_PER_PASS, keeper_release_passes},
+    keeper_release::{KEEPER_RELEASE_RETRY, KEEPER_RELEASES_AT_ONCE, keeper_release_passes},
 };
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -38,21 +39,21 @@ pub struct KeeperReleases {
 }
 
 /// What one pass did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReleasePass {
     /// Rows that settled.
     pub settled: usize,
-    /// Rows of the pool that were there when the pass began.
+    /// Valid pending names of the pool seen during the listing.
     pub owed: usize,
-    /// Where the next pass starts.
-    pub next: usize,
+    /// The last name attempted in selection order, regardless of settlement or completion order.
+    pub after: Option<ObjectKey>,
 }
 
 /// The passes of one node, each from where the last one ended.
 struct ReleaseRounds<'a> {
     releases: &'a KeeperReleases,
     effects: &'a Effects,
-    start: usize,
+    after: Option<ObjectKey>,
     journal_after: Option<rtdb_blob::ListContinuation>,
 }
 
@@ -64,9 +65,9 @@ impl Job for ReleaseRounds<'_> {
 
     async fn pass(&mut self) {
         let releases = self.releases;
-        match releases.pass(self.start).await {
+        match releases.pass(self.after.as_ref()).await {
             Ok(pass) => {
-                self.start = pass.next;
+                self.after = pass.after;
                 if let Some(owed) = step::outstanding(pass.owed, pass.settled) {
                     tracing::info!(pool = %releases.pool, owed, passes_to_visit = keeper_release_passes(owed), "Keeper releases remain outstanding");
                 }
@@ -94,18 +95,16 @@ impl KeeperReleases {
 
     /// Waits [`KEEPER_RELEASE_RETRY`] before each pass until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
-        let rounds = ReleaseRounds { releases: &self, effects: &effects, start: 0, journal_after: None };
+        let rounds = ReleaseRounds { releases: &self, effects: &effects, after: None, journal_after: None };
         run_job(rounds, cancellation.cancelled()).await;
     }
 
-    /// One attempt at up to [`KEEPER_RELEASES_PER_PASS`] rows from position `start` on, round the end. One row's failure
-    /// leaves that row to a later pass.
-    pub async fn pass(&self, start: usize) -> Result<ReleasePass> {
-        let rows = CollectionRecords::new(self.store.as_ref()).keeper_release_keys(self.pool.as_str()).await?;
-        let Some((first, taken)) = step::window(start, rows.len(), KEEPER_RELEASES_PER_PASS) else {
-            return Ok(ReleasePass::default());
-        };
-        let selected: Vec<_> = rows.iter().cycle().skip(first).take(taken).cloned().collect();
+    /// Try one window of names strictly after `after`, wrapping at the end.
+    /// A failed attempt leaves its row to a later pass.
+    pub async fn pass(&self, after: Option<&ObjectKey>) -> Result<ReleasePass> {
+        let ledger = CollectionRecords::new(self.store.as_ref());
+        let (owed, selected) = ledger.keeper_release_window(self.pool.as_str(), after).await?;
+        let after = step::last_attempted(&selected).cloned();
         let settled = stream::iter(selected)
             .map(|(database, key)| async move {
                 match self.settle(database, &key).await {
@@ -118,11 +117,10 @@ impl KeeperReleases {
             })
             .buffer_unordered(KEEPER_RELEASES_AT_ONCE)
             .fold(0, |settled, one| async move { step::accumulate(settled, one) }).await;
-        // A settled row leaves the list, so the rows after it move down.
-        Ok(ReleasePass { settled, owed: rows.len(), next: step::next_start(first, taken, settled) })
+        Ok(ReleasePass { settled, owed, after })
     }
 
-    async fn settle(&self, database: Uuid, key: &rtdb_blob::key::ObjectKey) -> Result<bool> {
+    async fn settle(&self, database: Uuid, key: &ObjectKey) -> Result<bool> {
         let ledger = CollectionRecords::new(self.store.as_ref());
         let Some(row) = ledger.keeper_release(database, key).await? else { return Ok(true) };
         let mut destroyed = Vec::new();
@@ -161,9 +159,8 @@ impl KeeperReleases {
     }
 
     async fn emptied(&self, database: Db) -> Result<bool> {
-        // The live segments first: a drop writes its row before it destroys the key, so a segment that leaves the first
-        // read is in the second.
-        let live = match self.log.database(database.0).keeps_segments_in_this_pool().await {
+        let log = self.log.database(database.0);
+        let live = match log.keeps_segments_in_this_pool().await {
             Ok(live) => Some(live),
             Err(refusal) => {
                 tracing::warn!(%database, %refusal, "Could not read whether a moved database left live segments");
@@ -171,7 +168,7 @@ impl KeeperReleases {
             }
         };
         if !step::inspect_ledger(live) { return Ok(false); }
-        Ok(!CollectionRecords::new(self.store.as_ref()).pool_owes_keeper_releases(database.0, self.pool.as_str()).await?)
+        CollectionRecords::new(self.store.as_ref()).pool_releases_complete(&log).await
     }
 }
 
@@ -184,10 +181,40 @@ mod tests {
     use logkeeper_testkit::{CountingSegmentKeys, MemorySegmentKeys};
     use rtdb_blob::{ReadContext, ReadContextSource, ReadLease};
     use rtdb_log::{CellLimits, memory::KeeperCell};
-    use rtdb_reclaim_ledger::collection::CollectionKey;
+    use rtdb_reclaim_ledger::collection::{CollectionKey, keeper_release::KEEPER_RELEASES_PER_PASS};
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_departing_roster_waits_for_both_regions_then_moves_to_pending_work() {
+        use logkeeper_contract::SegmentKeyRetirement;
+
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let keepers = KeeperCell::new(Duration::from_millis(100), keys.clone()).unwrap();
+        let (log, heads) = keepers.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+        let pool = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope())
+            .with_scoped_heads(heads).with_own_keepers(keepers.own_keepers(1));
+        let served = pool.claims().own().unwrap();
+        served.open().await.unwrap();
+        let database = served.database();
+        let segment = served.segment().await.unwrap().unwrap();
+        let log = pool.database(database);
+        let store = rtdb_unit_store::memory::units();
+        let ledger = CollectionRecords::new(&store);
+        let installed = log.installed_keepers().await.unwrap();
+        let entry = installed.iter().find(|entry| entry.segment == segment).unwrap();
+        for state in [SegmentKeyRetirement::Present, SegmentKeyRetirement::Absent, SegmentKeyRetirement::Unsettled] {
+            keys.set_observe_override(entry.db.db, segment, Some(Ok(state)));
+            assert!(!ledger.pool_releases_complete(&log).await.unwrap());
+            assert_eq!(log.installed_keepers().await.unwrap(), installed);
+            assert!(!ledger.owes_keeper_releases(database).await.unwrap());
+        }
+        keys.set_observe_override(entry.db.db, segment, Some(Ok(SegmentKeyRetirement::Retired)));
+        assert!(!ledger.pool_releases_complete(&log).await.unwrap());
+        assert!(log.installed_keepers().await.unwrap().iter().all(|other| other.segment != segment));
+        assert!(ledger.pool_owes_keeper_releases(database, entry.db.pool.name.as_str()).await.unwrap());
+    }
 
     #[tokio::test]
     async fn failed_hold_and_statement_reads_still_let_the_next_page_reach_logkeeper() {
@@ -205,11 +232,13 @@ mod tests {
         let ledger = CollectionRecords::new(&store);
         ledger.owe_listed(&log.database(database), segment).await.unwrap();
         assert!(ledger.owes_keeper_releases(database).await.unwrap());
-        for id in 0..KEEPER_RELEASES_PER_PASS {
-            let key = CollectionKey::KeeperRelease {
-                database: Uuid::nil(), segment: Uuid::from_u128(id as u128), pool: pool.as_str().to_owned(),
-            }.encode().unwrap();
-            store.create(&key, Bytes::new()).await.unwrap();
+        let pool_name = pool.as_str().to_owned();
+        let missing = |id: usize| CollectionKey::KeeperRelease {
+            database: Uuid::nil(), segment: Uuid::from_u128(id as u128), pool: pool_name.clone(),
+        }.encode().unwrap();
+        let capacity = KEEPER_RELEASES_PER_PASS;
+        for id in capacity..2 * capacity {
+            store.create(&missing(id), Bytes::new()).await.unwrap();
         }
 
         let expired = Arc::new(ReadLease::new(0, Arc::new(|| 0)));
@@ -222,11 +251,14 @@ mod tests {
         let releases = KeeperReleases::new(cell, pool, log, store.clone(), records);
         assert!(releases.release_holds().await.is_err());
         let effects = rtdb_effects::system::effects();
-        let mut rounds = ReleaseRounds { releases: &releases, effects: &effects, start: 0, journal_after: None };
+        let mut rounds = ReleaseRounds { releases: &releases, effects: &effects, after: None, journal_after: None };
         let _ = keys.counts.take();
         rounds.pass().await;
-        assert_eq!(rounds.start, KEEPER_RELEASES_PER_PASS);
+        assert_eq!(rounds.after, Some(missing(2 * capacity - 1)));
         assert_eq!(keys.counts.get("observe_retirement"), 0);
+        for id in 0..capacity {
+            store.create(&missing(id), Bytes::new()).await.unwrap();
+        }
         rounds.pass().await;
         assert_eq!(keys.counts.get("observe_retirement"), 1);
         assert!(ledger.owes_keeper_releases(database).await.unwrap());

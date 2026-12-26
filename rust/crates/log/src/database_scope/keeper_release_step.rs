@@ -111,7 +111,7 @@ pub(super) fn local_head(same_pool: bool, ended: bool) -> bool {
     same_pool && !ended
 }
 
-/// Without a checkpoint only an empty or inherited cold image proves there are no local segments.
+/// Only an empty or inherited image, including a checked parked End at its base, rules out a local chain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> cold_without_own_segment != Some(true),
 ))]

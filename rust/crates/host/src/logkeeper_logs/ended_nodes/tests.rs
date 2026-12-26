@@ -32,7 +32,7 @@ async fn release_pass(job: &EndedNodes) -> usize {
     let releases = rtdb_cell::keeper_releases::KeeperReleases::new(
         job.cell.clone(), job.pool.clone(), job.own_log.clone(), job.store.clone(), job.records.clone(),
     );
-    releases.pass(0).await.unwrap().owed
+    releases.pass(None).await.unwrap().owed
 }
 
 fn units() -> Arc<UnitStore> {
@@ -141,12 +141,12 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
 
     assert!(owed >= 2, "the release worker saw both logs before the node was forgotten");
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
-    let rows = CollectionRecords::new(job.store.as_ref()).keeper_release_keys(pool.as_str()).await.unwrap();
+    let ledger = CollectionRecords::new(job.store.as_ref());
     let keys = SegmentKeyHome(home);
     for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
         assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
         let database = Uuid::from_u128(db.0);
-        assert!(rows.iter().all(|(other, _)| *other != database));
+        assert!(!ledger.owes_keeper_releases(database).await.unwrap());
         let journal = rtdb_unit_store::collection_kind::CollectionKind::KeeperJournal.of(database).unwrap().into_key();
         assert!(job.store.list(Some(&journal)).await.unwrap().is_empty());
         assert!(keys.unretired(db).await.unwrap().is_empty(), "no key of {log:?} is left");

@@ -5890,7 +5890,7 @@ rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refus
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end
 rust/crates/cell/src/head_evidence.rs	unrouted	shell	told decides; the shell reads the name, the loss and the end
 rust/crates/cell/src/keeper_releases.rs	due	shell	waits the configured retry interval before yielding a pass
-rust/crates/cell/src/keeper_releases.rs	pass	shell	drives release I/O with window, credit, next_start and outstanding
+rust/crates/cell/src/keeper_releases.rs	pass	shell	drives release I/O in name order with last_attempted, credit and outstanding
 rust/crates/cell/src/keeper_releases.rs	release_hold	shell	releases the observed hold only after the pool is empty
 rust/crates/cell/src/keeper_releases.rs	release_holds	shell	tries each pool hold and logs individual failures
 rust/crates/cell/src/keeper_releases.rs	run	shell	runs the rounds as a job until they are stopped
@@ -27069,7 +27069,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	drops_completed	shel
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	encode	shell	gives each field its stored field
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	evidence_of	shell	heard_of of the verified owed_step decides for each member
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	keeper_release	shell	reads one row; a missing one is None
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	keeper_release_keys	shell	keeps the keys that name the pool, in key order
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	keeper_release_window	shell	counts pending pool names and retains a bounded window in cyclic name order
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	keeper_release_passes	shell	Delegates the backlog count to owed_step::passes_for with the pass capacity.
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	key	shell	gives the key of the row its three names
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	malformed_release	shell	gives the refusal
@@ -27077,7 +27077,7 @@ rust/crates/reclaim-ledger/src/collection/keeper_release.rs	names_the_same	shell
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owe_keeper_release	shell	held_of of the verified owed_step decides; creates the row, and asks again when another one did
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owe_listed	shell	Looks up the exact segment in installed_keepers and forwards its genesis membership to owe_keeper_release. The retained-trust-predecessor controls require both failures to propagate
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owed	shell	a segment without a member is refused; each member owes
-rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_keeper_releases	shell	asks whether the listing of the database has a row
+rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_keeper_releases	shell	checks the journal for each pending name and keeps unreadable names outstanding
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owes_outside_journal	shell	is_outside of the verified owed_step decides for each row
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	owing	shell	picks the members whose state is Owed
 rust/crates/reclaim-ledger/src/collection/keeper_release.rs	pool	shell	gives the name of the pool

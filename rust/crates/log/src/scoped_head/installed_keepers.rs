@@ -19,7 +19,7 @@ use crate::database_scope::SegmentKeepers;
 mod keepers_step;
 use keepers_step::{Change, Form};
 
-const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v2\0");
+const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v3\0");
 
 fn installed_keepers_key(db: &DbRef) -> String {
     logkeeper::locator::head_annex_key(db, "installed-keepers")
@@ -28,6 +28,8 @@ fn installed_keepers_key(db: &DbRef) -> String {
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct InstalledKeepers {
+    /// A departure changes the bytes even when no roster remains. Tags can be content based.
+    departure: u64,
     segments: BTreeMap<Uuid, InstalledSegment>,
 }
 
@@ -194,24 +196,51 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut installed, tag) = Self::decode_installed(self.installed_object(db).await?)?;
             if !update(&mut installed)? { return Ok(()); }
-            let bytes = tagged_json(INSTALLED, &installed)?;
-            let put = put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await;
-            match draft_step::swapped(super::annex_records::told(&put), true) {
-                draft_step::After::Written => return Ok(()),
-                draft_step::After::Again => {}
-                draft_step::After::Failed => return put.map(drop),
+            if self.save_installed(&key, &installed, tag).await? { return Ok(()); }
+        }
+        Err(RegisterError::Busy)
+    }
+
+    async fn save_installed(&self, key: &str, installed: &InstalledKeepers, tag: Tag) -> Result<bool, RegisterError> {
+        let bytes = tagged_json(INSTALLED, installed)?;
+        let put = put_if_exact(self.store.as_ref(), key, bytes, Condition::Matches(tag)).await;
+        match draft_step::swapped(super::annex_records::told(&put), true) {
+            draft_step::After::Written => Ok(true),
+            draft_step::After::Again => Ok(false),
+            draft_step::After::Failed => put.map(|_| true),
+        }
+    }
+
+    pub(super) async fn matching_head(&self, key: &str, expected: &Tag) -> Result<HeadObject, RegisterError> {
+        let object = self.head_object(key).await?.ok_or(RegisterError::Lost)?;
+        if object.tag() != expected { return Err(RegisterError::Lost); }
+        Ok(object)
+    }
+
+    /// Read the installation tag before checking the head on every attempt. A departure that follows
+    /// that check changes the tag, so a delayed roster cannot appear after the departing pool's census.
+    pub(super) async fn record_installed_keepers(
+        &self, next: &HeadRecord, expected: &Tag,
+    ) -> Result<(HeadObject, KeepersOnRecord), RegisterError> {
+        let Head::Hot { genesis, .. } = &next.head else { return Err(malformed()); };
+        let head = head_key(&next.db);
+        let key = installed_keepers_key(&next.db);
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
+            let (mut installed, tag) = Self::decode_installed(self.installed_object(&next.db).await?)?;
+            let object = self.matching_head(&head, expected).await?;
+            if !installed.record(genesis, Form::Roster)? || self.save_installed(&key, &installed, tag).await? {
+                return Ok((object, KeepersOnRecord(OnRecord::Segment { head, segment: genesis.id() })));
             }
         }
         Err(RegisterError::Busy)
     }
 
-    /// Records the members of the segment that `next` would install. The head swap that installs it takes the answer.
-    pub(super) async fn record_installed_keepers(&self, next: &HeadRecord) -> Result<KeepersOnRecord, RegisterError> {
-        let Head::Hot { genesis, .. } = &next.head else { return Ok(KeepersOnRecord::nothing()); };
-        let head = head_key(&next.db);
-        let segment = genesis.id();
-        self.update_installed_keepers(&next.db, |installed| installed.record(genesis, Form::Roster)).await?;
-        Ok(KeepersOnRecord(OnRecord::Segment { head, segment }))
+    /// After the public head has moved or ended, order its last possible old roster before the census.
+    pub(crate) async fn fence_installations(&self, db: &DbRef) -> ReadResult<()> {
+        self.update_installed_keepers(db, |installed| {
+            installed.departure = installed.departure.checked_add(1).ok_or_else(malformed)?;
+            Ok(true)
+        }).await.map_err(read_error)
     }
 
     /// A roll, park or end can leave the position unchanged. Preserve that predecessor before the CAS,
@@ -275,6 +304,19 @@ mod tests {
             pool: logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("d1").unwrap(), "p1"),
             db: logkeeper_contract::DbId(1),
         }
+    }
+
+    #[tokio::test]
+    async fn a_delayed_roster_cannot_follow_the_last_departure_inventory() {
+        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let db = db();
+        registers.provision_installed_keepers(&db).await.unwrap();
+        let key = installed_keepers_key(&db);
+        let (mut delayed, tag) = ScopedHeadRegisters::decode_installed(registers.installed_object(&db).await.unwrap()).unwrap();
+        delayed.segments.insert(Uuid::from_u128(7), segment("p1", 7));
+        registers.fence_installations(&db).await.unwrap();
+        assert!(!registers.save_installed(&key, &delayed, tag).await.unwrap());
+        assert!(registers.installed_keepers(&db).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -375,7 +417,7 @@ mod tests {
         let current = tagged_json(INSTALLED, &InstalledKeepers::default()).unwrap();
         assert!(read_tagged_json::<InstalledKeepers>(INSTALLED, &current).is_ok());
         let untagged = &current[INSTALLED.len()..];
-        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v1\0".as_slice(), untagged].concat()] {
+        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v2\0".as_slice(), untagged].concat()] {
             assert_eq!(read_tagged_json::<InstalledKeepers>(INSTALLED, &other).err(), Some(malformed()));
         }
     }

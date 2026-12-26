@@ -404,6 +404,10 @@
 -- An empty annex encodes as no bytes.
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
+-- The installed keepers v3 object carries a departure counter alongside the segment rosters.
+-- An attempt to install a hot segment reads the roster tag before comparing the head tag, and repeats both reads on a conflict.
+-- After a move or End, incrementing the departure counter orders the final roster inventory after any earlier successful registration.
+-- A delayed write with the old roster tag loses even if every roster has since been removed.
 -- The tag of a control record names its kind.
 -- Both layouts encode the collection section in zero, eight or twenty-four bytes, all words big-endian.
 -- Without a pending claim only a nonzero collected position is written.
