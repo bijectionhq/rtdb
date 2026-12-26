@@ -65,7 +65,7 @@ rust/crates/query-operators	kernel	3146	721	45	110	0	27	3	1391	700	149	38.14	762
 rust/crates/query-scan	kernel	483	46	4	36	0	98	2	152	127	18	25.44	50	14.79	0
 rust/crates/read-tiers	kernel	220	35	0	20	0	27	5	104	26	3	28.80	35	18.32	0
 rust/crates/reclaim	kernel	307	42	15	16	0	66	0	1	122	45	52.14	57	40.71	0
-rust/crates/reclaim-ledger	kernel	972	253	30	40	0	2	1	347	217	82	47.99	283	42.05	0
+rust/crates/reclaim-ledger	kernel	976	255	30	40	0	1	1	348	218	83	48.15	285	42.22	0
 rust/crates/resolve	kernel	288	26	0	16	0	69	1	88	78	10	21.00	26	13.00	0
 rust/crates/row-deadlines	kernel	383	43	0	18	0	78	0	154	73	17	20.82	42	14.33	0
 rust/crates/s3	kernel	234	19	0	6	0	10	0	134	57	8	14.79	19	11.24	0

@@ -5,6 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_law::{TaggedSettlement, settle_tagged_mutation};
+use super::create_doubt::Next;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -51,4 +52,32 @@ pub(super) fn settle(predecessor: Option<&[u8]>, proposal: &[u8], observed: Opti
         _ => false,
     };
     settle_tagged_mutation(predecessor.is_none(), true, true, observed.is_some(), own, stands)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Resume<A> {
+    Landed(A),
+    InFlight,
+    Exhausted,
+    Decide,
+}
+
+/// Only an exact readback returns the saved answer. A standing predecessor or
+/// an exhausted create budget ends the attempt without another send.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match prior {
+        Some((TaggedSettlement::Landed, answer)) => out == Resume::Landed(answer),
+        Some((TaggedSettlement::Resend, _)) => out == Resume::<A>::InFlight,
+        _ => out == if next is Unknown { Resume::<A>::Exhausted } else { Resume::<A>::Decide },
+    },
+))]
+pub(super) fn resume<A>(prior: Option<(TaggedSettlement, A)>, next: Next) -> Resume<A> {
+    match prior {
+        Some((TaggedSettlement::Landed, answer)) => Resume::Landed(answer),
+        Some((TaggedSettlement::Resend, _)) => Resume::InFlight,
+        None | Some((TaggedSettlement::Lost, _)) | Some((TaggedSettlement::Superseded, _)) => match next {
+            Next::Decide => Resume::Decide,
+            Next::Unknown => Resume::Exhausted,
+        },
+    }
 }

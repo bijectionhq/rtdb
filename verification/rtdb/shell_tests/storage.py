@@ -1346,7 +1346,13 @@ class StorageShellTests(ShellCase):
     def test_an_edit_of_the_root_register_ends_when_nobody_answers(self):
         for law, original, mutant in (
             ("an edit counts the creates that nobody answered before it sends again",
-             "if matches!(next, Next::Unknown) {", "if false {"),
+             "readback::resume(prior, next)", "readback::resume(prior, create_doubt::Next::Decide)"),
+            ("an edit counts the creates that nobody answered before it sends again",
+             "creates.read(observed.is_some(), unanswered)", "creates.read(observed.is_some(), false)"),
+            ("an edit counts the creates that nobody answered before it sends again",
+             "creates.unknown_on_read_error(in_doubt.is_some())", "creates.unknown_on_read_error(false)"),
+            ("each contested writer edit uses its own epoch checked register, tag and write identity",
+             "write.settle(observed.as_ref()), answer", "TaggedSettlement::Landed, answer"),
             ("a refusal after a create that can still land is told as unknown",
              "Err(error) if creates.is_open() => return", "Err(error) if false => return"),
         ):

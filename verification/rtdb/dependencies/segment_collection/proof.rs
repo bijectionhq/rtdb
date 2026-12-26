@@ -140,6 +140,8 @@ mod validation;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/codec.rs"]
 mod codec;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/create_doubt.rs"]
+mod create_doubt;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/readback.rs"]
 mod readback;
 
@@ -410,6 +412,19 @@ spec fn key_history(
     &&& cells.len() > 0 && cells[0] == predecessor && other_write(predecessor, write)
     &&& forall|i: int| 0 <= i < cells.len() - 1 ==>
         conditional_write(#[trigger] cells[i], cells[i + 1], predecessor, proposal) || other_write(cells[i + 1], write)
+}
+
+/// A missing register cannot credit an unanswered create. It permits a fresh
+/// decision only while the original attempt still has budget.
+fn absent_after_create<A>(before: create_doubt::CreateDoubt, proposal: &[u8], answer: A) -> (out: readback::Resume<A>)
+    ensures
+        out is Decide <==> before.sends_open() + 1 < create_doubt::CREATES,
+        out is Decide || out is Exhausted,
+{
+    let mut doubt = before;
+    let next = doubt.read(false, true);
+    let settled = readback::settle(None, proposal, None);
+    readback::resume(Some((settled, answer)), next)
 }
 
 /// Settle a proposed register from one readback after any interleaving.

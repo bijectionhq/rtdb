@@ -922,7 +922,7 @@ pub struct CollectionRecords<'a> {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod create_doubt;
-use create_doubt::{CREATES, CreateDoubt, Next};
+use create_doubt::{CREATES, CreateDoubt};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod demand_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1228,7 +1228,7 @@ impl<'a> CollectionRecords<'a> {
             }
             let observed = match observe_root(self.store, &key).await {
                 Ok(observed) => observed,
-                Err(error) if in_doubt.is_some() || creates.is_open() => return Err(Anomaly::from_code(
+                Err(error) if creates.unknown_on_read_error(in_doubt.is_some()) => return Err(Anomaly::from_code(
                     rtdb_store::errors::OUTCOME_UNKNOWN,
                     format!("Read-back to settle a root register write for {database} failed: {error}"),
                 )),
@@ -1236,21 +1236,18 @@ impl<'a> CollectionRecords<'a> {
             };
             let unanswered = in_doubt.as_ref().is_some_and(|(write, _)| write.predecessor.is_none());
             let next = creates.read(observed.is_some(), unanswered);
-            if let Some((write, answer)) = in_doubt.take() {
-                match write.settle(observed.as_ref()) {
-                    TaggedSettlement::Landed => return Ok(answer),
-                    TaggedSettlement::Resend => return Err(Anomaly::from_code(
-                        rtdb_store::errors::OUTCOME_UNKNOWN,
-                        format!("A root register write for {database} is still in flight over its predecessor"),
-                    )),
-                    TaggedSettlement::Lost | TaggedSettlement::Superseded => {}
-                }
-            }
-            if matches!(next, Next::Unknown) {
-                return Err(Anomaly::from_code(
+            let prior = in_doubt.take().map(|(write, answer)| (write.settle(observed.as_ref()), answer));
+            match readback::resume(prior, next) {
+                readback::Resume::Landed(answer) => return Ok(answer),
+                readback::Resume::InFlight => return Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("A root register write for {database} is still in flight over its predecessor"),
+                )),
+                readback::Resume::Exhausted => return Err(Anomaly::from_code(
                     rtdb_store::errors::OUTCOME_UNKNOWN,
                     format!("{CREATES} creates of the root register of {database} went unanswered, and it is still absent"),
-                ));
+                )),
+                readback::Resume::Decide => {}
             }
             let current = observed.as_ref().map_or(&empty, |held| &held.register);
             let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
@@ -4363,6 +4360,25 @@ mod tests {
         assert_eq!((held.epoch, held.root_published().collect::<Vec<_>>()), (3, vec![newest]));
         records.edit_roots(db, 4, RootEdit::Park(test_seal(newest))).await.unwrap();
         assert!(records.registered_root(db, newest.0, newest.1).await.unwrap());
+    }
+
+    #[test]
+    fn a_failed_root_read_preserves_uncertainty_until_an_exact_readback() {
+        use readback::{Resume, resume};
+        let mut creates = CreateDoubt::none();
+        assert!(!creates.unknown_on_read_error(false));
+        assert!(creates.unknown_on_read_error(true));
+        for _ in 1..CREATES {
+            let prior = readback::settle(None, b"sent", None);
+            assert!(matches!(resume(Some((prior, 7)), creates.read(false, true)), Resume::Decide));
+            assert!(creates.unknown_on_read_error(false));
+        }
+        assert!(matches!(resume(Some((TaggedSettlement::Superseded, 7)), creates.read(false, true)), Resume::Exhausted));
+        let standing = readback::settle(Some(b"old"), b"sent", Some(b"old"));
+        assert!(matches!(resume(Some((standing, 7)), creates.read(true, false)), Resume::InFlight));
+        let own = readback::settle(Some(b"old"), b"sent", Some(b"sent"));
+        assert!(matches!(resume(Some((own, 7)), creates.read(true, false)), Resume::Landed(7)));
+        assert!(!creates.unknown_on_read_error(false));
     }
 
     #[tokio::test]

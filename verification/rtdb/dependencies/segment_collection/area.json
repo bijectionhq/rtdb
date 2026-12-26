@@ -469,6 +469,8 @@
     "proof::register::RootRegister::from_bytes": "rust/crates/reclaim-ledger/src/collection/codec.rs",
     "proof::readback::same_bytes": "rust/crates/reclaim-ledger/src/collection/readback.rs",
     "proof::readback::settle": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+    "proof::readback::resume": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+    "proof::absent_after_create": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::register::RootRegister::same_holds": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
     "proof::register_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::rival_takeovers": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -558,6 +560,32 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "a_standing_predecessor_credits_the_replacement": {
+      "defect": "A proposal still in flight is credited as if its exact bytes were read back.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+        "find": "Some((TaggedSettlement::Resend, _)) => Resume::InFlight,",
+        "replace": "Some((TaggedSettlement::Resend, answer)) => Resume::Landed(answer),"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+        "function": "resume",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "an_absent_create_does_not_spend_its_budget": {
+      "defect": "A create missing from readback gets another attempt even after the last unanswered send.",
+      "mutate": [{
+        "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+        "find": "let next = doubt.read(false, true);",
+        "replace": "let next = doubt.read(false, false);"
+      }],
+      "expect": [{
+        "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+        "function": "absent_after_create",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_birth_supplies_an_unrelated_catalog": {
       "defect": "The imported basis silently substitutes another catalog.",
       "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"let birth = CoveredRoot { root: (0, catalog),","replace":"let birth = CoveredRoot { root: (0, [0u8; 32]),"}],

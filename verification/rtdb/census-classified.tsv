@@ -25791,6 +25791,7 @@ rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection
 rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
 rust/crates/reclaim-ledger/src/collection.rs	drop_below_lost_candidate	shell	thin collection shell; drop_step::below_lost_step decides
 rust/crates/reclaim-ledger/src/collection.rs	drop_journalled_segment	shell	Routes the persisted phase through opening and gate, supplies the observed predecessor and trim coverage, and checks preparation against KeptRecords::covers before a fresh send. The shard-disposal shell pins that ordering.
+rust/crates/reclaim-ledger/src/collection.rs	edit_roots	shell	Reads the tagged register, settles the exact pending bytes through readback::resume and CreateDoubt, then sends the epoch-checked edit with that predecessor. The registered-retained-roots shell pins both unknown outcomes and saved answers.
 rust/crates/reclaim-ledger/src/collection.rs	edit_segment_drop	shell	Decodes the tagged row, applies retirement::decide on every attempt and retries the read after a lost conditional write. The restorable-floor shell binds the tag and encoded row to that same attempt.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	ended_log_deadline	shell	thin collection shell; frontier::terminal decides

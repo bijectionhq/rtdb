@@ -14,10 +14,24 @@
     "proof::create_doubt::CreateDoubt::none": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
     "proof::create_doubt::CreateDoubt::read": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
     "proof::create_doubt::CreateDoubt::is_open": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+    "proof::create_doubt::CreateDoubt::unknown_on_read_error": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
     "proof::laws::an_edit_without_answers_ends": "verification/verus/create_doubt/laws.rs",
     "proof::laws::a_live_create_is_never_forgotten": "verification/verus/create_doubt/laws.rs"
   },
   "controls": {
+    "a_failed_read_forgets_the_last_send": {
+      "defect": "The last unanswered replacement is forgotten if no earlier create was outstanding.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+        "find": "self.is_open() || awaiting",
+        "replace": "self.is_open()"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+        "function": "unknown_on_read_error",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "the_creates_have_no_bound": {
       "defect": "A register stays absent, no create is answered, and the edit sends for ever.",
       "mutate": [

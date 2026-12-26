@@ -72,4 +72,10 @@ impl CreateDoubt {
     pub(super) fn is_open(&self) -> bool {
         self.open > 0
     }
+
+    /// A failed read cannot settle either the last unanswered write or a still possible earlier create.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (awaiting || self.sends_open() > 0)))]
+    pub(super) fn unknown_on_read_error(&self, awaiting: bool) -> bool {
+        self.is_open() || awaiting
+    }
 }
