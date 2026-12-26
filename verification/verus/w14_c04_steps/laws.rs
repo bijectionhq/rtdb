@@ -21,8 +21,9 @@ proof fn a_rounded_buffer_holds_the_side_it_was_built_for(outer: bool, inner: bo
     ensures
         generator_step::side_held(
             generator_step::kept(outer, true, asked_outer), generator_step::kept(inner, true, !asked_outer),
-            asked_outer, !asked_outer,
+            if asked_outer { generator_step::Side::Outer } else { generator_step::Side::Inner },
         ),
+        generator_step::side_held(false, false, generator_step::Side::Nearest),
         !(generator_step::kept(outer, true, asked_outer) && generator_step::kept(inner, true, !asked_outer)),
 {
 }

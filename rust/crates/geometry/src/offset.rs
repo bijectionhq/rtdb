@@ -23,6 +23,7 @@ use serde_json::{
 };
 
 use crate::{
+    generator::generator_step::Side,
     overlay::{
         self,
         Piece,
@@ -36,14 +37,6 @@ use crate::{
     Pos,
 };
 
-/// Which side of the exact set a realized value holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Side {
-    Outer,
-    Inner,
-    Nearest,
-}
-
 impl Side {
     pub(crate) fn parse(side: &str) -> Option<Self> {
         match side {
@@ -51,15 +44,6 @@ impl Side {
             "inner" => Some(Self::Inner),
             "nearest" => Some(Self::Nearest),
             _ => None,
-        }
-    }
-
-    /// The side a monotone-decreasing operand must hold (difference's right).
-    pub(crate) fn opposite(self) -> Self {
-        match self {
-            Self::Outer => Self::Inner,
-            Self::Inner => Self::Outer,
-            Self::Nearest => Self::Nearest,
         }
     }
 }

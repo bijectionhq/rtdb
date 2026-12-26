@@ -32,15 +32,14 @@
 //!   buffer carries its operand's bound. Past the bound or the side the core
 //!   refuses `SpatialPrecisionLoss` (`RealizeBound`).
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod generator_step;
+pub(super) mod generator_step;
 
-use generator_step::{BoundaryKind, Chartless};
+use generator_step::{BoundaryKind, Chartless, Side};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
     predicates::evaluation::{reply, GeometryLimits},
-    offset::Side,
     overlay::{
         Created,
         Overlay,
@@ -590,7 +589,7 @@ impl Realized {
     }
 
     fn holds(&self, side: Side) -> bool {
-        generator_step::holds_side(self.outer, self.inner, side == Side::Outer, side == Side::Inner)
+        generator_step::holds_side(self.outer, self.inner, side)
     }
 }
 
@@ -811,7 +810,8 @@ fn realize_union(space: &GeometrySpace, left: &Term, right: &Term, budget: f64, 
 
 fn realize_overlay(space: &GeometrySpace, left: &Term, right: &Term, operation: Overlay, budget: f64, side: Side, work: &mut GeometryWork) -> Result<Realized, GeometryRefusal> {
     let a = realize_term(space, left, budget, side, work)?;
-    let b = realize_term(space, right, budget, if operation == Overlay::Difference { side.opposite() } else { side }, work)?;
+    let right_side = generator_step::right_side(side, operation == Overlay::Difference);
+    let b = realize_term(space, right, budget, right_side, work)?;
     exact_operand(&a, "overlay")?;
     exact_operand(&b, "overlay")?;
     if a.geometry.space != b.geometry.space {

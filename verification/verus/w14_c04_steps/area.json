@@ -77,7 +77,8 @@
     "proof::laws::a_further_byte_never_lowers_the_tags": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_later_layout_serves_every_earlier_question": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::an_attach_is_no_other_intent": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs"
+    "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
     "w14_c04_generator_zone_valid": {
@@ -289,8 +290,8 @@
       "mutate": [
         {
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
-          "find": "    (!asks_outer || outer) && (!asks_inner || inner)",
-          "replace": "    (!asks_outer || outer) && (true)"
+          "find": "Side::Inner => inner,",
+          "replace": "Side::Inner => true,"
         }
       ],
       "expect": [
@@ -960,6 +961,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "function": "operation_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_right_side": {
+      "defect": "A difference asks its right operand to hold the outer side instead of the inner one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "find": "Side::Outer => Side::Inner,",
+          "replace": "Side::Outer => Side::Outer,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/generator/generator_step.rs",
+          "function": "right_side",
           "category": "postcondition not satisfied"
         }
       ]

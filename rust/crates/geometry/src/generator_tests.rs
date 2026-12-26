@@ -422,3 +422,16 @@ fn a_part_that_rounds_to_nothing_counts_in_the_deviation() {
     let strict = realize_in(planar(), term, 0.0, "nearest");
     assert!(strict.get("refusal").is_some(), "{strict}");
 }
+
+#[test]
+fn difference_reverses_only_directional_side_requests() {
+    use super::generator_step::{Side, holds_side, right_side};
+
+    for (side, opposite) in [(Side::Outer, Side::Inner), (Side::Inner, Side::Outer), (Side::Nearest, Side::Nearest)] {
+        assert_eq!(right_side(side, false), side);
+        assert_eq!(right_side(side, true), opposite);
+        assert_eq!(right_side(opposite, true), side);
+        assert_eq!(holds_side(true, false, side), side != Side::Inner);
+        assert_eq!(holds_side(false, true, side), side != Side::Outer);
+    }
+}

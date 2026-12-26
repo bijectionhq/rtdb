@@ -6,6 +6,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Which side of the exact set a realized value holds.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Side {
+    Outer,
+    Inner,
+    Nearest,
+}
+
 /// What the boundary of a value is made of, by the dimensions of its non-empty members.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum BoundaryKind {
@@ -40,8 +50,8 @@ pub(crate) open spec fn route(affine: bool, source: bool, target: bool) -> Optio
     }
 }
 pub(crate) open spec fn kept(held: bool, curved: bool, asked: bool) -> bool { held && (curved ==> asked) }
-pub(crate) open spec fn side_held(outer: bool, inner: bool, asks_outer: bool, asks_inner: bool) -> bool {
-    (asks_outer ==> outer) && (asks_inner ==> inner)
+pub(crate) open spec fn side_held(outer: bool, inner: bool, side: Side) -> bool {
+    (side is Outer ==> outer) && (side is Inner ==> inner)
 }
 }
 
@@ -173,10 +183,30 @@ pub(crate) fn buffer_side(held: bool, curved: bool, asked: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == side_held(outer, inner, asks_outer, asks_inner),
+    ensures out == side_held(outer, inner, side),
 ))]
-pub(crate) fn holds_side(outer: bool, inner: bool, asks_outer: bool, asks_inner: bool) -> bool {
-    (!asks_outer || outer) && (!asks_inner || inner)
+pub(crate) fn holds_side(outer: bool, inner: bool, side: Side) -> bool {
+    match side {
+        Side::Outer => outer,
+        Side::Inner => inner,
+        Side::Nearest => true,
+    }
+}
+
+/// Difference reverses the requested inclusion on its right operand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Nearest <==> side is Nearest,
+        out is Outer <==> (if difference { side is Inner } else { side is Outer }),
+        out is Inner <==> (if difference { side is Outer } else { side is Inner }),
+))]
+pub(crate) fn right_side(side: Side, difference: bool) -> Side {
+    if !difference { return side; }
+    match side {
+        Side::Outer => Side::Inner,
+        Side::Inner => Side::Outer,
+        Side::Nearest => Side::Nearest,
+    }
 }
 
 /// Two boundaries are measured piece by piece; only two whole sets can share an interior position.
