@@ -54779,6 +54779,7 @@
         "rtdb_tx::text_place_step::rows_to_read": "rust/crates/tx/src/text_place_step.rs",
         "rtdb_tx::text_place_step::step": "rust/crates/tx/src/text_place_step.rs",
         "rtdb_tx::time_window::fit::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
+        "rtdb_tx::time_window::opening::agrees": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::time_window::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::time_window::opening::opening_wait": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::transact::adapter_resolve::basis_held::is_before": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
@@ -55200,6 +55201,12 @@
         "rtdb_tx::values::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs"
       },
       "controls": {
+        "erase_stamp_ignores_witness": {
+          "function": "rtdb_tx::time_window::opening::agrees",
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "assigned == decision && witnessed == ceiling && decision == ceiling",
+          "replace": "assigned == decision && decision == ceiling"
+        },
         "candidate_step_column_name_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::column_name_valid",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",

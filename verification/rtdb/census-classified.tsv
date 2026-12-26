@@ -25268,6 +25268,9 @@ rust/crates/tx/src/replay.rs	verify_unchanged_head	shell	thin orchestration shel
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes its operations and options to intent_fingerprint; open callees: intent_fingerprint (this file)
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
+rust/crates/tx/src/time_window.rs	erase_by	shell	Maps an absent legal_erase_by_bound to ERASE_BY_UNARMED without saturating the deadline.
+rust/crates/tx/src/time_window.rs	erase_stamp	shell	Requires a keeper ceiling, passes the Logkeeper stamp to opening::agrees and routes opening_wait to ERASE_STAMP_PENDING under witnessed-assignment.
+rust/crates/tx/src/time_window.rs	window_pending	shell	Attaches the supplied delay to WINDOW_PENDING under the window-pending shell law.
 rust/crates/tx/src/transact.rs	adapter	shell	one call of adapter_admitted without a restriction
 rust/crates/tx/src/transact.rs	adapter_admitted	shell	one call of typed_request without a publication
 rust/crates/tx/src/transact.rs	admit_key	shell	ledger::admit_key decides

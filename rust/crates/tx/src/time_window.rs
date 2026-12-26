@@ -58,10 +58,10 @@ pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_v
         "An erase is admitted only at its keeper-witnessed ceiling, and this decision was not granted there");
     let Some(ceiling) = ceiling else { return Err(unwitnessed()) };
     match rtdb_value::lapse::stamp(Some(ceiling), time) {
-        Some(stamp) if stamp.time() == time.0 => Ok(stamp),
+        Some(stamp) if opening::agrees(time.0, ceiling.0, stamp.time(), stamp.ceiling()) => Ok(stamp),
         Some(_) => Err(unwitnessed()),
         None => {
-            let excess = u64::try_from(i128::from(time.0) - i128::from(ceiling.0)).unwrap_or(u64::MAX);
+            let excess = opening::opening_wait(Some(time.0), ceiling.0).ok_or_else(unwitnessed)?;
             Err(Anomaly::from_code(crate::errors::ERASE_STAMP_PENDING,
                 "An erase's time passed its keeper-witnessed ceiling: it waits for a later witness")
                 .with_retry_after(Duration::from_micros(excess)))
@@ -155,6 +155,11 @@ mod tests {
     fn an_erase_is_stamped_only_at_its_witness_ceiling() {
         let stamp = erase_stamp(Timestamp(500), Some(Timestamp(500))).unwrap();
         assert_eq!((stamp.time(), stamp.ceiling()), (500, 500));
+        assert!(!opening::agrees(499, 500, 499, 500));
+        assert!(!opening::agrees(500, 500, 499, 500));
+        assert!(!opening::agrees(500, 500, 500, 501));
+        let extreme = erase_stamp(Timestamp(i64::MAX), Some(Timestamp(i64::MIN))).unwrap_err();
+        assert_eq!(extreme.retry_after(), Some(Duration::from_micros(u64::MAX)));
         let ahead = erase_stamp(Timestamp(10_500), Some(Timestamp(500))).unwrap_err();
         assert_eq!(ahead.code, crate::errors::ERASE_STAMP_PENDING, "a fast floor is refused, never stepped past");
         assert_eq!(ahead.retry_after(), Some(Duration::from_micros(10_000)));

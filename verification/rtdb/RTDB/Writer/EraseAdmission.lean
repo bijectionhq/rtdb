@@ -23,4 +23,14 @@ theorem deadline_bounded (request : Option Int) (commit duration : Int) :
     ∀ start, request = some start → origin request commit + duration ≤ start + duration := by
   cases request <;> simp [origin] <;> omega
 
+/-- The decision and its stamp share the same bounded origin. -/
+def witnessed (decision ceiling assigned witness : Int) : Prop :=
+  assigned = decision ∧ decision = ceiling ∧ ceiling = witness
+
+theorem cutoff_exact {decision ceiling assigned witness : Int}
+    (valid : witnessed decision ceiling assigned witness) (duration : Int) :
+    assigned + duration = ceiling + duration ∧ assigned + duration = witness + duration := by
+  unfold witnessed at valid
+  omega
+
 end RTDB.Writer.EraseAdmission

@@ -17,6 +17,12 @@ theorem link_runs_from_spec (request : Option Int) (commit : Int) :
     simp only [runs_from_spec, EraseAdmission.origin, Option.getD]
     split <;> omega
 
+theorem link_agrees_spec (decision ceiling assigned witness : Int) :
+    agrees_spec decision ceiling assigned witness ↔ EraseAdmission.witnessed decision ceiling assigned witness := by
+  unfold agrees_spec EraseAdmission.witnessed
+  omega
+
+#print axioms link_agrees_spec
 #print axioms link_is_leg_live_spec
 #print axioms link_runs_from_spec
 

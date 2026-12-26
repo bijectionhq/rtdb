@@ -1,5 +1,5 @@
 {
-  "summary": "When a submission's window opens. opening_wait gives the rest until not_before while the keepers' witnessed lower bound lies below it, and nothing once it is reached; bounds_cross says that a window holds no instant. Link area window_opening proves both equal to Lean RTDB.Writer.Window.checkNotBefore and Window.empty.",
+  "summary": "When a submission's window opens. opening_wait gives the rest until not_before while the keepers' witnessed lower bound lies below it, and nothing once it is reached; bounds_cross says that a window holds no instant. Link area window_opening proves both equal to Lean RTDB.Writer.Window.checkNotBefore and Window.empty. The erase stamp must agree with the decision and the keeper ceiling.",
   "caller_sources": [
     "rust/crates/tx/src/time_window.rs",
     "rust/crates/tx/src/transact/decide.rs"
@@ -8,12 +8,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::opening::agrees": "rust/crates/tx/src/time_window/opening.rs",
     "proof::opening::opening_wait": "rust/crates/tx/src/time_window/opening.rs",
     "proof::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
     "proof::laws::the_wait_reaches_the_opening": "verification/verus/window_opening/laws.rs",
     "proof::laws::an_open_window_starts_at_or_below_the_witness": "verification/verus/window_opening/laws.rs"
   },
   "controls": {
+    "admit_a_decision_below_the_ceiling": {
+      "defect": "A stamp with a decision below its witnessed ceiling can arm a deadline early.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "find": "assigned == decision && witnessed == ceiling && decision == ceiling",
+          "replace": "assigned == decision && witnessed == ceiling && decision <= ceiling"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/opening.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_window_opens_after_its_first_instant": {
       "defect": "A witness that has just reached not_before still waits, for nothing.",
       "mutate": [

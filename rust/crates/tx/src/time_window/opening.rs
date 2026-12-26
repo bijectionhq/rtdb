@@ -55,3 +55,21 @@ pub fn bounds_cross(not_before: Option<i64>, before: Option<i64>) -> bool {
         _ => false,
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_admission = RTDB.Writer.EraseAdmission.witnessed
+pub open spec fn agrees_spec(decision: i64, ceiling: i64, assigned: i64, witnessed: i64) -> bool {
+    decision == ceiling && assigned == ceiling && witnessed == ceiling
+}
+
+} // verus!
+
+/// The erase carries exactly the decision time and the keeper ceiling that bounded it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == agrees_spec(decision, ceiling, assigned, witnessed),
+))]
+pub fn agrees(decision: i64, ceiling: i64, assigned: i64, witnessed: i64) -> bool {
+    assigned == decision && witnessed == ceiling && decision == ceiling
+}

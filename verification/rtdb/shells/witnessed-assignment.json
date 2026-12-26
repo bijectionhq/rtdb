@@ -5,7 +5,7 @@
         "rust/crates/tx/src/time_window.rs"
       ],
       "require": {
-        "an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin": "pub fn erase_stamp\\(time: Timestamp, ceiling: Option<Timestamp>\\) -> Result<rtdb_value::lapse::Stamp, Anomaly> \\{[\\s\\S]*?let Some\\(ceiling\\) = ceiling else \\{ return Err\\(unwitnessed\\(\\)\\) \\};\\s*match rtdb_value::lapse::stamp\\(Some\\(ceiling\\), time\\) \\{\\s*Some\\(stamp\\) if stamp\\.time\\(\\) == time\\.0 => Ok\\(stamp\\),\\s*Some\\(_\\) => Err\\(unwitnessed\\(\\)\\),\\s*None => \\{[\\s\\S]*?ERASE_STAMP_PENDING"
+        "an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin": "pub fn erase_stamp\\(time: Timestamp, ceiling: Option<Timestamp>\\) -> Result<rtdb_value::lapse::Stamp, Anomaly> \\{[\\s\\S]*?let Some\\(ceiling\\) = ceiling else \\{ return Err\\(unwitnessed\\(\\)\\) \\};\\s*match rtdb_value::lapse::stamp\\(Some\\(ceiling\\), time\\) \\{\\s*Some\\(stamp\\) if opening::agrees\\(time\\.0, ceiling\\.0, stamp\\.time\\(\\), stamp\\.ceiling\\(\\)\\) => Ok\\(stamp\\),\\s*Some\\(_\\) => Err\\(unwitnessed\\(\\)\\),\\s*None => \\{\\s*let excess = opening::opening_wait\\(Some\\(time\\.0\\), ceiling\\.0\\)\\.ok_or_else\\(unwitnessed\\)\\?;\\s*Err\\(Anomaly::from_code\\(crate::errors::ERASE_STAMP_PENDING,[^;]*?\\.with_retry_after\\(Duration::from_micros\\(excess\\)\\)\\)"
       }
     },
     {

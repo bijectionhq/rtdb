@@ -776,6 +776,10 @@ class WriterShellTests(ShellCase):
         )
         group = "let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);"
         for law, original, replacement in (
+            ("an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin",
+             "opening::agrees(time.0, ceiling.0, stamp.time(), stamp.ceiling())", "true"),
+            ("an erase is stamped only at its keeper-witnessed ceiling, by Logkeeper's origin",
+             "opening::opening_wait(Some(time.0), ceiling.0)", "opening::opening_wait(Some(ceiling.0), time.0)"),
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "let time = GrantedTime { predecessor: previous,", "let time = GrantedTime { predecessor: None,"),
             ("the predecessor is the newest staged decision while any is staged",

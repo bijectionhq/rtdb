@@ -1,5 +1,12 @@
 [
   {
+    "name": "accept_a_different_assignment",
+    "file": "rust/crates/tx/src/time_window/opening.rs",
+    "find": "decision == ceiling && assigned == ceiling && witnessed == ceiling",
+    "replace": "decision == ceiling && witnessed == ceiling",
+    "theorem": "link_agrees_spec"
+  },
+  {
     "name": "publish_at_expiry",
     "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
     "find": "Some(tick) => tick < limit,",
