@@ -2,42 +2,33 @@
 
 use std::ops::Bound;
 
-/// The values of one kind that a page's summary covers, as far as the summary knows them.
-///
-/// A reader may skip the page only if no covered value can satisfy its predicate under the engine's own comparison.
-/// `Unbounded` therefore excludes nothing: a missing bound is not evidence that the values are missing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Held<B> {
-    /// The summary records that no value of the kind exists.
-    Absent,
-    /// Values of the kind may exist and nothing bounds them.
-    Unbounded,
-    /// Every value of the kind lies between the two, both included.
-    Within(B, B),
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bounds;
+pub use bounds::Held;
+use bounds::{Limit, overlaps};
 
 impl<B: PartialOrd> Held<B> {
     /// Whether a covered value may lie between `least` and `greatest`.
     ///
     /// Only a proven separation excludes. A pair without an order, such as any pair holding a NaN, separates nothing.
     pub fn may_meet(self, least: Bound<B>, greatest: Bound<B>) -> bool {
-        let (low, high) = match self {
-            Self::Absent => return false,
-            Self::Unbounded => return true,
-            Self::Within(low, high) => (low, high),
-        };
-        let below = match least {
-            Bound::Unbounded => false,
-            Bound::Included(least) => high < least,
-            Bound::Excluded(least) => high <= least,
-        };
-        let above = match greatest {
-            Bound::Unbounded => false,
-            Bound::Included(greatest) => low > greatest,
-            Bound::Excluded(greatest) => low >= greatest,
-        };
-        !(below || above)
+        overlaps(match self {
+            Self::Absent => Held::Absent,
+            Self::Unbounded => Held::Unbounded,
+            Self::Within(low, high) => {
+                let lower = match least {
+                    Bound::Unbounded => Limit::Unbounded,
+                    Bound::Included(least) => Limit::Included(high.partial_cmp(&least)),
+                    Bound::Excluded(least) => Limit::Excluded(high.partial_cmp(&least)),
+                };
+                let upper = match greatest {
+                    Bound::Unbounded => Limit::Unbounded,
+                    Bound::Included(greatest) => Limit::Included(low.partial_cmp(&greatest)),
+                    Bound::Excluded(greatest) => Limit::Excluded(low.partial_cmp(&greatest)),
+                };
+                Held::Within(upper, lower)
+            }
+        })
     }
 }
 
@@ -80,5 +71,8 @@ mod tests {
         assert!(Held::Within(0.0, 1.0).may_meet(Included(f64::NAN), Included(f64::NAN)));
         assert!(Held::Within(f64::INFINITY, f64::INFINITY).may_meet(Included(f64::INFINITY), Included(f64::INFINITY)));
         assert!(Held::Within(-0.0, -0.0).may_meet(Included(0.0), Included(0.0)));
+        assert!(Held::Within(-0.0, 0.0).may_meet(Excluded(f64::NAN), Excluded(f64::NAN)));
+        assert!(!Held::Within(-0.0, 0.0).may_meet(Excluded(f64::NAN), Excluded(-0.0)));
+        assert!(!Held::Within(-0.0, 0.0).may_meet(Excluded(0.0), Excluded(f64::NAN)));
     }
 }

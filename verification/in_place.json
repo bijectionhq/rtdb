@@ -42045,6 +42045,7 @@
         "rtdb_format::fsst::stream::read": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::row": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::write": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::held::bounds::overlaps": "rust/crates/format/src/held/bounds.rs",
         "rtdb_format::hll::hll_step::added_hash": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::estimator": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::is_put": "rust/crates/format/src/hll/hll_step.rs",
@@ -43236,6 +43237,18 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "    if added == 0 { return 0; }",
           "replace": "    if added <= 1 { return added; }"
+        },
+        "included_lower_bound_loses_a_tie": {
+          "function": "rtdb_format::held::bounds::overlaps",
+          "file": "rust/crates/format/src/held/bounds.rs",
+          "find": "Limit::Included(order) => matches!(order, Some(Ordering::Less)),",
+          "replace": "Limit::Included(order) => matches!(order, Some(Ordering::Less | Ordering::Equal)),"
+        },
+        "incomparable_upper_bound_drops_a_page": {
+          "function": "rtdb_format::held::bounds::overlaps",
+          "file": "rust/crates/format/src/held/bounds.rs",
+          "find": "Limit::Excluded(order) => matches!(order, Some(Ordering::Greater | Ordering::Equal)),",
+          "replace": "Limit::Excluded(order) => !matches!(order, Some(Ordering::Less)),"
         },
         "a_cell_length_is_reported_as_total_overflow": {
           "function": "rtdb_format::timeseries::column_values::Misread::reason",

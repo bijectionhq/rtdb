@@ -3529,6 +3529,8 @@ rust/crates/format/src/fsst.rs	w20_c14_steps	verus	keep	r-w1-core	W20-C14: Pure 
 rust/crates/format/src/fsst/stream.rs	fsst_stream	verus	keep	r-w2-fold	Each hit or escaped literal reads back the consumed input prefix, leaves its exact tail and preserves prefix and equality scans	design	active
 rust/crates/format/src/fsst/stream.rs	w20_c14_steps	verus	keep	r-w1-core	Training and probing use canonical symbols, bounded samples and exact comparisons against decoded bytes	design	active
 rust/crates/format/src/fsst_step.rs	w20_c14_steps	verus	keep	r-w1-core	W20-C14: Pure decisions for FSST columns, sealed reads, YAML fields, contributor rows, gRPC prefaces and lineage custody. (w20_c14_steps)	design	active
+rust/crates/format/src/held.rs	kind_summary	verus	keep	r-w2-fold	The page summary passes both partial comparisons and the requested endpoint kinds to overlaps	inferred	active
+rust/crates/format/src/held/bounds.rs	kind_summary	verus	keep	r-w2-fold	Only absence or proven separation excludes a page, with unordered bounds retaining every possible match (spec/read.allium)	design	active
 rust/crates/format/src/hll.rs	sketch_bytes	verus	keep	r-w1-core	Stored bytes of a sketch (no Lean rule): only registers that a hash can say are read as a sketch, and the union of two stored sketches has the greater register at each place (sketch_bytes)	design	active
 rust/crates/format/src/hll.rs	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	inferred	active
 rust/crates/format/src/hll.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	inferred	active

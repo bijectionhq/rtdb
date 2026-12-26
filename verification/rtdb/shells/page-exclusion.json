@@ -5,8 +5,8 @@
         "rust/crates/format/src/held.rs"
       ],
       "require": {
-        "an absent kind excludes and an unknown bound does not": "Self::Absent\\ =>\\ return\\ false,\\s*Self::Unbounded\\ =>\\ return\\ true,",
-        "only a proven separation excludes": "Bound::Included\\(least\\)\\ =>\\ high\\ <\\ least,\\s*Bound::Excluded\\(least\\)\\ =>\\ high\\ <=\\ least,(?s:.*?)Bound::Included\\(greatest\\)\\ =>\\ low\\ >\\ greatest,\\s*Bound::Excluded\\(greatest\\)\\ =>\\ low\\ >=\\ greatest,(?s:.*?)!\\(below\\ \\|\\|\\ above\\)"
+        "an absent kind excludes and an unknown bound does not": "pub fn may_meet\\(self, least: Bound<B>, greatest: Bound<B>\\) -> bool \\{\\s*overlaps\\(match self \\{\\s*Self::Absent => Held::Absent,\\s*Self::Unbounded => Held::Unbounded,",
+        "only a proven separation excludes": "Self::Within\\(low, high\\) => \\{\\s*let lower = match least \\{\\s*Bound::Unbounded => Limit::Unbounded,\\s*Bound::Included\\(least\\) => Limit::Included\\(high\\.partial_cmp\\(&least\\)\\),\\s*Bound::Excluded\\(least\\) => Limit::Excluded\\(high\\.partial_cmp\\(&least\\)\\),\\s*\\};\\s*let upper = match greatest \\{\\s*Bound::Unbounded => Limit::Unbounded,\\s*Bound::Included\\(greatest\\) => Limit::Included\\(low\\.partial_cmp\\(&greatest\\)\\),\\s*Bound::Excluded\\(greatest\\) => Limit::Excluded\\(low\\.partial_cmp\\(&greatest\\)\\),\\s*\\};\\s*Held::Within\\(upper, lower\\)\\s*\\}\\s*\\}\\)"
       }
     },
     {

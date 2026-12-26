@@ -1318,9 +1318,13 @@ class ReadShellTests(ShellCase):
 
     def test_a_page_is_skipped_only_when_no_row_can_satisfy_the_predicate(self):
         for law, original, mutants in (
-            ("an absent kind excludes and an unknown bound does not", "Self::Unbounded => return true,", ("Self::Unbounded => return false,",)),
-            ("only a proven separation excludes", "Bound::Included(least) => high < least,", ("Bound::Included(least) => high <= least,",)),
-            ("only a proven separation excludes", "Bound::Included(greatest) => low > greatest,", ("Bound::Included(greatest) => !(low <= greatest),",)),
+            ("an absent kind excludes and an unknown bound does not", "overlaps(match self", ("!overlaps(match self",)),
+            ("an absent kind excludes and an unknown bound does not", "Self::Unbounded => Held::Unbounded,", ("Self::Unbounded => Held::Absent,",)),
+            ("only a proven separation excludes", "Limit::Included(high.partial_cmp(&least))",
+             ("Limit::Excluded(high.partial_cmp(&least))", "Limit::Included(low.partial_cmp(&least))")),
+            ("only a proven separation excludes", "Limit::Included(low.partial_cmp(&greatest))",
+             ("Limit::Included(high.partial_cmp(&greatest))", "Limit::Excluded(low.partial_cmp(&greatest))")),
+            ("only a proven separation excludes", "Held::Within(upper, lower)", ("Held::Within(lower, upper)",)),
             ("what a page says of a kind is the verified rule over the facts of its summary",
              "self.any_kind(|_| true),", ("true,",)),
             ("every byte cell of a page reaches its bounds", "byte_cell(&cells, row)?.map(Some).ok_or_else(|| invalid(\"Metadata array and field disagree\"))",

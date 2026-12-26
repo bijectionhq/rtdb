@@ -1,15 +1,23 @@
 {
   "summary": "Every page skip reads what a column's summary says of one kind by one rule: an empty column holds nothing, a recorded kind holds its bounds or is unbounded, a kind omitted beside a recorded one is absent, and a summary recording no kind bounds nothing; the answer is absent only for an empty column or an omitted kind (RTDB Read.FileReach kindHeld; kindHeld_covers proves every value of the kind is covered given only that the writer records each present kind with bounds that hold).",
+  "caller_sources": [
+    "rust/crates/format/src/held.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
+    "--verify-module",
+    "held",
     "--verify-module",
     "kind_summary",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::held::overlaps": "rust/crates/format/src/held/bounds.rs",
+    "proof::laws::matching_values_keep_the_page": "verification/verus/kind_summary/laws.rs",
+    "proof::laws::incomparable_ends_do_not_separate": "verification/verus/kind_summary/laws.rs",
     "proof::kind_summary::kind_held": "rust/crates/format/src/kind_summary.rs",
     "proof::laws::an_empty_column_holds_nothing": "verification/verus/kind_summary/laws.rs",
     "proof::laws::a_recorded_kind_holds_its_bounds": "verification/verus/kind_summary/laws.rs",
@@ -19,6 +27,42 @@
     "proof::laws::absent_only_where_proved": "verification/verus/kind_summary/laws.rs"
   },
   "controls": {
+    "an_unbounded_kind_is_absent": {
+      "defect": "A page with no recorded bounds is skipped.",
+      "mutate": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "find": "Held::Unbounded => return true,", "replace": "Held::Unbounded => return false,"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "function": "overlaps", "category": "postcondition not satisfied"}
+      ]
+    },
+    "included_lower_bound_loses_a_tie": {
+      "defect": "The greatest value on the page equals the included lower limit but the page is dropped.",
+      "mutate": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "find": "Limit::Included(order) => matches!(order, Some(Ordering::Less)),", "replace": "Limit::Included(order) => matches!(order, Some(Ordering::Less | Ordering::Equal)),"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "function": "overlaps", "category": "postcondition not satisfied"}
+      ]
+    },
+    "an_unordered_value_fails_a_closed_limit": {
+      "defect": "The negation of at most excludes a page when its minimum is unordered.",
+      "mutate": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "find": "Limit::Included(order) => matches!(order, Some(Ordering::Greater)),", "replace": "Limit::Included(order) => !matches!(order, Some(Ordering::Less | Ordering::Equal)),"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "function": "overlaps", "category": "postcondition not satisfied"}
+      ]
+    },
+    "incomparable_upper_bound_drops_a_page": {
+      "defect": "An incomparable upper limit is treated as strictly below the page.",
+      "mutate": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "find": "Limit::Excluded(order) => matches!(order, Some(Ordering::Greater | Ordering::Equal)),", "replace": "Limit::Excluded(order) => !matches!(order, Some(Ordering::Less)),"}
+      ],
+      "expect": [
+        {"file": "rust/crates/format/src/held/bounds.rs", "function": "overlaps", "category": "postcondition not satisfied"}
+      ]
+    },
     "an_omitted_kind_is_unbounded": {
       "defect": "A kind the summary omits is read as unbounded, so no page is ever skipped for holding no value of the kind.",
       "mutate": [

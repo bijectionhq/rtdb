@@ -1,11 +1,40 @@
 // What a page's column summary says of one kind (Lean `RTDB.Read.FileReach.kindHeld`): what
 // `ColumnStatistics::{numeric, bytes, may_hold}` in `format/src/metadata.rs` answer, and so what every page skip in
 // `query-scan/src/page_metadata.rs` reads.
-use crate::held::Held;
+use crate::held::{Held, Limit, overlaps};
 use crate::kind_summary::kind_held;
+use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
+
+/// No interval containing a covered integer can be dropped, even with either endpoint open.
+fn matching_values_keep_the_page(low: i64, high: i64, value: i64, least: i64, greatest: i64, left_open: bool, right_open: bool)
+    requires
+        low <= value <= high,
+        least <= value <= greatest,
+        left_open ==> least < value,
+        right_open ==> value < greatest,
+{
+    let left = if high < least { Ordering::Less } else if high == least { Ordering::Equal } else { Ordering::Greater };
+    let right = if low < greatest { Ordering::Less } else if low == greatest { Ordering::Equal } else { Ordering::Greater };
+    let lower = if left_open { Limit::Excluded(Some(left)) } else { Limit::Included(Some(left)) };
+    let upper = if right_open { Limit::Excluded(Some(right)) } else { Limit::Included(Some(right)) };
+    let keep = overlaps(Held::Within(upper, lower));
+    assert(keep);
+}
+
+/// A missing comparison excludes nothing on its own and leaves the other endpoint in force.
+fn incomparable_ends_do_not_separate(edge: Limit) {
+    let left = overlaps(Held::Within(edge, Limit::Unbounded));
+    let right = overlaps(Held::Within(Limit::Unbounded, edge));
+    let left_closed = overlaps(Held::Within(edge, Limit::Included(None)));
+    let left_open = overlaps(Held::Within(edge, Limit::Excluded(None)));
+    let right_closed = overlaps(Held::Within(Limit::Included(None), edge));
+    let right_open = overlaps(Held::Within(Limit::Excluded(None), edge));
+    assert(left_closed == left && left_open == left);
+    assert(right_closed == right && right_open == right);
+}
 
 /// A column the summary counts as empty holds no value of any kind.
 pub fn an_empty_column_holds_nothing(recorded: bool, records_some: bool, bounds: Option<(u64, u64)>) {
