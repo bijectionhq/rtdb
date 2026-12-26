@@ -1236,8 +1236,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/answer_admission.rs",
-          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n/// Whether exactness",
-          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n/// Whether exactness"
+          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n///",
+          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n///"
         }
       ],
       "expect": [

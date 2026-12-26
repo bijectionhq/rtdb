@@ -90394,8 +90394,8 @@
         "query_admit_step__admits_vector_route_allows_router_with_recall_one": {
           "function": "rtdb_typed::query::answer_admission::admits_vector_route",
           "file": "rust/crates/typed/src/query/answer_admission.rs",
-          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n/// Whether exactness",
-          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n/// Whether exactness"
+          "find": "        VectorRouteKind::Router => !recall_is_one,\n    }\n}\n\n///",
+          "replace": "        VectorRouteKind::Router => true,\n    }\n}\n\n///"
         },
         "query_admit_step__admits_vector_served_rows_ignores_beyond": {
           "function": "rtdb_typed::query::answer_admission::admits_vector_served_rows",
