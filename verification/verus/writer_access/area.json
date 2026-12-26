@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/adapter-server/src/data/adapter.rs",
     "rust/crates/adapter-server/src/data/service.rs",
-    "rust/crates/adapter-server/src/data/service/unary.rs"
+    "rust/crates/adapter-server/src/data/service/unary.rs",
+    "rust/crates/adapter-server/src/data/service/publication.rs",
+    "rust/crates/adapter-server/src/data/adapter/publication.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -26,7 +28,9 @@
     "proof::laws::holds_and_handoff_are_for_the_whole_database": "verification/verus/writer_access/laws.rs",
     "proof::laws::nothing_passes_without_its_grant": "verification/verus/writer_access/laws.rs",
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs",
-    "proof::laws::only_the_handoff_asks_to_move_the_writer": "verification/verus/writer_access/laws.rs"
+    "proof::laws::only_the_handoff_asks_to_move_the_writer": "verification/verus/writer_access/laws.rs",
+    "proof::writer_step::publication_verb": "rust/crates/adapter-server/src/data/writer_step.rs",
+    "proof::laws::publication_routing_and_refusal_agree": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
     "a_reader_pins": {
@@ -289,6 +293,23 @@
           "file": "verification/verus/writer_access/laws.rs",
           "function": "only_the_handoff_asks_to_move_the_writer",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "stage_uses_publish_key": {
+      "defect": "Route a stage through the keyed publication operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "Step::Stage => WriterVerb::AdmitPublicationPart,",
+          "replace": "Step::Stage => WriterVerb::Publish,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "function": "publication_verb",
+          "category": "postcondition not satisfied"
         }
       ]
     }

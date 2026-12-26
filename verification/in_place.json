@@ -3275,6 +3275,7 @@
         "rtdb_adapter_server::data::service::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::writer_step::enter": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::needs": "rust/crates/adapter-server/src/data/writer_step.rs",
+        "rtdb_adapter_server::data::writer_step::publication_verb": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::read_needs": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::reopens": "rust/crates/adapter-server/src/data/writer_step.rs",
         "rtdb_adapter_server::data::writer_step::verb_of": "rust/crates/adapter-server/src/data/writer_step.rs",

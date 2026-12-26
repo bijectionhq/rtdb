@@ -1571,9 +1571,10 @@ rust/crates/adapter-server/src/data/adapter/publication.rs	publication_binding	s
 rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
 rust/crates/adapter-server/src/data/adapter/publication.rs	publish_refusal	shell	converts open_refusal to a publication status
 rust/crates/adapter-server/src/data/adapter/publication.rs	publish_scope	shell	Forwards the writer epoch and optional capability pool to the attachment and reports a failure as unsettled
+rust/crates/adapter-server/src/data/adapter/publication.rs	rebound_publication	shell	Chooses the explanatory wording using is_keyed_write and forwards the bound rescope to Refusal::for_verb
 rust/crates/adapter-server/src/data/adapter/publication.rs	refusal	shell	encodes the refusal produced by for_verb as a tonic status
+rust/crates/adapter-server/src/data/adapter/publication.rs	stage_refusal	shell	Renders the original binding at the staged_binding_location supplied by the ordered decision or forwards the anomaly to WriteStatus::answered
 rust/crates/adapter-server/src/data/adapter/publication.rs	target	shell	Checks the name through name_fits and delegates the database, retry identity, incarnation and writer fields to their decoders
-rust/crates/adapter-server/src/data/adapter/publication.rs	verb_of	shell	Projects Stage, Publish and Abandon to their corresponding RPC verbs
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1804,7 +1805,9 @@ rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	r
 rust/crates/adapter-server/src/data/service/publication.rs	abandon	shell	passes the unary abandon request to publication with local and tonic handlers
 rust/crates/adapter-server/src/data/service/publication.rs	admit_publication_part	shell	adapts a stage RPC to unary_request and publication with local and peer calls
 rust/crates/adapter-server/src/data/service/publication.rs	admit_publish	shell	decodes the unary envelope, client admission tag and generation lease before handoff
+rust/crates/adapter-server/src/data/service/publication.rs	publication	shell	Routes the decoded target with publication_verb and asks_at through unary_write, installing the request digest on the local call
 rust/crates/adapter-server/src/data/service/publication.rs	publish	shell	passes the admitted publish call to publication with local and tonic handlers
+rust/crates/adapter-server/src/data/service/publication.rs	publish_pages	shell	Uses asks_at for the serving writer, holds the charge across the stream and forwards local pages under the account checks or relays peer replies under the caller deadline
 rust/crates/adapter-server/src/data/service/recovery.rs	read_recovery_certificate	shell	maps recovery_request failures to invalid requests, checks unrestricted read at admission and binding, then forwards or returns the writer's refusal or unavailable response
 rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
 rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff

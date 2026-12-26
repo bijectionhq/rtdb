@@ -5,6 +5,21 @@ use crate::writer_step::{enter, needs, read_needs, reopens, verb_of, WriterVerb}
 
 verus! {
 
+/// Exactly the operation whose refusal speaks for a retry key may look up a receipt on a successor.
+fn publication_routing_and_refusal_agree(step: crate::publication_step::Step, epoch: u64) {
+    let writer = crate::writer_step::publication_verb(step);
+    let verb = verb_of(writer);
+    let access = needs(writer);
+    let keyed = crate::table::is_keyed_write(verb);
+    let asked = crate::publication_step::asks_at(step, Some(epoch));
+    assert(access.grant is Write && access.opens is Serving);
+    assert(verb is AdmitPublicationPart <==> step is Stage);
+    assert(verb is Abandon <==> step is Abandon);
+    assert(verb is Publish <==> step is Publish);
+    assert(keyed <==> asked is None);
+    assert(!keyed ==> asked == Some(epoch));
+}
+
 /// A call that changes state asks for more than the right to read or to erase. A session that only erases asks for Erase.
 pub(crate) fn a_change_asks_for_a_writing_grant(call: WriterVerb) {
     let out = needs(call);

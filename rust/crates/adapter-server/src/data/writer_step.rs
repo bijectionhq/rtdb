@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 use crate::protocol::Verb;
+use super::publication_step::Step;
 
 /// A call that opens the writer of its database.
 #[derive(Clone, Copy)]
@@ -76,6 +77,20 @@ pub(super) enum Entry {
     AnotherPool,
     /// The grant is there, and hides some rows of a database that the call needs whole.
     HidesRows,
+}
+
+/// Routing and refusal disclosure must name the same publication operation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is AdmitPublicationPart <==> step is Stage,
+    out is Publish <==> step is Publish,
+    out is Abandon <==> step is Abandon,
+))]
+pub(super) fn publication_verb(step: Step) -> WriterVerb {
+    match step {
+        Step::Stage => WriterVerb::AdmitPublicationPart,
+        Step::Publish => WriterVerb::Publish,
+        Step::Abandon => WriterVerb::Abandon,
+    }
 }
 
 /// The verb whose policy gives the effect of a refusal of `call`.
@@ -172,6 +187,15 @@ pub(super) fn enter(holds: bool, whole: bool, every_row: bool, named: Option<boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_publish_seeks_a_keyed_receipt_across_writers() {
+        for step in [Step::Stage, Step::Publish, Step::Abandon] {
+            let call = publication_verb(step);
+            assert_eq!(needs(call).grant, Grant::Write);
+            assert_eq!(verb_of(call).is_keyed_write(), step == Step::Publish);
+        }
+    }
 
     #[test]
     fn a_grant_that_hides_rows_opens_only_what_needs_no_whole_database() {

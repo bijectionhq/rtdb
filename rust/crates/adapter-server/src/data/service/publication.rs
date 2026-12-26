@@ -1,7 +1,7 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::data::{publication_step::{Step, asks_at}, writer_step::verb_of};
+use crate::data::{publication_step::{Step, asks_at}, writer_step::{publication_verb, verb_of}};
 use crate::protocol::{decode_client_admission_tag, decode_generation_lease};
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_value::admission::ClientAdmissionTag;
@@ -25,11 +25,7 @@ impl DataService {
     {
         let wire_bytes = request.body.encoded_len();
         let deadline = request.controls.deadline;
-        let verb = match step {
-            Step::Stage => WriterVerb::AdmitPublicationPart,
-            Step::Publish => WriterVerb::Publish,
-            Step::Abandon => WriterVerb::Abandon,
-        };
+        let verb = publication_verb(step);
         let target = publication_target(target(&request.body)).map_err(|error| WriteStatus::before(verb_of(verb), error))?;
         let route = WriterRoute {
             verb,

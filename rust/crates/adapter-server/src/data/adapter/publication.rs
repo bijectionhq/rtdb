@@ -19,6 +19,7 @@ use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
 use crate::data::publication_step::{Step, WriterLookup, is_asked, missing_receipt, name_fits, take_page, terminal_update, writer_lookup};
+use crate::data::writer_step::{publication_verb, verb_of};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -153,15 +154,6 @@ fn stage_body(
     Ok(part)
 }
 
-/// The verb that names a refusal of `step`.
-fn verb_of(step: Step) -> Verb {
-    match step {
-        Step::Stage => Verb::AdmitPublicationPart,
-        Step::Publish => Verb::Publish,
-        Step::Abandon => Verb::Abandon,
-    }
-}
-
 /// The rights of a typed write with these parts. A part carries no erase.
 fn part_rights(part: Option<&Part>) -> RightSet {
     RightSet::of_write(WritePath::Typed, WriteUse { erases: false, writes: true, reads: part.is_some_and(Part::reads_rows) })
@@ -183,7 +175,7 @@ impl WriteCall {
     async fn publication_binding(
         &self, step: Step, target: &PublicationTarget,
     ) -> Result<(Change, WriterBinding, PublicationId), Status> {
-        let verb = verb_of(step);
+        let verb = verb_of(publication_verb(step));
         let pre = |reason| refusal(verb, reason, false);
         let change = self.permit_change().map_err(pre)?;
         let serving = self.database_id();
