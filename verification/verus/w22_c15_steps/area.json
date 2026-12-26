@@ -637,8 +637,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/statement_batch_step.rs",
-          "find": "    std::mem::replace(slot, empty)\n",
-          "replace": "    let previous = std::mem::replace(slot, empty);\n    std::mem::replace(slot, previous)\n"
+          "find": "    std::mem::swap(slot, &mut previous);\n    previous\n",
+          "replace": "    std::mem::swap(slot, &mut previous);\n    std::mem::swap(slot, &mut previous);\n    previous\n"
         }
       ],
       "expect": [

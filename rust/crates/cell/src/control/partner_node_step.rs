@@ -58,7 +58,7 @@ pub open spec fn take_given_up<C, E, B, O, D, N>(reply: Reply<C, E, B, O, D, N>)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Some <==> unique(targets@.len()),
+    ensures out is Some <==> unique(targets@.len() as int),
         out matches Some(target) ==> *target == targets@[0],
 ))]
 #[allow(clippy::indexing_slicing, reason = "The target is indexed only at length one.")]

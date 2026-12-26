@@ -41,9 +41,9 @@ pub open spec fn told<T>(live: bool, value: T) -> Option<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         one is None && other is None ==> out is Unbounded,
-        one matches Some(a) && other is None ==> out == Meet::One(a),
-        one is None && other matches Some(b) ==> out == Meet::One(b),
-        one matches Some(a) && other matches Some(b) ==> out == Meet::Both(a, b),
+        one matches Some(a) ==> (other is None ==> out == Meet::One(a)),
+        other matches Some(b) ==> (one is None ==> out == Meet::One(b)),
+        one matches Some(a) ==> (other matches Some(b) ==> out == Meet::Both(a, b)),
 ))]
 pub(crate) fn meeting<T>(one: Option<T>, other: Option<T>) -> Meet<T> {
     match (one, other) {

@@ -153,7 +153,7 @@ pub(super) fn first_within(hashes: &[u32], next: usize, start: u32, end: u64) ->
     let met = at < hashes.len() && (hashes[at] as u64) < end;
     #[cfg(verus_keep_ghost)]
     proof! {
-        if met {
+        if at < hashes@.len() && (hashes@[at as int] as u64) < end {
             assert(start <= hashes@[at as int] && hashes@[at as int] < end);
         } else {
             assert forall|i: int| next <= i < hashes@.len() && start <= #[trigger] hashes@[i] implies hashes@[i] >= end by {

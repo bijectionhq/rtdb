@@ -108,7 +108,11 @@ pub(super) fn needs_sort(ranges: &[(u64, u64)]) -> bool {
         decreases ranges@.len() - i,
     ))]
     while i < ranges.len() {
-        if !range_ordered(ranges[i - 1], ranges[i]) { return true; }
+        if !range_ordered(ranges[i - 1], ranges[i]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { if !ordered_at(ranges@, i as int) { assert(!ordered_at(ranges@, i as int)); } }
+            return true;
+        }
         i += 1;
     }
     false

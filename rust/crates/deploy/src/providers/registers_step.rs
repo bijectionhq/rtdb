@@ -15,7 +15,7 @@ pub open spec fn digit(n: int) -> int {
 }
 
 pub open spec fn encoding(byte: u8, pair: (u8, u8)) -> bool {
-    pair.0 == digit(byte / 16) && pair.1 == digit(byte % 16)
+    pair.0 == digit((byte / 16) as int) && pair.1 == digit((byte % 16) as int)
 }
 }
 

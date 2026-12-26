@@ -12,7 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A magic of six bytes padded to eight, the end marker of the stream, and the footer length with the closing magic.
-pub open spec fn least_file() -> int { 2 * 8 + 10 }
+pub open spec fn least_file() -> int { 2int * 8 + 10 }
 
 pub open spec fn total(counts: Seq<usize>) -> nat
     decreases counts.len(),

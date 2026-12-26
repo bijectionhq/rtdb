@@ -73,6 +73,8 @@ pub(super) fn checked_opening<T, E>(candidate: T, check: Result<bool, E>) -> Res
     ensures out == if encoded == sealed { Some(candidate) } else { None },
 ))]
 pub(super) fn sealed_header<H>(candidate: H, encoded: [u8; 32], sealed: [u8; 32]) -> Option<H> {
+    #[cfg(verus_keep_ghost)]
+    proof! { if encoded@ =~= sealed@ { assert(encoded =~= sealed); } }
     if encoded == sealed { Some(candidate) } else { None }
 }
 

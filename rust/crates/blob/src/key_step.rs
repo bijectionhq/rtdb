@@ -61,10 +61,10 @@ pub(crate) fn qualify<T>(prefix: Option<T>, key: T) -> Path<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == listing(base, directory),
+    ensures out == listing(base, sub),
 ))]
-pub(crate) fn directory<T>(base: Option<T>, directory: Option<T>) -> Option<Path<T>> {
-    match directory {
+pub(crate) fn directory<T>(base: Option<T>, sub: Option<T>) -> Option<Path<T>> {
+    match sub {
         Some(key) => Some(qualify(base, key)),
         None => match base {
             Some(root) => Some(Path::Single(root)),

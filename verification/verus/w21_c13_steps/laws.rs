@@ -58,7 +58,7 @@ proof fn placed_bytes_skip_exactly_the_locality_prefix(i: int)
 proof fn first_part_is_implicit_only_for_resolutions(part: u64, removes: bool)
     ensures
         (request_step::encoded_part(part) != request_step::held(part, removes).0) <==> (part == 0),
-        53 + request_step::suffix(request_step::encoded_part(part)) == if part == 0 { 53 } else { 61 },
+        53 + request_step::suffix(request_step::encoded_part(part)) == if part == 0 { 53int } else { 61int },
 {
 }
 

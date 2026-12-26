@@ -33,6 +33,8 @@ pub(super) fn same_cut(held: Cut<'_>, asked: Cut<'_>) -> bool {
         (Some(left), Some(right)) => left == right,
         (None, Some(_)) | (Some(_), None) => false,
     };
+    #[cfg(verus_keep_ghost)]
+    proof! { if held.0@ =~= asked.0@ { assert(held.0@ == asked.0@); } }
     position && time && held.0 == asked.0
 }
 

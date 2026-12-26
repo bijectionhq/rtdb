@@ -17,6 +17,13 @@ fn a_hint_for_an_absent_table_requires_a_definition(parent: bool, defined: bool)
 /// A cut that is past the empty one is never taken for it, whatever it says of its time.
 fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>) {
     let decoded = epoch_step::cut_time(position, time);
+    proof {
+        match decoded {
+            Ok(_) => {},
+            Err(epoch_step::TimeProblem::DatedGenesis) => {},
+            Err(epoch_step::TimeProblem::UndatedCommit) => {},
+        }
+    }
     match time {
         None => {
             assert(decoded == Ok(0) <==> position == 0);

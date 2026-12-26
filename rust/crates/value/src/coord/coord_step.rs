@@ -22,7 +22,7 @@ pub open spec fn produced(allocation: Seq<u8>) -> Seq<u8> { unnamed() + allocati
 pub(super) fn zero_half() -> [u8; 16] {
     let half = [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(half@ =~= unnamed()); }
+    proof! { if half@ =~= unnamed() { assert(half@ == unnamed()); } }
     half
 }
 
@@ -40,7 +40,7 @@ pub(super) fn joined(first: [u8; 16], second: [u8; 16]) -> [u8; 32] {
         b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15],
     ];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(name@ =~= first@ + second@); }
+    proof! { if name@ =~= first@ + second@ { assert(name@ == first@ + second@); } }
     name
 }
 

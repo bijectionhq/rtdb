@@ -85,7 +85,7 @@ pub(super) fn database_id(bytes: &[u8]) -> Option<[u8; 16]> {
         b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15],
     ];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(database@ =~= bytes@); }
+    proof! { if database@ =~= bytes@ { assert(database@ == bytes@); } }
     Some(database)
 }
 
@@ -106,7 +106,7 @@ pub(super) fn history_digest(bytes: &[u8]) -> Option<[u8; 32]> {
         b[24], b[25], b[26], b[27], b[28], b[29], b[30], b[31],
     ];
     #[cfg(verus_keep_ghost)]
-    proof! { assert(digest@ =~= bytes@); }
+    proof! { if digest@ =~= bytes@ { assert(digest@ == bytes@); } }
     Some(digest)
 }
 

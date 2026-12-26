@@ -84,7 +84,9 @@ pub(crate) fn next_execution<T, U, F: FnOnce(T) -> U>(next: Option<T>, wrap: F) 
         *final(slot) == empty,
 ))]
 pub(crate) fn take_extended<T>(slot: &mut T, empty: T) -> T {
-    std::mem::replace(slot, empty)
+    let mut previous = empty;
+    std::mem::swap(slot, &mut previous);
+    previous
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

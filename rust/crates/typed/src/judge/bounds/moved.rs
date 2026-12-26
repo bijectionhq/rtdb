@@ -44,7 +44,7 @@ impl<P> Moved<P> {
 
     /// Each row that is not written back stands as it is stored.
     pub(super) open spec fn follows(self, parent: P, stored: Stored) -> bool {
-        &&& self.parent_row() matches Some(now) && !self.writes_parent() ==> now == parent
+        &&& self.parent_row() matches Some(now) ==> (!self.writes_parent() ==> now == parent)
         &&& forall|owner: u64| #[trigger] self.held().contains_key(owner) && !self.writes(owner) ==> self.held()[owner] == stored(owner)
     }
 }
@@ -105,6 +105,20 @@ impl<P> Moved<P> {
     ))]
     pub(super) fn read_parent(&mut self, parent: P) {
         if self.parent.is_none() { self.parent = Some(parent); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.held() == old(self).held());
+            assert(self.moved@ == old(self).moved@);
+            assert(self.writes_parent() == old(self).writes_parent());
+            assert forall|p: P, stored: Stored|
+                old(self).follows(p, stored) && p == parent
+                && (self.parent_row() matches Some(now) ==> (!self.writes_parent() ==> now == p))
+                implies #[trigger] self.follows(p, stored) by {
+                assert forall|o: u64| #[trigger] self.held().contains_key(o) && !self.writes(o) implies self.held()[o] == stored(o) by {
+                    assert(old(self).held().contains_key(o));
+                }
+            }
+        }
     }
 
     /// Takes the block of `owner` as the store has it. One that is held stays.
@@ -117,6 +131,19 @@ impl<P> Moved<P> {
     ))]
     pub(super) fn read_block(&mut self, owner: u64, block: BlockRow) {
         if !self.blocks.contains_key(&owner) { self.blocks.insert(owner, block); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.parent_row() == old(self).parent_row());
+            assert(self.writes_parent() == old(self).writes_parent());
+            assert(self.moved@ == old(self).moved@);
+            assert forall|p: P, stored: Stored|
+                old(self).follows(p, stored) && stored(owner) == block
+                implies #[trigger] self.follows(p, stored) by {
+                assert forall|o: u64| #[trigger] self.held().contains_key(o) && !self.writes(o) implies self.held()[o] == stored(o) by {
+                    if o != owner { assert(old(self).held().contains_key(o)); }
+                }
+            }
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -128,6 +155,18 @@ impl<P> Moved<P> {
     pub(super) fn move_parent(&mut self, parent: P) {
         self.parent = Some(parent);
         self.parent_moved = true;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.held() == old(self).held());
+            assert(self.moved@ == old(self).moved@);
+            assert forall|p: P, stored: Stored|
+                old(self).follows(p, stored) && self.writes_parent()
+                implies #[trigger] self.follows(p, stored) by {
+                assert forall|o: u64| #[trigger] self.held().contains_key(o) && !self.writes(o) implies self.held()[o] == stored(o) by {
+                    assert(old(self).held().contains_key(o));
+                }
+            }
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -140,6 +179,20 @@ impl<P> Moved<P> {
     pub(super) fn move_block(&mut self, owner: u64, block: BlockRow) {
         self.blocks.insert(owner, block);
         self.moved.insert(owner);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.parent_row() == old(self).parent_row());
+            assert(self.writes_parent() == old(self).writes_parent());
+            assert forall|p: P, stored: Stored|
+                old(self).follows(p, stored) && self.writes(owner)
+                implies #[trigger] self.follows(p, stored) by {
+                assert forall|o: u64| #[trigger] self.held().contains_key(o) && !self.writes(o) implies self.held()[o] == stored(o) by {
+                    assert(o != owner);
+                    assert(old(self).held().contains_key(o));
+                    assert(!old(self).writes(o));
+                }
+            }
+        }
     }
 
     /// Takes `block` for the one that is held. It is written back where it differs.
@@ -158,6 +211,20 @@ impl<P> Moved<P> {
         };
         if !stays { self.moved.insert(owner); }
         self.blocks.insert(owner, block);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.parent_row() == old(self).parent_row());
+            assert(self.writes_parent() == old(self).writes_parent());
+            assert forall|p: P, stored: Stored|
+                old(self).follows(p, stored)
+                && (self.writes(owner) || (old(self).held().contains_key(owner) && old(self).held()[owner] == block))
+                implies #[trigger] self.follows(p, stored) by {
+                assert forall|o: u64| #[trigger] self.held().contains_key(o) && !self.writes(o) implies self.held()[o] == stored(o) by {
+                    assert(old(self).held().contains_key(o));
+                    assert(!old(self).writes(o));
+                }
+            }
+        }
     }
 
     /// Every block that is written back, as the judge leaves it.

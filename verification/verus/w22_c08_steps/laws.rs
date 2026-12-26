@@ -28,12 +28,12 @@ proof fn what_is_written_is_opened(version: u8, other: u8, salt: Seq<u8>, fields
     ensures
         opening::opens(opening::written(version, salt, fields), other) <==> other == version,
         opening::written(version, salt, fields).subrange(1, 33) == salt,
-        opening::written(version, salt, fields).subrange(33, 33 + fields.len()) == fields,
+        opening::written(version, salt, fields).subrange(33, (33 + fields.len()) as int) == fields,
 {
     let bytes = opening::written(version, salt, fields);
     assert(bytes[0] == version);
     assert(bytes.subrange(1, 33) =~= salt);
-    assert(bytes.subrange(33, 33 + fields.len()) =~= fields);
+    assert(bytes.subrange(33, (33 + fields.len()) as int) =~= fields);
 }
 
 /// Two openings with the same bytes are one opening.

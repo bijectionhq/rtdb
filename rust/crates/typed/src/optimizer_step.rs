@@ -90,7 +90,7 @@ pub(crate) fn without(held: u64, taken: u64) -> u64 {
     ensures
         step matches Ok(value) ==> out == Ended::<T, E>::Kept(value),
         step is Err && memory ==> out is Released,
-        step matches Err(error) && !memory ==> out == Ended::<T, E>::Failed(error),
+        step matches Err(error) ==> (!memory ==> out == Ended::<T, E>::Failed(error)),
 ))]
 pub(crate) fn ended<T, E>(step: Result<T, E>, memory: bool) -> Ended<T, E> {
     match step {
