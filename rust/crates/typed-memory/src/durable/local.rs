@@ -1,0 +1,301 @@
+//! Single-process RTDB. No background task, network, clock or implicit retention policy.
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+};
+
+use rtdb_history::history_pin::PinAccount;
+use rtdb_typed::{changes::ChangeCursor, submit::{Evidence, Refusal, Submit}};
+use rtdb_value::{
+    coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
+    labels::DecisionVisibility, timestamp::Timestamp,
+};
+use sha2::{Digest as _, Sha256};
+
+use super::{Checkpoint, Directory, Stamp, invalid, wal::{Log, Medium, Stop}};
+use crate::memory::{CursorPin, MemoryDatabase};
+
+const FORMAT: &[u8; 8] = b"RTDBWAL1";
+
+impl Medium for File {
+    type Error = io::Error;
+
+    fn append(&mut self, bytes: &[u8]) -> io::Result<()> { self.write_all(bytes) }
+    fn barrier(&mut self) -> io::Result<()> { self.sync_all() }
+}
+
+struct Locked {
+    root: PathBuf,
+    _lock: File,
+}
+
+fn private_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+impl Locked {
+    fn acquire(dir: &Path, create: bool) -> io::Result<Self> {
+        let root = dir.canonicalize()?;
+        let path = root.join("lock");
+        let lock = if create { private_file(&path)? } else { OpenOptions::new().read(true).write(true).open(path)? };
+        lock.try_lock().map_err(io::Error::from)?;
+        Ok(Self { root, _lock: lock })
+    }
+
+    fn save(&self, database: &MemoryDatabase, sequence: u64) -> io::Result<()> {
+        let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        self.install(FORMAT, Checkpoint {
+            database: database.cut().basis.database_id(),
+            host_key: [0; 32],
+            metadata: &sequence.to_le_bytes(),
+            image: &image,
+        })
+    }
+}
+
+impl Directory for Locked {
+    type File = File;
+
+    fn sync_directory(&self) -> io::Result<()> { File::open(&self.root)?.sync_all() }
+
+    fn position(&self, file: &mut File, offset: u64) -> io::Result<()> {
+        file.seek(SeekFrom::Start(offset)).map(drop)
+    }
+
+    fn replace(&self, name: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<File> {
+        let staging = self.root.join(format!("{name}.tmp"));
+        match fs::remove_file(&staging) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        let mut file = private_file(&staging)?;
+        write(&mut file)?;
+        file.sync_all()?;
+        fs::rename(staging, self.root.join(name))?;
+        self.sync_directory()?;
+        Ok(file)
+    }
+}
+
+struct Writer {
+    log: Log<File>,
+    directory: Locked,
+}
+
+fn stamp(database: &MemoryDatabase, image: &[u8]) -> Stamp {
+    Stamp { position: database.cut().basis.version().0, digest: Sha256::digest(image).into() }
+}
+
+/// An isolated writer. Durable decisions log a complete authenticated image
+/// before publishing it. Use for small databases and checkpoint regularly.
+/// A failed barrier leaves the outcome uncertain and requires a fresh open.
+pub struct LocalDatabase {
+    database: MemoryDatabase,
+    writer: Option<Writer>,
+}
+
+impl LocalDatabase {
+    pub fn memory(id: [u8; 16], key: [u8; 32]) -> Self {
+        Self { database: MemoryDatabase::create(id, key), writer: None }
+    }
+
+    /// Create a new directory under an existing parent. Never initialize on open.
+    pub fn create(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(dir.as_ref())?;
+        let directory = Locked::acquire(dir.as_ref(), true)?;
+        File::open(directory.root.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+        let database = MemoryDatabase::create(id, key);
+        let file = private_file(&directory.root.join("wal"))?;
+        file.sync_all()?;
+        directory.sync_directory()?;
+        directory.save(&database, 0)?;
+        Ok(Self { database, writer: Some(Writer { log: Log::opened(file, 0), directory }) })
+    }
+
+    pub fn open(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
+        let directory = Locked::acquire(dir.as_ref(), false)?;
+        let bytes = fs::read(directory.root.join("checkpoint.bin"))?;
+        let checkpoint = Checkpoint::read(FORMAT, &bytes)?;
+        require!(checkpoint.database == id && checkpoint.host_key == [0; 32], "wrong local database");
+        let sequence = u64::from_le_bytes(checkpoint.metadata.try_into().map_err(|_| invalid("invalid sequence"))?);
+        let decode = |image: &[u8]| -> io::Result<MemoryDatabase> {
+            let database = MemoryDatabase::from_full_snapshot_bytes(key, image).map_err(io::Error::other)?;
+            require!(database.cut().basis.database_id() == id, "wrong local image");
+            Ok(database)
+        };
+        let mut database = decode(checkpoint.image)?;
+        let file = OpenOptions::new().read(true).write(true).open(directory.root.join("wal"))?;
+        let length = file.metadata()?.len();
+        let log = directory.recover::<io::Error>(file, length, sequence, |image| {
+            let next = decode(image)?;
+            require!(next.cut().basis.version() >= database.cut().basis.version(), "regressing WAL");
+            database = next;
+            Ok(stamp(&database, image))
+        })?;
+        Ok(Self { database, writer: Some(Writer { log, directory }) })
+    }
+
+    fn ready(&self) -> io::Result<()> {
+        if self.writer.as_ref().is_some_and(|writer| writer.log.stopped()) {
+            return Err(io::Error::other("uncertain write, reopen local database"));
+        }
+        Ok(())
+    }
+
+    /// Detached snapshots permit all native read APIs without exposing the live writer.
+    pub fn snapshot(&self) -> io::Result<MemoryDatabase> {
+        self.ready()?;
+        Ok(self.database.fork_snapshot())
+    }
+
+    fn decide<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> T) -> io::Result<T> {
+        self.ready()?;
+        let Some(writer) = &mut self.writer else { return Ok(apply(&mut self.database)) };
+        let mut candidate = self.database.fork_snapshot();
+        let answer = apply(&mut candidate);
+        let image = candidate.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        writer.log.decide(stamp(&candidate, &image), &image).map_err(|reason| match reason {
+            Stop::File(error) => error,
+            Stop::Exhausted => io::Error::other("WAL sequence exhausted"),
+            Stop::Stopped | Stop::Injected => io::Error::other("WAL stopped"),
+        })?;
+        self.database = candidate;
+        Ok(answer)
+    }
+
+    /// The outer error is storage. The inner outcome is exactly the native judge's,
+    /// including refusals which may have installed a retry receipt.
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
+        -> io::Result<Result<Evidence, Refusal>>
+    {
+        self.decide(|db| db.submit(request, principal, visibility, time))
+    }
+
+    pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<TimedCut, Anomaly>> {
+        self.decide(|db| db.reclaim(requested))
+    }
+
+    pub fn enroll_cursor(&mut self, cursor: ChangeCursor, client: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>)
+        -> io::Result<Result<CursorPin, Anomaly>>
+    {
+        self.decide(|db| db.enroll_cursor(cursor, client, principal, time, account))
+    }
+
+    pub fn advance_cursor_pin(&mut self, mut pin: CursorPin, cursor: ChangeCursor, time: Timestamp)
+        -> io::Result<Result<CursorPin, Anomaly>>
+    {
+        self.decide(|db| db.advance_cursor_pin(&mut pin, cursor, time).map(|()| pin))
+    }
+
+    pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> io::Result<Result<(), Anomaly>> {
+        self.decide(|db| db.release_cursor_pin(pin, time))
+    }
+
+    /// Settle the checkpoint name before discarding any WAL byte. A crash
+    /// between the two publications leaves a valid, covered prefix.
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        self.ready()?;
+        let Some(writer) = &mut self.writer else { return Err(io::ErrorKind::Unsupported.into()) };
+        let sequence = writer.log.sequence();
+        writer.log.stop();
+        writer.directory.save(&self.database, sequence)?;
+        let file = writer.directory.replace("wal", |_| Ok(()))?;
+        writer.log = Log::opened(file, sequence);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
+    use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
+
+    const ID: [u8; 16] = [1; 16];
+    const KEY: [u8; 32] = [9; 32];
+
+    fn request() -> Submit {
+        Submit {
+            database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
+            ops: vec![Mutation::Define(TableDef {
+                table: TableName::new("app", "items").unwrap(),
+                columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            })],
+        }
+    }
+
+    fn submit(db: &mut LocalDatabase) -> Evidence {
+        db.submit(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn memory_wal_and_checkpoint_retain_the_same_cut_and_retry() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        assert!(LocalDatabase::create(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        let mut memory = LocalDatabase::memory(ID, KEY);
+        let _ = submit(&mut memory);
+        let _ = submit(&mut db);
+        let cut = memory.snapshot()?.cut();
+        assert_eq!(cut.basis.version(), Version(1));
+        assert_eq!(db.snapshot()?.cut(), cut);
+        drop(db);
+        let wal = path.join("wal");
+        let prefix = fs::read(&wal)?;
+        OpenOptions::new().append(true).open(&wal)?.write_all(&[1, 2, 3])?;
+        assert!(LocalDatabase::open(&path, [2; 16], KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, [8; 32]).is_err());
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(fs::read(&wal)?, prefix);
+        assert_eq!(db.snapshot()?.cut(), cut);
+        db.checkpoint()?;
+        drop(db);
+        // Crash after checkpoint publication but before WAL replacement.
+        fs::write(&wal, prefix)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(fs::metadata(&wal)?.len(), 0);
+        let _ = submit(&mut db);
+        assert_eq!(db.snapshot()?.cut(), cut);
+        drop(db);
+        assert_eq!(LocalDatabase::open(&path, ID, KEY)?.snapshot()?.cut(), cut);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn corrupt_frames_and_missing_files_are_never_reset() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        drop(db);
+        let wal = path.join("wal");
+        let mut bytes = fs::read(&wal)?;
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&wal, &bytes)?;
+        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert_eq!(fs::read(&wal)?, bytes);
+        fs::remove_file(wal)?;
+        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        fs::remove_file(path.join("checkpoint.bin"))?;
+        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        fs::remove_dir_all(path)
+    }
+}

@@ -5312,6 +5312,7 @@ rust/crates/tx/src/valid_time/written.rs	row_span	verus	keep	r-w1-core	A write r
 rust/crates/tx/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
 rust/crates/tx/src/values.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/tx/src/values/values_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
+rust/crates/typed-memory/src/durable/wal.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	design	active
 rust/crates/typed-memory/src/memory.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
 rust/crates/typed-memory/src/memory.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
 rust/crates/typed-memory/src/memory.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active
@@ -11611,6 +11612,7 @@ verification/verus/element_place/laws.rs	-	verus	keep	r-w1-core	Place of an elem
 verification/verus/element_place/laws.rs	element_place	verus	keep	r-w1-core	Place of an element summary (no Lean rule): the element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column (element_place)	design	active
 verification/verus/element_place/proof.rs	-	verus	keep	r-w1-core	Place of an element summary (no Lean rule): the element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column (element_place)	design	active
 verification/verus/element_place/proof.rs	element_place	verus	keep	r-w1-core	Place of an element summary (no Lean rule): the element summary of a list or set column is taken from its stored place only where the column's last child stands directly before the column (element_place)	design	active
+verification/verus/embedded_wal/proof.rs	embedded_wal	verus	keep	r-w1-core	Every answered decision survives recovery on either file [spec/storage.allium; rtdb-typed-memory]	design	active
 verification/verus/empty_range/area.json	-	verus	keep	r-w1-core	whether a key range held no row through an interval	design	active
 verification/verus/empty_range/area.json	empty_range	verus	keep	r-w1-core	whether a key range held no row through an interval	design	active
 verification/verus/empty_range/laws.rs	-	verus	keep	r-w1-core	whether a key range held no row through an interval	design	active

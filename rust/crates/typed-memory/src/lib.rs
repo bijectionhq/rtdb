@@ -4,6 +4,7 @@
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
+pub mod durable;
 pub mod memory;
 
 pub use memory::MaterializedSnapshot;

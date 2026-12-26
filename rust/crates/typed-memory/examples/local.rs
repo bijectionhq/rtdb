@@ -1,0 +1,56 @@
+//! Run with cargo run -p rtdb-typed-memory --example local.
+//! The fixed identity and key belong to this disposable example only.
+use std::{collections::BTreeMap, fs, io};
+
+use rtdb_typed::{
+    changes::{ChangeCursor, ChangeLimits, Changes},
+    interest::PlaceFamilyRows,
+    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    submit::{Mutation, PutRow, Submit, Term},
+};
+use rtdb_typed_memory::durable::LocalDatabase;
+use rtdb_value::{
+    coord::{DatabaseId, LogId, Version},
+    labels::{DecisionVisibility, ReaderScope},
+    retry_identity::RetryIdentity,
+    timestamp::Timestamp,
+};
+
+fn main() -> io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("rtdb-{}", uuid::Uuid::new_v4()));
+    let id = [1; 16];
+    let key = [9; 32];
+    let table = TableName::new("app", "notes").unwrap();
+    let mut db = LocalDatabase::create(&dir, id, key)?;
+    let schema = Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+    });
+    let put = Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+        units: Default::default(), valid_from: None, valid_to: None, expires: None,
+        columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8("hello".into())))]),
+    } };
+    for (time, op) in [(1u8, schema), (2, put)] {
+        let mut token = [1; 16];
+        token[1] = time;
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
+            guards: vec![], alternative: None, within: None, ops: vec![op], fence_lineage: None, blinding: None,
+        };
+        let _decision = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))?.unwrap();
+        if time == 1 { db.checkpoint()?; }
+    }
+    drop(db);
+    let db = LocalDatabase::open(&dir, id, key)?;
+    let rows = PlaceFamilyRows::new(table, b"one".to_vec()).unwrap();
+    let page = db.snapshot()?.changes(
+        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ReaderScope::Unrestricted,
+    ).unwrap();
+    let Changes::Page { groups, .. } = page else { panic!("expected retained changes") };
+    assert_eq!(groups.len(), 1);
+    println!("recovered {} note change(s)", groups[0].events.len());
+    drop(db);
+    fs::remove_dir_all(dir)
+}

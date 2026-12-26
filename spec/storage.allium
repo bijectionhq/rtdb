@@ -1,4 +1,9 @@
 -- allium: 3
+-- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.
+-- A failed barrier stops that writer until a fresh opening.
+-- Recovery checks every complete frame including the covered prefix, permits only a readable torn tail, and rejects gaps or divergent replay.
+-- The checkpoint name must be durable before retiring its prefix.
+-- The standalone writer binds each retained image to the original database and token key and never initializes a missing database on open.
 -- On Linux RTDB_HUGEPAGES=1 requests transparent huge pages for full pages of plaintext cache allocations of at least 2 MiB without changing lock or admission requirements.
 -- Opening a family fence binds the handle to one store-supplied nonce across retries.
 -- Recovering an existing instance adopts its exact identity, and replacing a hold with a publication requires a fresh nonce.

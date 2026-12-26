@@ -1,0 +1,331 @@
+//! The open WAL of one directory. It answers a decision only once every
+//! decision up to it has crossed the barrier of each file that a later opening
+//! can read, and after one uncertain write it answers nothing more.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The bytes that were appended to `file`.
+    pub uninterp spec fn holds<F>(file: F) -> Seq<u8>;
+
+    /// The bytes of `file` that survive a crash.
+    pub uninterp spec fn synced<F>(file: F) -> Seq<u8>;
+
+    pub open spec fn settled<F>(file: F) -> bool {
+        synced(file) == holds(file)
+    }
+
+    impl<F> Log<F> {
+        /// Every byte that this log took, written or not.
+        pub closed spec fn accepted(&self) -> Seq<u8> {
+            holds(self.file) + self.buffer@
+        }
+
+        pub closed spec fn decisions(&self) -> u64 {
+            self.sequence
+        }
+
+        pub closed spec fn grouped(&self) -> bool {
+            self.grouping
+        }
+
+        pub closed spec fn has_stopped(&self) -> bool {
+            self.failed
+        }
+
+        /// Every accepted byte survives a crash, in the file and in its mirror.
+        pub closed spec fn answered(&self) -> bool {
+            !self.failed && synced(self.file) == self.accepted() && self.files_settled()
+        }
+
+        pub closed spec fn files_settled(&self) -> bool {
+            settled(self.file) && (self.mirror matches Some(mirror) ==> settled(mirror))
+        }
+
+        /// A log that has not stopped and buffers nothing has nothing left to sync.
+        pub closed spec fn wf(&self) -> bool {
+            !self.failed && self.buffer@.len() == 0 ==> self.files_settled()
+        }
+    }
+}
+
+/// An open file. Each contract is what the operating system promises, and a
+/// failure promises nothing.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Medium: Sized {
+    type Error;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok ==> holds(*final(self)) == holds(*old(self)) + bytes@,
+    ))]
+    fn append(&mut self, bytes: &[u8]) -> Result<(), Self::Error>;
+
+    /// After success every byte that was appended before survives a crash.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok ==> holds(*final(self)) == holds(*old(self)) && settled(*final(self)),
+    ))]
+    fn barrier(&mut self) -> Result<(), Self::Error>;
+}
+
+/// Why the log took no more.
+pub enum Stop<E> {
+    /// It had stopped before.
+    Stopped,
+    /// No sequence is left.
+    Exhausted,
+    File(E),
+    Injected,
+}
+
+/// A group has ended and its replies may leave. Only [`Log::end_group`] makes one.
+pub struct Ended(());
+
+pub struct Log<F> {
+    file: F,
+    /// The file that a running checkpoint puts in place of `file`.
+    mirror: Option<F>,
+    /// What was accepted since the last write.
+    buffer: Vec<u8>,
+    grouping: bool,
+    failed: bool,
+    sequence: u64,
+    #[cfg(any(test, feature = "test-support"))]
+    pub sync_count: usize,
+    #[cfg(any(test, feature = "test-support"))]
+    pub fail_sync: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<F: Medium> Log<F> {
+    /// The log of `file`, whose bytes all crossed its barrier and end with the decision `sequence`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires settled(file),
+        ensures out.wf(), out.decisions() == sequence, !out.has_stopped(),
+    ))]
+    pub fn opened(file: F, sequence: u64) -> Self {
+        Self {
+            file,
+            mirror: None,
+            buffer: Vec::new(),
+            grouping: false,
+            failed: false,
+            sequence,
+            #[cfg(any(test, feature = "test-support"))]
+            sync_count: 0,
+            #[cfg(any(test, feature = "test-support"))]
+            fail_sync: false,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.decisions()))]
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_stopped()))]
+    pub fn stopped(&self) -> bool {
+        self.failed
+    }
+
+    /// The sequence of the next decision, if one is left.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(next) ==> next == self.decisions() + 1,
+        out is None ==> self.decisions() == u64::MAX,
+    ))]
+    pub fn next(&self) -> Option<u64> {
+        if self.sequence == u64::MAX { None } else { Some(self.sequence + 1) }
+    }
+
+    pub fn mirrored(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// Whether the log stands between two decisions, with one file.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.wf(),
+        ensures out ==> self.answered(),
+    ))]
+    pub fn idle(&self) -> bool {
+        let idle = !self.failed && !self.grouping && self.mirror.is_none() && self.buffer.is_empty();
+        #[cfg(verus_keep_ghost)]
+        proof! { if idle { assert(self.accepted() =~= holds(self.file)); } }
+        idle
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).wf(), final(self).has_stopped(), final(self).decisions() == old(self).decisions(),
+    ))]
+    pub fn stop(&mut self) {
+        self.failed = true;
+    }
+
+    /// Takes one decision. Outside a group it has survived a crash when this answers.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            out is Ok ==> final(self).accepted() == old(self).accepted() + head@ + body@
+                && final(self).decisions() == old(self).decisions() + 1
+                && (old(self).grouped() || final(self).answered()),
+            out is Err ==> final(self).has_stopped(),
+    ))]
+    pub fn record(&mut self, head: &[u8], body: &[u8]) -> Result<(), Stop<F::Error>> {
+        if self.failed {
+            return Err(Stop::Stopped);
+        }
+        let Some(sequence) = self.next() else {
+            self.failed = true;
+            return Err(Stop::Exhausted);
+        };
+        self.sequence = sequence;
+        self.buffer.extend_from_slice(head);
+        self.buffer.extend_from_slice(body);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.buffer@ =~= old(self).buffer@ + head@ + body@);
+            assert(self.accepted() =~= old(self).accepted() + head@ + body@);
+        }
+        if self.grouping {
+            return Ok(());
+        }
+        self.flush()
+    }
+
+    /// Later decisions wait for [`Self::end_group`]. A stopped log starts no group.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            final(self).grouped() == !old(self).has_stopped(),
+            final(self).has_stopped() == old(self).has_stopped(),
+            final(self).accepted() == old(self).accepted(),
+            final(self).decisions() == old(self).decisions(),
+    ))]
+    pub fn begin_group(&mut self) {
+        self.grouping = !self.failed;
+    }
+
+    /// Ends the group. A log that had stopped before it took no decision in it,
+    /// and its replies are refusals.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            out is Ok ==> final(self).accepted() == old(self).accepted()
+                && final(self).decisions() == old(self).decisions()
+                && (final(self).answered() || old(self).has_stopped() && !old(self).grouped()),
+            out is Err ==> final(self).has_stopped(),
+    ))]
+    pub fn end_group(&mut self) -> Result<Ended, Stop<F::Error>> {
+        if self.failed && !self.grouping {
+            return Ok(Ended(()));
+        }
+        match self.flush() {
+            Ok(()) => Ok(Ended(())),
+            Err(stop) => Err(stop),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(),
+        ensures
+            final(self).wf(),
+            out is Ok ==> final(self).answered()
+                && final(self).accepted() == old(self).accepted()
+                && final(self).decisions() == old(self).decisions(),
+            out is Err ==> final(self).has_stopped(),
+    ))]
+    fn flush(&mut self) -> Result<(), Stop<F::Error>> {
+        self.grouping = false;
+        if self.failed {
+            return Err(Stop::Stopped);
+        }
+        if self.buffer.is_empty() {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.accepted() =~= holds(self.file)); }
+            return Ok(());
+        }
+        // Any uncertain write stops the log, also one to a mirror that may
+        // become the recovery WAL.
+        match self.write_out() {
+            Ok(()) => Ok(()),
+            Err(stop) => {
+                self.failed = true;
+                Err(stop)
+            },
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        final(self).failed == old(self).failed,
+        final(self).decisions() == old(self).decisions(),
+        out is Ok ==> final(self).buffer@.len() == 0 && final(self).files_settled()
+            && synced(final(self).file) == old(self).accepted()
+            && final(self).accepted() == old(self).accepted(),
+    ))]
+    fn write_out(&mut self) -> Result<(), Stop<F::Error>> {
+        if let Err(error) = self.file.append(self.buffer.as_slice()) {
+            return Err(Stop::File(error));
+        }
+        if let Some(mut mirror) = self.mirror.take() {
+            let written = write_synced(&mut mirror, self.buffer.as_slice());
+            self.mirror = Some(mirror);
+            if let Err(error) = written {
+                return Err(Stop::File(error));
+            }
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.sync_count += 1;
+            if self.fail_sync {
+                return Err(Stop::Injected);
+            }
+        }
+        if let Err(error) = self.file.barrier() {
+            return Err(Stop::File(error));
+        }
+        self.buffer.clear();
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(self.accepted() =~= holds(self.file)); }
+        Ok(())
+    }
+
+    /// Writes every later decision to `mirror` too.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(), settled(mirror),
+        ensures final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
+            final(self).accepted() == old(self).accepted(), final(self).decisions() == old(self).decisions(),
+    ))]
+    pub fn mirror_to(&mut self, mirror: F) {
+        self.mirror = Some(mirror);
+    }
+
+    /// Ends the mirror, and with `switch` writes to it alone from here on.
+    /// Answers whether there was one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(),
+        ensures final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
+            final(self).decisions() == old(self).decisions(),
+    ))]
+    pub fn end_mirror(&mut self, switch: bool) -> bool {
+        let Some(mirror) = self.mirror.take() else { return false };
+        if switch {
+            self.file = mirror;
+        }
+        true
+    }
+}
+
+/// Appends `bytes` and syncs the file.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok ==> holds(*final(file)) == holds(*old(file)) + bytes@ && settled(*final(file)),
+))]
+fn write_synced<F: Medium>(file: &mut F, bytes: &[u8]) -> Result<(), F::Error> {
+    match file.append(bytes) {
+        Ok(()) => file.barrier(),
+        Err(error) => Err(error),
+    }
+}

@@ -1,0 +1,296 @@
+//! Passive single-writer journal, shared by standalone and hosted-in-process databases.
+//! A sequence counts decisions, including decisions that leave the cut unchanged.
+use std::io::{self, Read, Write};
+
+pub mod wal;
+
+const HEADER: usize = 56;
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+macro_rules! require {
+    ($condition:expr, $message:literal $(,)?) => {
+        if !$condition { return Err(invalid($message).into()); }
+    };
+}
+
+mod local;
+pub use local::LocalDatabase;
+
+// IEEE CRC-32. Protect the length independently so a flipped length cannot
+// turn a complete record into an apparently incomplete final write.
+#[allow(clippy::indexing_slicing, reason = "A byte indexes a table of 256 entries.")]
+fn crc(seed: u32, bytes: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut c = i as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                c = (c >> 1) ^ if c & 1 == 1 { 0xedb88320 } else { 0 };
+                bit += 1;
+            }
+            table[i] = c;
+            i += 1;
+        }
+        table
+    };
+    !bytes
+        .iter()
+        .fold(!seed, |c, b| (c >> 8) ^ TABLE[((c as u8) ^ b) as usize])
+}
+
+/// What stands before `body` in the frame of the decision `sequence`.
+fn head(sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) -> Vec<u8> {
+    let sequence = sequence.to_le_bytes();
+    let size = sequence.len() + body.len();
+    let mut bytes = Vec::with_capacity(HEADER + sequence.len());
+    bytes.extend_from_slice(&(size as u64).to_le_bytes());
+    bytes.extend_from_slice(&position.to_le_bytes());
+    bytes.extend_from_slice(&digest);
+    bytes.extend_from_slice(&crc(crc(0, &sequence), body).to_le_bytes());
+    bytes.extend_from_slice(&crc(0, &bytes).to_le_bytes());
+    bytes.extend_from_slice(&sequence);
+    bytes
+}
+
+
+/// The native position and commitment after applying one durable decision.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stamp {
+    pub position: u64,
+    pub digest: [u8; 32],
+}
+
+impl<F: wal::Medium> wal::Log<F> {
+    pub fn decide(&mut self, stamp: Stamp, body: &[u8]) -> Result<(), wal::Stop<F::Error>> {
+        let header = head(self.next().unwrap_or(u64::MAX), stamp.position, stamp.digest, body);
+        self.record(&header, body)
+    }
+}
+
+pub struct Recovered {
+    pub live: std::ops::Range<u64>,
+    pub sequence: u64,
+}
+
+/// Decode only uncovered decisions. The callback computes the observed stamp
+/// independently. On any failure discard the entire candidate before serving.
+pub fn replay<E: From<io::Error>>(
+    mut wal: impl Read,
+    length: u64,
+    checkpoint: u64,
+    mut apply: impl FnMut(&[u8]) -> Result<Stamp, E>,
+) -> Result<Recovered, E> {
+    let mut live = 0..0;
+    let mut previous: Option<u64> = None;
+    let mut body = Vec::new();
+    let mut header = [0; HEADER];
+    let mut scratch = [0; 8192];
+    // Under the directory lock the file length is fixed. Only a fragment
+    // at that boundary is torn. An earlier short read is an I/O failure.
+    while live.end < length {
+        let available = (length - live.end).min(HEADER as u64) as usize;
+        wal.read_exact(header.get_mut(..available).ok_or_else(|| invalid("a WAL header has a fixed length"))?)?;
+        if available < HEADER {
+            break;
+        }
+        require!(
+            crc(0, &header[..52]).to_le_bytes() == header[52..],
+            "invalid WAL header CRC"
+        );
+        let size = u64::from_le_bytes(header[..8].try_into().map_err(|_| invalid("invalid length"))?);
+        let payload = live.end + HEADER as u64;
+        if size > length - payload {
+            // A torn tail is discardable only if the existing bytes
+            // can be read. Do not repair through a device error.
+            let tail = length - payload;
+            let read = std::io::copy(&mut wal.take(tail), &mut std::io::sink())?;
+            require!(read == tail, "short WAL tail read");
+            break;
+        }
+        let mut sequence = [0; 8];
+        let width = size.min(8) as usize;
+        let read = sequence.get_mut(..width).ok_or_else(|| invalid("a WAL sequence has eight bytes"))?;
+        wal.read_exact(read)?;
+        let mut checksum = crc(0, read);
+        let number = u64::from_le_bytes(sequence);
+        let mut remaining = size - width as u64;
+        body.clear();
+        if number <= checkpoint {
+            // Even covered frames must pass the full payload CRC. They
+            // need neither a decision-sized allocation nor JSON decoding.
+            while remaining > 0 {
+                let count = remaining.min(scratch.len() as u64) as usize;
+                let read = scratch.get_mut(..count).ok_or_else(|| invalid("a WAL read exceeds its buffer"))?;
+                wal.read_exact(read)?;
+                checksum = crc(checksum, read);
+                remaining -= count as u64;
+            }
+        } else {
+            let count = usize::try_from(remaining).map_err(|_| invalid("WAL frame too large"))?;
+            body.try_reserve(count).map_err(io::Error::other)?;
+            body.resize(count, 0);
+            wal.read_exact(&mut body)?;
+            checksum = crc(checksum, &body);
+        }
+        require!(
+            checksum.to_le_bytes() == header[48..52],
+            "invalid WAL payload CRC"
+        );
+        require!(width == 8, "missing WAL sequence");
+        // The old WAL can start inside the checkpoint. A rotated WAL
+        // can start at its successor. Both must form one unbroken chain.
+        if let Some(prior) = previous {
+            require!(prior.checked_add(1) == Some(number), "noncontiguous WAL");
+        } else {
+            require!(number > 0, "noncontiguous WAL");
+            require!(
+                number <= checkpoint.saturating_add(1),
+                "missing WAL decisions"
+            );
+        }
+        previous = Some(number);
+        live.end = payload + size;
+        if number <= checkpoint {
+            live.start = live.end;
+            continue;
+        }
+        let stamp = apply(&body)?;
+        require!(
+            stamp.position.to_le_bytes() == header[8..16] && stamp.digest == header[16..48],
+            "divergent durable decision"
+        );
+    }
+    Ok(Recovered { live, sequence: checkpoint.max(previous.unwrap_or(0)) })
+}
+
+/// The host owns the checkpoint tag and opaque metadata. The standalone
+/// profile leaves the host key field empty and obtains its key from the caller.
+pub struct Checkpoint<'a> {
+    pub database: [u8; 16],
+    pub host_key: [u8; 32],
+    pub metadata: &'a [u8],
+    pub image: &'a [u8],
+}
+
+impl<'a> Checkpoint<'a> {
+    pub fn write(&self, format: &[u8; 8], mut output: impl Write) -> io::Result<()> {
+        let mut checksum = 0;
+        for part in [
+            format.as_slice(), &self.database, &self.host_key,
+            &(self.metadata.len() as u64).to_le_bytes(), self.metadata, self.image,
+        ] {
+            checksum = crc(checksum, part);
+            output.write_all(part)?;
+        }
+        output.write_all(&checksum.to_le_bytes())
+    }
+
+    pub fn read(format: &[u8; 8], bytes: &'a [u8]) -> io::Result<Self> {
+        require!(bytes.len() >= 68 && bytes.starts_with(format), "invalid durable checkpoint");
+        let (body, footer) = bytes.split_at(bytes.len() - 4);
+        require!(crc(0, body).to_le_bytes() == footer, "invalid checkpoint CRC");
+        let (start, body) = body.split_at(64);
+        let malformed = |_| invalid("invalid checkpoint header");
+        let database = start[8..24].try_into().map_err(malformed)?;
+        let host_key = start[24..56].try_into().map_err(malformed)?;
+        let size = u64::from_le_bytes(start[56..64].try_into().map_err(malformed)?);
+        let length = usize::try_from(size).map_err(|_| invalid("checkpoint metadata too large"))?;
+        let (metadata, image) = body.split_at_checked(length).ok_or_else(|| invalid("incomplete checkpoint"))?;
+        Ok(Self { database, host_key, metadata, image })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(bytes: &mut Vec<u8>, sequence: u64, position: u64, digest: [u8; 32], body: &[u8]) {
+        bytes.extend(head(sequence, position, digest, body));
+        bytes.extend(body);
+    }
+
+    #[test]
+    fn fragmented_wal_checks_covered_bytes_and_preserves_live_bounds() -> io::Result<()> {
+        let mut bytes = Vec::new();
+        frame(&mut bytes, 1, 0, [0; 32], &vec![7; 16_385]);
+        let start = bytes.len();
+        let body = [1];
+        frame(&mut bytes, 2, 4, [0; 32], &body);
+        let end = bytes.len();
+        let mut torn = [0; HEADER];
+        torn[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        let checksum = crc(0, &torn[..52]);
+        torn[52..].copy_from_slice(&checksum.to_le_bytes());
+        bytes.extend_from_slice(&torn);
+        bytes.push(1);
+        let length = bytes.len() as u64;
+        for split in [1, 55, 59, 8193, start + 5, start + 63, end - 1, end + 52] {
+            let reader = bytes[..split].chain(&bytes[split..]);
+            let replay = replay::<io::Error>(reader, length, 1, |payload| {
+                assert_eq!(payload, body);
+                Ok(Stamp { position: 4, digest: [0; 32] })
+            })?;
+            assert_eq!(replay.live, start as u64..end as u64);
+            assert_eq!(replay.sequence, 2);
+        }
+        let replay = |wal: &[u8], length, checkpoint| {
+            super::replay::<io::Error>(wal, length, checkpoint, |_| Ok(Stamp { position: 4, digest: [0; 32] }))
+        };
+        assert!(replay(&bytes[..bytes.len() - 1], length, 1).is_err());
+        bytes[start - 1] ^= 1;
+        let error = replay(&bytes, length, 1)
+            .err()
+            .expect("accepted covered corruption");
+        assert_eq!(error.to_string(), "invalid WAL payload CRC");
+
+        bytes.clear();
+        frame(&mut bytes, u64::MAX, 0, [0; 32], &[]);
+        frame(&mut bytes, 0, 0, [0; 32], &[]);
+        let error = replay(&bytes, bytes.len() as u64, u64::MAX)
+            .err()
+            .expect("accepted sequence wrap");
+        assert_eq!(error.to_string(), "noncontiguous WAL");
+        Ok(())
+    }
+}
+
+/// Synchronous publication port for a locked directory. A replacement must
+/// sync a fresh file, rename it, then sync the directory before returning.
+pub trait Directory {
+    type File: Read + Write + wal::Medium<Error = io::Error>;
+
+    fn sync_directory(&self) -> io::Result<()>;
+    fn position(&self, file: &mut Self::File, offset: u64) -> io::Result<()>;
+    fn replace(&self, name: &str, write: impl FnOnce(&mut Self::File) -> io::Result<()>) -> io::Result<Self::File>;
+
+    fn install(&self, format: &[u8; 8], checkpoint: Checkpoint<'_>) -> io::Result<()> {
+        self.replace("checkpoint.bin", |out| checkpoint.write(format, out)).map(drop)
+    }
+
+    /// Reissue every live byte. After an uncertain sync, reading bytes from
+    /// the page cache and syncing the old descriptor alone can lose a decision.
+    fn recover<E: From<io::Error>>(
+        &self, mut file: Self::File, length: u64, checkpoint: u64,
+        apply: impl FnMut(&[u8]) -> Result<Stamp, E>,
+    ) -> Result<wal::Log<Self::File>, E> {
+        use wal::Medium;
+        let recovered = replay(io::BufReader::new(&mut file), length, checkpoint, apply)?;
+        self.sync_directory()?;
+        if length > 0 {
+            self.position(&mut file, recovered.live.start)?;
+            let count = recovered.live.end - recovered.live.start;
+            file = self.replace("wal", |replacement| {
+                let copied = io::copy(&mut file.take(count), replacement)?;
+                require!(copied == count, "short WAL rotation copy");
+                Ok(())
+            })?;
+        }
+        file.barrier()?;
+        Ok(wal::Log::opened(file, recovered.sequence))
+    }
+}

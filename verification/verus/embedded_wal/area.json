@@ -1,0 +1,163 @@
+{
+  "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "wal"
+  ],
+  "required_functions": {
+    "proof::wal::Log::opened": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::sequence": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::stopped": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::next": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::mirrored": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::idle": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::stop": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::record": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::begin_group": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::end_group": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::flush": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::write_out": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::mirror_to": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::Log::end_mirror": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
+  },
+  "controls": {
+    "failed_sync_answers": {
+      "defect": "A decision is answered although the barrier of the file failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "        if let Err(error) = self.file.barrier() {\n            return Err(Stop::File(error));\n        }\n",
+          "replace": "        let _ = self.file.barrier();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "write_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mirror_not_synced": {
+      "defect": "A decision is answered before the mirror, which can become the WAL, holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "        Ok(()) => file.barrier(),\n",
+          "replace": "        Ok(()) => Ok(()),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "write_synced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncertain_write_goes_on": {
+      "defect": "The log goes on after a write that may have been lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "            Err(stop) => {\n                self.failed = true;\n                Err(stop)\n            },\n",
+          "replace": "            Err(stop) => Err(stop),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "flush",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decision_left_in_the_buffer": {
+      "defect": "A decision outside a group is answered from the buffer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "        if self.grouping {\n            return Ok(());\n        }\n        self.flush()\n",
+          "replace": "        Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stopped_log_answers_a_group": {
+      "defect": "A group is answered although the log stopped while it ran.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "        if self.failed && !self.grouping {\n",
+          "replace": "        if self.failed {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "end_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capture_with_a_full_buffer": {
+      "defect": "A log with unwritten decisions counts as idle.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "self.mirror.is_none() && self.buffer.is_empty();",
+          "replace": "self.mirror.is_none();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "idle",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "log_sequence_always_0": {
+      "defect": "`sequence` always ends with the answer `0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "self.sequence\n    }",
+          "replace": "0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_stopped_always_true": {
+      "defect": "`stopped` always ends with the answer `true`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "self.failed\n    }",
+          "replace": "true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "function": "stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

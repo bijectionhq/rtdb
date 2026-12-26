@@ -798,3 +798,27 @@ After the partner reads back the certificate, the publisher reopens the live buc
 The writer key must match a keeper-authenticated tenure containing the certified cut.
 Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.
 Exposure compares that same family revision and the live bucket authority.
+
+## Embedded single-writer storage
+
+The passive owner is [rtdb-typed-memory](../../rust/crates/typed-memory/src/durable.rs).
+The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
+Use `LocalDatabase::memory` for volatile use and `create` once under an existing parent, followed by `open` with the same database identity and secret token key.
+The caller supplies the principal, visibility and time and keeps the key outside the directory.
+Read through a detached snapshot and submit through the writer.
+Reclaim is explicit and shares the native retention and pin rules.
+An outer storage error differs from a native refusal, which can itself have a durable receipt.
+
+Use a trusted private directory on a filesystem with exclusive locks, atomic same-directory rename and working file and directory sync.
+This profile targets small databases.
+Each durable decision writes and syncs one authenticated full-history image, so write cost scales with retained data and WAL space grows until explicit checkpoint.
+Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
+Images are authenticated, plaintext, and retain old data until collection and checkpoint.
+There is no protection against rollback of a directory, replicated durability, distributed family erasure, background expiry service or automatic failover.
+A process that loses a barrier must reopen and retry with the same key.
+After failed creation, inspect the directory before choosing a new one.
+
+Embedders with an existing transaction envelope can supply their own decision payload and directory port.
+The same log, mirrored group barrier, checkpoint codec, torn-tail rule, replay stamp and synced replacement govern them.
+Embedders own only the domain payload, installation metadata, access and custody policy, scheduling and media bindings.
+The hosted database shares the typed judge and retention semantics and uses its own replicated storage.
