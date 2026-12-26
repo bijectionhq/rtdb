@@ -2,6 +2,18 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def holdsHead (found : Option Nat) (head : Nat) : Prop := found = some head
+
+def takesTurn (rewind keep : Bool) : Prop := rewind = true ∨ keep = true
+
+/-- Selecting the current head consumes a turn only for the birth of a retained copy. -/
+theorem stationary_turn {found : Option Nat} {before after : Nat}
+    (old : holdsHead found before) (selected : holdsHead found after) (keep : Bool) :
+    takesTurn (decide (before ≠ after)) keep ↔ keep = true := by
+  unfold holdsHead at old selected
+  have same := Option.some.inj (old.symm.trans selected)
+  simp [takesTurn, same]
+
 /-- One turn can add at most one member. -/
 def birthSlot (born epoch : Nat) (unique : Bool) : Prop :=
   0 < born ∧ born ≤ epoch ∧ unique = true

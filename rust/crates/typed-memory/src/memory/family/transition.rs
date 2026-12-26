@@ -9,6 +9,11 @@ use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::A
 use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemoryDatabase, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transition_step;
+
+use transition_step::Control;
+
 /// Genesis carries no stamp. A later selection binds the exact reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FamilyCut {
@@ -43,7 +48,7 @@ impl MemoryDatabase {
     }
 
     pub fn undone_by(&self, position: u64) -> Option<RestoreLink> {
-        self.restore_history().rev().find(|link| link.span().contains(position))
+        self.restore_history().rev().find(|link| transition_step::undoes(*link, position))
     }
 
     pub fn family_cut(&self) -> FamilyCut {
@@ -69,7 +74,7 @@ pub struct FamilyRestore {
 impl Families {
     pub(super) fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
         db.require_live()?;
-        if self.head_at(db.id, self.epoch) != Some(db.head) {
+        if !transition_step::holds_head(self.head_at(db.id, self.epoch), db.head) {
             return Err(invalid("The family directory does not hold this head"));
         }
         Ok(())
@@ -112,11 +117,10 @@ impl Families {
         let (id, before) = (db.id, db.head);
         let reply = apply(member);
         let db = member.database();
-        if db.id != id { return Err(invalid("Control changed the database identity")); }
-        if db.head != before {
-            self.begin()?.observe(id, db.head, db.retention.floor)?;
-        } else {
-            self.trim(id, db.retention.floor)?;
+        match transition_step::after_control(db.id == id, before, db.head) {
+            Control::Reject => return Err(invalid("Control changed the database identity")),
+            Control::Observe => self.begin()?.observe(id, db.head, db.retention.floor)?,
+            Control::Trim => self.trim(id, db.retention.floor)?,
         }
         Ok(reply)
     }
@@ -150,16 +154,16 @@ impl Families {
                 .ok_or_else(|| invalid("Restore time exhausted"))?),
         };
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
-        let changed = time.is_some() || keep.is_some();
+        let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
-        let (cut, copy) = db.restore_with_copy(selected.position, time.unwrap_or(Timestamp::MIN), keep)?;
+        let (cut, copy) = db.restore_with_copy(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
             let mut turn = self.begin()?;
             turn.observe(db.id, db.head, db.retention.floor)?;
             if let Some(child) = &copy { turn.birth(child.id, Some(db.id), child.head)?; }
         }
-        Ok(FamilyRestore { marker: time.map(|_| cut), copy })
+        Ok(FamilyRestore { marker: transition_step::restore_marker(time.is_some(), cut), copy })
     }
 }
 
@@ -227,7 +231,7 @@ impl Turn<'_> {
             let result = (|| {
                 let owner = members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing purge member"))?;
                 let db = owner.database();
-                if db.id != id || !Arc::ptr_eq(&ledger, &db.erasures) {
+                if !transition_step::owes_here(db.id == id, Arc::ptr_eq(&ledger, &db.erasures)) {
                     return Err(invalid("Wrong purge member"));
                 }
                 self.families.check_member(db)?;
@@ -299,7 +303,7 @@ impl MemoryDatabase {
         if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
         if closing != self.family_cut() { return Err(SealError::HeadMoved); }
         let explicit_source = source.is_some();
-        let source = source.unwrap_or(closing);
+        let source = transition_step::named_or(source, closing);
         if !family_step::split_shape(
             explicit_source, children.len(), closing.position, closing.time.is_some(), source.position, source.time.is_some(),
         ) {
@@ -314,14 +318,15 @@ impl MemoryDatabase {
         let mut seen = BTreeSet::new();
         for child in children {
             let key = child.child;
-            if key == [0;16] || key == self.id || !seen.insert(key) {
+            if !transition_step::splits_into(&key, key == self.id, seen.insert(key)) {
                 return Err(invalid("Invalid split child identity").into());
             }
             let reserved = child.reservation.as_ref();
             let direct = family.live_child_of(DatabaseId(key), DatabaseId(source.database), Version(source.position));
-            let decision = family_step::split_child(
+            let decision = transition_step::admits_child(
                 reserved.is_some(),
-                direct && reserved.is_some_and(|r| r.source == source),
+                direct,
+                reserved.is_some_and(|r| r.source == source),
                 reserved.and_then(|r| r.filter) == Some(child.filter),
             );
             match decision {

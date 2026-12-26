@@ -3,6 +3,18 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_holds_head (found : Option Nat) (head : Nat) :
+    holds_head found head ↔ RTDB.Read.FamilyIntake.holdsHead found head := by
+  simp [holds_head, RTDB.Read.FamilyIntake.holdsHead]
+
+theorem link_takes_turn (rewind keep : Bool) :
+    takes_turn rewind keep ↔ RTDB.Read.FamilyIntake.takesTurn rewind keep := by
+  simp [takes_turn, RTDB.Read.FamilyIntake.takesTurn]
+
+#print axioms link_holds_head
+#print axioms link_takes_turn
+#print axioms RTDB.Read.FamilyIntake.stationary_turn
+
 theorem link_birth_slot (born epoch : Nat) (unique : Bool) :
     birth_slot born epoch unique ↔ RTDB.Read.FamilyIntake.birthSlot born epoch unique := by
   simp [birth_slot, RTDB.Read.FamilyIntake.birthSlot, and_assoc]

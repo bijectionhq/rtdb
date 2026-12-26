@@ -1,11 +1,25 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{maintenance_step, read_step, request_step, restore_step, route_feed_step, transition_step};
 use vstd::prelude::*;
 
 verus! {
 
+/// A copy of the head takes a directory turn, but only a rewind publishes a marker.
+fn only_a_rewind_marks(rewind: bool, keep: bool, position: u64) {
+    let turn = transition_step::takes_turn(rewind, keep);
+    let marker = transition_step::restore_marker(rewind, position);
+    assert(turn <==> (marker is Some || keep));
+    assert(turn && marker is None ==> keep && !rewind);
+}
 
-
+/// A member that switched identities or ledgers cannot publish another member's resolution.
+fn a_resolution_belongs_to_its_ledger(same_member: bool, same_ledger: bool, before: u64, after: u64) {
+    let owns = transition_step::owes_here(same_member, same_ledger);
+    let control = transition_step::after_control(same_member, before, after);
+    assert(owns <==> (!(control is Reject) && same_ledger));
+    assert(owns && before != after ==> control is Observe);
+}
 
 /// Two labels that differ keep the digests of the two kinds of request in two domains.
 proof fn the_kinds_of_request_have_their_own_domains(submit: Seq<u8>, publish: Seq<u8>)

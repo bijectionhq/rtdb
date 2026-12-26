@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_missing_member_has_a_head",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "out == (found == Some(head))",
+    "replace": "out == (found == None || found == Some(head))",
+    "theorem": "link_holds_head"
+  },
+  {
+    "name": "a_copy_at_the_head_uses_no_turn",
+    "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+    "find": "out == (rewind || keep)",
+    "replace": "out == rewind",
+    "theorem": "link_takes_turn"
+  },
+  {
     "name": "reuse_a_birth_slot",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "0 < born && born <= epoch && unique",

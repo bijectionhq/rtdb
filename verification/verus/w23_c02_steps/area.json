@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::only_a_rewind_marks": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::laws::a_resolution_belongs_to_its_ledger": "verification/verus/w23_c02_steps/laws.rs",
+    "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -60,6 +65,61 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
+    "restore_undoes_cap": {
+      "defect": "A restore invalidates the selected cap itself.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"link.span().contains(position)","replace":"link.cap.0 == position || link.span().contains(position)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"undoes","category":"postcondition not satisfied"}]
+    },
+    "missing_member_holds_genesis": {
+      "defect": "A missing member passes the head check at genesis.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"holds_head","category":"postcondition not satisfied"}]
+    },
+    "wrong_filter_commits": {
+      "defect": "A sibling with a different filter can take the interval.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"born_at_source(direct, same_source), same_filter)","replace":"born_at_source(direct, same_source), true)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"admits_child","category":"postcondition not satisfied"}]
+    },
+    "lost_reply_drops_head": {
+      "defect": "A changed head only trims the floor.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else { Control::Observe }","replace":"else { Control::Trim }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"after_control","category":"postcondition not satisfied"}]
+    },
+    "copy_escapes_turn": {
+      "defect": "A retained copy can be born outside the directory turn.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"{ rewind || keep }","replace":"{ rewind }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"takes_turn","category":"postcondition not satisfied"}]
+    },
+    "stationary_marker": {
+      "defect": "A head-only selection publishes a restore marker.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    if rewind { Some(cut) } else { None }","replace":"    Some(cut)"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"restore_marker","category":"postcondition not satisfied"}]
+    },
+    "override_explicit_source": {
+      "defect": "A split overrides its explicit source with the closing cut.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    match named { Some(value) => value, None => fallback }","replace":"    fallback"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"named_or","category":"postcondition not satisfied"}]
+    },
+    "another_ledger_pays": {
+      "defect": "Equal database identifiers permit a resolution against another ledger.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    same_member && same_ledger","replace":"    same_member"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"owes_here","category":"postcondition not satisfied"}]
+    },
+    "ignore_last_name_byte": {
+      "defect": "A nonzero final byte is mistaken for the empty name.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"while at < 16 {","replace":"while at < 15 {"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"names_nothing","category":"postcondition not satisfied"}]
+    },
+    "two_intervals_one_child": {
+      "defect": "Two split intervals can name the same child.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"!names_nothing(id) && !parent && first","replace":"!names_nothing(id) && !parent"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"splits_into","category":"postcondition not satisfied"}]
+    },
+    "reservation_alone_is_enough": {
+      "defect": "A matching reservation hides a different physical parent.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"{ direct && same_source }","replace":"{ same_source }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"born_at_source","category":"postcondition not satisfied"}]
+    },
     "w23_c02_request_domain": {
       "defect": "Hashes a Submit under the label of a Publish.",
       "mutate": [

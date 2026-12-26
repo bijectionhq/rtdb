@@ -89865,6 +89865,17 @@
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::born_at_source": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::names_nothing": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::splits_into": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -90196,6 +90207,72 @@
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "find": "ancestor < born && same_root && inherited",
           "replace": "ancestor < born && same_root"
+        },
+        "family_admits_unreserved_child": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::admits_child",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "split_child(reserved, born_at_source(direct, same_source), same_filter)",
+          "replace": "split_child(true, born_at_source(direct, same_source), same_filter)"
+        },
+        "family_control_switches_member": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::after_control",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "if !same_member { Control::Reject }",
+          "replace": "if !same_member { Control::Observe }"
+        },
+        "family_direct_child_has_other_source": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::born_at_source",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "{ direct && same_source }",
+          "replace": "{ direct }"
+        },
+        "family_accepts_stale_head": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::holds_head",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "Some(held) => held == head",
+          "replace": "Some(held) => held <= head"
+        },
+        "family_ignores_named_source": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::named_or",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "    match named { Some(value) => value, None => fallback }",
+          "replace": "    fallback"
+        },
+        "family_misses_final_name_byte": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::names_nothing",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "while at < 16 {",
+          "replace": "while at < 15 {"
+        },
+        "family_pays_another_members_debt": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::owes_here",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "    same_member && same_ledger",
+          "replace": "    same_ledger"
+        },
+        "family_loses_rewind_marker": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::restore_marker",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "    if rewind { Some(cut) } else { None }",
+          "replace": "    None"
+        },
+        "family_self_split": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::splits_into",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "!names_nothing(id) && !parent && first",
+          "replace": "!names_nothing(id) && first"
+        },
+        "family_rewind_without_turn": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::takes_turn",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "{ rewind || keep }",
+          "replace": "{ keep }"
+        },
+        "family_undoes_marker": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_step::undoes",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+          "find": "link.span().contains(position)",
+          "replace": "link.marker.0 == position || link.span().contains(position)"
         },
         "family_reuses_retired_identity": {
           "function": "rtdb_typed_memory::memory::family_step::fresh_member",
