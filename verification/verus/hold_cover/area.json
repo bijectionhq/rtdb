@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::hold_cover::image_key": "rust/crates/typed/src/erase/hold_cover.rs",
+    "proof::hold_cover::copy_identity": "rust/crates/typed/src/erase/hold_cover.rs",
+    "proof::hold_cover::copy_attachments": "rust/crates/typed/src/erase/hold_cover.rs",
+    "proof::laws::only_generations_can_be_left_out": "verification/verus/hold_cover/laws.rs",
+    "proof::laws::a_copy_names_both_keys": "verification/verus/hold_cover/laws.rs",
     "proof::hold_cover::copy_member": "rust/crates/typed/src/erase/hold_cover.rs",
     "proof::hold_cover::hold_subject": "rust/crates/typed/src/erase/hold_cover.rs",
     "proof::hold_cover::hold_header": "rust/crates/typed/src/erase/hold_cover.rs",
@@ -22,6 +27,57 @@
     "proof::laws::no_version_is_copied_twice": "verification/verus/hold_cover/laws.rs"
   },
   "controls": {
+    "empty_image_key": {
+      "defect": "A stored image can omit the source id or place, or name an empty unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "width >= 1 && width <= limit",
+          "replace": "width <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "function": "image_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_source_owns_the_image": {
+      "defect": "A copy names a different source record from the one preserved in the held image.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "same_source && hold_width != 0",
+          "replace": "hold_width != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "function": "copy_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinary_unit_is_lost": {
+      "defect": "A subset lacking an ordinary unit is treated as a generation omission.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "omitted_generations_only && only_expected",
+          "replace": "only_expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "function": "copy_attachments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_truncated_hold_digest_is_public": {
       "defect": "A short suffix after the hold tag is visible as a copy membership.",
       "mutate": [

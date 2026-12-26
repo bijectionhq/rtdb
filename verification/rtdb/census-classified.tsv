@@ -31052,6 +31052,7 @@ rust/crates/typed/src/erase.rs	check_units	shell	collect the borrowed units for 
 rust/crates/typed/src/erase.rs	is_shown_on_a_copy	shell	pass record membership and the tagged suffix width to hold_cover::copy_member under held-copy-subject-erase
 rust/crates/typed/src/erase.rs	names_its_held_units	shell	index companion digests on demand and submit every target to hold_cover::erase_target under held-copy-subject-erase
 rust/crates/typed/src/erase.rs	names_what_it_is_on	shell	project hold and record widths, table ownership and unit tags into the three hold_cover checks under held-copy-subject-erase
+rust/crates/typed/src/erase.rs	valid_held_attachments	shell	decode the image and pass the source identity and both attachment set comparisons to hold_cover under held-copy-subject-erase
 rust/crates/typed/src/erase/binding.rs	admits_create	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	admits_proposal	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	anchor	shell	dated unit representation and witness adapter over the binding verdicts

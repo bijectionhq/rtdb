@@ -64,6 +64,40 @@ theorem companion_without_hold (preparation source keeping named : Bool)
     (admitted : erasable preparation source keeping (some named)) : named = true ∧ keeping = false :=
   admitted.2.2 named rfl
 
+def keyWidth (width limit : Nat) : Prop := 0 < width ∧ width ≤ limit
+
+def identifies (holdWidth : Nat) (sameSource : Bool) : Prop := 0 < holdWidth ∧ sameSource = true
+
+def attached (onlyExpected omittedGenerationsOnly : Bool) : Prop :=
+  onlyExpected = true ∧ omittedGenerationsOnly = true
+
+theorem copy_names_both_keys (holdWidth sourceWidth limit : Nat) (sameSource : Bool)
+    (source : keyWidth sourceWidth limit) (copy : identifies holdWidth sameSource) :
+    0 < holdWidth ∧ 0 < sourceWidth ∧ sourceWidth ≤ limit ∧ sameSource = true :=
+  ⟨copy.1, source.1, source.2, copy.2⟩
+
+/-- The two set comparisons give equality on ordinary units and inclusion on generations. -/
+theorem exact_ordinary_attachments {α : Type} (stored expected generation : α → Bool)
+    (onlyExpected omittedGenerationsOnly : Bool)
+    (subset : onlyExpected = true ↔ ∀ u, stored u = true → expected u = true)
+    (difference : omittedGenerationsOnly = true ↔
+      ∀ u, expected u = true → stored u = false → generation u = true)
+    (accepted : attached onlyExpected omittedGenerationsOnly) (unit : α) :
+    (stored unit = true → expected unit = true) ∧
+      (generation unit = false → stored unit = expected unit) := by
+  have included := subset.mp accepted.1 unit
+  refine ⟨included, ?_⟩
+  intro ordinaryUnit
+  cases present : stored unit with
+  | true => exact (included present).symm
+  | false =>
+    cases required : expected unit with
+    | false => rfl
+    | true =>
+      have isGeneration := difference.mp accepted.2 unit required present
+      rw [ordinaryUnit] at isGeneration
+      contradiction
+
 /-- A cap over each file the catalog admitted at or before `through`: it hides what was written after `position`. -/
 structure Cap where
   through : Nat

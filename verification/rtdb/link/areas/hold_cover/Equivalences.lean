@@ -25,6 +25,23 @@ theorem link_erasable (preparation source keeping : Bool) (paired : Option Bool)
     erasable preparation source keeping paired ↔ HeldCopy.erasable preparation source keeping paired := by
   cases paired <;> simp [erasable, HeldCopy.erasable, and_assoc]
 
+theorem link_key_width (width limit : Nat) :
+    key_width width limit ↔ HeldCopy.keyWidth width limit := by
+  simp [key_width, HeldCopy.keyWidth]
+
+theorem link_identifies (holdWidth : Nat) (sameSource : Bool) :
+    identifies holdWidth sameSource ↔ HeldCopy.identifies holdWidth sameSource := by
+  simp [identifies, HeldCopy.identifies]
+
+theorem link_attached (onlyExpected omittedGenerationsOnly : Bool) :
+    attached onlyExpected omittedGenerationsOnly ↔ HeldCopy.attached onlyExpected omittedGenerationsOnly := by
+  simp [attached, HeldCopy.attached]
+
+#print axioms link_key_width
+#print axioms link_identifies
+#print axioms link_attached
+#print axioms RTDB.Erase.HeldCopy.copy_names_both_keys
+#print axioms RTDB.Erase.HeldCopy.exact_ordinary_attachments
 #print axioms link_shown
 #print axioms link_ordinary
 #print axioms link_header

@@ -33,5 +33,26 @@
     "find": "paired == Some(true) && !keeping",
     "replace": "!keeping",
     "theorem": "link_erasable"
+  },
+  {
+    "name": "a_full_width_key_is_too_long",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "0 < width && width <= limit\n}",
+    "replace": "0 < width && width < limit\n}",
+    "theorem": "link_key_width"
+  },
+  {
+    "name": "any_source_matches_the_image",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "0 < hold_width && same_source",
+    "replace": "0 < hold_width",
+    "theorem": "link_identifies"
+  },
+  {
+    "name": "an_unexpected_generation_is_admitted",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "only_expected && omitted_generations_only",
+    "replace": "omitted_generations_only",
+    "theorem": "link_attached"
   }
 ]

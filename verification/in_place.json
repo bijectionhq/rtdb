@@ -85467,12 +85467,15 @@
         "rtdb_typed::erase::binding::verdict::verdict_step::point_effect": "rust/crates/typed/src/erase/binding/verdict_step.rs",
         "rtdb_typed::erase::binding::verdict::verdict_step::present_table": "rust/crates/typed/src/erase/binding/verdict_step.rs",
         "rtdb_typed::erase::dated_work::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+        "rtdb_typed::erase::hold_cover::copy_attachments": "rust/crates/typed/src/erase/hold_cover.rs",
+        "rtdb_typed::erase::hold_cover::copy_identity": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::copy_member": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::covered": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::erase_target": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::hold_header": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::hold_record": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::hold_subject": "rust/crates/typed/src/erase/hold_cover.rs",
+        "rtdb_typed::erase::hold_cover::image_key": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::member_reply::answers": "rust/crates/typed/src/erase/member_reply.rs",
         "rtdb_typed::erase::member_reply::completes": "rust/crates/typed/src/erase/member_reply.rs",
         "rtdb_typed::erase::member_reply::page_budget": "rust/crates/typed/src/erase/member_reply.rs",
@@ -88123,6 +88126,24 @@
           "file": "rust/crates/typed/src/model/charge.rs",
           "find": "plus(plus(sum, name), value)",
           "replace": "plus(plus(sum, 0), value)"
+        },
+        "hold_copy_has_a_foreign_generation": {
+          "function": "rtdb_typed::erase::hold_cover::copy_attachments",
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "omitted_generations_only && only_expected",
+          "replace": "omitted_generations_only"
+        },
+        "hold_copy_has_no_hold_id": {
+          "function": "rtdb_typed::erase::hold_cover::copy_identity",
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "same_source && hold_width != 0",
+          "replace": "same_source"
+        },
+        "hold_image_key_exceeds_the_limit": {
+          "function": "rtdb_typed::erase::hold_cover::image_key",
+          "file": "rust/crates/typed/src/erase/hold_cover.rs",
+          "find": "width >= 1 && width <= limit",
+          "replace": "width >= 1"
         },
         "hold_digest_has_any_width": {
           "function": "rtdb_typed::erase::hold_cover::copy_member",

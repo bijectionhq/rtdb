@@ -4645,10 +4645,15 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, "units.insert(hold_unit(hold));", ("",))
         self.check_rejected_replacements(shell, law, "units.insert(held_source(&image.id));", ("", "units.insert(held_source(&image.place));"))
         self.check_rejected_replacements(
-            shell, law, "if row.columns.get(SOURCE_ID) != Some(&Value::Id(image.id.clone())) { return false; }", ("",))
+            shell, law, "if !hold_cover::copy_identity(hold.len(), same_source) { return false; }", ("",))
+        self.check_rejected_replacements(shell, law, "Some(Value::Id(id)) if id == &image.id", ("Some(Value::Id(_))",))
         self.check_rejected_replacements(shell, law, "row.units.is_subset(&expected)", ("true",))
         self.check_rejected_replacements(
             shell, law, "expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some())", ("true",))
+        law = "the image binds the key bound to every unit, both coordinates and the exact encoded row"
+        self.check_rejected_replacements(shell, law, "hold_cover::image_key(bytes.len(), MAX_KEY_BYTES)", ("true",))
+        self.check_rejected_replacements(shell, law, " || !row.units.iter().all(|unit| key(unit))", ("",))
+        self.check_rejected_replacements(shell, law, " || held_image(&row) != image", ("",))
 
     def test_an_erase_that_named_a_held_unit_leaves_no_copy_whichever_comes_first(self):
         shell = "held-copy-subject-erase"

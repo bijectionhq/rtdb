@@ -1,6 +1,6 @@
 // What a hold gets of an erase (Lean `RTDB.Erase.HeldCopy`).
 
-use crate::hold_cover::{erasable, ordinary, shown, under};
+use crate::hold_cover::{attached, erasable, identifies, key_width, ordinary, shown, under};
 use vstd::prelude::*;
 
 verus! {
@@ -15,6 +15,24 @@ pub proof fn no_copy_member_is_a_subject(held: bool, preparation: bool, source: 
 pub proof fn a_held_erase_always_names_its_companion(preparation: bool, source: bool, keeping: bool, named: bool)
     requires erasable(preparation, source, keeping, Some(named)),
     ensures named, !keeping, !preparation, !source,
+{
+}
+
+/// Given the caller's two set projections, each ordinary unit is present exactly when expected.
+pub proof fn only_generations_can_be_left_out<U>(stored: Set<U>, expected: Set<U>, generations: Set<U>, unit: U)
+    requires attached(stored.subset_of(expected), expected.difference(stored).subset_of(generations)),
+    ensures
+        stored.contains(unit) ==> expected.contains(unit),
+        !generations.contains(unit) ==> stored.contains(unit) == expected.contains(unit),
+{
+    if expected.contains(unit) && !stored.contains(unit) {
+        assert(expected.difference(stored).contains(unit));
+    }
+}
+
+pub proof fn a_copy_names_both_keys(hold_width: usize, source_width: usize, limit: usize, same_source: bool)
+    requires key_width(source_width, limit), identifies(hold_width, same_source),
+    ensures 0 < hold_width, 0 < source_width <= limit, same_source,
 {
 }
 

@@ -82,10 +82,13 @@ pub(crate) fn valid_held_attachments(row: &Row) -> bool {
         return false;
     };
     let Ok(image) = decode_held_image(image) else { return false };
-    if row.columns.get(SOURCE_ID) != Some(&Value::Id(image.id.clone())) { return false; }
+    let same_source = matches!(row.columns.get(SOURCE_ID), Some(Value::Id(id)) if id == &image.id);
+    if !hold_cover::copy_identity(hold.len(), same_source) { return false; }
     let expected = held_attachments(hold, &image);
-    !hold.is_empty() && row.units.is_subset(&expected)
-        && expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some())
+    hold_cover::copy_attachments(
+        row.units.is_subset(&expected),
+        expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some()),
+    )
 }
 
 /// Whether `erase` names each held unit beside the unit it stands for, and names none under a hold. A held unit is a
@@ -144,7 +147,7 @@ pub fn decode_held_image(image: &[u8]) -> Result<Row> {
     let invalid = || Anomaly::from_code(crate::errors::INVALID_HELD_IMAGE, "Invalid legal-hold row image");
     let body = image.strip_prefix(IMAGE_ENCODING).ok_or_else(invalid)?;
     let row: Row = image_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| invalid())?;
-    let key = |bytes: &[u8]| (1..=MAX_KEY_BYTES).contains(&bytes.len());
+    let key = |bytes: &[u8]| hold_cover::image_key(bytes.len(), MAX_KEY_BYTES);
     if !key(&row.id) || !key(&row.place) || !row.units.iter().all(|unit| key(unit)) || !admitted_row_units(&row.units)
         || ValidTime::new(row.valid.from, row.valid.to).is_none() || held_image(&row) != image
     {
@@ -211,6 +214,60 @@ mod tests {
         for private in [held_source(&[1]), held_preparation(&[1; 32])] {
             erase.units = [vec![1], private].into();
             assert!(!names_its_held_units(&erase));
+        }
+    }
+
+    #[test]
+    fn a_copy_keeps_all_plain_attachments_and_only_generations_of_its_exact_image() {
+        let generation = |generation| GenerationUnit { protection: [9; 32], generation }.to_unit();
+        let image = Row {
+            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None,
+            units: [vec![3], generation(1)].into(), columns: Default::default(),
+        };
+        let mut copy = Row {
+            units: held_attachments(&[4], &image),
+            columns: [
+                (HOLD_ID.into(), Value::Id(vec![4])),
+                (SOURCE_ID.into(), Value::Id(image.id.clone())),
+                (HELD_IMAGE.into(), Value::Binary(held_image(&image))),
+            ].into(),
+            ..image.clone()
+        };
+        assert!(valid_held_attachments(&copy));
+        copy.units.remove(&generation(1));
+        assert!(valid_held_attachments(&copy));
+        copy.units.insert(generation(2));
+        assert!(!valid_held_attachments(&copy));
+        copy.units.remove(&generation(2));
+        for required in [hold_unit(&[4]), held_source(&image.id), held_unit(&[3])] {
+            assert!(copy.units.remove(&required));
+            assert!(!valid_held_attachments(&copy));
+            copy.units.insert(required);
+        }
+        copy.columns.insert(SOURCE_ID.into(), Value::Id(vec![5]));
+        assert!(!valid_held_attachments(&copy));
+        copy.columns.insert(SOURCE_ID.into(), Value::Id(image.id.clone()));
+        copy.columns.insert(HOLD_ID.into(), Value::Id(Vec::new()));
+        copy.units = held_attachments(&[], &image);
+        assert!(!valid_held_attachments(&copy));
+    }
+
+    #[test]
+    fn the_same_inclusive_width_bound_applies_to_image_ids_places_and_units() {
+        let key = vec![2; MAX_KEY_BYTES];
+        let row = Row {
+            id: key.clone(), place: key.clone(), units: [key].into(), valid: ValidTime::ALWAYS,
+            expires: None, columns: Default::default(),
+        };
+        assert_eq!(decode_held_image(&held_image(&row)).unwrap(), row);
+        for key in [Vec::new(), vec![2; MAX_KEY_BYTES + 1]] {
+            for invalid in [
+                Row { id: key.clone(), ..row.clone() },
+                Row { place: key.clone(), ..row.clone() },
+                Row { units: [key].into(), ..row.clone() },
+            ] {
+                assert!(decode_held_image(&held_image(&invalid)).is_err());
+            }
         }
     }
 

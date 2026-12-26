@@ -37,6 +37,21 @@ pub open spec fn erasable(preparation: bool, source: bool, keeping: bool, paired
     !preparation && !source && (paired == None || (paired == Some(true) && !keeping))
 }
 
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.keyWidth
+pub open spec fn key_width(width: usize, limit: usize) -> bool {
+    0 < width && width <= limit
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.identifies
+pub open spec fn identifies(hold_width: usize, same_source: bool) -> bool {
+    0 < hold_width && same_source
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.attached
+pub open spec fn attached(only_expected: bool, omitted_generations_only: bool) -> bool {
+    only_expected && omitted_generations_only
+}
+
 pub type Held<V> = spec_fn(V) -> bool;
 
 /// The versions that `covers` holds for, each as often as it stands in `versions` and in the same order.
@@ -107,6 +122,23 @@ pub(crate) fn erase_target(preparation: bool, source: bool, keeping: bool, paire
         None => true,
         Some(named) => !keeping && named,
     }
+}
+
+/// The source id, place and each unit of a decoded held image all obey this bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == key_width(width, limit)))]
+pub(crate) fn image_key(width: usize, limit: usize) -> bool {
+    width >= 1 && width <= limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == identifies(hold_width, same_source)))]
+pub(crate) fn copy_identity(hold_width: usize, same_source: bool) -> bool {
+    same_source && hold_width != 0
+}
+
+/// The stored units may differ from the full attachment set only by omitted generations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == attached(only_expected, omitted_generations_only)))]
+pub(crate) fn copy_attachments(only_expected: bool, omitted_generations_only: bool) -> bool {
+    omitted_generations_only && only_expected
 }
 
 /// The versions that `covers` answers for, in order.
