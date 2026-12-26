@@ -12,9 +12,28 @@
     "proof::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::laws::exclusions_are_local": "verification/verus/point_evidence/laws.rs",
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
+    "a_neighboring_branch_excludes_the_file": {
+      "defect": "The last earlier route is used even after its upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "lower <= asked && asked <= upper && same_pool && self.lacks(print)",
+          "replace": "lower <= asked && same_pool && self.lacks(print)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "function": "excludes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_greater_print_is_equal": {
       "defect": "Two fingerprints that differ are the same to the sort.",
       "mutate": [

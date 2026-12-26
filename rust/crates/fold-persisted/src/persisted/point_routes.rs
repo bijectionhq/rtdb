@@ -53,9 +53,11 @@ pub(super) struct Learning {
 impl PointRoutes {
     pub(super) fn excludes(&self, pool: &Arc<MemoryBudget>, files: Files, iid: Iid) -> bool {
         let entries = self.0.lock();
-        let Some((_, route)) = entries.routes.range((files, Iid::MIN)..=(files, iid)).next_back() else { return false };
-        iid <= route.upper && Arc::ptr_eq(pool, route.charge.budget())
-            && route.fingerprints.lacks(route_fingerprint(iid))
+        let Some(((_, lower), route)) = entries.routes.range((files, Iid::MIN)..=(files, iid)).next_back() else { return false };
+        route.fingerprints.excludes(
+            u128::from_be_bytes(lower.0), u128::from_be_bytes(route.upper.0), u128::from_be_bytes(iid.0),
+            Arc::ptr_eq(pool, route.charge.budget()), route_fingerprint(iid),
+        )
     }
 
     fn limit(pool: &MemoryBudget) -> usize { (pool.limit_bytes() / 64).min(4 << 20) }
@@ -117,6 +119,9 @@ mod tests {
         routes.publish(learned);
         assert!(routes.excludes(&pool, FILES, point));
         assert!(routes.excludes(&pool, FILES, Iid([0x40; 16])));
+        let mut upper = Iid::MAX;
+        upper.0[0] = 0x43;
+        assert!(routes.excludes(&pool, FILES, upper));
         assert!(!routes.excludes(&pool, FILES, Iid([0x44; 16])));
         assert!(!routes.excludes(&pool, FILES, Iid([0x3f; 16])));
         assert!(!routes.excludes(&pool, FILES, present));

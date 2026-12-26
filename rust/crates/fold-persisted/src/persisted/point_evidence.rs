@@ -148,6 +148,17 @@ impl Gathered {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sums in range.")]
 impl Complete {
+    /// Evidence covers only its own closed branch interval and the pool that paid for it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures out == (lower <= asked <= upper && same_pool && !self.has(print)),
+    ))]
+    pub(crate) fn excludes(
+        &self, lower: u128, upper: u128, asked: u128, same_pool: bool, print: u32,
+    ) -> bool {
+        lower <= asked && asked <= upper && same_pool && self.lacks(print)
+    }
+
     /// Whether no row has the fingerprint.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == !self.has(print)))]
     pub(crate) fn lacks(&self, print: u32) -> bool {

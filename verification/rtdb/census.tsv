@@ -1807,8 +1807,8 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persist
 rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs	rust/crates/fold-persisted	kernel	27	22	0	0	0	0	0	0	0	5	22	0	fold_tx_engine_steps
 rust/crates/fold-persisted/src/persisted/page_routes.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	page_routes
 rust/crates/fold-persisted/src/persisted/page_times.rs	rust/crates/fold-persisted	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	page_instants;page_times
-rust/crates/fold-persisted/src/persisted/point_evidence.rs	rust/crates/fold-persisted	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	point_evidence
-rust/crates/fold-persisted/src/persisted/point_routes.rs	rust/crates/fold-persisted	kernel+test	10	0	0	2	0	5	0	1	2	0	0	0	-
+rust/crates/fold-persisted/src/persisted/point_evidence.rs	rust/crates/fold-persisted	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	point_evidence
+rust/crates/fold-persisted/src/persisted/point_routes.rs	rust/crates/fold-persisted	kernel+test	10	0	0	2	0	3	0	3	2	0	0	0	-
 rust/crates/fold-persisted/src/persisted/read_ahead.rs	rust/crates/fold-persisted	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	read_ahead
 rust/crates/fold-persisted/src/persisted/read_demand.rs	rust/crates/fold-persisted	kernel	10	0	0	0	0	5	0	4	0	1	0	0	-
 rust/crates/fold-persisted/src/persisted/read_set.rs	rust/crates/fold-persisted	kernel	42	0	0	6	0	0	0	36	0	0	0	0	-

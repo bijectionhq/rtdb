@@ -30439,6 +30439,7 @@
         "rtdb_fold_persisted::persisted::page_times::PageTimes::may_reach": "rust/crates/fold-persisted/src/persisted/page_times.rs",
         "rtdb_fold_persisted::persisted::page_times::PageTimes::may_show_at": "rust/crates/fold-persisted/src/persisted/page_times.rs",
         "rtdb_fold_persisted::persisted::page_times::PageTimes::span": "rust/crates/fold-persisted/src/persisted/page_times.rs",
+        "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
@@ -30980,6 +30981,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "TimeUnit::Nanosecond => None,",
           "replace": "TimeUnit::Nanosecond => Some(ticks),"
+        },
+        "a_route_crosses_pools": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "asked <= upper && same_pool && self.lacks(print)",
+          "replace": "asked <= upper && self.lacks(print)"
+        },
+        "a_collision_excludes_a_point": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "&& same_pool && self.lacks(print)",
+          "replace": "&& same_pool"
         },
         "a_live_hit_is_a_miss": {
           "function": "rtdb_fold_persisted::persisted::batch_times::asked::after_live",

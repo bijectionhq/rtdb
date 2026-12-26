@@ -1,9 +1,23 @@
 //! A file that a read leaves out for stored evidence has no row of the id.
 
-use crate::point_evidence::Gathered;
+use crate::point_evidence::{Complete, Gathered};
 use vstd::prelude::*;
 
 verus! {
+
+/// A route from a different pool or branch cannot exclude a file, even for an absent print.
+/// A fingerprint collision always keeps the file.
+fn exclusions_are_local(
+    all: &Complete, lower: u128, upper: u128, asked: u128, same_pool: bool, print: u32,
+)
+    requires all.well(),
+{
+    let skipped = all.excludes(lower, upper, asked, same_pool, print);
+    let missing = all.lacks(print);
+    assert(skipped ==> same_pool && lower <= asked <= upper);
+    assert(all.has(print) ==> !skipped);
+    assert(same_pool && lower <= asked <= upper ==> skipped == missing);
+}
 
 /// The rows of the pages, by the fingerprint of each id.
 pub open spec fn prints_of(rows: Seq<u128>, print: spec_fn(u128) -> u32) -> Seq<u32> {
