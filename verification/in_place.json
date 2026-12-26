@@ -94013,6 +94013,7 @@
         "rtdb_tx::transact::adapter_resolve::replay::record_step::premise_holds": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::spans": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::record_step::tells_room": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::absence_prefix": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::change_committed": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::change_valid": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::definition_visible": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
@@ -94020,6 +94021,7 @@
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::in_suffix": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::index_witness": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_safe": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+        "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_span": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::row_address_valid": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::table_generation": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
         "rtdb_tx::transact::adapter_resolve::rows::rows_step::written_here": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
@@ -95937,6 +95939,12 @@
           "find": "    if second { second_tag } else { first_tag }\n}",
           "replace": "    if second { first_tag } else { second_tag }\n}"
         },
+        "w13_c08_rows_step_absence_prefix": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::absence_prefix",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "defined && !restored && prefix_span(",
+          "replace": "defined && prefix_span("
+        },
         "w13_c08_rows_step_change_committed": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::change_committed",
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
@@ -95978,6 +95986,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
           "find": "    !bound && !series && !expires && !restricted\n}",
           "replace": "    !bound && !series && !restricted\n}"
+        },
+        "w13_c08_rows_step_prefix_span": {
+          "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::prefix_span",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+          "find": "else { Some((since, through)) }",
+          "replace": "else { Some((through, through)) }"
         },
         "w13_c08_rows_step_row_address_valid": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::row_address_valid",

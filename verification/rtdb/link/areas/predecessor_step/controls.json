@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_scan_prefix_moves_the_original_basis",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "find": "through <= head { Some((since, through)) }",
+    "replace": "through <= head { Some((through, through)) }",
+    "theorem": "link_prefix_span_spec"
+  },
+  {
+    "name": "a_restored_row_keeps_a_proof_of_absence",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "find": "through <= head && eligible && defined && !restored",
+    "replace": "through <= head && eligible && defined",
+    "theorem": "link_absence_prefix_spec"
+  },
+  {
     "name": "a_future_issue_is_live",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "find": "birth < issued && issued <= ceiling &&",

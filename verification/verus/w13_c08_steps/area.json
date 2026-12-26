@@ -57,6 +57,8 @@
     "proof::rows_step::index_witness": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
     "proof::rows_step::prefix_safe": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
     "proof::rows_step::definition_visible": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::absence_prefix": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
+    "proof::rows_step::prefix_span": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
     "proof::append_step::sections": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
     "proof::append_step::client_command": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
     "proof::append_step::tail_frame": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
@@ -769,6 +771,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w13_c08_rows_step_absence_prefix": {
+      "defect": "A later restore keeps a certificate of absence usable.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "find": "defined && !restored && prefix_span(", "replace": "defined && prefix_span("}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "function": "absence_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w13_c08_rows_step_prefix_span": {
+      "defect": "The staged predecessor takes the place of the guard basis.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "find": "else { Some((since, through)) }", "replace": "else { Some((through, through)) }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs", "function": "prefix_span", "category": "postcondition not satisfied"}]
     },
     "w13_c08_rows_step_definition_visible": {
       "defect": "Uses a definition belonging to another database.",

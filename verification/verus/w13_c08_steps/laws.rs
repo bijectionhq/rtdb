@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_reusable_absence_has_a_bounded_scan_but_no_new_guard_basis(
+    since: u64, through: u64, head: u64, eligible: bool, defined: bool, restored: bool,
+)
+    requires since <= through,
+{
+    if rows_step::absence_prefix(through, head, eligible, defined, restored) {
+        let scan = rows_step::prefix_span(since, through, head, eligible);
+        assert(scan == Some((since, through)) && through <= head && defined && !restored);
+    }
+}
+
 proof fn scoped_publication_needs_home(home: bool, unique: bool, owner: u32, home_owner: u32, erase: u64)
     requires
         home == (owner == home_owner),

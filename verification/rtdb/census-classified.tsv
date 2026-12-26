@@ -30931,6 +30931,8 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	seeks	shell	collects read-se
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	selected_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	slot_left	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	sought_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	staged_absence_rows	shell	Projects absence_prefix, the current erase mask and retained cut into a full or changed-key seek. The staged-publication shell pins the fallbacks.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	staged_place_changes	shell	Supplies the mask and both prefix_span positions to the change scan, preserving errors and repeating a wholesale change at the original basis.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	standing	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unmasked	shell	reads selected versions and maps erase slots to visible rows or tombstones
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unmasked_generation	shell	reads selected versions and maps erase slots to visible rows or tombstones

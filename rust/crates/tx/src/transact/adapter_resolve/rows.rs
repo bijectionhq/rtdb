@@ -253,10 +253,10 @@ pub(super) fn staged_absence_rows(
 ) -> Result<Vec<typed::Row>> {
     let Some(&(through, mask)) = prefix else { return sought_rows(view, defined, predicate); };
     let table = predicate.table.table_ref();
-    if through > view.cut.basis.position()
-        || !prefix_eligible(view, defined)
-        || !definition_at_or_before(view, &table, through)
-        || view.meta().restored_after(through)
+    if !rows_step::absence_prefix(
+        through, view.cut.basis.position(), prefix_eligible(view, defined),
+        definition_at_or_before(view, &table, through), view.meta().restored_after(through),
+    )
         || mask != view.head.snapshot().lineage_erasures().read_fingerprint()
         || change_basis_time(view, &table, Version(through))?.is_err()
     {
@@ -270,11 +270,10 @@ pub(super) fn staged_place_changes(
     view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     if let Some(&(through, mask)) = prefix
-        && since.0 <= through && through <= view.cut.basis.position()
-        && prefix_eligible(view, defined)
+        && let Some((basis, suffix)) = rows_step::prefix_span(since.0, through, view.cut.basis.position(), prefix_eligible(view, defined))
         && mask == view.head.snapshot().lineage_erasures().read_fingerprint()
     {
-        match place_changes_after(view, defined, predicate, since, Version(through), commit)? {
+        match place_changes_after(view, defined, predicate, Version(basis), Version(suffix), commit)? {
             Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),
             Err(error) => return Ok(Err(error)),
             Ok(_) => {}

@@ -5,6 +5,20 @@ namespace RTDB.Link.predecessor_step
 
 open RTDB.Transaction
 
+theorem link_prefix_span_spec (since through head : Nat) (eligible : Bool) :
+    prefix_span_spec since through head eligible = Predecessor.prefixSpan since through head eligible := by
+  cases eligible <;> simp [prefix_span_spec, Predecessor.prefixSpan, and_assoc]
+
+theorem link_absence_prefix_spec (through head : Nat) (eligible defined restored : Bool) :
+    absence_prefix_spec through head eligible defined restored ↔
+      Predecessor.absencePrefix through head eligible defined restored := by
+  cases eligible <;> cases defined <;> cases restored <;>
+    simp [absence_prefix_spec, Predecessor.absencePrefix, and_assoc]
+
+#print axioms link_prefix_span_spec
+#print axioms link_absence_prefix_spec
+#print axioms Predecessor.an_absence_cannot_change_the_guard_basis
+
 theorem link_binding_clock_spec (assignment : Option Int) (head : Int) :
     binding_clock_spec assignment head = Predecessor.bindingClock assignment head := by
   cases assignment <;> simp [binding_clock_spec, Predecessor.bindingClock]

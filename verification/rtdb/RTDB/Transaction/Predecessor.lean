@@ -2,6 +2,20 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+def prefixSpan (since through head : Nat) (eligible : Bool) : Option (Nat × Nat) :=
+  if eligible = true ∧ since ≤ through ∧ through ≤ head then some (since, through) else none
+
+def absencePrefix (through head : Nat) (eligible defined restored : Bool) : Prop :=
+  through ≤ head ∧ eligible = true ∧ defined = true ∧ restored = false
+
+theorem an_absence_cannot_change_the_guard_basis {since through head : Nat} {eligible defined restored : Bool}
+    (accepted : absencePrefix through head eligible defined restored) (ordered : since ≤ through) :
+    prefixSpan since through head eligible = some (since, through) ∧ restored = false := by
+  unfold prefixSpan
+  exact ⟨if_pos ⟨accepted.2.1, ordered, accepted.1⟩, accepted.2.2.2⟩
+
+#print axioms an_absence_cannot_change_the_guard_basis
+
 /-- The mask and catalog can change independently of the applied position. -/
 def sameRound (same_meta catalog mask : Bool) (pinned applied : Nat) (assigned time : Int) : Prop :=
   same_meta = true ∧ catalog = true ∧ mask = true ∧ pinned = applied ∧ assigned = time
