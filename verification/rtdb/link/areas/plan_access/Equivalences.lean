@@ -20,6 +20,13 @@ theorem link_selection_fits (prior incoming : Nat) :
     selection_fits prior incoming ↔ RTDB.Query.ReadAdmission.selectionFits prior incoming := by
   simp only [selection_fits, RTDB.Query.ReadAdmission.selectionFits, RTDB.Query.ReadAdmission.points_fit_iff]
 
+theorem link_point_list (negated requested : Bool) (prior incoming : Nat) :
+    point_list negated requested prior incoming ↔
+      RTDB.Query.ReadAdmission.pointList negated requested prior incoming := by
+  cases negated <;> cases requested <;>
+    simp [point_list, RTDB.Query.ReadAdmission.pointList, RTDB.Query.ReadAdmission.selectionFits,
+      RTDB.Query.ReadAdmission.points_fit_iff]
+
 theorem link_expansion_fits (ids places : Nat) :
     expansion_fits ids places ↔ RTDB.Query.ReadAdmission.expansionFits ids places := by
   simp only [expansion_fits, RTDB.Query.ReadAdmission.expansionFits, RTDB.Query.ReadAdmission.points_fit_iff]
@@ -29,6 +36,7 @@ theorem link_disjunction_fits (rows : Nat) :
   simp only [disjunction_fits, RTDB.Query.ReadAdmission.disjunctionFits, RTDB.Query.ReadAdmission.points_fit_iff]
 
 #print axioms link_selection_fits
+#print axioms link_point_list
 #print axioms link_expansion_fits
 #print axioms link_disjunction_fits
 #print axioms link_declared_claim

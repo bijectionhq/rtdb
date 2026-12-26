@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_negated_list_seeks_its_excluded_keys",
+    "file": "rust/crates/plan/src/access_step.rs",
+    "find": "out == (!negated && requested && (prior as nat) + (incoming as nat) <= 4096)",
+    "replace": "out == (requested && (prior as nat) + (incoming as nat) <= 4096)",
+    "theorem": "link_point_list"
+  },
+  {
     "name": "admit_a_batch_that_only_fits_without_the_prior_keys",
     "file": "rust/crates/plan/src/access_step.rs",
     "find": "out == ((existing as nat) + (incoming as nat) <= 4096)",

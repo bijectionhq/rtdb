@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, UuidCell};
+use crate::access_step::{self, ClaimScope, Coverage, IdentityRead, IdentityTag, Restriction, UuidCell};
 use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, TemporalFilter, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
@@ -20,15 +20,7 @@ pub trait IdentityParameters {
 }
 
 /// Places and, when bounded, the row keys a table access can read.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TableKeys {
-    Unbounded,
-    Places(BTreeSet<Place>),
-    Rows {
-        iids: BTreeSet<Iid>,
-        places: BTreeSet<Place>,
-    },
-}
+pub type TableKeys = Restriction<BTreeSet<Iid>, BTreeSet<Place>>;
 
 impl TableKeys {
     pub fn places(&self) -> Option<&BTreeSet<Place>> {
@@ -88,25 +80,24 @@ impl TableKeys {
                 None => Self::Unbounded,
             },
             Some(column) => {
-                let Some(localities) = selected_ids(scan, parameters, column) else {
-                    return Self::Unbounded;
-                };
-                let places: BTreeSet<_> = localities
-                    .iter()
-                    .map(|locality| rows.place(locality))
-                    .collect();
-                let iids = ids
-                    .filter(|ids| access_step::expansion_fits(ids.len(), places.len()))
-                    .map(|ids| {
-                        ids.iter()
+                let places = selected_ids(scan, parameters, column).map(|localities| {
+                    let places: BTreeSet<_> = localities.iter().map(|locality| rows.place(locality)).collect();
+                    (places.len(), places)
+                });
+                match access_step::locality_product(ids.map(|ids| (ids.len(), ids)), places) {
+                    Restriction::Unbounded => Self::Unbounded,
+                    Restriction::Places(places) => Self::Places(places),
+                    Restriction::Rows { iids: ids, places } => {
+                        let iids = ids.iter()
                             .flat_map(|id| {
                                 places
                                     .iter()
                                     .map(move |&place| rows.iid_at(place, id))
                             })
-                            .collect()
-                    });
-                Self::bounded(iids, places)
+                            .collect();
+                        Self::bounded(Some(iids), places)
+                    }
+                }
             }
         }
     }
@@ -120,24 +111,14 @@ impl TableKeys {
     }
 
     fn union(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unbounded, _) | (_, Self::Unbounded) => Self::Unbounded,
-            (
-                Self::Rows {
-                    mut iids,
-                    mut places,
-                },
-                Self::Rows {
-                    iids: more_iids,
-                    places: more_places,
-                },
-            ) => {
+        match access_step::union_inputs(self, other) {
+            Restriction::Unbounded => Self::Unbounded,
+            Restriction::Rows { iids: (mut iids, more_iids), places: (mut places, more_places) } => {
                 iids.extend(more_iids);
                 places.extend(more_places);
                 Self::bounded(Some(iids), places)
             }
-            (Self::Places(mut places), Self::Places(more) | Self::Rows { places: more, .. })
-            | (Self::Rows { mut places, .. }, Self::Places(more)) => {
+            Restriction::Places((mut places, more)) => {
                 places.extend(more);
                 Self::bounded(None, places)
             }
@@ -292,10 +273,9 @@ fn selected_ids(
             disjuncts(predicate, &mut clauses);
             let mut ids = Vec::new();
             for clause in clauses {
-                if let Expr::In { expr, values, negated: false } = clause
-                    && matches!(expr.as_ref(), Expr::Column { id: column, .. } if *column == id)
-                {
-                    if !access_step::selection_fits(ids.len(), values.len()) { return None; }
+                if let Expr::In { expr, values, negated } = clause {
+                    let requested = expr.direct_column_id() == Some(id);
+                    if !access_step::point_list(*negated, requested, ids.len(), values.len()) { return None; }
                     for value in values {
                         ids.push(eid(value)?);
                     }
@@ -514,6 +494,33 @@ mod tests {
     };
 
     #[test]
+    fn a_table_union_requires_both_scans_to_bound_each_dimension() {
+        let rows = |byte| TableKeys::Rows {
+            iids: BTreeSet::from([Iid([byte; 16])]),
+            places: BTreeSet::from([Place::At([byte; 4])]),
+        };
+        let places = |byte| TableKeys::Places(BTreeSet::from([Place::At([byte; 4])]));
+        let both = BTreeSet::from([Place::At([1; 4]), Place::At([2; 4])]);
+        assert_eq!(rows(1).union(rows(2)), TableKeys::Rows {
+            iids: BTreeSet::from([Iid([1; 16]), Iid([2; 16])]), places: both.clone(),
+        });
+        for pair in [rows(1).union(places(2)), places(1).union(rows(2)), places(1).union(places(2))] {
+            assert_eq!(pair, TableKeys::Places(both.clone()));
+        }
+        assert_eq!(rows(1).union(TableKeys::Unbounded), TableKeys::Unbounded);
+        assert_eq!(TableKeys::Unbounded.union(places(2)), TableKeys::Unbounded);
+    }
+
+    #[test]
+    fn an_empty_id_list_does_not_remove_the_place_budget() {
+        assert_eq!(access_step::locality_product(Some((0, 'a')), Some((4097, 'b'))), Restriction::Unbounded);
+        assert_eq!(access_step::locality_product(Some((2048, 'a')), Some((2, 'b'))),
+            Restriction::Rows { iids: 'a', places: 'b' });
+        assert_eq!(access_step::locality_product(Some((2049, 'a')), Some((2, 'b'))), Restriction::Places('b'));
+        assert_eq!(access_step::locality_product(Some((1, 'a')), None::<(usize, char)>), Restriction::Unbounded);
+    }
+
+    #[test]
     fn a_foreign_scan_invalidates_the_whole_footprint_even_after_local_rows() {
         let local = QualifiedTable { database: "a".into(), table: TableRef::new("public", "docs") };
         let foreign = QualifiedTable { database: "z".into(), table: local.table.clone() };
@@ -610,6 +617,13 @@ mod tests {
             Expr::Literal(Value::I64(7)),
         );
         assert_eq!(select(&scan(range), &[]), None);
+
+        let member = |negated| Expr::In {
+            expr: Box::new(id.expression()), values: vec![Expr::Literal(Value::I64(7))], negated,
+        };
+        assert_eq!(select(&scan(member(false)), &[]), Some([iid(Value::I64(7))].into()));
+        assert_eq!(select(&scan(member(true)), &[]), None);
+        assert_eq!(select(&scan(Expr::binary(crate::BinaryOp::Or, member(false), member(true))), &[]), None);
 
         let any = scan(Expr::call(crate::ScalarId::IdEqAny, vec![id.expression(), parameter]).unwrap());
         let select_any = |values| select(&any, &[Value::list(values)]);

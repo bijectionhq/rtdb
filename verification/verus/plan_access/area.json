@@ -10,6 +10,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access_step::union_inputs": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::locality_product": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::point_list": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::declared_claim": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::claim_scope": "rust/crates/plan/src/access_step.rs",
@@ -24,6 +27,21 @@
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
+    "union_reverses_the_second_placement": {
+      "defect": "The two place sets are paired with the opposite row sets.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"=> Rows { iids: (a, b), places: (p, q) }","replace":"=> Rows { iids: (a, b), places: (q, p) }"}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"union_inputs","category":"postcondition not satisfied"}]
+    },
+    "place_budget_depends_on_product_only": {
+      "defect": "An empty list of IDs allows too many places.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"if !selection_fits(0, count) { return Restriction::Unbounded; }","replace":""}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"locality_product","category":"postcondition not satisfied"}]
+    },
+    "list_binds_another_column": {
+      "defect": "A list admits keys for a column it does not constrain.",
+      "mutate": [{"file":"rust/crates/plan/src/access_step.rs","find":"!negated && requested && selection_fits(prior, incoming)","replace":"!negated && selection_fits(prior, incoming)"}],
+      "expect": [{"file":"rust/crates/plan/src/access_step.rs","function":"point_list","category":"postcondition not satisfied"}]
+    },
     "plan_claim_foreign_table": {
       "defect": "A table-only scan from a foreign database is claimed as local.",
       "mutate": [{

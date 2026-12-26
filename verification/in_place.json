@@ -68454,12 +68454,15 @@
         "rtdb_plan::access_step::disjunction_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::locality_product": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::point_list": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::scan_path": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::system_demand": "rust/crates/plan/src/access_step.rs",
+        "rtdb_plan::access_step::union_inputs": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::access_step::uuid_cell": "rust/crates/plan/src/access_step.rs",
         "rtdb_plan::allocation::allocation_step::expanded_bytes": "rust/crates/plan/src/allocation_step.rs",
         "rtdb_plan::allocation::allocation_step::field_bytes": "rust/crates/plan/src/allocation_step.rs",
@@ -69198,6 +69201,18 @@
           "find": "ids.saturating_mul(places)",
           "replace": "ids.saturating_add(places)"
         },
+        "plan_access_locality_product": {
+          "function": "rtdb_plan::access_step::locality_product",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if expansion_fits(size, count)",
+          "replace": "if selection_fits(0, size)"
+        },
+        "plan_access_point_list": {
+          "function": "rtdb_plan::access_step::point_list",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "!negated && requested && selection_fits(prior, incoming)",
+          "replace": "requested && selection_fits(prior, incoming)"
+        },
         "plan_access_reads_ended": {
           "function": "rtdb_plan::access_step::reads_ended",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -69215,6 +69230,12 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "    at_cut && !reads_ended_versions",
           "replace": "    at_cut || !reads_ended_versions"
+        },
+        "plan_access_union_drops_rows": {
+          "function": "rtdb_plan::access_step::union_inputs",
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "=> Rows { iids: (a, b), places: (p, q) }",
+          "replace": "=> Places((p, q))"
         },
         "plan_claim_kind_loses_tie": {
           "function": "rtdb_plan::access_step::claim_order",

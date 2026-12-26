@@ -65,6 +65,22 @@ theorem points_fit_iff (count : Nat) : pointsFit count ↔ count ≤ 4096 := by
 
 def selectionFits (prior incoming : Nat) : Prop := pointsFit (prior + incoming)
 
+def pointList (negated requested : Bool) (prior incoming : Nat) : Prop :=
+  negated = false ∧ requested = true ∧ selectionFits prior incoming
+
+/-- Every list in a disjunction shares one budget, including repeated positions. -/
+theorem point_list_append (negated requested : Bool) (prior incoming : List Key) :
+    pointList negated requested prior.length incoming.length ↔
+      negated = false ∧ requested = true ∧ pointsFit (prior ++ incoming).length := by
+  simp [pointList, selectionFits]
+
+theorem point_list_prefix (negated requested : Bool) (prior a b : Nat)
+    (h : pointList negated requested prior (a + b)) :
+    pointList negated requested prior a ∧ pointList negated requested (prior + a) b := by
+  simp only [pointList, selectionFits, points_fit_iff] at *
+  have fits := h.2.2
+  exact ⟨⟨h.1, h.2.1, by omega⟩, ⟨h.1, h.2.1, by omega⟩⟩
+
 def expansionFits (ids places : Nat) : Prop := pointsFit (ids * places)
 
 def disjunctionFits (rows : Nat) : Prop := 0 < rows ∧ pointsFit rows

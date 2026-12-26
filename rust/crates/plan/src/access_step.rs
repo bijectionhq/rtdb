@@ -1,6 +1,7 @@
 //! Point-selection budgets and the time coverage of row claims.
 
 use std::cmp::Ordering;
+use self::Restriction::{Places, Rows, Unbounded};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -59,6 +60,15 @@ pub(crate) fn selection_fits(existing: usize, incoming: usize) -> bool {
     existing.saturating_add(incoming) <= SELECTION_LIMIT
 }
 
+/// An IN list constrains the requested column only in positive polarity and only as a whole.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!negated && requested && (prior as nat) + (incoming as nat) <= 4096),
+))]
+// lean-link: plan_access = RTDB.Query.ReadAdmission.pointList
+pub(crate) fn point_list(negated: bool, requested: bool, prior: usize, incoming: usize) -> bool {
+    !negated && requested && selection_fits(prior, incoming)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == ((ids as nat) * (places as nat) <= 4096),
 ))]
@@ -73,6 +83,60 @@ pub(crate) fn expansion_fits(ids: usize, places: usize) -> bool {
 // lean-link: plan_access = RTDB.Query.ReadAdmission.disjunctionFits
 pub(crate) fn disjunction_fits(rows: usize) -> bool {
     rows != 0 && selection_fits(0, rows)
+}
+
+/// The places and, when bounded, the row keys a scan may visit.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Restriction<I, P> {
+    Unbounded,
+    Places(P),
+    Rows { iids: I, places: P },
+}
+
+/// Keep both sets of places unless either scan is unrestricted.
+/// A point restriction survives only when both scans supply one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unbounded <==> (left is Unbounded || right is Unbounded),
+    out is Rows <==> (left is Rows && right is Rows),
+    out matches Restriction::Rows { iids, places } ==> {
+        &&& left == Restriction::Rows { iids: iids.0, places: places.0 }
+        &&& right == Restriction::Rows { iids: iids.1, places: places.1 }
+    },
+    out matches Restriction::Places(places) ==> {
+        &&& match left {
+            Restriction::Places(p) | Restriction::Rows { places: p, .. } => p == places.0,
+            Restriction::Unbounded => false,
+        }
+        &&& match right {
+            Restriction::Places(p) | Restriction::Rows { places: p, .. } => p == places.1,
+            Restriction::Unbounded => false,
+        }
+    },
+))]
+pub(crate) fn union_inputs<I, P>(left: Restriction<I, P>, right: Restriction<I, P>) -> Restriction<(I, I), (P, P)> {
+    match (left, right) {
+        (Unbounded, _) | (_, Unbounded) => Unbounded,
+        (Rows { iids: a, places: p }, Rows { iids: b, places: q }) => Rows { iids: (a, b), places: (p, q) },
+        (Places(p), Places(q) | Rows { places: q, .. }) | (Rows { places: p, .. }, Places(q)) => Places((p, q)),
+    }
+}
+
+/// A locality restriction can be used without knowing the IDs, but never the reverse.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unbounded <==> (places is None || (places is Some && (places->0).0 > 4096)),
+    out is Rows <==> (places is Some && (places->0).0 <= 4096 && ids is Some
+        && (ids->0).0 * (places->0).0 <= 4096),
+    out matches Restriction::Rows { iids, places: ps } ==> iids == (ids->0).1 && ps == (places->0).1,
+    out matches Restriction::Places(ps) ==> ps == (places->0).1,
+))]
+pub(crate) fn locality_product<I, P>(ids: Option<(usize, I)>, places: Option<(usize, P)>) -> Restriction<I, P> {
+    let Some((count, places)) = places else { return Restriction::Unbounded };
+    if !selection_fits(0, count) { return Restriction::Unbounded; }
+    if let Some((size, iids)) = ids {
+        if expansion_fits(size, count) { return Restriction::Rows { iids, places }; }
+    }
+    Restriction::Places(places)
 }
 
 /// A large row set can retain its place restriction even after it loses point precision.
@@ -259,6 +323,15 @@ mod tests {
         assert_eq!(identity_read(None, true, IdentityTag::Plain), IdentityRead::Text);
         assert_eq!(identity_read(None, true, IdentityTag::Keyword), IdentityRead::Keyword);
         assert_eq!(identity_read(None, true, IdentityTag::Other), IdentityRead::TryInteger);
+    }
+
+    #[test]
+    fn a_point_list_must_constrain_the_selected_column_within_the_shared_budget() {
+        assert!(point_list(false, true, 4095, 1));
+        assert!(!point_list(false, true, 4095, 2));
+        assert!(!point_list(true, true, 0, 1));
+        assert!(!point_list(false, false, 0, 1));
+        assert!(!point_list(false, true, 1, usize::MAX));
     }
 
     #[test]
