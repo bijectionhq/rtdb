@@ -29,17 +29,17 @@
     "proof::backfill_step::plus": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::with_retyped": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::with_column": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::arguments_step::row_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::batch_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::plus": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::with_entry": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::with_field": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::spare_places": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::list_bytes": "rust/crates/columnar/src/arguments/arguments_step.rs",
-    "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments/arguments_step.rs",
+    "proof::arguments_step::row_breach": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::batch_breach": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_entry": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_field": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::spare_places": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::list_bytes": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
     "proof::handle_step::role_of": "rust/crates/host/src/handle/handle_step.rs",
     "proof::handle_step::attach_ruling": "rust/crates/host/src/handle/handle_step.rs",
     "proof::handle_step::keeps_waiting": "rust/crates/host/src/handle/handle_step.rs",
@@ -137,58 +137,58 @@
     },
     "argument_row_limit_excludes_equality": {
       "defect": "A one-row query rejects its only row.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ rows > limit }", "replace": "{ rows >= limit }"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "row_breach", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ rows > limit }", "replace": "{ rows >= limit }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "row_breach", "category": "postcondition not satisfied"}]
     },
     "argument_column_limit_excludes_equality": {
       "defect": "A batch exactly at the column limit is refused.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ columns > limit }", "replace": "{ columns >= limit }"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "batch_breach", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ columns > limit }", "replace": "{ columns >= limit }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "batch_breach", "category": "postcondition not satisfied"}]
     },
     "argument_empty_batch_is_read": {
       "defect": "An empty batch reports a first row.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ rows != 0 }", "replace": "{ rows == 0 }"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "has_first_row", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ rows != 0 }", "replace": "{ rows == 0 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "has_first_row", "category": "postcondition not satisfied"}]
     },
     "argument_second_row_disappears": {
       "defect": "A single-row statement permits a second row.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "(1, 65_535)", "replace": "(2, 65_535)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "single_row_limits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "(1, 65_535)", "replace": "(2, 65_535)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "single_row_limits", "category": "postcondition not satisfied"}]
     },
     "argument_charge_ignores_increment": {
       "defect": "Retaining an additional value never increases the charge.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "held.checked_add(extra)", "replace": "Some(held)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "held.checked_add(extra)", "replace": "Some(held)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
     },
     "argument_charge_only_one_slot": {
       "defect": "A vector pays for a single slot regardless of capacity.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "count.checked_mul(width)", "replace": "Some(width)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "all_of", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "count.checked_mul(width)", "replace": "Some(width)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "all_of", "category": "postcondition not satisfied"}]
     },
     "argument_schema_multiplier_halved": {
       "defect": "The schema expansion allowance is halved.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "all_of(size, 8)", "replace": "all_of(size, 4)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_eightfold", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "all_of(size, 8)", "replace": "all_of(size, 4)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_eightfold", "category": "postcondition not satisfied"}]
     },
     "argument_metadata_omits_value": {
       "defect": "Only metadata keys count toward the schema bound.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "plus(key, value)", "replace": "plus(key, 0)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_entry", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "plus(key, value)", "replace": "plus(key, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_entry", "category": "postcondition not satisfied"}]
     },
     "argument_field_omits_overhead": {
       "defect": "A field pays no fixed overhead.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "with_eightfold(held, size, 2048)", "replace": "with_eightfold(held, size, 0)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "with_field", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "with_eightfold(held, size, 2048)", "replace": "with_eightfold(held, size, 0)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_field", "category": "postcondition not satisfied"}]
     },
     "argument_spare_slots_ignored": {
       "defect": "Compaction drops retained capacity from the charge.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ capacity - used }", "replace": "{ 0 }"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "spare_places", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "{ capacity - used }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "spare_places", "category": "postcondition not satisfied"}]
     },
     "argument_type_list_omits_overhead": {
       "defect": "A type vector only pays for spare capacity.",
-      "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "plus(256, bytes)", "replace": "plus(0, bytes)"}],
-      "expect": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "function": "list_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "plus(256, bytes)", "replace": "plus(0, bytes)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "list_bytes", "category": "postcondition not satisfied"}]
     },
     "w19_c05_handle_role_of": {
       "defect": "Takes an analytical reader for a writer.",

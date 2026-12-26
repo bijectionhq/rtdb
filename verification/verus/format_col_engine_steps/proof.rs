@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/columnar/src/arguments/arguments_step.rs"]
+#[path = "../../../rust/crates/columnar/src/arguments_step.rs"]
 mod arguments_step;
 
 #[path = "../../../rust/crates/columnar/src/batch_step.rs"]

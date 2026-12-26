@@ -12858,17 +12858,17 @@
         "rtdb_columnar::apply::apply_step::row_at": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::apply::apply_step::span_rows": "rust/crates/columnar/src/apply/apply_step.rs",
         "rtdb_columnar::apply::apply_step::vector_charge": "rust/crates/columnar/src/apply/apply_step.rs",
-        "rtdb_columnar::arguments_step::all_of": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::batch_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::has_first_row": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::list_bytes": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::plus": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::row_breach": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::spare_places": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::with_entry": "rust/crates/columnar/src/arguments/arguments_step.rs",
-        "rtdb_columnar::arguments_step::with_field": "rust/crates/columnar/src/arguments/arguments_step.rs",
+        "rtdb_columnar::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::batch_breach": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::list_bytes": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::row_breach": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::spare_places": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::with_entry": "rust/crates/columnar/src/arguments_step.rs",
+        "rtdb_columnar::arguments_step::with_field": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::appended_slot_index": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::cell_copy_bound_step": "rust/crates/columnar/src/batch_step.rs",
@@ -13309,19 +13309,19 @@
         },
         "argument_charge_ignores_increment": {
           "function": "rtdb_columnar::arguments_step::plus",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "held.checked_add(extra)",
           "replace": "Some(held)"
         },
         "argument_charge_only_one_slot": {
           "function": "rtdb_columnar::arguments_step::all_of",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "count.checked_mul(width)",
           "replace": "Some(width)"
         },
         "argument_column_limit_excludes_equality": {
           "function": "rtdb_columnar::arguments_step::batch_breach",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "{ columns > limit }",
           "replace": "{ columns >= limit }"
         },
@@ -13333,49 +13333,49 @@
         },
         "argument_empty_batch_is_read": {
           "function": "rtdb_columnar::arguments_step::has_first_row",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "{ rows != 0 }",
           "replace": "{ rows == 0 }"
         },
         "argument_field_omits_overhead": {
           "function": "rtdb_columnar::arguments_step::with_field",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "with_eightfold(held, size, 2048)",
           "replace": "with_eightfold(held, size, 0)"
         },
         "argument_metadata_omits_value": {
           "function": "rtdb_columnar::arguments_step::with_entry",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "plus(key, value)",
           "replace": "plus(key, 0)"
         },
         "argument_row_limit_excludes_equality": {
           "function": "rtdb_columnar::arguments_step::row_breach",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "{ rows > limit }",
           "replace": "{ rows >= limit }"
         },
         "argument_schema_multiplier_halved": {
           "function": "rtdb_columnar::arguments_step::with_eightfold",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "all_of(size, 8)",
           "replace": "all_of(size, 4)"
         },
         "argument_second_row_disappears": {
           "function": "rtdb_columnar::arguments_step::single_row_limits",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "(1, 65_535)",
           "replace": "(2, 65_535)"
         },
         "argument_spare_slots_ignored": {
           "function": "rtdb_columnar::arguments_step::spare_places",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "{ capacity - used }",
           "replace": "{ 0 }"
         },
         "argument_type_list_omits_overhead": {
           "function": "rtdb_columnar::arguments_step::list_bytes",
-          "file": "rust/crates/columnar/src/arguments/arguments_step.rs",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "plus(256, bytes)",
           "replace": "plus(0, bytes)"
         },
@@ -60768,8 +60768,8 @@
         "first_reading_repeated": {
           "function": "rtdb_typed::series_axis::grid_times",
           "file": "rust/crates/typed/src/series_axis.rs",
-          "find": "times.push(instant as i64);",
-          "replace": "times.push(first);"
+          "find": "    times\n}",
+          "replace": "    times.push(first);\n    times\n}"
         },
         "group_is_told_the_number_of_the_next": {
           "function": "rtdb_typed::judge::bounds::charges::Charges::open",
