@@ -30699,10 +30699,10 @@ rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost 
 rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the number from proof_wire_number into prost v1::Actor
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	fixed	shell	wraps admission_rule::exact_bytes with invalid_write_admission
-rust/crates/wire/src/admission.rs	from	shell	copies fields into generated prost admission messages
+rust/crates/wire/src/admission.rs	from	shell	copies tag, actor and position_form fields into generated Prost admission messages
 rust/crates/wire/src/admission.rs	invalid	shell	constructs constant ProtectedRowUnreadable Anomaly
 rust/crates/wire/src/admission.rs	invalid_write_admission	shell	constructs constant Invalid Anomaly
-rust/crates/wire/src/admission.rs	open_admission_body	shell	unpacks prost v1::WriteAdmission fields and calls domain constructors and admission_rule
+rust/crates/wire/src/admission.rs	open_admission_body	shell	unpacks Prost v1::WriteAdmission and passes read_position coordinates to the domain constructor
 rust/crates/wire/src/admission.rs	open_development_origin	shell	checks admission_rule::authority_admits and unpacks prost local actor fields
 rust/crates/wire/src/admission.rs	open_proved_actor	shell	calls decode_proved_actor and checks member_in(realm)
 rust/crates/wire/src/admission.rs	open_write_admission	shell	calls open_admission_body and require_realm(realm)

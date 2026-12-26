@@ -123,6 +123,51 @@ pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     Some(arr)
 }
 
+/// The four fields carried by the authority position in a write admission.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct PositionForm<'a> {
+    pub epoch: u64,
+    pub source: &'a [u8],
+    pub incarnation: &'a [u8],
+    pub version: Option<u64>,
+}
+
+/// Complete coordinates, before the domain checks the epoch and both identities for zero.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct PositionFields {
+    pub epoch: u64,
+    pub source: [u8; 32],
+    pub incarnation: [u8; 16],
+    pub version: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.epoch == epoch,
+    out.source@ == source@,
+    out.incarnation@ == incarnation@,
+    out.version == Some(version),
+))]
+pub(crate) fn position_form<'a>(
+    epoch: u64, source: &'a [u8; 32], incarnation: &'a [u8; 16], version: u64,
+) -> PositionForm<'a> {
+    PositionForm { epoch, source: source.as_slice(), incarnation: incarnation.as_slice(), version: Some(version) }
+}
+
+/// A lost version must be refused even when the stream can start at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> form.version is Some && form.source@.len() == 32 && form.incarnation@.len() == 16,
+    out matches Some(fields) ==> fields.epoch == form.epoch && fields.source@ == form.source@
+        && fields.incarnation@ == form.incarnation@ && Some(fields.version) == form.version,
+))]
+pub(crate) fn read_position(form: PositionForm<'_>) -> Option<PositionFields> {
+    let version = form.version?;
+    let source = exact_bytes::<32>(form.source)?;
+    let incarnation = exact_bytes::<16>(form.incarnation)?;
+    Some(PositionFields { epoch: form.epoch, source, incarnation, version })
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LimitClass {

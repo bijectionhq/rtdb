@@ -72132,7 +72132,9 @@
         "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::position_form": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
@@ -72198,6 +72200,18 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "authority_epoch_sent_as_version": {
+          "function": "rtdb_wire::admission_rule::position_form",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "incarnation: incarnation.as_slice(), version: Some(version)",
+          "replace": "incarnation: incarnation.as_slice(), version: Some(epoch)"
+        },
+        "missing_authority_version_starts_the_stream": {
+          "function": "rtdb_wire::admission_rule::read_position",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "let version = form.version?;",
+          "replace": "let version = match form.version { Some(v) => v, None => 0 };"
+        },
         "restore_certificate_loses_its_last_tag": {
           "function": "rtdb_wire::told::table::adapter_extensions",
           "file": "rust/crates/wire/src/told/table.rs",

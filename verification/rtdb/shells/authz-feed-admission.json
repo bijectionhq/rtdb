@@ -22,7 +22,7 @@
         "rust/crates/wire/src/admission.rs"
       ],
       "require": {
-        "feed release decodes only canonical bounded admission bytes": "(?s)pub fn decode_write_admission\\(bytes: &\\[u8\\]\\).*?if admission\\.encode_to_vec\\(\\) != bytes.*?open_admission_body\\(&admission\\)\\?;\\s*Ok\\(admission\\).*?fn open_admission_body\\(.*?PermitProvenance::from_recorded_structure\\(provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;"
+        "feed release decodes only canonical bounded admission bytes": "(?s)pub fn decode_write_admission\\(bytes: &\\[u8\\]\\).*?if !rtdb_value::canonical::is_encoding\\(bytes, &admission\\.encode_to_vec\\(\\)\\) \\{\\s*return Err\\(invalid_write_admission\\(\\)\\);\\s*\\}\\s*open_admission_body\\(&admission\\)\\?;\\s*Ok\\(admission\\).*?fn open_admission_body\\(.*?PermitProvenance::from_recorded_structure\\(provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;"
       }
     }
   ]

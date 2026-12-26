@@ -228,7 +228,7 @@ class ReadShellTests(ShellCase):
             ("erased address markers never read stored admission",
              "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
             ("feed release decodes only canonical bounded admission bytes",
-             "if admission.encode_to_vec() != bytes {", "if false {"),
+             "if !rtdb_value::canonical::is_encoding(bytes, &admission.encode_to_vec()) {", "if false {"),
             ("feed release decodes only canonical bounded admission bytes",
              "open_admission_body(&admission)?;", ""),
         ):

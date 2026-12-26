@@ -1,5 +1,5 @@
 {
-  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), admission proof-arm matching and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), admission proof-arm matching, authority position round trips and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
     "rust/crates/wire/src/admission.rs",
@@ -33,6 +33,10 @@
     "proof::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::position_form": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::position_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::position_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::laws::unspecified_proof_is_always_refused": "verification/verus/wire_rules/laws.rs",
     "proof::laws::admission_proof_separation": "verification/verus/wire_rules/laws.rs",
@@ -63,6 +67,57 @@
     "proof::laws::revision_frame_round_trip": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "authority_epoch_sent_as_version": {
+      "defect": "The position encoder repeats the epoch in the stream version field.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "incarnation: incarnation.as_slice(), version: Some(version)",
+          "replace": "incarnation: incarnation.as_slice(), version: Some(epoch)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "position_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_authority_version_starts_the_stream": {
+      "defect": "A position that lost its version opens at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "let version = form.version?;",
+          "replace": "let version = match form.version { Some(v) => v, None => 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "read_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_contract_forgets_incarnation": {
+      "defect": "The wire carries sixteen bytes but the encoder no longer promises whose incarnation they are.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "out.incarnation@ == incarnation@,",
+          "replace": "out.incarnation@.len() == 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "position_round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "child_route_checks_wrong_descriptor": {
       "defect": "The child is checked against the first schema.",
       "mutate": [

@@ -1,4 +1,4 @@
-use crate::admission_rule::{ActorProof, proof_wire_number, read_proof};
+use crate::admission_rule::{ActorProof, PositionForm, position_form, proof_wire_number, read_position, read_proof};
 use rtdb_value::admission::{ClientAdmissionTag};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result}};
@@ -122,14 +122,15 @@ impl From<&WriteAdmission> for v1::WriteAdmission {
             }
         };
         let position = recorded.provenance.position();
+        let form = position_form(position.epoch(), position.source(), position.incarnation(), position.version());
         Self {
             provenance: Some(v1::PermitProvenance {
                 version: PermitProvenance::VERSION,
                 actor: Some(actor),
                 authority: Some(v1::Authority { kind: Some(kind) }),
                 position: Some(v1::AuthorityPosition {
-                    epoch: position.epoch(), source: position.source().to_vec(),
-                    incarnation: position.incarnation().to_vec(), version: Some(position.version()),
+                    epoch: form.epoch, source: form.source.to_vec(),
+                    incarnation: form.incarnation.to_vec(), version: form.version,
                 }),
             }),
             client_tag: recorded.client_tag.as_ref().map(Into::into),
@@ -151,10 +152,10 @@ fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
     let position = provenance.position.as_ref().ok_or_else(invalid_write_admission)?;
     let actor = provenance.actor.as_ref().ok_or_else(invalid_write_admission)?;
     let authority = provenance.authority.as_ref().and_then(|authority| authority.kind.as_ref()).ok_or_else(invalid_write_admission)?;
-    let version = position.version.ok_or_else(invalid_write_admission)?;
-    let position = AuthorityPosition::from_coordinates(
-        position.epoch, fixed(&position.source)?, fixed(&position.incarnation)?, version,
-    )?;
+    let fields = read_position(PositionForm {
+        epoch: position.epoch, source: &position.source, incarnation: &position.incarnation, version: position.version,
+    }).ok_or_else(invalid_write_admission)?;
+    let position = AuthorityPosition::from_coordinates(fields.epoch, fields.source, fields.incarnation, fields.version)?;
     let origin = match authority {
         Authority::ConfiguredGrantId(grant) => PermitOrigin::Configured {
             actor: decode_proved_actor(actor).map_err(|_| invalid_write_admission())?, grant: fixed(grant)?,
@@ -289,6 +290,18 @@ mod tests {
         };
         let wire = v1::WriteAdmission::from(&admission);
         assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
+        let mut start = wire.clone();
+        start.provenance.as_mut().unwrap().position.as_mut().unwrap().version = Some(0);
+        let start = decode_write_admission(&start.encode_to_vec()).unwrap();
+        let opened = open_write_admission(&start, &realm).unwrap();
+        assert_eq!(opened.provenance.position().version(), 0);
+        assert_eq!(v1::WriteAdmission::from(&opened), start);
+        for width in [0, 15, 17] {
+            let mut malformed = wire.clone();
+            malformed.provenance.as_mut().unwrap().position.as_mut().unwrap().incarnation = vec![2; width];
+            assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
+            assert!(open_write_admission(&malformed, &realm).is_err());
+        }
         let mut malformed = wire.clone();
         malformed.provenance.as_mut().unwrap().version = 2;
         assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());

@@ -4,6 +4,7 @@
 use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number, ActorProof, AuthorityArm, PROOF_NAMED, PROOF_PROVED};
 use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
 use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
+use crate::admission_rule::{PositionForm, position_form, read_position};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
@@ -21,6 +22,31 @@ fn proof_round_trip(level: ActorProof, number: i32) {
             assert(canonical == number);
         },
         None => assert(number != PROOF_PROVED && number != PROOF_NAMED),
+    }
+}
+
+/// M59. Writing the stream origin still records a present zero version.
+fn position_round_trip(epoch: u64, source: &[u8; 32], incarnation: &[u8; 16], version: u64) {
+    let form = position_form(epoch, source, incarnation, version);
+    let reopened = read_position(form);
+    assert(reopened is Some);
+    if let Some(fields) = reopened {
+        assert(fields.epoch == epoch && fields.version == version);
+        assert(fields.source@ == source@ && fields.incarnation@ == incarnation@);
+    }
+}
+
+/// M59. Every structurally readable position reproduces all four fields without normalization.
+fn position_reencodes(form: PositionForm<'_>) {
+    match read_position(form) {
+        Some(fields) => {
+            let encoded = position_form(fields.epoch, &fields.source, &fields.incarnation, fields.version);
+            assert(encoded.epoch == form.epoch && encoded.version == form.version);
+            assert(encoded.source@ == form.source@ && encoded.incarnation@ == form.incarnation@);
+        }
+        None => {
+            assert(form.version is None || form.source@.len() != 32 || form.incarnation@.len() != 16);
+        }
     }
 }
 
