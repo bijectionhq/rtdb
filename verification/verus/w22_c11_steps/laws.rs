@@ -1,9 +1,34 @@
 //! Consequences of composing the decisions made by the production callers.
 
 use crate::{deadlines_step, erase_seal_step, pool_feed_step, root_step, sources_step};
+use crate::contributions::Contributions;
+use crate::union_cost_step::{ComponentChange, stage_component};
+use crate::union_step::retained_charge;
 use vstd::prelude::*;
 
 verus! {
+
+/// Storing the key as well as the value can only raise the reservation, even at saturation.
+fn retaining_a_key_never_reduces_the_charge(key: usize, value: usize) {
+    let prepaid = retained_charge(0, value);
+    let whole = retained_charge(key, value);
+    assert(prepaid <= whole);
+    assert(key <= whole && value <= whole);
+}
+
+/// A repeated leaf increments the count or overflows, without reserving a second entry.
+fn the_same_component_is_never_charged_twice(initial: Contributions, next: Contributions) {
+    let first = stage_component(None, initial);
+    assert(first is Insert);
+    if let ComponentChange::Insert(previous) = first {
+        let second = stage_component(Some(previous), next);
+        assert(!(second is Insert));
+        assert((second is Overflow) == (initial.count() + next.count() > u64::MAX));
+        if let ComponentChange::Increment(total) = second {
+            assert(total.count() == initial.count() + next.count());
+        }
+    }
+}
 
 proof fn a_filtered_or_retimed_image_is_refused(source: bool, binding: bool, basis: bool,
     time: i64, certified: i64, filtered: bool)

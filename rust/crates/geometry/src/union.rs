@@ -9,6 +9,10 @@ use contributions::{Contributions, components_fit};
 #[path = "union_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod union_step;
+#[path = "union_cost_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod union_cost_step;
+use union_cost_step::{ComponentChange, admission_bytes, array_bytes, stage_component};
 
 use crate::{
     Coords,
@@ -141,11 +145,10 @@ impl State {
     ) -> Result<(), GeometryRefusal> {
         // Reserve before collecting, including transient duplicate keys. The
         // input iterator is an already bounded canonical map, never host rows.
-        work.allocate(
-            members
-                .len()
-                .saturating_mul(std::mem::size_of::<(Vec<u8>, Geometry, Contributions)>()),
-        )?;
+        work.allocate(array_bytes(
+            members.len(),
+            std::mem::size_of::<(Vec<u8>, Geometry, Contributions)>(),
+        ))?;
         let mut members = members
             .into_iter()
             .map(|(key, member)| {
@@ -158,12 +161,15 @@ impl State {
         for (key, value, count) in &mut members {
             work.charge(union_step::search_levels(key.len(), log))?;
             let retained = self.members.get(key.as_slice()).map(|(_, held)| *held);
-            *count = union_step::apply_count(retained, *count)
-                .ok_or_else(|| crate::invalid("Union contribution count exceeds u64"))?;
-            if retained.is_none() {
-                added += 1;
-                work.allocate_retained(union_step::retained_charge(key.len(), value.retained_bytes()))?;
-            }
+            *count = match stage_component(retained, *count) {
+                ComponentChange::Insert(total) => {
+                    added += 1;
+                    work.allocate_retained(union_step::retained_charge(key.len(), value.retained_bytes()))?;
+                    total
+                }
+                ComponentChange::Increment(total) => total,
+                ComponentChange::Overflow => return Err(crate::invalid("Union contribution count exceeds u64")),
+            };
         }
         if !components_fit(self.members.len(), added, LARGE.ring_coordinates) {
             return Err(LARGE.over("union component bound".into(), TierBound::Components));
@@ -210,11 +216,7 @@ fn finish(
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
     work.scoped(|work| {
-        work.allocate(
-            members
-                .len()
-                .saturating_mul(std::mem::size_of::<Geometry>()),
-        )?;
+        work.allocate(array_bytes(members.len(), std::mem::size_of::<Geometry>()))?;
         let value = Geometry {
             space: space.clone(),
             kind: Kind::GeometryCollection,
@@ -223,7 +225,7 @@ fn finish(
         };
         // Re-admission enforces the complete output's coordinate, ring, byte
         // and component bounds, including nested multipart members.
-        work.allocate(value.retained_bytes().saturating_mul(16))?;
+        work.allocate(admission_bytes(value.retained_bytes()))?;
         crate::admit_value_with_work(
             &Gv::from(&value),
             &GeometryDeclaration {
@@ -243,6 +245,11 @@ mod tests {
 
     #[test]
     fn union_charges_include_the_empty_search_and_saturate_at_capacity() {
+        assert_eq!(array_bytes(0, usize::MAX), 0);
+        assert_eq!(array_bytes(7, 3), 21);
+        assert_eq!(array_bytes(usize::MAX, 2), usize::MAX);
+        assert_eq!(admission_bytes(7), 112);
+        assert_eq!(admission_bytes(usize::MAX / 16 + 1), usize::MAX);
         assert_eq!(union_step::search_size(0), 1);
         assert_eq!(union_step::search_levels(7, 0), 14);
         assert_eq!(union_step::search_levels(usize::MAX, 1), usize::MAX);

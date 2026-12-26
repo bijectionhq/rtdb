@@ -39145,6 +39145,9 @@
         "rtdb_geometry::union::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
+        "rtdb_geometry::union::union_cost_step::admission_bytes": "rust/crates/geometry/src/union_cost_step.rs",
+        "rtdb_geometry::union::union_cost_step::array_bytes": "rust/crates/geometry/src/union_cost_step.rs",
+        "rtdb_geometry::union::union_cost_step::stage_component": "rust/crates/geometry/src/union_cost_step.rs",
         "rtdb_geometry::union::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
         "rtdb_geometry::union::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
         "rtdb_geometry::union::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
@@ -40826,6 +40829,24 @@
           "file": "rust/crates/geometry/src/operation_space_step.rs",
           "find": "!matches!(rule, SpaceRule::Wgs84Xy) || wgs84",
           "replace": "true"
+        },
+        "geometry_union_admission_shortfall": {
+          "function": "rtdb_geometry::union::union_cost_step::admission_bytes",
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "array_bytes(retained, 16)",
+          "replace": "array_bytes(retained, 15)"
+        },
+        "geometry_union_reserves_one_entry": {
+          "function": "rtdb_geometry::union::union_cost_step::array_bytes",
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "entries.saturating_mul(width)",
+          "replace": "width"
+        },
+        "geometry_union_skips_the_first_reservation": {
+          "function": "rtdb_geometry::union::union_cost_step::stage_component",
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "None => ComponentChange::Insert(total)",
+          "replace": "None => ComponentChange::Increment(total)"
         },
         "w21_c12_apply_count": {
           "function": "rtdb_geometry::union::union_step::apply_count",

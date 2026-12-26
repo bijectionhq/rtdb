@@ -43,13 +43,17 @@
     "proof::sources_step::known_place": "rust/crates/fold-persisted/src/persisted/read_set/sources_step.rs",
     "proof::sources_step::resolved_file": "rust/crates/fold-persisted/src/persisted/read_set/sources_step.rs",
     "proof::union_cost_step::array_bytes": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::sum_bytes": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::entry_bytes": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::search_population": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::search_bytes": "rust/crates/geometry/src/union_cost_step.rs",
     "proof::union_cost_step::admission_bytes": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::collect_heights": "rust/crates/geometry/src/union_cost_step.rs",
-    "proof::union_cost_step::new_component": "rust/crates/geometry/src/union_cost_step.rs",
+    "proof::union_cost_step::stage_component": "rust/crates/geometry/src/union_cost_step.rs",
+    "proof::union_step::retained_charge": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_size": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::search_levels": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
+    "proof::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
+    "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
     "proof::erase_seal_step::named_position": "rust/crates/keys/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::nonempty_range": "rust/crates/keys/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::valid_group": "rust/crates/keys/src/family_head/erase_seal_step.rs",
@@ -80,6 +84,71 @@
     "proof::laws::segment_order_cannot_change_the_row_count": "verification/verus/w22_c11_steps/laws.rs"
   },
   "controls": {
+    "geometry_staging_omits_width": {
+      "defect": "The staged vector reserves a byte per element regardless of its layout.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "find": "entries.saturating_mul(width)",
+        "replace": "entries"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "function": "array_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_readmission_undercounts": {
+      "defect": "Re-admission reserves only half the declared allowance.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "find": "array_bytes(retained, 16)",
+        "replace": "array_bytes(retained, 8)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "function": "admission_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_duplicate_costs_an_entry": {
+      "defect": "A duplicate reserves a second key and value.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "find": "Some(_) => ComponentChange::Increment(total)",
+        "replace": "Some(_) => ComponentChange::Insert(total)"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/union_cost_step.rs",
+        "function": "stage_component",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "geometry_retained_key_loses_its_value": {
+      "defect": "The full reservation forgets the geometry when charging its key.",
+      "mutate": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "find": "let whole = retained_charge(key, value);",
+        "replace": "let whole = retained_charge(key, 0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "function": "retaining_a_key_never_reduces_the_charge",
+        "category": "assertion failed"
+      }]
+    },
+    "geometry_second_copy_forgets_the_first": {
+      "defect": "The second contribution is staged as if the first had never entered the union.",
+      "mutate": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "find": "stage_component(Some(previous), next)",
+        "replace": "stage_component(None, next)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w22_c11_steps/laws.rs",
+        "function": "the_same_component_is_never_charged_twice",
+        "category": "assertion failed"
+      }]
+    },
     "w22_c11_pool_feed_earliest_clock": {
       "defect": "Disregards the clock spread.",
       "mutate": [
