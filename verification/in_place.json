@@ -68364,8 +68364,11 @@
         "rtdb_plan::backfill::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::needs_order": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::predicate": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::projection": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::version_test": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs",
@@ -68697,6 +68700,12 @@
           "find": "{ required || volatile }",
           "replace": "{ required }"
         },
+        "backfill_admits_the_definition_version": {
+          "function": "rtdb_plan::backfill::backfill_step::version_test",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "let upper = (BinaryOp::Lt, span.added);",
+          "replace": "let upper = (BinaryOp::LtEq, span.added);"
+        },
         "backfill_allows_unknown_projection": {
           "function": "rtdb_plan::backfill::backfill_step::never_fails",
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -68733,11 +68742,23 @@
           "find": "backfills != 0",
           "replace": "backfills > 1"
         },
+        "backfill_projection_accepts_computed_basis": {
+          "function": "rtdb_plan::backfill::backfill_step::projection",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "None | Some(Operand::Column)) => Some((cell, fill))",
+          "replace": "_) => Some((cell, fill))"
+        },
         "backfill_pushes_negated_membership": {
           "function": "rtdb_plan::backfill::backfill_step::list_test",
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
           "find": "!negated && matches!(subject,",
           "replace": "matches!(subject,"
+        },
+        "backfill_pushes_null_safe_comparison": {
+          "function": "rtdb_plan::backfill::backfill_step::predicate",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "BinaryOp::GtEq => Predicate::Comparison",
+          "replace": "BinaryOp::GtEq | BinaryOp::IsDistinctFrom => Predicate::Comparison"
         },
         "backfill_reuses_plan_across_drop": {
           "function": "rtdb_plan::backfill::backfill_step::reads_alike",

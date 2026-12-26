@@ -3317,8 +3317,8 @@ rust/crates/plan/src/allocation.rs	rust/crates/plan	kernel	17	0	0	0	0	0	0	17	0	0
 rust/crates/plan/src/allocation_step.rs	rust/crates/plan	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps
 rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	2	1	1	0	-
 rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	13	6	2	0	0	0	0	0	0	5	8	0	apply_shapes
-rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	38	0	0	3	0	10	0	7	18	0	0	0	-
-rust/crates/plan/src/backfill/backfill_step.rs	rust/crates/plan	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w19_c05_steps;w20_c03_steps
+rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	41	0	0	3	0	2	0	16	20	0	0	0	-
+rust/crates/plan/src/backfill/backfill_step.rs	rust/crates/plan	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w19_c05_steps;w20_c03_steps
 rust/crates/plan/src/backfill_span.rs	rust/crates/plan	kernel	7	7	0	0	0	0	0	0	0	0	7	0	backfill_span;w19_c05_steps;w20_c03_steps
 rust/crates/plan/src/binary_op.rs	rust/crates/plan	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	10	5	0	0	0	0	0	0	4	1	5	0	bound_reach

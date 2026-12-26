@@ -1,7 +1,29 @@
 //! Which backfill expressions can be recognized and moved below a projection.
 
+use crate::{backfill_span::SpanBytes, binary_op::BinaryOp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The first test either admits an unversioned row or imposes the last drop as a lower bound.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct VersionTest {
+    pub junction: BinaryOp,
+    pub lower: Option<(BinaryOp, [u8; 8])>,
+    pub upper: (BinaryOp, [u8; 8]),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.upper == (BinaryOp::Lt, span.added),
+    span.from is None ==> out.lower is None && out.junction is Or,
+    span.from matches Some(from) ==> out.lower == Some((BinaryOp::GtEq, from)) && out.junction is And,
+))]
+pub(crate) fn version_test(span: SpanBytes) -> VersionTest {
+    let upper = (BinaryOp::Lt, span.added);
+    match span.from {
+        Some(from) => VersionTest { junction: BinaryOp::And, lower: Some((BinaryOp::GtEq, from)), upper },
+        None => VersionTest { junction: BinaryOp::Or, lower: None, upper },
+    }
+}
 
 /// A lower bound must be conjoined with the upper bound.
 /// A missing written basis can only be an alternative to the upper bound.
@@ -23,6 +45,35 @@ pub(crate) fn span_form(op: Junction, lower: bool) -> bool {
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Operand { Column, Literal, Parameter, Computed }
+
+/// A COALESCE has no basis. A CASE must use a column as the basis of its reconstructed span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (stored.0 is Column && value.0 is Literal && (basis is None || basis == Some(Operand::Column))),
+    out is Some ==> out == Some((stored.1, value.1)),
+))]
+pub(crate) fn projection<T>(stored: (Operand, T), value: (Operand, T), basis: Option<Operand>) -> Option<(T, T)> {
+    match (stored, value, basis) {
+        ((Operand::Column, cell), (Operand::Literal, fill), None | Some(Operand::Column)) => Some((cell, fill)),
+        _ => None,
+    }
+}
+
+/// Every disjunct must be safe to repeat on the stored and substituted values.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Predicate { Disjunction, Comparison, Refuse }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Disjunction <==> op is Or,
+    out is Comparison <==> (op is Eq || op is Lt || op is LtEq || op is Gt || op is GtEq),
+))]
+pub(crate) fn predicate(op: BinaryOp) -> Predicate {
+    match op {
+        BinaryOp::Or => Predicate::Disjunction,
+        BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => Predicate::Comparison,
+        _ => Predicate::Refuse,
+    }
+}
 
 /// Only literals and bound parameters stay fixed when the stored column is replaced.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

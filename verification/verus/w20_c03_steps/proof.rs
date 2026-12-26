@@ -8,6 +8,8 @@ pub mod big_endian;
 pub mod lex;
 #[path = "../../../rust/crates/plan/src/backfill_span.rs"]
 mod backfill_span;
+#[path = "../../../rust/crates/plan/src/binary_op.rs"]
+mod binary_op;
 #[path = "../../../rust/crates/plan/src/backfill/backfill_step.rs"]
 mod backfill_step;
 

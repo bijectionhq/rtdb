@@ -21,6 +21,9 @@
     "proof::comparison::answer": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
     "proof::comparison::finish": "rust/crates/tx/src/transact/answer_replay/comparison.rs",
     "proof::laws::replays_keep_failures_out_of_the_answer_cache": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::backfill_step::version_test": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::predicate": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::projection": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::is_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
@@ -79,6 +82,21 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "backfill_skips_the_drop_version": {
+      "defect": "The last drop itself falls outside the span of the new table.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"lower: Some((BinaryOp::GtEq, from))","replace":"lower: Some((BinaryOp::Gt, from))"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"version_test","category":"postcondition not satisfied"}]
+    },
+    "backfill_substitutes_a_parameter": {
+      "defect": "A parameter is accepted as the literal value of an earlier version.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"(Operand::Literal, fill)","replace":"(Operand::Literal | Operand::Parameter, fill)"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"projection","category":"postcondition not satisfied"}]
+    },
+    "backfill_accepts_a_null_safe_test": {
+      "defect": "The scan admits a comparison which can pass for a missing cell.",
+      "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"BinaryOp::GtEq => Predicate::Comparison","replace":"BinaryOp::GtEq | BinaryOp::IsDistinctFrom => Predicate::Comparison"}],
+      "expect": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","function":"predicate","category":"postcondition not satisfied"}]
+    },
     "replay_ignores_the_family_mask": {
       "defect": "A family erase leaves the row cut unchanged and the cache serves an obsolete answer.",
       "mutate": [{"file":"rust/crates/tx/src/transact/answer_replay/comparison.rs","find":"assigned == time && same_meta && catalog && mask","replace":"assigned == time && same_meta && catalog"}],

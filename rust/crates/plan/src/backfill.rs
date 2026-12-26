@@ -12,7 +12,7 @@ use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_c
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backfill_step;
-use backfill_step::{Junction, Operand};
+use backfill_step::{Junction, Operand, Predicate};
 
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +34,7 @@ pub struct DroppedTable {
 impl BackfilledColumn {
     fn shown_type(&self) -> LogicalType {
         let value = self.backfill.value.logical_type();
-        if self.backfill.required {
+        if missing_means_backfill(self.backfill.required, None) {
             rtdb_lang::types::coalesce_type([self.stored.clone(), value])
         } else {
             LogicalType::join_all(&[value, self.stored.clone()])
@@ -60,11 +60,13 @@ fn version_of(written: Expr) -> Result<Expr> {
 fn within(written: Expr, span: SpanBytes) -> Result<Expr> {
     let bound = |op, version, bytes: [u8; 8]| Expr::binary(op, version, Expr::Literal(Value::Binary(bytes.to_vec())));
     let version = version_of(written.clone())?;
-    let below = bound(BinaryOp::Lt, version.clone(), span.added);
-    Ok(match span.from {
-        Some(from) => Expr::binary(BinaryOp::And, bound(BinaryOp::GtEq, version, from), below),
-        None => Expr::binary(BinaryOp::Or, Expr::unary(UnaryOp::IsNull, written), below),
-    })
+    let test = backfill_step::version_test(span);
+    let below = bound(test.upper.0, version.clone(), test.upper.1);
+    let first = match test.lower {
+        Some((op, from)) => bound(op, version, from),
+        None => Expr::unary(UnaryOp::IsNull, written),
+    };
+    Ok(Expr::binary(test.junction, first, below))
 }
 
 /// The bytes of a version that a test compares with.
@@ -95,21 +97,30 @@ fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
     within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
 }
 
+fn operand(expr: &Expr) -> Operand {
+    match expr {
+        Expr::Column { .. } => Operand::Column,
+        Expr::Literal(_) => Operand::Literal,
+        Expr::Parameter { .. } => Operand::Parameter,
+        _ => Operand::Computed,
+    }
+}
+
 /// The stored column and literal carried by a recognized backfill projection.
 fn backfill_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
-    match expr {
+    let (stored, value, basis) = match expr {
         Expr::Coalesce(items) => {
-            let [stored @ Expr::Column { .. }, value @ Expr::Literal(_)] = items.as_slice() else { return None };
-            Some((stored, value))
+            let [stored, value] = items.as_slice() else { return None };
+            (stored, value, None)
         }
         Expr::Case { branches, otherwise } => {
-            let [(condition, value @ Expr::Literal(_))] = branches.as_slice() else { return None };
-            let stored @ Expr::Column { .. } = otherwise.as_ref() else { return None };
-            let (Expr::Column { .. }, _) = span_of(condition)? else { return None };
-            Some((stored, value))
+            let [(condition, value)] = branches.as_slice() else { return None };
+            let (written, _) = span_of(condition)?;
+            (otherwise.as_ref(), value, Some(operand(written)))
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    backfill_step::projection((operand(stored), stored), (operand(value), value), basis)
 }
 
 /// Whether `expr` shows a backfill over a scanned cell. Such an expression fails for no row.
@@ -143,16 +154,12 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
 }
 
 fn compares_with_constants(predicate: &Expr) -> bool {
-    let operand = |expr: &Expr| match expr {
-        Expr::Column { .. } => Operand::Column,
-        Expr::Literal(_) => Operand::Literal,
-        Expr::Parameter { .. } => Operand::Parameter,
-        _ => Operand::Computed,
-    };
     match predicate {
-        Expr::Binary { op: BinaryOp::Or, left, right } => compares_with_constants(left) && compares_with_constants(right),
-        Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
-            backfill_step::holds_constant(operand(left), operand(right)),
+        Expr::Binary { op, left, right } => match backfill_step::predicate(*op) {
+            Predicate::Disjunction => compares_with_constants(left) && compares_with_constants(right),
+            Predicate::Comparison => backfill_step::holds_constant(operand(left), operand(right)),
+            Predicate::Refuse => false,
+        },
         Expr::In { expr, values, negated } => backfill_step::list_test(
             operand(expr), *negated, values.iter().all(|value| backfill_step::is_constant(operand(value))),
         ),
@@ -437,6 +444,32 @@ mod tests {
         assert!(!compares_with_constants(&list(column.clone())));
         assert!(!backfill_step::needs_order(0));
         assert!(backfill_step::needs_order(1));
+    }
+
+    #[test]
+    fn a_backfill_projection_rejects_parameter_substitutes_and_computed_bases() {
+        let column = Expr::column(crate::ColumnId(1), INT);
+        let parameter = Expr::Parameter { index: 0, data_type: INT };
+        assert!(!shows_backfill(&Expr::Coalesce(vec![column.clone(), parameter])));
+        let bytes = LogicalType::Scalar(ScalarType::Binary);
+        let basis = Expr::Parameter { index: 1, data_type: bytes };
+        let condition = within(basis, BackfillSpan { dropped: None, added: 5 }.bytes()).unwrap();
+        assert!(span_of(&condition).is_some());
+        assert!(!shows_backfill(&Expr::Case {
+            branches: vec![(condition, Expr::Literal(Value::I64(7)))], otherwise: Box::new(column),
+        }));
+    }
+
+    #[test]
+    fn a_null_safe_comparison_never_enters_a_backfill_disjunction() {
+        let compare = |op| Expr::binary(op, Expr::column(crate::ColumnId(1), INT), Expr::Literal(Value::I64(7)));
+        for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+            assert!(compares_with_constants(&compare(op)));
+        }
+        for op in [BinaryOp::NotEq, BinaryOp::IsDistinctFrom, BinaryOp::IsNotDistinctFrom] {
+            let either = Expr::binary(BinaryOp::Or, compare(BinaryOp::Eq), compare(op));
+            assert!(!compares_with_constants(&either));
+        }
     }
 
     #[test]
