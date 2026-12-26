@@ -29514,6 +29514,9 @@ rust/crates/typed/src/query.rs	update_occupied_group	shell	thin query shell dele
 rust/crates/typed/src/query.rs	vector_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	vector_rank_in	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	vector_replay_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed/src/query/aggregate.rs	invalid_fragment	shell	Builds the typed fragment mismatch anomaly.
+rust/crates/typed/src/query/aggregate.rs	overflow	shell	Builds the typed accumulator overflow anomaly.
+rust/crates/typed/src/query/aggregate.rs	push	shell	Invokes push_bounded at the machine limit and propagates errors.
 rust/crates/typed/src/query/equijoin.rs	bad_composite_batch	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed/src/query/equijoin.rs	candidate_range	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed/src/query/equijoin.rs	candidate_slice	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
@@ -29597,6 +29600,8 @@ rust/crates/typed/src/query/fuse.rs	predicates	shell	projects ranked query opera
 rust/crates/typed/src/query/fuse.rs	query	shell	projects ranked query operands, predicates and vector ceilings from component types
 rust/crates/typed/src/query/fuse.rs	shares_fuse_selection	shell	passes component bounds, selection equality and continuation membership to fusion rules
 rust/crates/typed/src/query/fuse.rs	valid_weights	shell	folds weight admission and sums the sorted reciprocal rank terms
+rust/crates/typed/src/query/group_page.rs	admit_group_page_plan	shell	Passes group_page_properties to refine_eligible and propagates both refusals.
+rust/crates/typed/src/query/group_page.rs	invalid	shell	Builds the typed predicate anomaly with the caller's detail.
 rust/crates/typed/src/query/join_chain.rs	base	shell	charges the window before it is built
 rust/crates/typed/src/query/join_chain.rs	charge_key	shell	checked_add_bytes and the budget decide; the count moves only after both
 rust/crates/typed/src/query/join_chain.rs	charged_keys	shell	lacks_required decides which tuple has no key; charge_key charges each

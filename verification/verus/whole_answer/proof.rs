@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/typed/src/query/group_limits.rs"]
+mod group_limits;
 #[path = "../../../rust/crates/typed/src/query/whole_answer.rs"]
 mod whole_answer;
 

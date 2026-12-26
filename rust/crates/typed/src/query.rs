@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 mod aggregate;
 pub mod equijoin;
+#[allow(clippy::indexing_slicing, reason = "The order walk proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod group_limits;
 pub mod group_page;
 pub mod join_chain;
 pub mod join_traversal;

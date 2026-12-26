@@ -9,6 +9,7 @@
 //! identity, so a resumed page sees the same groups in the same order.
 use super::{
     Group,
+    group_limits,
     tuple_expr::{NoOrder, compare_key, in_order},
     whole_answer,
     window::window_nulls_last as nulls_last,
@@ -17,18 +18,7 @@ use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
 use std::cmp::Ordering;
 
-/// One output term of a group: a key column or a measure, by position.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GroupTerm {
-    Key(usize),
-    Measure(usize),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GroupOrder {
-    pub term: GroupTerm,
-    pub descending: bool,
-}
+pub use super::group_limits::{GroupOrder, GroupTerm};
 
 #[derive(Debug, PartialEq)]
 pub struct GroupPage {
@@ -79,14 +69,10 @@ fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
 pub fn sort_complete_groups(
     mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder],
 ) -> Result<Vec<Group>> {
-    let (keys, measures) = width;
-    if order.iter().any(|order| match order.term {
-        GroupTerm::Key(at) => at >= keys,
-        GroupTerm::Measure(at) => at >= measures,
-    }) {
+    if group_limits::first_invalid(order, width.0, width.1).is_some() {
         return Err(invalid("A group order names a key or measure of the group"));
     }
-    if groups.iter().any(|group| group.key.len() != keys || group.measures.len() != measures) {
+    if groups.iter().any(|group| !group_limits::matches_width(group.key.len(), group.measures.len(), width)) {
         return Err(invalid("Every group shares the declared key and measure arity"));
     }
     for group in &groups {

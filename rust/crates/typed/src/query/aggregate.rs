@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::{read::Admission, workspace};
+use super::group_limits;
 
 use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, NoOrder, group_key, in_key_order, takes_over}};
 
@@ -77,7 +78,7 @@ impl<'a> AggregateMerger<'a> {
                 let before = budget.charged();
                 if distinct > limit { return Ok(false); }
                 for GroupFragment { key, measures: terms } in page {
-                    if key.len() != *key_width || terms.len() != measures.len() {
+                    if !group_limits::matches_width(key.len(), terms.len(), (*key_width, measures.len())) {
                         return Err(invalid_fragment());
                     }
                     let key = group_key(key).ok_or_else(workspace::exhausted)?;
@@ -92,8 +93,8 @@ impl<'a> AggregateMerger<'a> {
                                     slots.clone()
                                 }
                                 None => {
-                                    if distinct == limit { return Ok(false); }
-                                    distinct += 1;
+                                    let Some(next) = group_limits::next_distinct(distinct, limit) else { return Ok(false) };
+                                    distinct = next;
                                     vec![MeasureFragment::Value(Value::Null); measures.len()]
                                 }
                             };
@@ -114,7 +115,7 @@ impl<'a> AggregateMerger<'a> {
                     }
                     groups.insert(key, slots);
                 }
-                budget.release(pending.saturating_add(replaced).saturating_sub(added));
+                budget.release(group_limits::released(pending, replaced, added));
             }
             _ => return Err(invalid_fragment()),
         }

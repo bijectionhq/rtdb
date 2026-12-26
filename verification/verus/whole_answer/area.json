@@ -1,6 +1,7 @@
 {
-  "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Read, not proved: the order of the rows, and that a partition keeps them in it.",
+  "summary": "The end of a page of a finished answer and whether rows are left behind it, and which rows of a partition have a competition rank within its limit. Group fragments and pages share widths, each order term addresses its own vector, and committing a page releases only the excess charge. The order of rows, the distinctness of new keys and the size of each charge are caller obligations.",
   "caller_sources": [
+    "rust/crates/typed/src/query/aggregate.rs",
     "rust/crates/typed/src/query/group_page.rs",
     "rust/crates/typed/src/query/window.rs"
   ],
@@ -12,6 +13,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::group_limits::first_invalid": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::matches_width": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::next_distinct": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::group_limits::released": "rust/crates/typed/src/query/group_limits.rs",
+    "proof::laws::accepted_terms_address_each_group": "verification/verus/whole_answer/laws.rs",
+    "proof::laws::a_commit_retains_the_new_slots_once": "verification/verus/whole_answer/laws.rs",
     "proof::whole_answer::page": "rust/crates/typed/src/query/whole_answer.rs",
     "proof::whole_answer::full": "rust/crates/typed/src/query/whole_answer.rs",
     "proof::whole_answer::last_is_past": "rust/crates/typed/src/query/whole_answer.rs",
@@ -22,6 +29,26 @@
     "proof::laws::a_dropped_row_changes_no_rank": "verification/verus/whole_answer/laws.rs"
   },
   "controls": {
+    "a_measure_must_also_address_a_key": {
+      "defect": "A short key refuses a term that addresses a valid measure.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "GroupTerm::Measure(column) => column >= measures,", "replace": "GroupTerm::Measure(column) => column >= measures || column >= keys,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "first_invalid", "category": "postcondition not satisfied"}]
+    },
+    "only_keys_have_a_width": {
+      "defect": "A fragment can omit the last measure and pass the width check.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "    keys == width.0 && measures == width.1\n", "replace": "    keys == width.0\n"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "matches_width", "category": "postcondition not satisfied"}]
+    },
+    "a_distinct_key_is_free": {
+      "defect": "A previously absent group consumes no room below the limit.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "Some(distinct + 1)", "replace": "Some(distinct)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "next_distinct", "category": "postcondition not satisfied"}]
+    },
+    "a_commit_keeps_the_old_charge": {
+      "defect": "An update charges both the old and new slots after commit.",
+      "mutate": [{"file": "rust/crates/typed/src/query/group_limits.rs", "find": "pending.saturating_add(replaced).saturating_sub(added)", "replace": "pending.saturating_sub(added)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/group_limits.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
     "a_page_that_ends_with_the_rows_has_another": {
       "defect": "A page that takes the last row tells of more rows.",
       "mutate": [

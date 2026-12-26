@@ -1,9 +1,25 @@
 // What pages say together, and why a dropped row is not missed.
 
 use crate::whole_answer::*;
+use crate::group_limits::*;
 use vstd::prelude::*;
 
 verus! {
+
+/// Checking the order once suffices for every group and fragment of the declared width.
+fn accepted_terms_address_each_group(order: &[GroupOrder], width: (usize, usize), keys: usize, measures: usize) {
+    if first_invalid(order, width.0, width.1).is_none() && matches_width(keys, measures, width) {
+        assert forall|i: int| 0 <= i < order@.len() implies addresses(#[trigger] order@[i], keys, measures) by {}
+    }
+}
+
+/// When the charged slots fit, the bytes returned plus the bytes kept are the whole charge.
+fn a_commit_retains_the_new_slots_once(pending: u64, replaced: u64, added: u64)
+    requires added <= pending + replaced <= u64::MAX,
+{
+    let returned = released(pending, replaced, added);
+    assert(returned + added == pending + replaced);
+}
 
 /// WHOLE-ANSWER-1: the page behind a page starts where that one ended, and it has a row.
 fn the_next_page_goes_on(len: usize, start: usize, size: usize)
