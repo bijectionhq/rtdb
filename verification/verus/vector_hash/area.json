@@ -16,6 +16,8 @@
     "proof::hash_step::combine": "rust/crates/columnar/src/hash_step.rs",
     "proof::laws::the_last_member_counts": "verification/verus/vector_hash/laws.rs",
     "proof::laws::each_member_names_its_own_row": "verification/verus/vector_hash/laws.rs",
+    "proof::laws::entry_has_two_ordered_members": "verification/verus/vector_hash/laws.rs",
+    "proof::family::entry_part": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::child_count": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::child_position": "rust/crates/columnar/src/hash/family.rs",
     "proof::family::Family::count": "rust/crates/columnar/src/hash/family.rs",
@@ -23,6 +25,16 @@
     "proof::family::family": "rust/crates/columnar/src/hash/family.rs"
   },
   "controls": {
+    "entry_repeats_its_key": {
+      "defect": "The second child of a decoded map entry also reads the key.",
+      "mutate": [{"file": "rust/crates/columnar/src/hash/family.rs", "find": "1 => Some(EntryPart::Value),", "replace": "1 => Some(EntryPart::Key),"}],
+      "expect": [{"file": "rust/crates/columnar/src/hash/family.rs", "function": "entry_part", "category": "postcondition not satisfied"}]
+    },
+    "entry_has_a_third_child": {
+      "defect": "The walk requests a position after the value of the map entry.",
+      "mutate": [{"file": "verification/verus/vector_hash/laws.rs", "find": "let parent = family(source, 0, 2);", "replace": "let parent = family(source, 0, 3);"}],
+      "expect": [{"file": "verification/verus/vector_hash/laws.rs", "function": "entry_has_two_ordered_members", "category": "assertion failed"}]
+    },
     "the_order_is_lost": {
       "defect": "Two sequences with the same members in another order hash alike.",
       "mutate": [

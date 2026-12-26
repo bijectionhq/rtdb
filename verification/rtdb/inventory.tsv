@@ -1597,9 +1597,9 @@ rust/crates/columnar/src/gather.rs	w25_c08_steps	verus	keep	r-w1-core	Borrow sca
 rust/crates/columnar/src/gather.rs	w9_ffcb_steps	verus	keep	r-w1-core	Only the descriptors of the lent array need a separate reservation	inferred	active
 rust/crates/columnar/src/gather_step.rs	w25_c08_steps	verus	keep	r-w1-core	Charge view scratch, descriptors and logical types exactly and preserve row counts across adjacent fragments	design	active
 rust/crates/columnar/src/hash.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
-rust/crates/columnar/src/hash.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+rust/crates/columnar/src/hash.rs	vector_hash	verus	keep	r-w1-core	The vector hash folds each decoded map key before its value and reads absolute offsets for sliced rows	design	active
 rust/crates/columnar/src/hash.rs	w15_c05_steps	verus	keep	r-w1-core	W15-C05: Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index, replaced regions and the fence census. (w15_c05_steps)	inferred	active
-rust/crates/columnar/src/hash/family.rs	vector_hash	verus	keep	r-w1-core	Every hash request retains its parent and names the absolute child row in its own list interval	design	active
+rust/crates/columnar/src/hash/family.rs	vector_hash	verus	keep	r-w1-core	Every hash request names its absolute child row and each decoded map entry has the two positions of its Arrow struct	design	active
 rust/crates/columnar/src/hash/vector_step.rs	w15_c05_steps	verus	keep	r-w1-core	W15-C05: Pure decisions for seek windows, vector hashes, rebindable batches, the unit segment index, replaced regions and the fence census. (w15_c05_steps)	design	active
 rust/crates/columnar/src/hash_step.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
 rust/crates/columnar/src/iid.rs	read_rules	verus	keep	r-w1-core	Every IID is present and occupies sixteen bytes	design	active

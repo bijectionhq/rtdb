@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_map_entry_starts_with_its_value",
+    "file": "rust/crates/columnar/src/hash/family.rs",
+    "find": "if index == 0 { Some(EntryPart::Key) }",
+    "replace": "if index == 0 { Some(EntryPart::Value) }",
+    "theorem": "link_entry_part_spec"
+  },
+  {
     "name": "a_repeated_source_moves_to_the_end",
     "file": "rust/crates/columnar/src/union_legs.rs",
     "find": "Some(held) => held,",

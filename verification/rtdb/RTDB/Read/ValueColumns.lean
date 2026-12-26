@@ -277,6 +277,22 @@ def childCount (first past : Nat) : Nat := past - first
 
 def childPosition (first index : Nat) : Nat := first + index
 
+inductive MapPart where
+  | key
+  | value
+
+/-- The two columns of the struct holding a map entry, in physical order. -/
+def entryPart (index : Nat) : Option MapPart :=
+  ([.key, .value] : List MapPart)[index]?
+
+theorem entry_part_reads_column (index : Nat) (key value : V) :
+    (entryPart index).map (fun part => match part with
+      | .key => key
+      | .value => value) = [key, value][index]? := by
+  cases index with
+  | zero => rfl
+  | succ n => cases n <;> simp [entryPart]
+
 theorem child_in_interval (first past index : Nat) :
     index < childCount first past ↔ first ≤ childPosition first index ∧ childPosition first index < past := by
   unfold childCount childPosition

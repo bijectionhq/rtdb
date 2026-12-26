@@ -1,9 +1,18 @@
 // What the step of the hash keeps apart.
 
-use crate::{family::family, hash_step::combine, tree::{Node, Shape}};
+use crate::{family::{EntryPart, entry_part, family}, hash_step::combine, tree::{Node, Shape}};
 use vstd::prelude::*;
 
 verus! {
+
+fn entry_has_two_ordered_members<T>(source: &T) {
+    let parent = family(source, 0, 2);
+    let count = parent.count();
+    let key = entry_part(0);
+    let value = entry_part(1);
+    let past = entry_part(count);
+    assert(count == 2 && key == Some(EntryPart::Key) && value == Some(EntryPart::Value) && past is None);
+}
 
 /// A sliced list generates one leaf request per position, all within its own offset interval.
 fn each_member_names_its_own_row<T>(source: &T, first: usize, end: usize, index: usize) {

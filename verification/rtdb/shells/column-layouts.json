@@ -2,6 +2,17 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/hash.rs"
+      ],
+      "require": {
+        "the hash walk requests both map fields and only the rows of each sliced run": "Self::Entry\\(\\.\\.\\) => 2,\\s+Self::Fields \\{ fields, \\.\\. \\} => fields\\.len\\(\\),\\s+Self::Run \\{ rows, \\.\\. \\} => return family\\(self, rows\\.start, rows\\.end\\),\\s+Self::Null \\| Self::Single \\{ \\.\\. \\} \\| Self::Flawed\\(_\\) => 0,\\s+Self::Value\\(value\\) => Self::value_members\\(value\\.as_ref\\(\\)\\),\\s+\\};\\s+family\\(self, 0, count\\)",
+        "a decoded map pair lends its key and value in the positions requested by entry_part": "Self::Entry\\(key, value\\) => entry_part\\(at\\)\\.map\\(\\|part\\| Hashed::Value\\(Cow::Borrowed\\(match part \\{\\s+EntryPart::Key => key\\.as_ref\\(\\),\\s+EntryPart::Value => value\\.as_ref\\(\\),",
+        "a sliced run reads the absolute request in both plain and nested layouts": "Some\\(column\\) => Hashed::Single \\{ column: \\*column, row: at \\},\\s+None => Hashed::cell\\(field, \\*array, at\\),",
+        "a decoded map contributes one member for every entry": "Value::Map \\{ entries, \\.\\. \\} => entries\\.len\\(\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/columnar/src/documents/union.rs"
       ],
       "require": {

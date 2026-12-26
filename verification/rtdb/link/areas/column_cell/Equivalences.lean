@@ -81,6 +81,26 @@ theorem nullable_value_needs_repacking (repeated : Bool) :
   have impossible := nullable_leg_is_null ((link_keeps_leg _ _ _).mp kept)
   contradiction
 
+def partOf : EntryPart → MapPart
+  | .Key => .key
+  | .Value => .value
+
+theorem link_entry_part_spec (index : Nat) :
+    (entry_part_spec index).map partOf = entryPart index := by
+  cases index with
+  | zero => rfl
+  | succ n => cases n <;> simp [entry_part_spec, partOf, entryPart]
+
+theorem decoded_entry_agrees_with_struct {V : Type} (index : Nat) (key value : V) :
+    ((entry_part_spec index).map partOf).map (fun part => match part with
+      | .key => key
+      | .value => value) = [key, value][index]? := by
+  rw [link_entry_part_spec]
+  exact entry_part_reads_column index key value
+
+#print axioms link_entry_part_spec
+#print axioms decoded_entry_agrees_with_struct
+
 theorem link_child_count_spec (first past : Nat) :
     child_count_spec first past = childCount first past := by
   unfold child_count_spec childCount

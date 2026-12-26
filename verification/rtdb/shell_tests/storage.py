@@ -1136,6 +1136,16 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("the hash walk requests both map fields and only the rows of each sliced run",
+             "Self::Entry(..) => 2,", "Self::Entry(..) => 1,"),
+            ("the hash walk requests both map fields and only the rows of each sliced run",
+             "family(self, rows.start, rows.end)", "family(self, 0, rows.end)"),
+            ("a decoded map pair lends its key and value in the positions requested by entry_part",
+             "EntryPart::Key => key.as_ref(),", "EntryPart::Key => value.as_ref(),"),
+            ("a sliced run reads the absolute request in both plain and nested layouts",
+             "None => Hashed::cell(field, *array, at),", "None => Hashed::cell(field, *array, 0),"),
+            ("a decoded map contributes one member for every entry",
+             "Value::Map { entries, .. } => entries.len(),", "Value::Map { entries, .. } => 0,"),
             ("only a first pick loads its source and every pick gets that source's slot",
              "child_slot(&mut positions[*source], arrays.len())", "child_slot(&mut positions[0], arrays.len())"),
             ("only a first pick loads its source and every pick gets that source's slot",

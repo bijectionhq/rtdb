@@ -7675,6 +7675,7 @@ rust/crates/columnar/src/funded.rs	zero_columns	shell	thin funded Arrow allocati
 rust/crates/columnar/src/gather.rs	gather_batch_spans	shell	unwraps the sole whole_source or funds gather_scratch before passing laid_out picks to gather_rows
 rust/crates/columnar/src/gather.rs	gather_rows	shell	checks each source with columns_fit and all_held, then reserves gather_header and extends it by each gathered column's retained bytes
 rust/crates/columnar/src/hash.rs	cell	shell	keeps the refusal of open as a node that the walk refuses
+rust/crates/columnar/src/hash.rs	child	shell	entry_part selects key or value and a run reads the absolute index supplied by Family, with a missing member preserved as a layout error
 rust/crates/columnar/src/hash.rs	day_time_bytes	shell	puts two counts one after the other
 rust/crates/columnar/src/hash.rs	decimal_double	shell	coefficient_bytes decides the width; decimal_bytes_to_f64 converts
 rust/crates/columnar/src/hash.rs	decimal_width	shell	puts one fixed error code and its text together; its caller has already refused
@@ -7689,6 +7690,7 @@ rust/crates/columnar/src/hash.rs	hash_value	shell	one call of hash_value_with
 rust/crates/columnar/src/hash.rs	hash_value_murmur3	shell	one call of hash_value_with
 rust/crates/columnar/src/hash.rs	hash_value_with	shell	one walk over a borrowed value
 rust/crates/columnar/src/hash.rs	layout_error	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/columnar/src/hash.rs	members	shell	passes each container extent or the absolute interval of a sliced run to family, with two fields for a map entry
 rust/crates/columnar/src/hash.rs	month_day_nano_bytes	shell	puts three counts one after the other
 rust/crates/columnar/src/hash.rs	of	shell	gather walks and combine folds
 rust/crates/columnar/src/hash.rs	of_value	shell	reads the member at a place of each kind of value
@@ -7706,6 +7708,7 @@ rust/crates/columnar/src/hash.rs	raw_unsigned	shell	names the column kind of eac
 rust/crates/columnar/src/hash.rs	run	shell	is_unordered decides; opens the items of one row
 rust/crates/columnar/src/hash.rs	says	shell	tells the walk of each kind of node whether it is a leaf, a sequence or a sum
 rust/crates/columnar/src/hash.rs	says_value	shell	tells the walk of each kind of value whether it is a leaf, a sequence or a sum
+rust/crates/columnar/src/hash.rs	value_members	shell	reads the number of child positions from the same containers indexed by of_value
 rust/crates/columnar/src/hash.rs	xxhash32	shell	word_round, byte_round and avalanche compute; walks the words and bytes after the stripes
 rust/crates/columnar/src/iid.rs	build_iids	shell	writes the plain array or offers adjacent IID equality to RunEnds and appends exactly each run opener
 rust/crates/columnar/src/iid.rs	downcast	shell	Arrow downcast with the array type anomaly on mismatch

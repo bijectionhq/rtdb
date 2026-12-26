@@ -9,6 +9,38 @@ use rtdb_value::tree::{Shape, Tree};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: column_cell
+pub(crate) enum EntryPart {
+    Key,
+    Value,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.entryPart
+pub(crate) open spec fn entry_part_spec(index: usize) -> Option<EntryPart> {
+    if index == 0 { Some(EntryPart::Key) }
+    else if index == 1 { Some(EntryPart::Value) }
+    else { None }
+}
+}
+
+/// A decoded map entry has the same two positions as its Arrow struct.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == entry_part_spec(index),
+    out is Some <==> index < 2,
+))]
+pub(crate) fn entry_part(index: usize) -> Option<EntryPart> {
+    match index {
+        0 => Some(EntryPart::Key),
+        1 => Some(EntryPart::Value),
+        _ => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub enum Family<'a, T> {
     Parent(&'a T, usize, usize),

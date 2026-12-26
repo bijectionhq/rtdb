@@ -21538,6 +21538,7 @@
         "rtdb_columnar::hash::family::Family::member": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::child_count": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::child_position": "rust/crates/columnar/src/hash/family.rs",
+        "rtdb_columnar::hash::family::entry_part": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::family::family": "rust/crates/columnar/src/hash/family.rs",
         "rtdb_columnar::hash::vector_step::avalanche": "rust/crates/columnar/src/hash/vector_step.rs",
         "rtdb_columnar::hash::vector_step::byte_round": "rust/crates/columnar/src/hash/vector_step.rs",
@@ -22417,6 +22418,12 @@
           "file": "rust/crates/columnar/src/charge_step.rs",
           "find": "field.checked_mul(4)",
           "replace": "field.checked_mul(3)"
+        },
+        "entry_repeats_its_key": {
+          "function": "rtdb_columnar::hash::family::entry_part",
+          "file": "rust/crates/columnar/src/hash/family.rs",
+          "find": "1 => Some(EntryPart::Value),",
+          "replace": "1 => Some(EntryPart::Key),"
         },
         "vector_family_child_count": {
           "function": "rtdb_columnar::hash::family::child_count",

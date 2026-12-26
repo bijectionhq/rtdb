@@ -67,6 +67,21 @@ fn hash_cell_uses_struct_field_order_and_ignores_names() {
 }
 
 #[test]
+fn each_map_entry_folds_its_key_before_its_value_in_both_layouts() {
+    let pairs = vec![(Value::I64(5), Value::I64(3)), (Value::I64(7), Value::I64(11))];
+    let expected = pairs.iter().fold(0i32, |hash, (key, value)| {
+        let entry = hash_value(key, 13).unwrap().wrapping_mul(31).wrapping_add(hash_value(value, 13).unwrap());
+        hash.wrapping_mul(31).wrapping_add(entry)
+    });
+    let map = Value::Map { entries: pairs, sorted: false };
+    let ty = map.logical_type();
+    let field = to_field("m", &ty).unwrap();
+    let array = build_array(&ty, std::slice::from_ref(&map)).unwrap();
+    assert_eq!(hash_value(&map, 13).unwrap(), expected);
+    assert_eq!(hash_cell(&field, array.as_ref(), 0, 13).unwrap(), expected);
+}
+
+#[test]
 fn encoded_and_plain_cells_have_identical_hashes() {
     let plain = LogicalType::Scalar(ScalarType::I64).maybe();
     let encoded = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(plain.clone()) };

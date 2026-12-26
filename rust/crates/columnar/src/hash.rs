@@ -18,7 +18,7 @@ use rtdb_value::murmur3::murmur3_32;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
-use family::{Family, family};
+use family::{EntryPart, Family, entry_part, family};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vector_step;
@@ -194,19 +194,23 @@ impl<'a> Hashed<'a> {
         }
     }
 
+    fn value_members(value: &Value) -> usize {
+        match value {
+            Value::List(values) | Value::FixedSizeList(values) => values.len(),
+            Value::Set(values) => values.len(),
+            Value::Struct(fields) => fields.len(),
+            Value::Map { entries, .. } => entries.len(),
+            _ => 0,
+        }
+    }
+
     fn members(&self) -> Family<'_, Self> {
         let count = match self {
             Self::Entry(..) => 2,
             Self::Fields { fields, .. } => fields.len(),
             Self::Run { rows, .. } => return family(self, rows.start, rows.end),
             Self::Null | Self::Single { .. } | Self::Flawed(_) => 0,
-            Self::Value(value) => match value.as_ref() {
-                Value::List(values) | Value::FixedSizeList(values) => values.len(),
-                Value::Set(values) => values.len(),
-                Value::Struct(fields) => fields.len(),
-                Value::Map { entries, .. } => entries.len(),
-                _ => 0,
-            },
+            Self::Value(value) => Self::value_members(value.as_ref()),
         };
         family(self, 0, count)
     }
@@ -214,7 +218,10 @@ impl<'a> Hashed<'a> {
     fn child(&self, at: usize) -> Hashed<'_> {
         let member = match self {
             Self::Value(value) => Hashed::of_value(value.as_ref(), at),
-            Self::Entry(key, value) => Some(Hashed::Value(Cow::Borrowed(if at == 0 { key.as_ref() } else { value.as_ref() }))),
+            Self::Entry(key, value) => entry_part(at).map(|part| Hashed::Value(Cow::Borrowed(match part {
+                EntryPart::Key => key.as_ref(),
+                EntryPart::Value => value.as_ref(),
+            }))),
             Self::Fields { fields, values, row } => fields.get(at).zip(values.columns().get(at))
                 .map(|(field, column)| Hashed::cell(field, column.as_ref(), *row)),
             Self::Run { field, array, column, .. } => Some(match column {
@@ -224,7 +231,10 @@ impl<'a> Hashed<'a> {
             Self::Null | Self::Single { .. } | Self::Flawed(_) => None,
         };
         // The walk asks only for a member that the node counts.
-        member.unwrap_or_else(|| Hashed::Flawed(layout_error()))
+        match member {
+            Some(child) => child,
+            None => Hashed::Flawed(layout_error()),
+        }
     }
 }
 
