@@ -3041,14 +3041,14 @@ rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	106	0	0	7	0	1	0	89	0	9	
 rust/crates/plan/src/relation_step.rs	rust/crates/plan	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w10_plsx_steps
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	5	5	0	0	0	0	0	0	0	0	5	0	row_estimate
-rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	9	0	5	0	0	0	0	0	3	1	5	0	-
+rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	12	0	7	0	0	0	0	0	4	1	7	0	-
 rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	24	19	5	0	0	0	0	0	0	0	24	0	rule_shapes
 rust/crates/plan/src/rules.rs	rust/crates/plan	kernel	61	0	0	2	0	0	0	59	0	0	0	0	-
 rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
 rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	169	0	0	1	0	0	0	167	0	1	0	0	-
 rust/crates/plan/src/rules/equalities.rs	rust/crates/plan	kernel+test	10	0	0	0	0	9	0	0	1	0	0	0	-
 rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
-rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
+rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	2	0	3	0	0	0	0	-
 rust/crates/plan/src/rules_step.rs	rust/crates/plan	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w10_plsx_steps
 rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	rule_shapes;selection_step
 rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	14	0	0	0	0	4	0	3	6	1	0	0	-

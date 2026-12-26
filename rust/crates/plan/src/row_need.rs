@@ -26,6 +26,22 @@ use vstd::prelude::*;
 // lean-link: row_need = RTDB.Query.Aggregates.presenceServes
 pub fn presence_serves(counted: bool, valued: bool) -> bool { counted && !valued }
 
+/// Only ordinary COUNT can forget the identity of each present argument.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_count && !distinct),
+))]
+// lean-link: row_need = RTDB.Query.Aggregates.countsPresence
+pub fn counts_presence(is_count: bool, distinct: bool) -> bool { is_count && !distinct }
+
+/// A presence read needs a stored column outside the reserved names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (declared && !internal && !metadata),
+))]
+// lean-link: row_need = RTDB.Query.Aggregates.storedPayload
+pub fn stored_payload(declared: bool, internal: bool, metadata: bool) -> bool {
+    declared && !(internal || metadata)
+}
+
 /// What the reader of a subplan needs of its rows.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
@@ -92,6 +108,17 @@ pub fn bounds_fuse(outer: bool, inner: bool, counted: bool) -> bool {
 mod tests {
     use super::*;
     use super::Needed::{Existence, RowSet, Rows};
+
+    #[test]
+    fn only_a_plain_count_can_use_a_stored_payloads_presence() {
+        assert!(counts_presence(true, false));
+        assert!(!counts_presence(true, true));
+        assert!(!counts_presence(false, false));
+        assert!(stored_payload(true, false, false));
+        assert!(!stored_payload(false, false, false));
+        assert!(!stored_payload(true, true, false));
+        assert!(!stored_payload(true, false, true));
+    }
 
     #[test]
     fn a_limit_goes_only_where_nothing_between_it_and_the_exists_can_refuse_its_row() {

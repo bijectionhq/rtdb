@@ -104,6 +104,21 @@ theorem count_reads_presence {β : Type} (shown : α → β) (xs : List (Option 
     | none => exact ih
     | some a => exact congrArg Nat.succ ih
 
+def countsPresence (isCount distinct : Bool) : Bool := isCount && !distinct
+
+def storedPayload (declared internal metadata : Bool) : Bool :=
+  declared && !(internal || metadata)
+
+/-- Lowering a stored column preserves COUNT and leaves no consumer of its original values. -/
+theorem lowered_count (xs : List (Option α)) (isCount distinct valued declared internal metadata : Bool)
+    (needed : presenceServes (countsPresence isCount distinct) valued = true)
+    (stored : storedPayload declared internal metadata = true) :
+    isCount = true ∧ distinct = false ∧ valued = false ∧ declared = true ∧
+      internal = false ∧ metadata = false ∧ count (xs.map (Option.map fun _ => true)) = count xs := by
+  simp only [presenceServes, countsPresence, Bool.and_eq_true, Bool.not_eq_true'] at needed
+  simp only [storedPayload, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff] at stored
+  exact ⟨needed.1.1, needed.1.2, needed.2, stored.1, stored.2.1, stored.2.2, count_reads_presence (fun _ => true) xs⟩
+
 theorem count_perm {xs ys : List (Option α)} (h : xs.Perm ys) : count xs = count ys :=
   (present_perm h).length_eq
 

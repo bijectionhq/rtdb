@@ -33,6 +33,16 @@ theorem link_presence_serves (counted valued : Bool) :
   cases counted <;> cases valued <;>
     simp [RTDB.Link.row_need.presence_serves, RTDB.Query.Aggregates.presenceServes]
 
+theorem link_counts_presence (c d : Bool) :
+    counts_presence c d = RTDB.Query.Aggregates.countsPresence c d := by
+  cases c <;> cases d <;> rfl
+
+theorem link_stored_payload (d i m : Bool) :
+    stored_payload d i m = RTDB.Query.Aggregates.storedPayload d i m := by
+  cases d <;> cases i <;> cases m <;> rfl
+
+#print axioms link_counts_presence
+#print axioms link_stored_payload
 #print axioms link_presence_serves
 #print axioms link_beneath_selection
 #print axioms link_drops_order

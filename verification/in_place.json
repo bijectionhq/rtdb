@@ -43818,6 +43818,8 @@
         "rtdb_plan::row_estimate::smaller_estimate": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
@@ -44171,6 +44173,18 @@
           "file": "rust/crates/plan/src/number_bound.rs",
           "find": "if tested != numbered || keys == 0",
           "replace": "if keys == 0"
+        },
+        "plan_count_distinct_loses_values": {
+          "function": "rtdb_plan::row_need::counts_presence",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "{ is_count && !distinct }",
+          "replace": "{ is_count }"
+        },
+        "plan_metadata_as_payload": {
+          "function": "rtdb_plan::row_need::stored_payload",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "declared && !(internal || metadata)",
+          "replace": "declared && !internal"
         },
         "plan_access_coverage": {
           "function": "rtdb_plan::access_step::coverage",

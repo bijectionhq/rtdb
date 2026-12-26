@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
+    "proof::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
@@ -16,6 +18,40 @@
     "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
+    "distinct_loses_values": {
+      "defect": "COUNT DISTINCT sees only the presence bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "{ is_count && !distinct }",
+          "replace": "{ is_count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "function": "counts_presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "metadata_as_payload": {
+      "defect": "The scan requests a presence bit for user metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "declared && !(internal || metadata)",
+          "replace": "declared && !internal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "function": "stored_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_read_value_is_lost": {
       "defect": "A column that a filter reads arrives as its presence only.",
       "mutate": [

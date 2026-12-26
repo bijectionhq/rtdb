@@ -1,5 +1,19 @@
 [
   {
+    "name": "count_distinct_reads_presence",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "out == (is_count && !distinct)",
+    "replace": "out == is_count",
+    "theorem": "link_counts_presence"
+  },
+  {
+    "name": "internal_column_is_payload",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "out == (declared && !internal && !metadata)",
+    "replace": "out == (declared && !metadata)",
+    "theorem": "link_stored_payload"
+  },
+  {
     "name": "a_read_value_is_only_present",
     "file": "rust/crates/plan/src/row_need.rs",
     "find": "    ensures out == (counted && !valued),",

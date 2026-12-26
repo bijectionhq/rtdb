@@ -19749,6 +19749,9 @@ rust/crates/plan/src/rules/decorrelate.rs	unwrap_plain_projections	shell	thin de
 rust/crates/plan/src/rules/decorrelate.rs	unwrap_unnest_projection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	variable_list	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	widen_expr_to_target	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
+rust/crates/plan/src/rules/presence.rs	count_presence	shell	Wraps the result of of_counted_columns in the original aggregate schema and a Rewrite
+rust/crates/plan/src/rules/presence.rs	nullness_type	shell	Constructs the nullable Boolean type for a presence column
+rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
