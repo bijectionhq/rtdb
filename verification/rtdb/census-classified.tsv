@@ -1968,15 +1968,18 @@ rust/crates/adapter-server/src/verbs/directory.rs	change_page_stands	shell	place
 rust/crates/adapter-server/src/verbs/directory.rs	contents_stand	shell	is_early and groups_stand decide; an unknown census has the one reason that is allowed
 rust/crates/adapter-server/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was
 rust/crates/adapter-server/src/verbs/directory.rs	early_census	shell	head_stands, is_early and the checks of the cut decide
+rust/crates/adapter-server/src/verbs/directory.rs	exact_floor	shell	calls exact_start before frame verification and opening_reaches on the decoded segment
 rust/crates/adapter-server/src/verbs/directory.rs	floor_base	shell	compares the database with the restored one
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_entry_stands	shell	maps each outcome to its check
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_reply	shell	pairs each answer with its query; footprint_entry_stands decides
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
 rust/crates/adapter-server/src/verbs/directory.rs	forked_head	shell	verify_fork_birth decides; compares the birth of the floor with the one of the head
 rust/crates/adapter-server/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
+rust/crates/adapter-server/src/verbs/directory.rs	genesis_floor	shell	computes the chain for a decoded id and passes its match to segment_named and genesis_fits
 rust/crates/adapter-server/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
 rust/crates/adapter-server/src/verbs/directory.rs	head_birth	shell	verify_birth, created_head and forked_head decide; compares the database and the cell with the asked ones
 rust/crates/adapter-server/src/verbs/directory.rs	head_evidence	shell	pairs each answer with its query; head_answers decides
+rust/crates/adapter-server/src/verbs/directory.rs	head_last_restore	shell	projects the verified opening into restore_matches and opening_reaches
 rust/crates/adapter-server/src/verbs/directory.rs	head_restores	shell	restorable_floor and head_last_restore decide
 rust/crates/adapter-server/src/verbs/directory.rs	incarnation_stands	shell	generation_stands decides; refuses a generation without a name and a name without one
 rust/crates/adapter-server/src/verbs/directory.rs	indexed_sealed_change_page	shell	projects the frontier into frontier_fits before checking sealed_change_page

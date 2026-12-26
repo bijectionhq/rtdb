@@ -561,12 +561,10 @@ pub(crate) fn head_last_restore(
     let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
     let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening, facts)
         .map_err(|_| invalid())?;
-    if fields.marker_position.0 != marker.position
-        || fields.cap_position.0 != cap.position
-        || fields.cap_time_micros != cap.time_micros
-        || genesis.db.cell.as_str() != scope.cell.as_str()
-        || (marker.position > cut.position && awake != Some(&genesis))
-    {
+    if !directory_step::restore_matches(
+        marker.position, fields.marker_position.0, cap.position, fields.cap_position.0,
+        fields.cap_time_micros == cap.time_micros, genesis.db.cell.as_str() == scope.cell.as_str(),
+    ) || !directory_step::opening_reaches(marker.position, cut.position, awake == Some(&genesis)) {
         return Err(invalid());
     }
     Ok(())
@@ -579,26 +577,22 @@ fn exact_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, exact: &proto::SealEvidence, at: u64,
     awake: Option<&logkeeper_contract::SegmentGenesis>, facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
-    let start = floor.cut.as_ref().and_then(|start| start.position).filter(|start| *start > 0).ok_or_else(invalid_floor)?;
-    if exact.kind != proto::SealKind::Exact as i32 { return Err(invalid_floor()); }
+    let start = directory_step::exact_start(
+        floor.cut.as_ref().and_then(|start| start.position), exact.kind == proto::SealKind::Exact as i32,
+    ).ok_or_else(invalid_floor)?;
     let frame = floor.exact_frame.as_ref().ok_or_else(invalid_floor)?;
     let held = seal_evidence::exact_floor_frame(&cut.database_id, start, exact, frame, facts).map_err(|_| invalid_floor())?;
     let (genesis, _) = seal_evidence::decode(exact, None).map_err(|_| invalid_floor())?;
-    if held.0 > at && awake != Some(&genesis) { Err(invalid_floor()) } else { Ok(()) }
-}
-
-/// Whether a genesis floor names its segment by its chain. A database without a log yet names none.
-fn genesis_named(genesis: &proto::GenesisStart, awake: bool, at: u64) -> bool {
-    match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
-        Ok(id) => genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
-            logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice(),
-        Err(_) => !awake && at == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty(),
-    }
+    if directory_step::opening_reaches(held.0, at, awake == Some(&genesis)) { Ok(()) } else { Err(invalid_floor()) }
 }
 
 fn genesis_floor(floor: &proto::RestorableFloor, start: &Named, genesis: &proto::GenesisStart, at: u64, awake: bool) -> Result<(), Status> {
-    let bare = [start.time_micros.is_some(), floor.exact_frame.is_some()];
-    if start.position == 0 && genesis.position == 0 && directory_step::none_there(&bare) && genesis_named(genesis, awake, at) {
+    let matches_chain = <[u8; 16]>::try_from(genesis.segment_id.as_ref()).is_ok_and(|id| {
+        genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
+            logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice()
+    });
+    let named = directory_step::segment_named(genesis.segment_id.len(), genesis.chain_base.len(), matches_chain, awake, at);
+    if directory_step::genesis_fits(start.position, genesis.position, start.time_micros.is_some(), floor.exact_frame.is_some(), named) {
         Ok(())
     } else {
         Err(invalid_floor())
@@ -625,8 +619,9 @@ pub(crate) fn restorable_floor(
             if floor.exact_frame.is_some() { return Err(invalid()); }
             let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(proof).map_err(|_| invalid())?;
             // The inherited version is logical. An imported stream begins at physical zero.
-            let boundary = if birth.imported_root().is_some() { genesis.predecessor_end().0 } else { start.position };
-            if !fork_birth_proves(base, proof) || boundary > at {
+            if !directory_step::fork_floor_fits(
+                birth.imported_root().is_some(), genesis.predecessor_end().0, start.position, at, fork_birth_proves(base, proof),
+            ) {
                 return Err(invalid());
             }
         }

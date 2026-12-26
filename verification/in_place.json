@@ -2279,6 +2279,12 @@
         "rtdb_adapter_server::verbs::directory::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::exact_start": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::restore_matches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::fork_floor_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::restore_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -2655,6 +2661,42 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "same_database && next && fresh && in_range",
           "replace": "same_database && fresh && in_range"
+        },
+        "zero_exact_frame": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::exact_start",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "Some(start) if exact && start != 0 => Some(start)",
+          "replace": "Some(start) if exact => Some(start)"
+        },
+        "foreign_future_opening": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::opening_reaches",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    position <= at || same_segment",
+          "replace": "    true"
+        },
+        "restore_cap_substitution": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::restore_matches",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "same_cell && marker == sealed_marker && cap == sealed_cap && same_time",
+          "replace": "same_cell && marker == sealed_marker && same_time"
+        },
+        "partial_genesis_id": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::segment_named",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "else { id == 0 && chain == 0",
+          "replace": "else { chain == 0"
+        },
+        "genesis_has_frame": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::genesis_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "named && !timed && !framed && start",
+          "replace": "named && !timed && start"
+        },
+        "imported_logical_floor": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::fork_floor_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "if imported { predecessor } else { start }",
+          "replace": "if imported { start } else { predecessor }"
         },
         "refusal_states_head": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::refusal_fits",

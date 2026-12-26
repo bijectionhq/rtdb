@@ -40,6 +40,12 @@
     "proof::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::exact_start": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::restore_matches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::fork_floor_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -224,6 +230,108 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "replacement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_exact_frame": {
+      "defect": "The empty position is admitted as a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "Some(start) if exact && start != 0 => Some(start)",
+          "replace": "Some(start) if exact => Some(start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "exact_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_future_opening": {
+      "defect": "An unrelated log justifies a position beyond the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "    position <= at || same_segment",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "opening_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_cap_substitution": {
+      "defect": "The opening belongs to a different restore cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "same_cell && marker == sealed_marker && cap == sealed_cap && same_time",
+          "replace": "same_cell && marker == sealed_marker && same_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "restore_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_genesis_id": {
+      "defect": "A truncated segment id is treated as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "else { id == 0 && chain == 0",
+          "replace": "else { chain == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "segment_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_has_frame": {
+      "defect": "A genesis floor carries an Exact frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "named && !timed && !framed && start",
+          "replace": "named && !timed && start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "genesis_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "imported_logical_floor": {
+      "defect": "A fork with an imported root uses its logical start as the physical boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "if imported { predecessor } else { start }",
+          "replace": "if imported { start } else { predecessor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "fork_floor_fits",
           "category": "postcondition not satisfied"
         }
       ]
