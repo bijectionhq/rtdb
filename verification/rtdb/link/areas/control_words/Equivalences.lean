@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Cell.Membership
+import RTDB.Cell.Settlement
 import RTDB.Cell.StoreAdmission
 
 namespace RTDB.Link.control_words
@@ -34,6 +35,14 @@ theorem link_settled_for_node {Node : Type} [DecidableEq Node] (row : Option Nod
     settled_for_node (row.map fun held => decide (held = asked)) ↔ Membership.logAuthority row asked := by
   cases row <;> simp [settled_for_node, Membership.logAuthority]
 
+theorem link_pending_key_order {Request : Type} (row : Option (Request × Option Request)) :
+    pending_key_order (row.map fun held => held.2.isSome) ↔ Settlement.pendingKeyOrder row := by
+  cases row with
+  | none => simp [pending_key_order, Settlement.pendingKeyOrder]
+  | some pair =>
+    rcases pair with ⟨first, prior⟩
+    cases prior <;> simp [pending_key_order, Settlement.pendingKeyOrder]
+
 theorem link_last_acceptance (upper : Int) (term behind : Nat) :
     last_acceptance upper term behind = StoreAdmission.acceptanceEnd upper term behind := by
   unfold last_acceptance StoreAdmission.acceptanceEnd
@@ -58,5 +67,6 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
 #print axioms link_stays
 #print axioms link_lease_held
 #print axioms link_settled_for_node
+#print axioms link_pending_key_order
 
 end RTDB.Link.control_words

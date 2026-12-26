@@ -1,12 +1,35 @@
-/-! The last write of two control records (`rust/crates/cell-records/src/settlement.rs`).
+/-! The last write of control records in the cell.
 
 A fence identity is installed by an installation record and a lineage register. A founder entry is signed under the trust
 history, which is another register. A process can stop between two writes, and the next one that asks goes on.
-`FenceLineages::install` and `ControlRecords::settle_founder` judge every write again at the next read. -/
+`FenceLineages::install` and `ControlRecords::settle_founder` judge every write again at the next read.
+`ControlRecords::settle_pool_kek` records the first confirmation beside the original order. -/
 
 set_option autoImplicit false
 
 namespace RTDB.Cell.Settlement
+
+/-- The first operator and an optional confirmation are stored in one row for each pool generation. -/
+def pendingKeyOrder {Request : Type} (row : Option (Request × Option Request)) : Prop :=
+  ∃ first, row = some (first, none)
+
+def confirmKeyOrder {Request : Type} (row : Option (Request × Option Request)) (request : Request) :
+    Option (Request × Option Request) :=
+  match row with
+  | some (first, none) => some (first, some request)
+  | _ => row
+
+theorem a_confirmation_changes_only_a_pending_order {Request : Type}
+    (row : Option (Request × Option Request)) (request : Request) :
+    confirmKeyOrder row request ≠ row ↔ pendingKeyOrder row := by
+  cases row with
+  | none => simp [confirmKeyOrder, pendingKeyOrder]
+  | some pair =>
+    rcases pair with ⟨first, prior⟩
+    cases prior <;> simp [confirmKeyOrder, pendingKeyOrder]
+
+theorem the_first_confirmation_keeps_the_order {Request : Type} (first told later : Request) :
+    confirmKeyOrder (confirmKeyOrder (some (first, none)) told) later = some (first, some told) := rfl
 
 inductive Installation where
   | unrecorded | pending (own : Bool) | installed
@@ -54,6 +77,8 @@ theorem overtaken_entry_does_not_settle {signed current : Nat} (overtaken : sign
   decide_eq_false (Nat.ne_of_lt overtaken)
 
 #print axioms registered_lineage_is_kept
+#print axioms a_confirmation_changes_only_a_pending_order
+#print axioms the_first_confirmation_keeps_the_order
 #print axioms pending_installation_blocks_nobody
 #print axioms settled_entry_was_current
 

@@ -1,6 +1,6 @@
 // Three records of the control plane that a step rules on.
 use crate::{admission_floor_step::{HeldFloor, generation_available, opening_floor, replay_candidate, settling},
-    kek_order_step::{ordering, telling}, register::Ruling,
+    kek_order_step::{ordering, successor, telling}, register::Ruling,
     roster_step::{HeldSeat, lease_held, seating, stays}};
 use vstd::prelude::*;
 
@@ -69,12 +69,17 @@ fn an_older_round_moves_no_floor(held: HeldFloor, judged: u64, lo: i64, hi: i64,
 }
 
 /// CONTROL-WORDS-5: the first order and the first word on it stay, and a word orders nothing.
-fn the_first_order_and_the_first_word_stay(order: u64) {
+fn the_first_order_and_the_first_word_stay(order: u64, replaced: u32) {
+    let following = successor(replaced);
+    assert(following is None <==> replaced == u32::MAX);
+    assert(following matches Some(next) ==> next > replaced && next == replaced + 1);
     let second: Ruling<(), ()> = ordering(true);
     assert(second is Keep);
-    let repeated: Ruling<u64, ()> = telling(Some(order), true);
+    let first: Ruling<u64, ()> = telling(Some((order, false)));
+    assert(first == Ruling::Write(order));
+    let repeated: Ruling<u64, ()> = telling(Some((order, true)));
     assert(repeated is Keep);
-    let unordered: Ruling<u64, ()> = telling(None, false);
+    let unordered: Ruling<u64, ()> = telling(None);
     assert(unordered is Keep);
 }
 

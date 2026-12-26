@@ -4308,7 +4308,10 @@ rust/crates/cell-records/src/records/names.rs	succeed_route	shell	passes the cal
 rust/crates/cell-records/src/records/names.rs	under_way	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-records/src/records/names.rs	unserved	shell	thin names wrapper delegating pure generation, bind-conflict, replacement, and move decisions to names_step
 rust/crates/cell-records/src/records/pool_kek.rs	contended	shell	constructs CONTENDED for the pool KEK order
+rust/crates/cell-records/src/records/pool_kek.rs	key	shell	builds the cell key from the pool and decimal generation to replace
+rust/crates/cell-records/src/records/pool_kek.rs	order_pool_kek	shell	successor checks generation capacity and ordering judges each exchange before the stored order is returned
 rust/crates/cell-records/src/records/pool_kek.rs	pool_kek_order	shell	one read of the order
+rust/crates/cell-records/src/records/pool_kek.rs	settle_pool_kek	shell	telling returns the order to confirm and the exchange supplies the written or retained record
 rust/crates/cell-records/src/records/principal_receipt_births.rs	advance_receipt_birth_floor	shell	exchanges the floor row under floor_ruling and names each answer
 rust/crates/cell-records/src/records/principal_receipt_births.rs	after_page	shell	builds the pass after a page; pass_bound, swept_through and births_step::another_pass decide
 rust/crates/cell-records/src/records/principal_receipt_births.rs	authority_matches	shell	compares the active incarnation with the one that is asked for

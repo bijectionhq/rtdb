@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/cell-records/src/records/pool_kek.rs"
+      ],
+      "require": {
+        "only a new pool key order installs its checked successor": "(?s)let successor = successor\\(replaced\\)\\.ok_or_else\\(.*?\\)\\?;\\s*let order = PoolKekOrder \\{\\s*pool: pool\\.clone\\(\\), replaced, successor, ordered: OperatorRequest \\{ by: by\\.to_owned\\(\\), at \\}, settled: None,\\s*\\};\\s*let key = key\\(cell, pool, replaced\\)\\?;\\s*let outcome = self\\.pool_kek_orders\\(\\)\\.exchange\\(&key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), \\|held\\| \\{\\s*ordering\\(held\\.is_some\\(\\)\\)\\.map\\(\\|\\(\\)\\| order\\.clone\\(\\)\\)",
+        "a confirmation keeps the exact held order and uses its own settlement bit": "(?s)fn settle_pool_kek\\([^{}]+\\{\\s*let key = key\\(cell, pool, replaced\\)\\?;\\s*let outcome = self\\.pool_kek_orders\\(\\)\\.exchange\\(&key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), \\|held\\| \\{\\s*telling\\(held\\.map\\(\\|order\\| \\(order, order\\.settled\\.is_some\\(\\)\\)\\)\\)\\.map\\(\\|order\\| PoolKekOrder \\{\\s*settled: Some\\(OperatorRequest \\{ by: by\\.to_owned\\(\\), at \\}\\), \\.\\.order\\.clone\\(\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/*/src/**/*.rs"],
       "forbid": {
         "no RTDB crate takes a segment key": "segment_keys(?:\\(\\))?\\s*\\.\\s*(?:get|create)\\("

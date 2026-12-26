@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_second_confirmation_changes_the_order",
+    "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "find": "Some(told) => !told,",
+    "replace": "Some(told) => true,",
+    "theorem": "link_pending_key_order"
+  },
+  {
     "name": "a_foreign_exit_releases_the_node",
     "file": "rust/crates/cell-records/src/records/roster_step.rs",
     "find": "    Some(own) => own,",

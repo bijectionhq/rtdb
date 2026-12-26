@@ -1,6 +1,6 @@
 //! Who ordered each rotation of a pool's key-encryption key (KEK), and when it was seen to stand.
 
-use super::{*, kek_order_step::{ordering, telling}};
+use super::{*, kek_order_step::{ordering, successor, telling}};
 
 /// An operator and the time of the request. The time decides nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ impl ControlRecords {
 
     /// Records that `by` ordered to replace generation `replaced` of `pool`, or finds the first order of it.
     pub async fn order_pool_kek(&self, cell: &Cell, pool: &Pool, replaced: u32, by: &str, at: Millis) -> Result<PoolKekOrder> {
-        let successor = replaced.checked_add(1).ok_or_else(|| Anomaly::from_code(
+        let successor = successor(replaced).ok_or_else(|| Anomaly::from_code(
             crate::errors::POOL_KEK_GENERATION, format!("No KEK generation follows {replaced}"),
         ))?;
         let order = PoolKekOrder {
@@ -62,7 +62,7 @@ impl ControlRecords {
     ) -> Result<Option<PoolKekOrder>> {
         let key = key(cell, pool, replaced)?;
         let outcome = self.pool_kek_orders().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
-            telling(held, held.is_some_and(|order| order.settled.is_some())).map(|order| PoolKekOrder {
+            telling(held.map(|order| (order, order.settled.is_some()))).map(|order| PoolKekOrder {
                 settled: Some(OperatorRequest { by: by.to_owned(), at }), ..order.clone()
             })
         }).await?.into_update(&key)?;
@@ -85,6 +85,19 @@ fn key(cell: &Cell, pool: &Pool, replaced: u32) -> Result<RegisterKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_last_pool_generation_can_be_settled_but_never_replaced() {
+        let (records, cell, pool) = (ControlRecords::on(RegisterStore::in_memory()), Cell::new("c1"), Pool::new("p1"));
+        let replaced = u32::MAX - 1;
+        let ordered = records.order_pool_kek(&cell, &pool, replaced, "first", 9).await.unwrap();
+        assert_eq!(ordered.successor, u32::MAX);
+        let settled = records.settle_pool_kek(&cell, &pool, replaced, "second", 8).await.unwrap().unwrap();
+        assert_eq!(settled.ordered, ordered.ordered);
+        assert_eq!(settled.settled, Some(OperatorRequest { by: "second".into(), at: 8 }));
+        assert!(records.order_pool_kek(&cell, &pool, u32::MAX, "third", 10).await.is_err());
+        assert_eq!(records.pool_kek_order(&cell, &pool, u32::MAX).await.unwrap(), None);
+    }
 
     #[tokio::test]
     async fn the_first_order_of_a_generation_stands_and_the_first_settlement_too() {

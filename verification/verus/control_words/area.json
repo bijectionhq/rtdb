@@ -29,6 +29,7 @@
     "proof::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::admission_floor_step::wait_complete": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "proof::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "proof::laws::a_running_seat_is_given_only_to_its_holder": "verification/verus/control_words/laws.rs",
     "proof::laws::only_an_ended_lease_is_left_out": "verification/verus/control_words/laws.rs",
@@ -272,6 +273,23 @@
         {
           "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
           "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_rotation_reuses_the_generation": {
+      "defect": "A rotation replaces a pool key generation with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if replaced == u32::MAX { None } else { Some(replaced + 1) }",
+          "replace": "if replaced == u32::MAX { None } else { Some(replaced) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "successor",
           "category": "postcondition not satisfied"
         }
       ]

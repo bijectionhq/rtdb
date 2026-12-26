@@ -16754,6 +16754,7 @@
         "rtdb_cell_records::records::keeper_release::release_step::covering_statement": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
         "rtdb_cell_records::records::keeper_release::release_step::holds_any": "rust/crates/cell-records/src/records/keeper_release/release_step.rs",
         "rtdb_cell_records::records::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
+        "rtdb_cell_records::records::kek_order_step::successor": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
         "rtdb_cell_records::records::key_page::KeyPage::asks": "rust/crates/cell-records/src/records/key_page.rs",
         "rtdb_cell_records::records::key_page::KeyPage::begin": "rust/crates/cell-records/src/records/key_page.rs",
@@ -17258,6 +17259,18 @@
           "file": "rust/crates/cell-records/src/records/move_claim.rs",
           "find": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Wait; }\n",
           "replace": "        Place::At { generation, here } => {\n            if generation < named { return Claim::Lost; }\n"
+        },
+        "pool_rotation_reuses_the_generation": {
+          "function": "rtdb_cell_records::records::kek_order_step::successor",
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if replaced == u32::MAX { None } else { Some(replaced + 1) }",
+          "replace": "if replaced == u32::MAX { None } else { Some(replaced) }"
+        },
+        "pool_rotation_overwrites_a_confirmation": {
+          "function": "rtdb_cell_records::records::kek_order_step::telling",
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if told { Ruling::Keep } else { Ruling::Write(order) }",
+          "replace": "Ruling::Write(order)"
         },
         "an_order_is_replaced": {
           "function": "rtdb_cell_records::records::kek_order_step::ordering",

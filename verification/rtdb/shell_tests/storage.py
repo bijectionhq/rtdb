@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_first_pool_key_order_and_confirmation(self):
+        for law, original, mutant in (
+            ("only a new pool key order installs its checked successor",
+             "successor(replaced).ok_or_else", "successor(0).ok_or_else"),
+            ("only a new pool key order installs its checked successor",
+             "ordering(held.is_some())", "ordering(false)"),
+            ("a confirmation keeps the exact held order and uses its own settlement bit",
+             "(order, order.settled.is_some())", "(order, false)"),
+            ("a confirmation keeps the exact held order and uses its own settlement bit",
+             "..order.clone()", "..unrelated.clone()"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_embedded_wal_effects(self):
         for law, original, mutant in (
             ("the file medium propagates the full append and the barrier",

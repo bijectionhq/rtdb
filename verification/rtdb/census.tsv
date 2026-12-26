@@ -575,7 +575,7 @@ rust/crates/cell-records/src/records/founder_step.rs	rust/crates/cell-records	ke
 rust/crates/cell-records/src/records/history_window.rs	rust/crates/cell-records	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/cell-records/src/records/keeper_release.rs	rust/crates/cell-records	kernel+test	16	0	0	2	0	1	0	9	4	0	0	0	-
 rust/crates/cell-records/src/records/keeper_release/release_step.rs	rust/crates/cell-records	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w21_c08_steps
-rust/crates/cell-records/src/records/kek_order_step.rs	rust/crates/cell-records	kernel	2	2	0	0	0	0	0	0	0	0	2	0	control_words
+rust/crates/cell-records/src/records/kek_order_step.rs	rust/crates/cell-records	kernel	3	2	1	0	0	0	0	0	0	0	3	0	control_words
 rust/crates/cell-records/src/records/key_page.rs	rust/crates/cell-records	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	whole_walk
 rust/crates/cell-records/src/records/life_step.rs	rust/crates/cell-records	kernel	8	8	0	0	0	0	0	0	0	0	8	0	record_life
 rust/crates/cell-records/src/records/loss.rs	rust/crates/cell-records	kernel	3	0	0	2	0	0	0	0	0	1	0	0	-
@@ -587,7 +587,7 @@ rust/crates/cell-records/src/records/names.rs	rust/crates/cell-records	kernel+te
 rust/crates/cell-records/src/records/names/create_step.rs	rust/crates/cell-records	kernel	4	1	0	0	0	0	0	0	0	3	1	0	name_create
 rust/crates/cell-records/src/records/names/name_bind_run.rs	rust/crates/cell-records	kernel	7	3	0	0	0	0	0	0	0	4	2	0	name_bind_run
 rust/crates/cell-records/src/records/names/names_step.rs	rust/crates/cell-records	kernel	18	12	0	0	0	0	0	0	0	6	12	0	w9_cilq_steps
-rust/crates/cell-records/src/records/pool_kek.rs	rust/crates/cell-records	kernel+test	7	0	0	1	0	3	0	2	1	0	0	0	-
+rust/crates/cell-records/src/records/pool_kek.rs	rust/crates/cell-records	kernel+test	8	0	0	1	0	0	0	5	2	0	0	0	-
 rust/crates/cell-records/src/records/principal_receipt_births.rs	rust/crates/cell-records	kernel+test	116	0	0	18	0	1	0	40	55	2	0	0	-
 rust/crates/cell-records/src/records/principal_receipt_births/births_step.rs	rust/crates/cell-records	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w15_c04_steps
 rust/crates/cell-records/src/records/quarantine.rs	rust/crates/cell-records	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
