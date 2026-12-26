@@ -30,6 +30,16 @@ theorem link_risen (lower : Nat) (floor : Option Nat) :
     simp [risen, retire, clockOf]
     by_cases h : time < lower <;> simp [h] <;> omega
 
+/-- A new witness may lag. Only the original evidence or that witness can expire the binding. -/
+theorem link_expiry_after_retirement (lower witness expiry : Nat) (floor : Option Nat) :
+    past (witness : Int) (some (risen (floor.map fun t => (t : Int)) (lower : Int))) (expiry : Int) ↔
+      Expired (clockOf lower floor) expiry ∨ expiry ≤ witness := by
+  cases floor with
+  | none => simp [past, risen, Expired, clockOf] <;> omega
+  | some time =>
+    by_cases h : time < lower <;> simp [past, risen, Expired, clockOf, h] <;> omega
+
+#print axioms link_expiry_after_retirement
 #print axioms link_past
 #print axioms link_risen
 

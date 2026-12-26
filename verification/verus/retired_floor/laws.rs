@@ -8,16 +8,23 @@ verus! {
 pub fn the_past_stays_past(floor: Option<i64>, lower: i64, expiry: i64, later: &[i64], witness: i64) {
     let was = expired(lower, floor, expiry);
     let mut held = raised(floor, lower);
+    let mut reached = was;
     let mut at = 0usize;
     while at < later.len()
-        invariant at <= later@.len(), was ==> expiry <= held,
+        invariant
+            at <= later@.len(),
+            was ==> reached,
+            reached <==> expiry <= held,
         decreases later@.len() - at,
     {
-        held = raised(Some(held), later[at]);
+        let bound = later[at];
+        reached = reached || expiry <= bound;
+        held = raised(Some(held), bound);
         at = at + 1;
     }
     let is = expired(witness, Some(held), expiry);
     assert(was ==> is);
+    assert(is <==> reached || expiry <= witness);
 }
 
 /// A binding that is admitted after a closure retired outlives the retirement, and so all work that the closure could admit.

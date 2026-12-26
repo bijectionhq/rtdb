@@ -344,7 +344,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`replica_publication`](areas/replica_publication/Equivalences.lean) | `link_answers`, `link_shows`, `link_asks` |
 | [`restore_order`](areas/restore_order/Equivalences.lean) | `link_order` |
 | [`retained_rows`](areas/retained_rows/Equivalences.lean) | `link_removed` |
-| [`retired_floor`](areas/retired_floor/Equivalences.lean) | `link_past`, `link_risen` |
+| [`retired_floor`](areas/retired_floor/Equivalences.lean) | `link_past`, `link_risen`, `link_expiry_after_retirement` |
 | [`root_chain`](areas/root_chain/Equivalences.lean) | `link_counted` |
 | [`root_cover`](areas/root_cover/Equivalences.lean) | `link_lives`, `link_reaches`, `link_owes`, `link_timed_spec` |
 | [`row_need`](areas/row_need/Equivalences.lean) | `link_presence_serves`, `link_beneath_selection`, `link_drops_order`, `link_drops_limit`, `link_bounds_fuse` |

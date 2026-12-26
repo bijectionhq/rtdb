@@ -12,5 +12,12 @@
     "find": "Some(floor) => if floor < lower { lower } else { floor }, None => lower }",
     "replace": "Some(floor) => lower, None => lower }",
     "theorem": "link_risen"
+  },
+  {
+    "name": "retirement_expires_a_future_binding",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "else { floor }, None => lower }",
+    "replace": "else { floor }, None => lower + 1 }",
+    "theorem": "link_expiry_after_retirement"
   }
 ]
