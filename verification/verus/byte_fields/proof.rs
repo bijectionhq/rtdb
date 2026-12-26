@@ -11,6 +11,9 @@ mod big_endian;
 #[path = "../../../rust/crates/domain/src/rendezvous/prefix.rs"]
 mod prefix;
 
+#[path = "../../../rust/crates/domain/src/publication/header.rs"]
+mod header;
+
 #[path = "../../../rust/crates/log/src/head_annex/optional.rs"]
 mod optional;
 

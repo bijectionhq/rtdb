@@ -8,6 +8,13 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Equal manifest headers recover the same cell and the same number of following name bytes.
+fn manifest_headers(left: Option<(u64, u64)>, right: Option<(u64, u64)>, a: usize, b: usize) {
+    let first = crate::header::frame(left, a);
+    let second = crate::header::frame(right, b);
+    assert(first == second ==> left == right && a == b);
+}
+
 /// Two different lengths have the same prefix precisely when both reach the saturation point.
 fn rendezvous_words(short: usize, long: usize) -> (out: ([u8; 4], [u8; 4]))
     requires short < long,

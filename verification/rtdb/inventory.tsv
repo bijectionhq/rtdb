@@ -1947,6 +1947,8 @@ rust/crates/domain/src/names_step.rs	operator_names	verus	keep	r-w1-core	Operato
 rust/crates/domain/src/names_step.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	inferred	active
 rust/crates/domain/src/principal_revocation/revocation_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
+rust/crates/domain/src/publication.rs	byte_fields	verus	keep	r-w1-core	Manifest entries use the complete part name and both inclusive endpoints [spec/transaction.allium]	design	active
+rust/crates/domain/src/publication/header.rs	byte_fields	verus	keep	r-w1-core	A manifest header identifies its Home or inclusive cell range and the exact part name length [spec/transaction.allium]	design	active
 rust/crates/domain/src/rendezvous.rs	byte_fields	verus	keep	r-w1-core	Domain, key and worker lengths are measured in bytes [rtdb-domain]	design	active
 rust/crates/domain/src/rendezvous/prefix.rs	byte_fields	verus	keep	r-w1-core	Every rendezvous field length occupies a big-endian word saturated at the unsigned maximum [rtdb-domain]	design	active
 rust/crates/domain/src/revision.rs	operator_names	verus	keep	r-w1-core	Revision sets admit one to eight distinct full lowercase commits (operator_names)	inferred	active

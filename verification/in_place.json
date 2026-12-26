@@ -27199,6 +27199,7 @@
         "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::unidentified": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
         "rtdb_domain::principal_revocation::unavailable": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::publication::header::frame": "rust/crates/domain/src/publication/header.rs",
         "rtdb_domain::rendezvous::prefix::length_prefix": "rust/crates/domain/src/rendezvous/prefix.rs",
         "rtdb_domain::names::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::revision_set_admits": "rust/crates/domain/src/names/syntax.rs",
@@ -27559,6 +27560,12 @@
           "file": "rust/crates/domain/src/cell/interval.rs",
           "find": "            None => TOP,",
           "replace": "            None => 0,"
+        },
+        "manifest_uses_an_empty_part_name": {
+          "function": "rtdb_domain::publication::header::frame",
+          "file": "rust/crates/domain/src/publication/header.rs",
+          "find": "(scope, big_endian::encode(length as u64))",
+          "replace": "(scope, big_endian::encode(0))"
         },
         "a_rendezvous_length_loses_its_high_byte": {
           "function": "rtdb_domain::rendezvous::prefix::length_prefix",

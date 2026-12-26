@@ -69,7 +69,7 @@
       "paths": ["rust/crates/domain/src/publication.rs"],
       "require": {
         "the cell manifest starts in its own domain and returns the completed digest": "fn default\\(\\) -> Self \\{\\s*Self\\(Sha256::new_with_prefix\\(b\"rtdb\\.tx/staged-publication/cell-manifest\\\\0\"\\)\\)\\s*\\}[\\s\\S]*?pub fn finish\\(self\\) -> Digest \\{\\s*self\\.0\\.finalize\\(\\)\\.into\\(\\)\\s*\\}",
-        "Home and inclusive endpoints precede the length, exact name and part": "pub fn append\\(&mut self, endpoints: Option<\\(u64, u64\\)>, name: &\\[u8\\], part: &Digest\\) \\{\\s*match endpoints \\{\\s*None => self\\.0\\.update\\(\\[0xfe\\]\\),\\s*Some\\(\\(start, last\\)\\) => \\{\\s*self\\.0\\.update\\(\\[0xff\\]\\);\\s*self\\.0\\.update\\(start\\.to_be_bytes\\(\\)\\);\\s*self\\.0\\.update\\(last\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*self\\.0\\.update\\(\\(name\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*self\\.0\\.update\\(name\\);\\s*self\\.0\\.update\\(part\\);\\s*\\}"
+        "Home and inclusive endpoints precede the length, exact name and part": "pub fn append\\(&mut self, endpoints: Option<\\(u64, u64\\)>, name: &\\[u8\\], part: &Digest\\) \\{\\s*let \\(scope, length\\) = header::frame\\(endpoints, name\\.len\\(\\)\\);\\s*match scope \\{\\s*Scope::Home\\(tag\\) => self\\.0\\.update\\(tag\\),\\s*Scope::Cell\\(tag, start, last\\) => \\{\\s*self\\.0\\.update\\(tag\\);\\s*self\\.0\\.update\\(start\\);\\s*self\\.0\\.update\\(last\\);\\s*\\}\\s*\\}\\s*self\\.0\\.update\\(length\\);\\s*self\\.0\\.update\\(name\\);\\s*self\\.0\\.update\\(part\\);\\s*\\}"
       }
     },
     {

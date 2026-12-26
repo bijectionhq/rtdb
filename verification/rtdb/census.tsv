@@ -1296,7 +1296,8 @@ rust/crates/domain/src/names/syntax.rs	rust/crates/domain	kernel	13	11	1	0	0	0	0
 rust/crates/domain/src/names_step.rs	rust/crates/domain	kernel	7	7	0	0	0	0	0	0	0	0	7	0	operator_names;w15_c01_steps
 rust/crates/domain/src/principal_revocation.rs	rust/crates/domain	kernel+test	30	0	0	7	0	12	0	6	4	1	0	0	-
 rust/crates/domain/src/principal_revocation/revocation_step.rs	rust/crates/domain	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w18_c04_steps
-rust/crates/domain/src/publication.rs	rust/crates/domain	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-
+rust/crates/domain/src/publication.rs	rust/crates/domain	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
+rust/crates/domain/src/publication/header.rs	rust/crates/domain	kernel	2	1	0	0	0	0	0	0	0	1	1	0	byte_fields
 rust/crates/domain/src/rendezvous.rs	rust/crates/domain	kernel+test	6	0	0	0	0	1	0	1	4	0	0	0	-
 rust/crates/domain/src/rendezvous/prefix.rs	rust/crates/domain	kernel	1	1	0	0	0	0	0	0	0	0	1	0	byte_fields
 rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	6	0	0	2	0	0	0	3	1	0	0	0	-
