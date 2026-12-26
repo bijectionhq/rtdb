@@ -23,6 +23,24 @@ def advance (stamp second : Nat) (previous count : Int) : Bool × Int :=
 
 def full (keys : Nat) : Prop := keys = 64
 
+/-- Larger demand wins. The supplied strict key order breaks ties. -/
+def before (left right : Nat) (earlier : Bool) : Prop :=
+  right < left ∨ (left = right ∧ earlier = true)
+
+theorem key_only_breaks_ties (count : Nat) (earlier : Bool) :
+    before count count earlier ↔ earlier = true := by
+  simp [before]
+
+theorem before_trans {a b c : Nat} {ab bc ac : Bool}
+    (keys : ab = true → bc = true → ac = true)
+    (first : before a b ab) (second : before b c bc) : before a c ac := by
+  unfold before at first second ⊢
+  rcases first with heavier | ⟨rfl, leftKey⟩ <;> rcases second with more | ⟨rfl, rightKey⟩
+  · exact Or.inl (Nat.lt_trans more heavier)
+  · exact Or.inl heavier
+  · exact Or.inl more
+  · exact Or.inr ⟨rfl, keys leftKey rightKey⟩
+
 /-- Every stamp displaced after a full turn is already invisible at this and later observations. -/
 theorem overwritten_expired {old fresh now : Int} (turn : old + 60 ≤ fresh) (clock : fresh ≤ now) :
     ¬ live old now := by

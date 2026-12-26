@@ -3,9 +3,20 @@
 #[path = "../../../rust/crates/effects/src/recent_counts/window.rs"]
 mod window;
 
+use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
+
+fn count_then_key(left: u64, right: u64, key_before: bool) {
+    let order = window::demand_order(left, right);
+    let before = match order {
+        Ordering::Less => true,
+        Ordering::Equal => key_before,
+        Ordering::Greater => false,
+    };
+    assert(before == window::before_spec(left as nat, right as nat, key_before));
+}
 
 /// Overwriting a different second of this slot cannot erase a second still visible on a monotonic clock.
 fn distinct_live_seconds_use_distinct_buckets(earlier: u64, later: u64, now: u64)

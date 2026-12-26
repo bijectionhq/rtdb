@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_smaller_key_outranks_a_heavier_key",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "left > right || (left == right && earlier)",
+    "replace": "left > right || earlier",
+    "theorem": "link_before_spec"
+  },
+  {
     "name": "a_slot_repeats_before_expiry",
     "file": "rust/crates/effects/src/recent_counts/window.rs",
     "find": "(second % 60) as nat",

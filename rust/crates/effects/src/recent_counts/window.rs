@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -36,6 +37,23 @@ pub open spec fn advance_spec(stamp: nat, second: nat, previous: int, count: int
 pub open spec fn needs_victim_spec(keys: nat) -> bool {
     keys == 64
 }
+
+// lean-link: recent_counts = RTDB.System.RecentCounts.before
+pub open spec fn before_spec(left: nat, right: nat, earlier: bool) -> bool {
+    left > right || (left == right && earlier)
+}
+}
+
+/// Compare demand first. Only equal counts may delegate to the caller's key order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Ordering::Less) == before_spec(left as nat, right as nat, false),
+    (out != Ordering::Greater) == before_spec(left as nat, right as nat, true),
+    (out == Ordering::Equal) == (left == right),
+))]
+pub(super) fn demand_order(left: u64, right: u64) -> Ordering {
+    if left > right { Ordering::Less }
+    else if left < right { Ordering::Greater }
+    else { Ordering::Equal }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

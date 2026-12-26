@@ -3,6 +3,8 @@
   "caller_sources": ["rust/crates/effects/src/recent_counts.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
+    "proof::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::count_then_key": "verification/verus/recent_counts/proof.rs",
     "proof::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::live": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::add": "rust/crates/effects/src/recent_counts/window.rs",
@@ -13,6 +15,16 @@
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
+    "equal_counts_hide_the_key_order": {
+      "defect": "A count tie claims an outright win before the keys can be compared.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"if left > right { Ordering::Less }","replace":"if left >= right { Ordering::Less }"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"demand_order","category":"postcondition not satisfied"}]
+    },
+    "a_lighter_key_wins_on_its_name": {
+      "defect": "A smaller key defeats a higher count.",
+      "mutate": [{"file":"verification/verus/recent_counts/proof.rs","find":"Ordering::Greater => false","replace":"Ordering::Greater => key_before"}],
+      "expect": [{"file":"verification/verus/recent_counts/proof.rs","function":"count_then_key","category":"assertion failed"}]
+    },
     "two_live_seconds_collide": {
       "defect": "The last second in a window overwrites the first one.",
       "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"(second % SECONDS) as usize","replace":"(second % (SECONDS - 1)) as usize"}],

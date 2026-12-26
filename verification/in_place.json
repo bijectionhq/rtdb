@@ -27674,6 +27674,7 @@
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::recent_counts::window::add": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::advance": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::live": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
@@ -27697,6 +27698,12 @@
         "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs"
       },
       "controls": {
+        "equal_demand_masks_the_key_order": {
+          "function": "rtdb_effects::recent_counts::window::demand_order",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "if left > right { Ordering::Less }",
+          "replace": "if left >= right { Ordering::Less }"
+        },
         "two_live_seconds_collide": {
           "function": "rtdb_effects::recent_counts::window::slot",
           "file": "rust/crates/effects/src/recent_counts/window.rs",

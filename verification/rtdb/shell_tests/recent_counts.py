@@ -25,6 +25,10 @@ class RecentCountShellTests(ShellCase):
             ("live totals include evicted demand and retained keys accumulate separately",
              "window::add(total, bucket.total)", "window::add(total, bucket.keys.len() as u64)"),
             ("ties use ascending keys after descending count and the output stays bounded",
+             "window::demand_order(*a, *b)", "window::demand_order(*b, *a)"),
+            ("ties use ascending keys after descending count and the output stays bounded",
+             "heaviest.truncate(KEYS);", "heaviest.truncate(KEYS + 1);"),
+            ("ties use ascending keys after descending count and the output stays bounded",
              "left.cmp(right)", "right.cmp(left)"),
         ):
             self.check_rejected_replacements("recent-counts", law, original, (mutant,))

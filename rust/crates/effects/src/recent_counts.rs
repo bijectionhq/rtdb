@@ -64,7 +64,7 @@ impl<K: Ord + Copy> RecentCounts<K> {
             }
         }
         let mut heaviest: Vec<_> = keys.into_iter().collect();
-        heaviest.sort_unstable_by(|(left, a), (right, b)| b.cmp(a).then_with(|| left.cmp(right)));
+        heaviest.sort_unstable_by(|(left, a), (right, b)| window::demand_order(*a, *b).then_with(|| left.cmp(right)));
         heaviest.truncate(KEYS);
         ObservedCounts { total, heaviest }
     }
@@ -98,6 +98,18 @@ mod tests {
         let observed = counts.observe(60);
         assert_eq!(observed.total, 11);
         assert_eq!(observed.heaviest, [(7, 11)]);
+    }
+
+    #[test]
+    fn a_tie_across_seconds_keeps_the_smaller_keys_at_the_cut() {
+        let mut counts = RecentCounts::default();
+        for key in 1..=KEYS { counts.record(3, key, 5); }
+        counts.record(4, 0, 5);
+        counts.record(4, KEYS, 1);
+        let observed = counts.observe(4);
+        assert_eq!(observed.total, 5 * (KEYS as u64 + 1) + 1);
+        let expected = std::iter::once((KEYS, 6)).chain((0..KEYS - 1).map(|key| (key, 5))).collect::<Vec<_>>();
+        assert_eq!(observed.heaviest, expected);
     }
 
     #[test]
