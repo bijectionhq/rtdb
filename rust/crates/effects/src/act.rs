@@ -69,8 +69,9 @@ impl ActWatch {
     pub async fn kept_from_turn(&self, clock: &dyn Monotonic, within: Duration, turns: Turns) {
         let mut limit = None;
         poll_fn(|cx| {
-            let free = turns == Turns::First && self.0.had_turn.load(Ordering::Relaxed);
-            if free || self.0.waiting.load(Ordering::Relaxed) == 0 {
+            let acquired = self.0.had_turn.load(Ordering::Relaxed);
+            let waiting = self.0.waiting.load(Ordering::Relaxed);
+            if !crate::effects_step::timed_wait(turns == Turns::First, acquired, waiting) {
                 limit = None;
                 return Poll::Pending;
             }
@@ -118,6 +119,18 @@ mod tests {
     use futures_util::FutureExt;
 
     use super::*;
+
+    #[test]
+    fn only_a_first_turn_exempts_later_waits_under_the_first_policy() {
+        use crate::effects_step::timed_wait;
+        for waiting in [0, 1, 2, u32::MAX] {
+            assert_eq!(timed_wait(true, false, waiting), waiting != 0);
+            assert!(!timed_wait(true, true, waiting));
+            for acquired in [false, true] {
+                assert_eq!(timed_wait(false, acquired, waiting), waiting != 0);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn an_act_stops_only_when_asked_and_only_where_it_looks() {

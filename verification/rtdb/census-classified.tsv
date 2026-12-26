@@ -9360,8 +9360,10 @@ rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity 
 rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared atomic flag
 rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present
 rust/crates/effects/src/act.rs	over	shell	runs the supplied future in the task-local scope of this watch
+rust/crates/effects/src/act.rs	part	shell	host-effects checks that the task-local stop flags are shared and the turn state is fresh
 rust/crates/effects/src/act.rs	stopped_short	shell	reads the shared short flag from the watch or task scope and reports false outside a scope
 rust/crates/effects/src/act.rs	taken	shell	marks the watched turn as acquired when a watch is present
+rust/crates/effects/src/act.rs	waits_for_turn	shell	host-effects checks one atomic increment on the task-local watch carried by the returned guard
 rust/crates/effects/src/actor/tla.rs	set	shell	host-effects checks that each item is rendered in order before joining
 rust/crates/effects/src/actor/tla.rs	tla	shell	host-effects checks the byte guard before quoting a string and the direct delegation of a borrowed label
 rust/crates/effects/src/buggify.rs	is_compiled	shell	reports the compile-time fault site feature

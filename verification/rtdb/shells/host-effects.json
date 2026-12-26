@@ -79,6 +79,9 @@
         "rust/crates/effects/src/act.rs"
       ],
       "require": {
+        "a part shares only the stop flags and starts with its own turn state": "pub fn part\\(\\) -> Self \\{\\s*Self\\(Arc::new\\(Watched \\{ asks: WATCHED\\.try_with\\(\\|act\\| Arc::clone\\(&act\\.asks\\)\\)\\.unwrap_or_default\\(\\), \\.\\.Watched::default\\(\\) \\}\\)\\)\\s*\\}",
+        "each outstanding wait holds one count on its own watch": "pub fn waits_for_turn\\(\\) -> TurnWait \\{\\s*let act = WATCHED\\.try_with\\(Arc::clone\\)\\.ok\\(\\);\\s*if let Some\\(act\\) = &act \\{ act\\.waiting\\.fetch_add\\(1, Ordering::Relaxed\\); \\}\\s*TurnWait\\(act\\)\\s*\\}",
+        "only a continuously timed wait keeps the original timer across polls": "pub async fn kept_from_turn\\(&self, clock: &dyn Monotonic, within: Duration, turns: Turns\\) \\{\\s*let mut limit = None;\\s*poll_fn\\(\\|cx\\| \\{\\s*let acquired = self\\.0\\.had_turn\\.load\\(Ordering::Relaxed\\);\\s*let waiting = self\\.0\\.waiting\\.load\\(Ordering::Relaxed\\);\\s*if !crate::effects_step::timed_wait\\(turns == Turns::First, acquired, waiting\\) \\{\\s*limit = None;\\s*return Poll::Pending;\\s*\\}\\s*limit\\.get_or_insert_with\\(\\|\\| clock\\.sleep\\(within\\)\\)\\.as_mut\\(\\)\\.poll\\(cx\\)\\s*\\}\\)\\.await\\s*\\}",
         "the act runs under its own watch": "pub async fn over<T>\\(&self, act: impl Future<Output = T>\\) -> T \\{\\s*WATCHED\\.scope\\(Arc::clone\\(&self\\.0\\), act\\)\\.await\\s*\\}",
         "asking only sets the shared request flag": "pub fn ask\\(&self\\) \\{\\s*self\\.0\\.asks\\.asked\\.store\\(true, Ordering::Relaxed\\);\\s*\\}",
         "the watch reads the short flag independently of the request": "pub fn stopped_short\\(&self\\) -> bool \\{\\s*self\\.0\\.asks\\.short\\.load\\(Ordering::Relaxed\\)\\s*\\}",

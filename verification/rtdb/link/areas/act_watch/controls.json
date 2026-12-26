@@ -1,0 +1,16 @@
+[
+  {
+    "name": "overlapping_waits_cancel_the_timer",
+    "file": "rust/crates/effects/src/effects_step.rs",
+    "find": "waiting != 0 && !(first_only && acquired)",
+    "replace": "waiting == 1 && !(first_only && acquired)",
+    "theorem": "link_timed_wait"
+  },
+  {
+    "name": "every_first_wait_is_exempt",
+    "file": "rust/crates/effects/src/effects_step.rs",
+    "find": "!(first_only && acquired)",
+    "replace": "!first_only",
+    "theorem": "link_timed_wait"
+  }
+]

@@ -27354,6 +27354,7 @@
         "rtdb_effects::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
+        "rtdb_effects::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs"
       },
       "controls": {
@@ -27734,6 +27735,12 @@
           "file": "rust/crates/effects/src/effects_step.rs",
           "find": "    (seconds, fraction_nanos(fraction))\n",
           "replace": "    (seconds, 0)\n"
+        },
+        "w24_c16_effects_timed_wait": {
+          "function": "rtdb_effects::effects_step::timed_wait",
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "waiting != 0 && !(first_only && acquired)",
+          "replace": "waiting != 0 && !first_only"
         },
         "w24_c16_effects_stop_message": {
           "function": "rtdb_effects::effects_step::stop_message",

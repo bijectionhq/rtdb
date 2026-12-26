@@ -5,6 +5,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn only_an_acquired_turn_separates_the_policies(acquired: bool, waiting: u32) {
+    let first = effects_step::timed_wait(true, acquired, waiting);
+    let each = effects_step::timed_wait(false, acquired, waiting);
+    assert(first ==> each);
+    assert((each != first) <==> acquired && waiting > 0);
+}
+
 proof fn bounds_round_trip(bound: founder_authority_step::StaleWorkBound)
     ensures founder_authority_step::opened(founder_authority_step::encoded(bound)) == bound,
 {

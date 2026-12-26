@@ -4,6 +4,7 @@
     "rust/crates/tx/src/founder_authority.rs",
     "rust/crates/value/src/domain.rs",
     "rust/crates/effects/src/lib.rs",
+    "rust/crates/effects/src/act.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/value/src/place.rs"
@@ -40,6 +41,8 @@
     "proof::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::entropy_message": "rust/crates/effects/src/effects_step.rs",
+    "proof::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
+    "proof::laws::only_an_acquired_turn_separates_the_policies": "verification/verus/w24_c16_steps/laws.rs",
     "proof::owner_counters_step::noted": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
     "proof::owner_counters_step::accepts_add": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
     "proof::owner_counters_step::add_amount": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
@@ -480,6 +483,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_idle_act_times_out": {
+      "defect": "A timer runs even after every outstanding reservation has been dropped.",
+      "mutate": [{"file":"rust/crates/effects/src/effects_step.rs","find":"waiting != 0 && !(first_only && acquired)","replace":"!(first_only && acquired)"}],
+      "expect": [{"file":"rust/crates/effects/src/effects_step.rs","function":"timed_wait","category":"postcondition not satisfied"}]
+    },
+    "an_acquired_turn_exempts_every_wait": {
+      "defect": "An act waiting for another turn escapes the each-turn limit.",
+      "mutate": [{"file":"rust/crates/effects/src/effects_step.rs","find":"!(first_only && acquired)","replace":"!acquired"}],
+      "expect": [{"file":"rust/crates/effects/src/effects_step.rs","function":"timed_wait","category":"postcondition not satisfied"}]
     },
     "w24_c16_effects_stop_message": {
       "defect": "Interchanges panic and cancellation refusals.",
