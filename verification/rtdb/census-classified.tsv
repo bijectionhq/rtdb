@@ -20495,6 +20495,7 @@ rust/crates/reclaim-ledger/src/held_answers.rs	admit	shell	passes the call to th
 rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the fence and passes it to redeem_since, which decides; open callees: database (reclaim-ledger/src/collection.rs), redeem_since (this file)
+rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length and witness lease verdict to may_hold before filling the reservation in custody
 rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	read	shell	reads one object; a missing one is None; open callees: read_object (unit-store/src/unit_store.rs)

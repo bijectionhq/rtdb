@@ -1,5 +1,5 @@
 {
-  "summary": "Which held answers a pass over them deletes. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. Premise: the listing gives the names in the order of their cuts.",
+  "summary": "Admission requires a live lease within the byte limit. Redemption requires a usable lease at a cut still live after readback and an unchanged generation. A pass for the floor deletes only answers whose cut lies below it, and ends at the first one that stands. A purge reads each of those before it decides. Premise: the listing gives the names in the order of their cuts.",
   "flags": [
     "--edition",
     "2024",
@@ -14,7 +14,9 @@
     "proof::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::laws::an_answer_that_stands_is_not_deleted": "verification/verus/ended_answers/laws.rs",
     "proof::laws::nothing_ended_is_left_behind": "verification/verus/ended_answers/laws.rs",
-    "proof::laws::a_purge_reads_what_stands": "verification/verus/ended_answers/laws.rs"
+    "proof::laws::a_purge_reads_what_stands": "verification/verus/ended_answers/laws.rs",
+    "proof::ended::redeem": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "proof::ended::may_hold": "rust/crates/reclaim-ledger/src/held_answers/ended.rs"
   },
   "controls": {
     "the_answer_at_the_floor_is_deleted": {
@@ -115,6 +117,74 @@
         {
           "file": "verification/verus/ended_answers/laws.rs",
           "function": "a_purge_reads_what_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crosses_purge": {
+      "defect": "A stale body is returned across a purge.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "else if before != after || !usable",
+          "replace": "else if !usable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "redeem",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_body": {
+      "defect": "A lost witness is authorized within a generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "else if before != after || !usable",
+          "replace": "else if before != after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "redeem",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_equality": {
+      "defect": "The second fence rejects an answer exactly at its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if position < floor {",
+          "replace": "if position <= floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "redeem",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_fill": {
+      "defect": "A live witness bypasses the size bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "    size <= limit && usable\n",
+          "replace": "    size <= limit || usable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "may_hold",
           "category": "postcondition not satisfied"
         }
       ]

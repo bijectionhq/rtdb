@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ended;
-use ended::Fate;
+use ended::{Fate, Redemption};
 use crate::collection::CollectionRecords;
 use rtdb_unit_store::{ephemeral::EphemeralCustody, retirement::ObjectRetirement, scoped_path::ScopedObjectPath};
 
@@ -89,7 +89,7 @@ impl HeldAnswers {
     }
 
     pub async fn hold(&self, admission: &mut WitnessBatch, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
-        if body.len() > MAX_HELD_ANSWER_BYTES || !witness_usable(handle.position, admission.floor(), true) {
+        if !ended::may_hold(body.len(), MAX_HELD_ANSWER_BYTES, witness_usable(handle.position, admission.floor(), true)) {
             return Err(AnswerReadToken::invalid());
         }
         self.custody.hold(admission, &self.home, handle, body.into()).await
@@ -125,9 +125,12 @@ impl HeldAnswers {
             Err(error) => return Err(error.into()),
         };
         let fence = self.custody.fence(self.home.database()).await?;
-        if handle.position < fence.floor { return Err(ended(fence.floor)); }
-        let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());
-        body.filter(|_| usable).ok_or_else(AnswerReadToken::invalid)
+        let usable = witness_usable(handle.position, fence.floor, body.is_some());
+        match ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable) {
+            Redemption::Ended(floor) => Err(ended(floor)),
+            Redemption::Invalid => Err(AnswerReadToken::invalid()),
+            Redemption::Return => body.ok_or_else(AnswerReadToken::invalid),
+        }
     }
 
     async fn floor(&self) -> Result<u64> {

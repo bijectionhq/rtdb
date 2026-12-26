@@ -33,3 +33,34 @@ pub(super) fn fate(cut: Option<u64>, floor: u64, purge: bool) -> Fate {
         None => if purge { Fate::Retire } else { Fate::Leave },
     }
 }
+
+/// The floor refusal takes precedence even when a purge also changed the generation.
+#[derive(Clone, Copy)]
+pub(super) enum Redemption {
+    Ended(u64),
+    Invalid,
+    Return,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Redemption::Ended(floor)) <==> (position < floor),
+    out is Invalid <==> (position >= floor && (before != after || !usable)),
+    out is Return <==> (position >= floor && before == after && usable),
+))]
+pub(super) fn redeem(position: u64, floor: u64, before: u64, after: u64, usable: bool) -> Redemption {
+    if position < floor {
+        Redemption::Ended(floor)
+    } else if before != after || !usable {
+        Redemption::Invalid
+    } else {
+        Redemption::Return
+    }
+}
+
+/// Custody may fill a reservation only for a live witness within its byte budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (size <= limit && usable),
+))]
+pub(super) fn may_hold(size: usize, limit: usize, usable: bool) -> bool {
+    size <= limit && usable
+}
