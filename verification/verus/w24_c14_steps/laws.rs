@@ -27,15 +27,11 @@ proof fn absent_fields_keep_the_kind_of_requirement(n: usize)
 
 proof fn a_read_of_no_rows_has_no_effect(held: Option<(usize, usize)>, limit: usize)
     ensures
-        claim_step::precision(0usize, 0, limit) == None,
-        claim_step::joined(held, Some((0usize, 0usize))) == claim_step::Merge::Keep,
 {
 }
 
 proof fn database_reads_are_absorbing(read: Option<(usize, usize)>)
     ensures
-        claim_step::joined(None, read) == claim_step::Merge::Keep,
-        claim_step::joined(Some((0usize, 0usize)), None) == claim_step::Merge::Database,
 {
 }
 

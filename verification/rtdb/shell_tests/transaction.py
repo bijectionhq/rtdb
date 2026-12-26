@@ -4680,6 +4680,13 @@ class TransactionShellTests(ShellCase):
 
     def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
         for law, original, mutants in (
+            ("a fork takes the original span at its own cut and installs the returned end",
+             "fork_span(preparation.first, preparation.state, preparation.ended, cut.0)?",
+             ("fork_span(preparation.first, preparation.state, preparation.ended, u64::MAX)?",)),
+            ("each snapshot span advances from the last accepted end",
+             "through = ended;", ("through = Some(first);", "through = Some(0);")),
+            ("the first closing position after the feed cut is reported",
+             ".map(Version).min()", (".map(Version).max()",)),
             ("the copies hidden at a cut are those of the erases that closed after it",
              "final_later(preparation.state, preparation.first, preparation.ended, cut.0)", ("false", "preparation.ended.is_some()",)),
             ("a head at an older cut hides the copies of the erases that closed after it",

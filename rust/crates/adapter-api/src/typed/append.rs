@@ -449,10 +449,9 @@ pub fn framing(
             }
             Some(Condition::ScopedUnique(condition)) => {
                 table(condition.table.as_ref())?;
-                require(!condition.index.is_empty() && !condition.scope.is_empty(),
+                require(append_step::both(!condition.index.is_empty(), !condition.scope.is_empty()),
                     "a scoped uniqueness condition needs an index and exact scope")?;
-                let awaiting = condition.held_log.is_empty() && condition.held_through == 0 && condition.tuples.is_empty();
-                require(awaiting || condition.held_log.len() == 32 && condition.held_through > 0 && !condition.tuples.is_empty(),
+                require(append_step::scope_admitted(condition.held_log.len(), condition.held_through, condition.tuples.len()),
                     "a prepared scoped uniqueness condition needs a log, held cut and nonempty tuples")?;
                 budget.operation(condition)?;
             }
@@ -700,6 +699,37 @@ pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_submission_admits_only_empty_or_complete_preparation_evidence() {
+        for width in [0, 31, 32, 33] {
+            for held_through in [0, 1, u64::MAX] {
+                for tuples in [0, 1] {
+                    let condition = proto::ScopedUnique {
+                        table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+                        index: "by_name".into(),
+                        scope: Bytes::from_static(&[1]),
+                        held_log: vec![1; width].into(),
+                        held_through,
+                        tuples: vec![Default::default(); tuples],
+                    };
+                    let request = proto::SubmitRequest {
+                        alternative: Some(proto::Alternative {
+                            condition: Some(proto::alternative::Condition::ScopedUnique(condition)),
+                            on_false: vec![],
+                        }),
+                        incarnation: Some(proto::submit_request::Incarnation::of(None)),
+                        ..Default::default()
+                    };
+                    let measured = framing(&request, request.encoded_len(), AppendMode::Submission);
+                    match (width, held_through, tuples) {
+                        (0, 0, 0) | (32, 1.., 1) => assert_eq!(measured.unwrap().mutations, tuples),
+                        _ => assert!(matches!(measured, Err(AppendEnvelopeError::Malformed(_)))),
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn both_arms_pay_for_the_same_row_against_both_caps() {

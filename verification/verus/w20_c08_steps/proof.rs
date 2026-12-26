@@ -10,6 +10,8 @@ mod paged_step;
 mod turns_step;
 #[path = "../../../rust/crates/format/src/trie/metadata/metadata_step.rs"]
 mod metadata_step;
+#[path = "../../../rust/crates/format/src/trie/published/version.rs"]
+mod version;
 #[path = "../../../rust/crates/query-operators/src/unnest/unnest_step.rs"]
 mod unnest_step;
 

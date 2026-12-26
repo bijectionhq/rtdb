@@ -106,10 +106,10 @@ pub(super) fn valid_start(stated: Option<i64>, always: i64) -> i64 {
 }
 
 /// The position through which a scoped condition was read. One that still awaits its evidence states zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    held is None ==> out == 0,
-    held matches Some(through) ==> out == through,
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match held { Some(position) => position, None => 0 },
 ))]
+// lean-link: submit_order = RTDB.Transaction.Submission.scopePosition
 pub(super) fn held_through(held: Option<u64>) -> u64 {
     match held {
         Some(through) => through,

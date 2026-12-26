@@ -5,6 +5,37 @@ namespace RTDB.Link.submit_order
 
 open RTDB.Transaction
 
+theorem link_lease_fits (attached reserved : Nat) :
+    lease_fits attached reserved ↔ Submission.leaseCovers attached reserved := by
+  simp [lease_fits, Submission.lease_covers]
+
+theorem link_operation_fits (bytes limit : Nat) :
+    operation_fits bytes limit ↔ Submission.withinLimit bytes limit := by
+  simp [operation_fits, Submission.withinLimit]
+
+theorem link_held_through (held : Option Nat) :
+    held_through held = Submission.scopePosition held := by
+  cases held <;> simp [held_through, Submission.scopePosition]
+
+theorem link_scope_admitted (width through tuples : Nat) :
+    scope_admitted width through tuples ↔ Submission.scopeFrame width through tuples := by
+  simp [scope_admitted, Submission.scopeFrame, and_assoc]
+
+theorem retry_within_reservation {attached reserved stable limit : Nat}
+    (lease : lease_fits attached reserved)
+    (budget : operation_fits (stable + reserved + 99) limit) :
+    operation_fits (stable + attached + 99) limit :=
+  (link_operation_fits _ _).mpr
+    (Submission.retry_fits ((link_lease_fits _ _).mp lease) ((link_operation_fits _ _).mp budget))
+
+theorem scope_readback (held : Option Nat) (tuples : Nat) :
+    scope_admitted (if held.isSome then 32 else 0) (held_through held) tuples ↔
+      (match held with
+       | none => tuples = 0
+       | some position => 0 < position ∧ 0 < tuples) := by
+  rw [link_scope_admitted, link_held_through]
+  exact Submission.scoped_submission held tuples
+
 theorem link_is_alone (operations guards : Nat) (alternative timed : Bool) :
     is_alone operations guards alternative timed ↔ Submission.isolated operations guards alternative timed := by
   cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated, and_assoc]
@@ -23,6 +54,12 @@ theorem link_binds_later (primary alternative conditional binds : Bool) :
       Submission.defersBindings primary alternative conditional binds := by
   simp [binds_later, Submission.defersBindings, and_assoc]
 
+#print axioms link_lease_fits
+#print axioms link_operation_fits
+#print axioms link_held_through
+#print axioms link_scope_admitted
+#print axioms retry_within_reservation
+#print axioms scope_readback
 #print axioms link_binds_later
 #print axioms Submission.a_single_arm_never_defers
 #print axioms link_is_alone

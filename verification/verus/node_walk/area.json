@@ -1,18 +1,37 @@
 {
-  "summary": "The walk visits each occurrence before its inputs, in written order. Pushing zero, one or two children preserves the pending prefix and puts the first child on top. The walk still relies on Relation::push_inputs to project each RelationNode to exactly its modeled children.",
+  "summary": "Each RelationNode projects exactly its input arcs in written order. Pushing them preserves pending siblings and puts the first child on top. The generic walk still relies on Relation::push_inputs tying those edges to the Rooted tree.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
     "rust/crates/plan/src/rewrite.rs"
   ],
   "flags": [
+    "--edition",
+    "2024",
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
-    "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs"
+    "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+    "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
+    "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs"
   },
   "controls": {
+    "skip_let_definition": {
+      "defect": "The walk misses the materialized definition before the body.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(&binding.relation, body)", "replace": "ChildInputs::One(body)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
+    },
+    "lose_dependent": {
+      "defect": "Apply and Mark visit the input twice and never see their dependent plan.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(input, dependent)", "replace": "ChildInputs::Pair(input, input)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
+    },
+    "reverse_borrowed_children": {
+      "defect": "Dereferencing the input arcs reverses the order on the stack.",
+      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(&**first, &**second)", "replace": "ChildInputs::Pair(&**second, &**first)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "push_edges", "category": "postcondition not satisfied"}]
+    },
     "visit_right_input_first": {
       "defect": "Pushing the left input first causes a depth-first walk to visit the right subtree first.",
       "mutate": [{

@@ -2,6 +2,41 @@ import Std
 
 namespace RTDB.Transaction.Submission
 
+/-- The stable frame reserves space for the attempt fields and blinding on every retry. -/
+def leaseCovers (attached reserved : Nat) : Prop :=
+  ∀ stable : Nat, stable + attached + 99 ≤ stable + reserved + 99
+
+def withinLimit (bytes limit : Nat) : Prop := bytes ≤ limit
+
+theorem lease_covers (attached reserved : Nat) :
+    leaseCovers attached reserved ↔ attached ≤ reserved := by
+  constructor
+  · intro covers
+    have atZero := covers 0
+    omega
+  · intro fits stable
+    omega
+
+theorem retry_fits {attached reserved stable limit : Nat}
+    (covered : leaseCovers attached reserved)
+    (budget : withinLimit (stable + reserved + 99) limit) :
+    withinLimit (stable + attached + 99) limit :=
+  Nat.le_trans (covered stable) budget
+
+def scopePosition (held : Option Nat) : Nat := held.getD 0
+
+/-- Preparation is requested by an empty frame.
+Once a cut is held, the frame must include at least one tuple. -/
+def scopeFrame (width through tuples : Nat) : Prop :=
+  (width = 0 ∧ through = 0 ∧ tuples = 0) ∨ (width = 32 ∧ 0 < through ∧ 0 < tuples)
+
+theorem scoped_submission (held : Option Nat) (tuples : Nat) :
+    scopeFrame (if held.isSome then 32 else 0) (scopePosition held) tuples ↔
+      (match held with
+       | none => tuples = 0
+       | some position => 0 < position ∧ 0 < tuples) := by
+  cases held <;> simp [scopeFrame, scopePosition]
+
 def isolated (operations guards : Nat) (alternative timed : Bool) : Prop :=
   operations = 1 ∧ guards = 0 ∧ alternative = false ∧ timed = false
 

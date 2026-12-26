@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/claim.rs"],
+      "require": {
+        "only a vacant table consumes another slot and overflow covers the database": "let table = region\\.table\\(\\);\\s*if !limits::region_fits\\(table\\.schema\\.len\\(\\), table\\.table\\.len\\(\\), 0\\) \\{\\s*return Self::default\\(\\);\\s*\\}\\s*let count = tables\\.len\\(\\);\\s*let entry = match tables\\.entry\\(table\\.clone\\(\\)\\) \\{\\s*Entry::Occupied\\(entry\\) => entry\\.into_mut\\(\\),\\s*Entry::Vacant\\(entry\\) => \\{\\s*if !limits::may_open_table\\(count\\) \\{ return Self::default\\(\\); \\}\\s*entry\\.insert\\(Some\\(BTreeSet::new\\(\\)\\)\\)\\s*\\}\\s*\\};",
+        "table coarsening is sticky and counts distinct regions after insertion": "let Some\\(parts\\) = entry\\.as_mut\\(\\) else \\{ continue; \\};\\s*if matches!\\(region, ClaimRegion::Table\\(_\\)\\) \\|\\| oversized_or_invalid\\(&region\\) \\{\\s*\\*entry = None;\\s*continue;\\s*\\}\\s*parts\\.insert\\(region\\);\\s*if coarsen_table\\(parts\\.len\\(\\)\\) \\{\\s*\\*entry = None;\\s*\\}",
+        "precise and coarse claims each have to fit before they can be returned": "if fits_footprint\\(&precise\\) \\{\\s*return Self\\(Some\\(precise\\)\\);\\s*\\}\\s*if fits_footprint\\(&coarse\\) \\{ Self\\(Some\\(coarse\\)\\) \\} else \\{ Self::default\\(\\) \\}",
+        "the byte limit sees the actual serialized footprint including failed measurement": "fn fits_footprint\\(regions: &BTreeSet<ClaimRegion>\\) -> bool \\{\\s*limits::footprint_fits\\(encoded_len\\(regions\\)\\.ok\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/domain/src/claim.rs"],
+      "require": {
+        "a prior database read absorbs later reads and a new database read absorbs the union": "pub fn record\\(&self, read: ClaimFootprint\\) \\{\\s*let mut footprint = self\\.0\\.lock\\(\\);\\s*let Some\\(previous\\) = footprint\\.regions\\(\\) else \\{ return \\};\\s*\\*footprint = match read\\.regions\\(\\) \\{\\s*Some\\(regions\\) => ClaimFootprint::from_regions\\(previous\\.union\\(regions\\)\\.cloned\\(\\)\\),\\s*None => ClaimFootprint::default\\(\\),\\s*\\};\\s*\\}",
+        "row recording projects every standing identifier or the same whole table": "pub fn record_iids\\(&self, table: &TableRef, iids: &BTreeSet<Iid>\\) \\{\\s*if coarsen_table\\(iids\\.len\\(\\)\\) \\{\\s*self\\.record_table\\(table\\);\\s*\\} else \\{\\s*self\\.record\\(ClaimFootprint::from_regions\\(iids\\.iter\\(\\)\\.map\\(\\|&iid\\| ClaimRegion::Row \\{ table: table\\.clone\\(\\), iid, standing: true \\}\\)\\)\\);\\s*\\}\\s*\\}",
+        "table reads join one region and database reads replace the whole footprint": "pub fn record_table\\(&self, table: &TableRef\\) \\{\\s*self\\.record\\(ClaimFootprint::from_regions\\(\\[ClaimRegion::Table\\(table\\.clone\\(\\)\\)\\]\\)\\);\\s*\\}\\s*pub fn record_database\\(&self\\) \\{\\s*\\*self\\.0\\.lock\\(\\) = ClaimFootprint::default\\(\\);\\s*\\}"
+      }
+    }
+  ]
+}

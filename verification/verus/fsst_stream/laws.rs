@@ -1,4 +1,4 @@
-use crate::stream::{Piece, Symbol, advance, compared, finished, read, token, write};
+use crate::stream::{Piece, Symbol, advance, compared, emit, finished, read, token, write};
 use vstd::prelude::*;
 
 verus! {
@@ -66,6 +66,41 @@ fn comparison_end(remaining: Option<&[u8]>, prefix: bool) {
             assert(answer <==> accepts(rest@, Seq::empty(), prefix));
         },
         None => { assert(!answer); },
+    }
+}
+
+/// Decoding a hit against the probed symbol restores precisely the consumed input prefix.
+/// A miss restores one literal even if a longer candidate had been available.
+fn probe_restores_input(input: &[u8], width: usize, code: u8, slots: usize)
+    requires input@.len() > 0, code < 255, code < slots,
+{
+    let first = input[0];
+    let (_, tail) = input.split_at(1);
+    assert(tail@ =~= input@.skip(1));
+    let mut literal = Vec::<u8>::new();
+    let remaining = emit(&mut literal, first, tail, None);
+    assert(literal@ =~= seq![255u8, first]);
+    match read(literal.as_slice(), slots) {
+        Some((Piece::Literal(piece), unread)) => {
+            assert(unread@.len() == 0);
+            assert(piece@ =~= input@.take(1));
+            assert(piece@ + remaining@ =~= input@);
+        },
+        _ => assert(false),
+    }
+    if let Some((symbol, after)) = Symbol::take(input, 0, width) {
+        let mut encoded = Vec::<u8>::new();
+        let remaining = emit(&mut encoded, first, tail, Some((code, after)));
+        assert(encoded@ =~= seq![code]);
+        match read(encoded.as_slice(), slots) {
+            Some((Piece::Symbol(slot), unread)) => {
+                assert(slot == code && unread@.len() == 0);
+                let piece = symbol.slice();
+                assert(piece@ =~= input@.take(width as int));
+                assert(piece@ + remaining@ =~= input@);
+            },
+            _ => assert(false),
+        }
     }
 }
 

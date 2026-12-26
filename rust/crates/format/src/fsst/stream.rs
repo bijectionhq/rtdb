@@ -126,6 +126,29 @@ pub(super) fn write(out: &mut Vec<u8>, code: u8, first: u8) {
     proof! { assert(out@ =~= old(out)@ + token(code, first)); }
 }
 
+/// Commit a dictionary probe together with its input cursor.
+/// Without a hit only the first byte has been consumed.
+#[cfg_attr(verus_keep_ghost, verus_spec(rest => ensures
+    match hit {
+        Some((slot, after)) => final(out)@ == old(out)@ + token(slot, first) && rest@ == after@,
+        None => final(out)@ == old(out)@ + seq![255u8, first] && rest@ == literal_tail@,
+    },
+))]
+pub(super) fn emit<'a>(
+    out: &mut Vec<u8>, first: u8, literal_tail: &'a [u8], hit: Option<(u8, &'a [u8])>,
+) -> &'a [u8] {
+    match hit {
+        Some((slot, after)) => {
+            write(out, slot, first);
+            after
+        }
+        None => {
+            write(out, ESC, first);
+            literal_tail
+        }
+    }
+}
+
 /// A literal borrows exactly one byte, even when the quoted byte is itself an escape.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> readable(bytes@, slots as int),
@@ -233,6 +256,11 @@ mod tests {
 
     #[test]
     fn addresses_and_escapes_stop_at_the_row_boundary() {
+        let input = [ESC, 7, 0];
+        let mut encoded = vec![3];
+        assert_eq!(emit(&mut encoded, ESC, &input[1..], Some((254, &input[2..]))), &[0]);
+        assert_eq!(emit(&mut encoded, ESC, &input[1..], None), &[7, 0]);
+        assert_eq!(encoded, [3, 254, ESC, ESC]);
         let data = [254, ESC, 0, ESC, ESC];
         let offsets = [0, 2, 2, 5];
         let first = row(&data, &offsets, 0).unwrap();

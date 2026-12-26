@@ -12,18 +12,21 @@ pub open spec fn equal_prefix(left: Seq<u8>, right: Seq<u8>, end: int) -> bool {
     forall|i: int| 0 <= i < end ==> #[trigger] left[i] == right[i]
 }
 
+// lean-link: neutral_annex
 pub open spec fn tag(present: bool) -> u8 {
     if present { 1u8 } else { 0u8 }
 }
 
+// lean-link: neutral_annex
 pub open spec fn parsed(byte: u8) -> Option<bool> {
     if byte == 0 { Some(false) } else if byte == 1 { Some(true) } else { None }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (inline || neutral == Some(true)),
+    ensures out == (inline || neutral == Some(true)),
 ))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.pending
 pub(crate) fn pending_append(inline: bool, neutral: Option<bool>) -> bool {
     inline || matches!(neutral, Some(true))
 }
@@ -31,6 +34,7 @@ pub(crate) fn pending_append(inline: bool, neutral: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == tag(present),
 ))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.appendTag
 pub(crate) fn append_tag(present: bool) -> u8 {
     if present { 1 } else { 0 }
 }
@@ -38,6 +42,7 @@ pub(crate) fn append_tag(present: bool) -> u8 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == parsed(byte),
 ))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.readTag
 pub(crate) fn read_tag(byte: u8) -> Option<bool> {
     match byte {
         0 => Some(false),
@@ -50,6 +55,7 @@ pub(crate) fn read_tag(byte: u8) -> Option<bool> {
     ensures out == if remaining == 0 { Some(false) }
         else if remaining >= 32 { Some(true) } else { None },
 ))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.namespaceChunk
 pub(crate) fn namespace_chunk(remaining: usize) -> Option<bool> {
     if remaining == 0 { Some(false) }
     else if remaining < 32 { None }
@@ -92,8 +98,9 @@ pub(crate) fn namespace_before(left: &[u8; 32], right: &[u8; 32]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (append || namespaces > 0),
+    ensures out == (append || namespaces > 0),
 ))]
+// lean-link: neutral_annex = RTDB.Log.NeutralAnnex.present
 pub(crate) fn neutral_present(append: bool, namespaces: usize) -> bool {
     append || namespaces != 0
 }

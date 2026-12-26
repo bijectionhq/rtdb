@@ -43,8 +43,8 @@ impl FsstSymbolTable {
         let symbols: Vec<_> = ranked.into_iter().take(ESC as usize).map(|(_, s)| s).collect();
         let mut lengths = [0; 256];
         let mut codes = HashMap::new();
-        for (code, &symbol) in symbols.iter().enumerate() {
-            codes.insert(symbol, code as u8);
+        for (code, &symbol) in (0..ESC).zip(&symbols) {
+            codes.insert(symbol, code);
             let bytes = symbol.slice();
             lengths[bytes[0] as usize] |= 1 << (bytes.len() - 1);
         }
@@ -53,20 +53,18 @@ impl FsstSymbolTable {
 
     #[allow(clippy::indexing_slicing, reason = "The table of lengths has a place for every byte.")]
     fn append(&self, mut bytes: &[u8], output: &mut Vec<u8>) {
-        while let Some((&first, mut rest)) = bytes.split_first() {
+        while let Some((&first, literal_tail)) = bytes.split_first() {
             let mut lengths = self.lengths[first as usize];
-            let mut code = ESC;
+            let mut hit = None;
             while let Some((n, shorter)) = fsst_step::longest(lengths) {
                 lengths = shorter;
                 if let Some((symbol, after)) = Symbol::take(bytes, 0, n)
                     && let Some(&id) = self.codes.get(&symbol) {
-                    rest = after;
-                    code = id;
+                    hit = Some((id, after));
                     break;
                 }
             }
-            stream::write(output, code, first);
-            bytes = rest;
+            bytes = stream::emit(output, first, literal_tail, hit);
         }
     }
 

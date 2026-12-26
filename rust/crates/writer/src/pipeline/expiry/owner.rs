@@ -46,10 +46,7 @@ impl OwnerExpiry {
     }
 
     pub(in crate::pipeline) fn arm(&mut self, deadline: i64) {
-        if owner_step::comes_first(self.next, deadline) {
-            self.next = Some(deadline);
-            self.retry_at = None;
-        }
+        (self.next, self.retry_at) = owner_step::arm(self.next, self.retry_at, deadline);
     }
 
     fn observed(&mut self, next: Option<i64>) {

@@ -185,6 +185,9 @@
         "rust/crates/fold-persisted/src/history/held_copies.rs"
       ],
       "require": {
+        "a fork takes the original span at its own cut and installs the returned end": "let \\(state, ended\\) = fork_span\\(preparation\\.first, preparation\\.state, preparation\\.ended, cut\\.0\\)\\?;\\s*Some\\(\\(preparation\\.first, HeldPreparation \\{ state, ended, \\.\\.\\*preparation \\}\\)\\)",
+        "each snapshot span advances from the last accepted end": "let mut through = Some\\(0\\);\\s*for entry in entries \\{[^;]*copies_span\\(&entry\\);[\\s\\S]*?if !stored_span\\(through, first, state, ended\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*through = ended;",
+        "the first closing position after the feed cut is reported": "self\\.final_after\\(since\\)\\.filter_map\\(\\|preparation\\| preparation\\.ended\\)\\.map\\(Version\\)\\.min\\(\\)",
         "the copies hidden at a cut are those of the erases that closed after it": "pub\\(crate\\)\\s*fn\\s*held_copies_hidden_at\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\[u8;\\s*32\\]>\\s*\\+\\s*'_\\s*\\{\\s*self\\.final_after\\(cut\\)\\.map\\(\\|preparation\\|\\s*preparation\\.unit\\)\\s*\\}\\s*fn\\s*final_after\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\&HeldPreparation>\\s*\\{\\s*self\\.index\\.erasure\\.held_copies\\.0\\.values\\(\\)\\s*\\.filter\\(move\\s*\\|preparation\\|\\s*final_later\\(preparation\\.state,\\s*preparation\\.first,\\s*preparation\\.ended,\\s*cut\\.0\\)\\)\\s*\\}"
       }
     },

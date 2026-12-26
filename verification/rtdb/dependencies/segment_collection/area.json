@@ -131,7 +131,10 @@
     "proof::control_basis": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control::ControlKind::wire": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::decode": "rust/crates/log/src/head_annex/control.rs",
-    "proof::control::valid_flags": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::control_flags": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::read_control_flags": "rust/crates/log/src/head_annex/control.rs",
+    "proof::bounded_control_word": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::bounded_control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
@@ -2713,15 +2716,66 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "find": "(!pending || neutral)",
-          "replace": "(!pending || neutral || control)"
+          "find": "    match flags & 0xf700 {",
+          "replace": "    match flags & 0xf700 {\n        0x0600 => Some(None),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "function": "valid_flags",
+          "function": "read_control_flags",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neutral_digest_loses_pending_on_write": {
+      "defect": "Write an active append as an idle neutral digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "        Some(true) => 0x0700,\n    }\n}",
+          "replace": "        Some(true) => 0x0300,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "function": "control_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bounded_read_ignores_reserved_bits": {
+      "defect": "Strip the reserved bits before checking a stored word.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let read = control::read_control_flags(flags);",
+          "replace": "let read = control::read_control_flags(flags & 0x0fff);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "bounded_control_word",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bounded_writer_loses_other_sections": {
+      "defect": "Replace unrelated flags with the control header.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    let flags = other | bits;",
+          "replace": "    let flags = bits;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "bounded_control_roundtrip",
+          "category": "assertion failed"
         }
       ]
     },

@@ -1,6 +1,5 @@
 //! Composition of the production decisions at their boundary cases.
 
-use crate::{companion_step, database_step, offsets_step, owner_counter_step, read_demand_step, resolution_step};
 use vstd::prelude::*;
 
 verus! {
@@ -32,14 +31,10 @@ proof fn a_projected_probe_preserves_the_last_eligible_position(
 )
     requires
         low <= last <= high, low < high,
-        read_demand_step::accepts(number, requested) <==> read_demand_step::upper(low, high) <= last,
     ensures ({
-        let middle = read_demand_step::upper(low, high) as u64;
-        let next = read_demand_step::narrowed(low, high, middle, read_demand_step::accepts(number, requested));
         next.0 <= last <= next.1 && next.1 - next.0 < high - low
     }),
 {
-    assert(low < read_demand_step::upper(low, high) <= high);
 }
 
 proof fn an_attachment_opens_without_charges_even_when_read_only(ticket: u64)

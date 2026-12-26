@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/index/paged.rs",
     "rust/crates/writer/src/pipeline/turns.rs",
     "rust/crates/format/src/trie/metadata.rs",
+    "rust/crates/format/src/trie/published.rs",
     "rust/crates/query-operators/src/unnest.rs"
   ],
   "flags": [
@@ -55,6 +56,9 @@
     "proof::turns_step::stores_turn": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::turns_step::asks_keepers": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
     "proof::metadata_step::row_span": "rust/crates/format/src/trie/metadata/metadata_step.rs",
+    "proof::version::read": "rust/crates/format/src/trie/published/version.rs",
+    "proof::version::write": "rust/crates/format/src/trie/published/version.rs",
+    "proof::laws::published_version_round_trip": "verification/verus/w20_c08_steps/laws.rs",
     "proof::metadata_step::spans_all_time": "rust/crates/format/src/trie/metadata/metadata_step.rs",
     "proof::metadata_step::last_recency": "rust/crates/format/src/trie/metadata/metadata_step.rs",
     "proof::metadata_step::within_ids": "rust/crates/format/src/trie/metadata/metadata_step.rs",
@@ -782,6 +786,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c08_published_ambiguous": {
+      "defect": "A terminal publication carrying a conflicting version gains a physical version.",
+      "mutate": [{"file":"rust/crates/format/src/trie/published/version.rs","find":"Some(version), None) => Some((bucket, key, version))","replace":"Some(version), _) => Some((bucket, key, version))"}],
+      "expect": [{"file":"rust/crates/format/src/trie/published/version.rs","function":"read","category":"postcondition not satisfied"}]
+    },
+    "w20_c08_published_swapped": {
+      "defect": "A published entry interchanges its provider key and version.",
+      "mutate": [{"file":"rust/crates/format/src/trie/published/version.rs","find":"key: Some(key), version: Some(version)","replace":"key: Some(version), version: Some(key)"}],
+      "expect": [{"file":"rust/crates/format/src/trie/published/version.rs","function":"write","category":"postcondition not satisfied"}]
     },
     "w20_c08_metadata_last_recency": {
       "defect": "Ends the rows of a page at the first end of one.",

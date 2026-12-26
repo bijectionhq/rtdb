@@ -8,6 +8,8 @@
     "proof::stream::Symbol::one_key": "rust/crates/format/src/fsst/stream.rs",
     "proof::laws::dictionary_key_reads_back": "verification/verus/fsst_stream/laws.rs",
     "proof::stream::advance": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::emit": "rust/crates/format/src/fsst/stream.rs",
+    "proof::laws::probe_restores_input": "verification/verus/fsst_stream/laws.rs",
     "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::write": "rust/crates/format/src/fsst/stream.rs",
@@ -17,6 +19,11 @@
     "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
   },
   "controls": {
+    "hit_consumes_only_first_byte": {
+      "defect": "A successful probe repeats all but the first byte of a multi-byte symbol.",
+      "mutate": [{"file":"rust/crates/format/src/fsst/stream.rs","find":"write(out, slot, first);\n            after","replace":"write(out, slot, first);\n            literal_tail"}],
+      "expect": [{"file":"rust/crates/format/src/fsst/stream.rs","function":"emit","category":"postcondition not satisfied"}]
+    },
     "full_symbol_refused": {
       "defect": "The dictionary cannot form an eight-byte symbol.",
       "mutate": [{
