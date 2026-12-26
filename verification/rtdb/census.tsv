@@ -4275,7 +4275,7 @@ rust/crates/typed-memory/src/memory/family.rs	rust/crates/typed-memory	kernel+te
 rust/crates/typed-memory/src/memory/family/image.rs	rust/crates/typed-memory	kernel	6	0	0	1	0	5	0	0	0	0	0	0	-
 rust/crates/typed-memory/src/memory/family/transaction.rs	rust/crates/typed-memory	kernel	11	0	0	1	0	9	0	0	0	1	0	0	-
 rust/crates/typed-memory/src/memory/family/transition.rs	rust/crates/typed-memory	kernel	28	0	0	7	0	9	0	11	0	1	0	0	-
-rust/crates/typed-memory/src/memory/family/transition/transition_step.rs	rust/crates/typed-memory	kernel+test	15	9	2	0	0	0	0	0	3	1	11	0	w23_c02_steps
+rust/crates/typed-memory/src/memory/family/transition/transition_step.rs	rust/crates/typed-memory	kernel+test	15	8	3	0	0	0	0	0	3	1	11	0	w23_c02_steps
 rust/crates/typed-memory/src/memory/family_step.rs	rust/crates/typed-memory	kernel+test	31	10	9	0	0	0	0	0	4	8	19	0	family_member;w23_c02_steps
 rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	45	28	2	0	0	0	0	0	0	15	30	0	typed_engine_steps
 rust/crates/typed-memory/src/memory/pending.rs	rust/crates/typed-memory	kernel	16	0	0	0	0	15	0	0	0	1	0	0	-
@@ -4591,7 +4591,7 @@ rust/crates/typed/src/query/series_admission.rs	rust/crates/typed	kernel+test	6	
 rust/crates/typed/src/query/spatial.rs	rust/crates/typed	kernel+test	82	0	0	4	0	0	0	58	17	3	0	0	-
 rust/crates/typed/src/query/spatial/spatial_step.rs	rust/crates/typed	kernel	22	14	0	0	0	0	0	0	0	8	14	0	w10_qqt_steps
 rust/crates/typed/src/query/spatial_join.rs	rust/crates/typed	kernel	12	0	0	0	0	6	0	6	0	0	0	0	-
-rust/crates/typed/src/query/spatial_join/spatial_join_step.rs	rust/crates/typed	kernel+test	23	10	2	0	0	0	0	0	5	6	12	0	w22_c05_steps;w23_c10_steps
+rust/crates/typed/src/query/spatial_join/spatial_join_step.rs	rust/crates/typed	kernel+test	22	10	2	0	0	0	0	0	5	5	12	0	w22_c05_steps;w23_c10_steps
 rust/crates/typed/src/query/staged.rs	rust/crates/typed	kernel+test	10	0	0	1	0	3	0	4	2	0	0	0	-
 rust/crates/typed/src/query/staged/admission.rs	rust/crates/typed	kernel+test	10	2	4	0	0	0	0	0	4	0	6	0	staged_admission
 rust/crates/typed/src/query/tuple_expr.rs	rust/crates/typed	kernel+test	75	0	0	3	0	1	0	51	17	3	0	0	-
