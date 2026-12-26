@@ -146,6 +146,57 @@ pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::Chang
         + rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
 }
 
+/// Check the cursor, ordering, receipt fragments and bounds before a client
+/// decodes images or a server publishes the page. Interest authority, seal
+/// verification and the hard framed transport limit belong to the caller.
+pub fn admit_page(
+    page: &proto::RowChangePage, window: rtdb_typed::changes::page::Window,
+    after_event: Option<&proto::ChangeEventPosition>, limits: Option<rtdb_typed::changes::ChangeLimits>,
+) -> Result<rtdb_typed::changes::page::Admitted, rtdb_typed::changes::page::InvalidPage> {
+    use rtdb_typed::changes::page::{InvalidPage, Order, may_name_events, partly_shown, within_limits};
+    let cut = page.through.as_ref().ok_or(InvalidPage::Window)?;
+    let through = cut.position.ok_or(InvalidPage::Window)?;
+    if page.after_event.as_ref() != after_event || !may_name_events(limits.is_some(), after_event.is_some(), page.through_event.is_some()) {
+        return Err(InvalidPage::Continuation);
+    }
+    let position = |cursor: &proto::ChangeEventPosition| -> Result<([u8; 32], u64), InvalidPage> {
+        Ok((cursor.event_key.as_ref().try_into().map_err(|_| InvalidPage::Continuation)?, cursor.interest))
+    };
+    let order = match limits {
+        Some(limits) => Order::Positioned {
+            after: after_event.map(position).transpose()?,
+            end: page.through_event.as_ref().map(position).transpose()?, events: limits.events,
+        },
+        None => Order::Whole,
+    };
+    let admitted = window.admit(page.after, through, order, page.groups.iter().map(|group| {
+        let at = group.at.ok_or(InvalidPage::Group)?;
+        let partial = partly_shown(after_event.is_some(), page.after, page.through_event.is_some(), through, at);
+        Ok((at, group.events.iter().map(move |event| {
+            if !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event) {
+                return Err(InvalidPage::PartialEvidence);
+            }
+            let interest = event.interest.ok_or(InvalidPage::Receipt)?;
+            let Some(receipt) = &event.writer_receipt else { return Ok(None); };
+            let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
+            if commit.database_id != cut.database_id || commit.position != Some(at) {
+                return Err(InvalidPage::Receipt);
+            }
+            let key: [u8; 32] = receipt.event_key.as_ref().try_into().map_err(|_| InvalidPage::Receipt)?;
+            Ok(limits.map(|_| (key, interest)))
+        })))
+    }))?;
+    if page.range_completeness.iter().any(|mark| mark.complete_through != admitted.complete_through) {
+        return Err(InvalidPage::PartialEvidence);
+    }
+    if let Some(limits) = limits && !within_limits(
+        admitted.deliveries, limits.event_limit(), encoded_fields_len(&page.groups, &page.rows), limits.byte_limit(),
+    ) {
+        return Err(InvalidPage::ByteLimit);
+    }
+    Ok(admitted)
+}
+
 type ImageKey<'a> = (
     &'a [u8], &'a [u8], i64, Option<i64>, Option<i64>, &'a BTreeMap<String, rtdb_typed::model::Value>,
 );

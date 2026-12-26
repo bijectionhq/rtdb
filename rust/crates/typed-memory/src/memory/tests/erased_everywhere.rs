@@ -200,6 +200,24 @@ fn a_pin_inside_the_erase_keeps_the_key_and_a_pin_after_it_does_not() {
 }
 
 #[test]
+fn materialization_keeps_a_retained_key_with_its_own_erase() {
+    let (mut db, first) = named_and_erased();
+    let _pin = db.enroll_cursor(ChangeCursor::Commit(Version(3)), 7, b"reader", Timestamp(5), None).unwrap();
+    let Evidence::Applied { erasures, .. } = apply(&mut db, 6, vec![erase_unit(b"unit/never-held")]) else {
+        panic!("applied second erase")
+    };
+    let second = erasures[0];
+    assert!(!purged(&db, &first));
+    assert!(purged(&db, &second));
+    let ready = db.ready_for_publication();
+    let image = db.export_snapshot_bytes().unwrap();
+    let db = MemoryDatabase::from_snapshot_bytes(db.key, &image).unwrap();
+    assert!(!purged(&db, &first));
+    assert!(purged(&db, &second));
+    assert_eq!(db.ready_for_publication(), ready);
+}
+
+#[test]
 fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
     let (mut db, id) = named_and_erased();
     let pin = db.enroll_cursor(ChangeCursor::Commit(Version(3)), 7, b"reader", Timestamp(5), None).unwrap();

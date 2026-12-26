@@ -13,8 +13,6 @@
     "proof::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::change_step::page_fits": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::change_step::owner_proves": "rust/crates/adapter-server/src/verbs/change_step.rs",
-    "proof::change_step::moves_on": "rust/crates/adapter-server/src/verbs/change_step.rs",
-    "proof::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::laws::no_end_is_claimed_without_a_proof": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::no_evidence_comes_unasked": "verification/verus/change_page_fit/laws.rs",
     "proof::laws::no_owner_time_goes_unwitnessed": "verification/verus/change_page_fit/laws.rs",
@@ -139,40 +137,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
           "function": "owner_proves",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_page_stands_still": {
-      "defect": "A page that ends where it began, at a whole commit, is delivered again and again.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
-          "find": "    through != after || (began_within && !same_event)\n",
-          "replace": "    through != after || !same_event\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
-          "function": "moves_on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "two_deliveries_pass_the_byte_limit": {
-      "defect": "A page of more than one delivery is longer than its reader takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
-          "find": "    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)\n",
-          "replace": "    deliveries <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
-          "function": "within_limits",
           "category": "postcondition not satisfied"
         }
       ]

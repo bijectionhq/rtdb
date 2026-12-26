@@ -43,10 +43,10 @@ fn main() -> io::Result<()> {
         if !matches!(decision, Ok(Evidence::Applied { .. })) {
             return Err(io::Error::other(format!("expected an applied write, got {decision:?}")));
         }
-        if time == 1 { db.checkpoint()?; }
+        if time == 1 { db.checkpoint(|| Timestamp(1))?; }
     }
     drop(db);
-    let db = LocalDatabase::open(&dir, id, key)?;
+    let db = LocalDatabase::open(&dir, id, key, || Timestamp(3))?;
     let rows = PlaceFamilyRows::new(table, b"one".to_vec()).unwrap();
     let page = db.snapshot()?.changes(
         ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ReaderScope::Unrestricted,

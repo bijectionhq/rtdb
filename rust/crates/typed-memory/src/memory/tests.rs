@@ -15073,6 +15073,36 @@ fn split_source_cannot_cross_the_earliest_intervening_birth() {
 }
 
 #[test]
+fn family_receipt_uses_the_first_completed_file_barrier() -> std::io::Result<()> {
+    use crate::durable::LocalFamily;
+    use rtdb_typed::purge::ErasureState;
+    use std::{fs, io};
+
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let id = [1; 16];
+    let mut store = LocalFamily::create(&path, id, &[7; 32], || panic!("empty directory"))?;
+    let erase = store.transaction(|| Timestamp(900), |state| {
+        let mut db = MemoryDatabase::create(id, [8; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+        let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![erase_unit(b"subject")])
+            else { panic!("erase should apply") };
+        db.reclaim(db.cut().basis.version()).map_err(io::Error::other)?;
+        state.families.register_root(&db).map_err(io::Error::other)?;
+        state.members.insert(id, db);
+        assert!(matches!(state.erase_status(id, &erasures[0])?, ErasureState::Pending { .. }));
+        Ok(erasures[0])
+    })?;
+    let receipt = store.erase_status(id, &erase)?;
+    assert!(matches!(&receipt, ErasureState::Purged { observed: Timestamp(900), .. }));
+    drop(store);
+    let reopened = LocalFamily::open(&path, id, &[7; 32], || panic!("cannot redate a settled erase"))?;
+    assert_eq!(reopened.erase_status(id, &erase)?, receipt);
+    drop(reopened);
+    fs::remove_dir_all(path)
+}
+
+#[test]
 fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Result<()> {
     use std::{fs, io};
     use crate::durable::LocalFamily;
@@ -15080,8 +15110,8 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
 
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (parent, child) = ([1; 16], [2; 16]);
-    let mut store = LocalFamily::create(&path, parent, &[7; 32])?;
-    store.transaction(|state| {
+    let mut store = LocalFamily::create(&path, parent, &[7; 32], || Timestamp(100))?;
+    store.transaction(|| Timestamp(100), |state| {
         let mut root = MemoryDatabase::create(parent, [8; 32]);
         apply(&mut root, 1, vec![definition()]);
         apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
@@ -15099,14 +15129,14 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
         Ok(())
     })?;
     drop(store);
-    let store = LocalFamily::open(&path, parent, &[7; 32])?;
+    let store = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
     let reopened = store.snapshot()?;
     assert!(reopened.families.descends_from(child, parent));
     assert!(hits(&reopened.members[&child], None).is_empty());
     assert!(!reopened.members[&child].has_pending_progress());
     let settled = reopened.members[&child].cut();
     drop(store);
-    let again = LocalFamily::open(&path, parent, &[7; 32])?;
+    let again = LocalFamily::open(&path, parent, &[7; 32], || Timestamp(100))?;
     assert_eq!(again.snapshot()?.members[&child].cut(), settled);
     drop(again);
     fs::remove_dir_all(path)
@@ -15202,4 +15232,46 @@ fn copying_and_reopening_rebind_fork_holds_without_rewinding_a_child_clock() {
         directory.drop_member(members.get_mut(&child).unwrap()).unwrap();
         assert_eq!(members.get_mut(&parent).unwrap().reclaim(Version(2)).unwrap().floor.basis.position(), 2);
     }
+}
+
+#[test]
+fn family_admission_binds_the_body_before_lending_the_issuer() {
+    use family::{Families, transaction::{Admission, Attempt}};
+    let id = [1; 16];
+    let db = MemoryDatabase::create(id, [3; 32]);
+    let mut families = Families::default();
+    families.register_root(&db).unwrap();
+    let mut members = BTreeMap::from([(id, db)]);
+    let request = Submit {
+        database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: perpetual_key(1),
+        fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
+        ops: vec![definition()],
+    };
+    let attempt = || Attempt {
+        principal: [4; 32], key: &request.retry_key, clock: LocalClock::external(Timestamp(42)),
+    };
+    let original = members[&id].cut();
+    let epoch = families.epoch();
+    for changed in [
+        Submit { retry_key: perpetual_key(2), ..request.clone() },
+        Submit { database_id: LogId::of(DatabaseId([7; 16])).bytes(), ..request.clone() },
+    ] {
+        let result = families.transact(id, &mut members, attempt(), Ok::<_, ()>(&changed), |_| -> () {
+            panic!("mismatched admission reached the host")
+        });
+        assert!(result.is_err());
+        assert_eq!(members[&id].cut(), original);
+        assert_eq!(families.epoch(), epoch);
+    }
+    let visibility = DecisionVisibility::unrestricted();
+    let (answer, _) = families.transact(id, &mut members, attempt(), Ok::<_, ()>(&request), |admission| {
+        let Admission::Fresh(fresh) = admission else { panic!("expected fresh admission") };
+        fresh.execute(&visibility).unwrap().unticketed().unwrap()
+    }).unwrap();
+    let cut = members[&id].cut();
+    assert_eq!(cut.system_time, Timestamp(42));
+    assert_eq!(families.epoch(), epoch + 1);
+    let (again, _) = families.submit(id, &mut members, &request, [4; 32], &visibility, LocalClock::Logical).unwrap();
+    assert_eq!(again.unwrap().unticketed().unwrap(), answer);
+    assert_eq!(members[&id].cut(), cut);
 }

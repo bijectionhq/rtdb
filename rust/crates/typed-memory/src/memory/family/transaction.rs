@@ -1,16 +1,17 @@
 //! A submission and all resolutions it induces share one publication epoch.
-//! Only a fresh attempt lends a mutable member to the host. A retry supplies
-//! the original request to the same native receipt comparison as submit.
+//! Admission never lends out the member mutably. Its consuming capability
+//! dispatches exactly the request and retry identity checked under the lock.
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_history::history_pin::RaisedFloor;
-use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, Refusal, Submit}};
+use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, PreparedSubmission, Refusal, Submit}, generation_floor::GenerationLease};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version}, error::Anomaly, hash::Digest, labels::DecisionVisibility,
+    coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, labels::DecisionVisibility,
     retry_identity::RetryIdentity, timestamp::Timestamp,
 };
 
+use crate::durable::LocalSubmission;
 use super::{Families, Id, LocalClock, MemoryDatabase, invalid, transition::{FamilyMember, SettlementReport}};
 use super::super::{StampRefusal, SubmitOrder, purge};
 
@@ -18,45 +19,165 @@ use super::super::{StampRefusal, SubmitOrder, purge};
 mod transaction_step;
 pub(super) use transaction_step::names_member;
 
+/// A passive turn over the installation's locked family state. Borrowing
+/// mutable authority incurs a publication obligation before the first edit,
+/// including stationary observations, refusals and lost replies. No change
+/// to the head or to the caller's response can cancel that obligation.
+pub struct FamilyTurn<'a, S> {
+    state: &'a mut S,
+    changed: Option<FamilyChange>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum FamilyChange {
+    /// Clock, recording, retention or installation metadata.
+    Stationary,
+    /// Ordering or control, possibly resolving several members.
+    Decision,
+    /// Family topology and lifecycle.
+    Directory,
+}
+
+impl<S> FamilyTurn<'_, S> {
+    pub fn view(&self) -> &S { self.state }
+
+    pub fn update(&mut self, kind: FamilyChange) -> &mut S {
+        self.changed = Some(self.changed.map_or(kind, |prior| prior.max(kind)));
+        self.state
+    }
+
+    /// The publication owner must fence its state on an uncertain barrier.
+    /// The action's return type is deliberately opaque, including errors.
+    pub fn run<R, E>(
+        state: &mut S, act: impl FnOnce(&mut FamilyTurn<'_, S>) -> R,
+        publish: impl FnOnce(&mut S, FamilyChange) -> Result<(), E>,
+    ) -> Result<R, E> {
+        let mut turn = FamilyTurn { state, changed: None };
+        let outcome = act(&mut turn);
+        if let Some(kind) = turn.changed { publish(turn.state, kind)?; }
+        Ok(outcome)
+    }
+}
+
 pub struct Attempt<'a> {
     pub principal: Digest,
     pub key: &'a RetryIdentity,
     pub clock: LocalClock,
 }
 
-pub enum Admission<'a, T> {
+pub enum Admission<'a, T, E> {
     Expired,
+    Invalid(E),
     Retained(&'a T, Replay<'a>),
-    Fresh(&'a mut T, FamilyOrder),
+    Fresh(Fresh<'a, T>),
+}
+
+/// The admission callback can reject or consume the capability once.
+/// It cannot replace the bound request, choose a stamp, repeat the decision
+/// or access a mutable database. The separate issuer hook owns installation.
+pub struct Fresh<'a, T> {
+    owner: &'a mut T,
+    order: FamilyOrder<'a>,
+}
+
+impl<T> Fresh<'_, T> {
+    pub fn execute<'a>(self, context: T::Context) -> T::Reply
+    where T: FamilyIssuer<'a> {
+        self.owner.issue(self.order, context)
+    }
+}
+
+/// The trusted installation hook. A journaled member folds the clock and
+/// executes the native order inside one journal turn, even on a lost reply.
+pub trait FamilyIssuer<'a>: FamilyMember {
+    type Context;
+    type Reply;
+    fn issue(&mut self, order: FamilyOrder<'_>, context: Self::Context) -> Self::Reply;
 }
 
 pub struct Replay<'a> {
     db: &'a MemoryDatabase,
-    key: &'a RetryIdentity,
+    request: &'a Submit,
     principal: Digest,
 }
 
 impl Replay<'_> {
-    /// Returns physical ordinals. Apply the prepared request's ordinal map once.
-    pub fn answer(self, request: &Submit, cover: Option<u64>) -> SubmitOrder {
-        if &request.retry_key != self.key {
-            return SubmitOrder::Refused(Refusal::EvidenceUnavailable);
-        }
-        self.db.replay_ordered(request, self.principal, cover)
+    /// A replay uses the same bound body, with its original physical ordinals.
+    pub fn answer<R>(
+        self, expects_epochs: bool, cover: Option<u64>,
+        project: impl FnOnce(&PreparedSubmission<'_>, SubmitOrder) -> R,
+    ) -> Option<R> {
+        let prepared = self.request.prepare_local(expects_epochs, true)?;
+        let answer = self.db.replay_ordered(prepared.request(), self.principal, cover);
+        Some(project(&prepared, answer))
     }
 }
 
-pub struct FamilyOrder {
+pub struct FamilyOrder<'a> {
+    predecessor: TimedCut,
+    request: &'a Submit,
+    principal: Digest,
     clock: LocalClock,
     previous: Option<Timestamp>,
     latest: Option<Timestamp>,
 }
 
-impl FamilyOrder {
+pub struct DecisionPolicy<'a> {
+    pub visibility: &'a DecisionVisibility,
+    pub lease: Option<&'a GenerationLease>,
+    pub epochs: Option<&'a rtdb_value::epochs::EpochExpectation>,
+    pub cover: Option<u64>,
+}
+
+#[derive(Debug)]
+pub enum OrderError {
+    Stamp(StampRefusal),
+    Envelope,
+}
+
+/// The earliest time that the window of a request admits.
+fn opens(within: Option<HistoryWindow>) -> Option<Timestamp> {
+    match within {
+        Some(HistoryWindow::NotBefore(at) | HistoryWindow::Between { not_before: at, .. }) => Some(at),
+        Some(HistoryWindow::Before(_)) | None => None,
+    }
+}
+
+impl FamilyOrder<'_> {
     pub fn clock(&self) -> LocalClock { self.clock }
 
-    pub fn stamp(&self, opens: Option<Timestamp>) -> Result<Timestamp, StampRefusal> {
-        self.clock.fresh_stamp(self.previous, self.latest, opens)
+    /// The window belongs to the bound request. The host supplies admission
+    /// policy and the projection for a single volatile or journaled decision.
+    pub fn prepare<R>(
+        self, policy: DecisionPolicy<'_>, install: impl FnOnce(LocalSubmission<'_>) -> R,
+    ) -> Result<R, OrderError> {
+        let opens = opens(self.request.within);
+        let stamp = self.clock.fresh_stamp(self.previous, self.latest, opens).map_err(OrderError::Stamp)?;
+        let prepared = self.request.prepare_local(policy.epochs.is_some(), false).ok_or(OrderError::Envelope)?;
+        Ok(install(LocalSubmission {
+            predecessor: self.predecessor, prepared: &prepared, principal: self.principal, visibility: policy.visibility,
+            stamp, witness: self.clock.witness(Some(stamp)), cover: policy.cover,
+            lease: policy.lease, epochs: policy.epochs,
+        }))
+    }
+}
+
+impl<'a> FamilyIssuer<'a> for MemoryDatabase {
+    type Context = &'a DecisionVisibility;
+    type Reply = Result<SubmitOrder, StampRefusal>;
+
+    fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
+        if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
+        let policy = DecisionPolicy { visibility, lease: None, epochs: None, cover: None };
+        match order.prepare(policy, |submission| {
+            let prepared = submission.prepared();
+            submission.order(self).ok().and_then(|(answer, _)| answer.submitted(prepared.ordinals()))
+                .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
+        }) {
+            Ok(answer) => Ok(answer),
+            Err(OrderError::Stamp(error)) => Err(error),
+            Err(OrderError::Envelope) => Ok(SubmitOrder::Refused(Refusal::Unsupported { feature: "local submission envelope".into() })),
+        }
     }
 }
 
@@ -82,31 +203,6 @@ impl MemoryDatabase {
     }
 }
 
-/// The answer to a retained attempt, with the ordinals of its request.
-fn replayed(replay: Replay<'_>, request: &Submit) -> SubmitOrder {
-    let Some(prepared) = request.prepare_local(false, true) else {
-        return SubmitOrder::Refused(Refusal::EvidenceUnavailable);
-    };
-    replay.answer(prepared.request(), None).submitted(prepared.ordinals())
-        .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
-}
-
-fn decided(
-    db: &mut MemoryDatabase, order: FamilyOrder, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
-) -> Result<SubmitOrder, StampRefusal> {
-    if let Some(lower) = order.clock().witness(None) { db.witness_time(lower.as_timestamp()); }
-    let time = order.stamp(opens(request.within))?;
-    Ok(db.submit_ordered(request, principal, visibility, time, &Default::default()))
-}
-
-/// The earliest time that the window of a request admits.
-fn opens(within: Option<HistoryWindow>) -> Option<Timestamp> {
-    match within {
-        Some(HistoryWindow::NotBefore(at) | HistoryWindow::Between { not_before: at, .. }) => Some(at),
-        Some(HistoryWindow::Before(_)) | None => None,
-    }
-}
-
 impl Families {
     fn participant<'a, K: Ord + From<Id>, T: FamilyMember>(
         &self, id: Id, members: &'a BTreeMap<K, T>,
@@ -119,21 +215,25 @@ impl Families {
         Ok(member)
     }
 
-    /// The callback owns local submission and custody framing. A lost reply
-    /// cannot suppress publication or settlement. At exhaustion only the
-    /// immutable arms are accessible, even if a callback ignores the route.
-    pub fn transact<K: Ord + From<Id>, T: FamilyMember, R>(
+    /// A lost reply cannot suppress publication or settlement. A lowering
+    /// error cannot mask key expiry. A mismatched body never reaches the host.
+    pub fn transact<K: Ord + From<Id>, T: FamilyMember, E, R>(
         &mut self, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
-        apply: impl FnOnce(Admission<'_, T>) -> R,
+        request: Result<&Submit, E>, apply: impl FnOnce(Admission<'_, T, E>) -> R,
     ) -> Result<(R, SettlementReport), Anomaly> {
         let Attempt { principal, key, clock } = attempt;
         let db = self.participant(id, members)?.view();
         let incoming = clock.witness(None);
         let route = db.retry_route(principal, key, incoming.map(|time| time.as_timestamp()));
+        if let Ok(body) = &request
+            && (&body.retry_key != key || body.database_id != LogId::of(DatabaseId(id)).bytes())
+        {
+            return Err(invalid("The family request does not match the admitted database and retry identity"));
+        }
         // A delayed clock reading cannot resurrect an expired attempt.
         // On a fresh admission the owner folds time inside the same journal
         // turn as the decision. Replay has no such mutable callback.
-        match transaction_step::prepare(route == RetryRoute::Fresh, incoming) {
+        match transaction_step::prepare(route == RetryRoute::Fresh && request.is_ok(), incoming) {
             transaction_step::Preparation::RequireTurn => self.check_turn()?,
             transaction_step::Preparation::Witness(lower) => {
                 members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)?;
@@ -142,16 +242,17 @@ impl Families {
         }
         let owner = self.participant(id, members)?;
         let db = owner.view();
-        let reply = match route {
-            RetryRoute::Expired => apply(Admission::Expired),
-            RetryRoute::Retained => apply(Admission::Retained(owner, Replay { db, key, principal })),
-            RetryRoute::Fresh => {
+        let reply = match (route, request) {
+            (RetryRoute::Expired, _) => apply(Admission::Expired),
+            (_, Err(error)) => apply(Admission::Invalid(error)),
+            (RetryRoute::Retained, Ok(request)) => apply(Admission::Retained(owner, Replay { db, request, principal })),
+            (RetryRoute::Fresh, Ok(request)) => {
                 let latest = self.ordered_time(id, |key| members.get(&K::from(key)).map(FamilyMember::view))?;
                 let order = FamilyOrder {
-                    clock, previous: db.state.time, latest: latest.map(|time| Timestamp(time.as_micros())),
+                    predecessor: db.cut(), request, principal, clock, previous: db.state.time, latest: latest.map(|time| Timestamp(time.as_micros())),
                 };
                 let owner = members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?;
-                apply(Admission::Fresh(owner, order))
+                apply(Admission::Fresh(Fresh { owner, order }))
             }
         };
         Ok((reply, self.finish(id, members)?))
@@ -164,11 +265,14 @@ impl Families {
         principal: Digest, visibility: &DecisionVisibility, clock: LocalClock,
     ) -> Result<(Result<SubmitOrder, StampRefusal>, SettlementReport), Anomaly> {
         let attempt = Attempt { principal, key: &request.retry_key, clock };
-        self.transact(id, members, attempt, |admission| Ok(match admission {
-            Admission::Expired => SubmitOrder::Refused(Refusal::KeyExpired),
-            Admission::Retained(_, replay) => replayed(replay, request),
-            Admission::Fresh(db, order) => decided(db, order, request, principal, visibility)?,
-        }))
+        self.transact(id, members, attempt, Ok::<_, std::convert::Infallible>(request), |admission| match admission {
+            Admission::Expired => Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
+            Admission::Invalid(error) => match error {},
+            Admission::Retained(_, replay) => Ok(replay.answer(false, None, |prepared, answer| {
+                answer.submitted(prepared.ordinals())
+            }).flatten().unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))),
+            Admission::Fresh(fresh) => fresh.execute(visibility),
+        })
     }
 
     fn finish<K: Ord + From<Id>, T: FamilyMember>(
@@ -241,5 +345,37 @@ impl Families {
         self.trim(database, db.retention.floor)?;
         let keys_retained = ledger.lock().expect("memory erase ledger").names_keys_at(DatabaseId(database), requested);
         Ok((Collection { database, requested, raised, keys_retained }, before != db.retained_floor()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FamilyChange, FamilyTurn};
+
+    #[test]
+    fn only_mutation_needs_a_barrier_and_an_unknown_reply_cannot_cancel_it() {
+        let mut state = 0;
+        let observed = FamilyTurn::run(&mut state, |turn| *turn.view(), |_, _| Err("unexpected publication"));
+        assert_eq!(observed, Ok(0));
+        let mut published = Vec::new();
+        let reply = FamilyTurn::run(&mut state, |turn| {
+            *turn.update(FamilyChange::Stationary) += 1;
+            Err::<(), _>("lost")
+        }, |state, change| {
+            published.push((change, *state));
+            Ok::<_, ()>(())
+        });
+        assert_eq!(reply, Ok(Err("lost")));
+        assert_eq!(published, vec![(FamilyChange::Stationary, 1)]);
+        let failed = FamilyTurn::run(&mut state, |turn| {
+            *turn.update(FamilyChange::Decision) += 1;
+            *turn.update(FamilyChange::Stationary) += 1;
+            "acknowledged"
+        }, |state, change| {
+            published.push((change, *state));
+            Err("uncertain barrier")
+        });
+        assert_eq!(failed, Err("uncertain barrier"));
+        assert_eq!(published.last(), Some(&(FamilyChange::Decision, 3)));
     }
 }

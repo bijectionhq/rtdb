@@ -95,18 +95,6 @@ pub(super) struct Closing {
     pub kept: Option<Option<i64>>,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum KeyEvidence {
-    Materialized,
-    Full { target_present: Option<bool> },
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Keys { Recall, Keep }
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn closing_fits(head: u64, closing: Option<Closing>) -> bool {
@@ -118,28 +106,20 @@ pub(super) open spec fn closing_fits(head: u64, closing: Option<Closing>) -> boo
 }
 }
 
-/// Full images must still contain any named key target. Materialized images reconstruct the targets from cuts.
+/// Every snapshot carries its actual per-erase key target. Inferring one
+/// from another erase's surviving tombstones can revive a settled obligation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if !closing_fits(head, closing) { None } else {
-        match evidence {
-            KeyEvidence::Materialized => Some(Keys::Recall),
-            KeyEvidence::Full { target_present } => if target_present == Some(false) { None } else { Some(Keys::Keep) },
-        }
-    }),
+    out == (closing_fits(head, closing) && target_present != Some(false)),
 ))]
-pub(super) fn admitted_keys(head: u64, closing: Option<Closing>, evidence: KeyEvidence) -> Option<Keys> {
+pub(super) fn admitted_keys(head: u64, closing: Option<Closing>, target_present: Option<bool>) -> bool {
     if let Some(c) = closing {
-        if !c.same_database || c.position > head { return None; }
+        if !c.same_database || c.position > head { return false; }
         if let Some(kept) = c.kept {
             let time = match kept { None => i64::MIN, Some(t) => t };
-            if time != c.recorded { return None; }
+            if time != c.recorded { return false; }
         }
     }
-    match evidence {
-        KeyEvidence::Materialized => Some(Keys::Recall),
-        KeyEvidence::Full { target_present: Some(false) } => None,
-        KeyEvidence::Full { target_present: Some(true) } | KeyEvidence::Full { target_present: None } => Some(Keys::Keep),
-    }
+    !matches!(target_present, Some(false))
 }
 
 /// Whether each restore, a cut and its marker, lies within the history, and the markers ascend.
@@ -350,19 +330,17 @@ mod tests {
     }
 
     #[test]
-    fn terminal_cuts_bind_the_database_head_and_any_retained_time_before_key_recall() {
+    fn terminal_cuts_bind_the_database_head_retained_time_and_key_target() {
         let cut = Closing { same_database: true, position: 7, recorded: 11, kept: Some(Some(11)) };
-        let recall = |closing| admitted_keys(7, Some(closing), KeyEvidence::Materialized);
-        assert_eq!(recall(cut), Some(Keys::Recall));
-        assert_eq!(recall(Closing { kept: None, ..cut }), Some(Keys::Recall));
-        assert_eq!(recall(Closing { kept: Some(Some(12)), ..cut }), None);
-        assert_eq!(recall(Closing { kept: Some(None), ..cut }), None);
-        assert_eq!(recall(Closing { kept: Some(None), recorded: i64::MIN, ..cut }), Some(Keys::Recall));
-        assert_eq!(recall(Closing { position: 8, ..cut }), None);
-        assert_eq!(recall(Closing { same_database: false, ..cut }), None);
-        let full = |target_present| admitted_keys(7, Some(cut), KeyEvidence::Full { target_present });
-        assert_eq!(full(None), Some(Keys::Keep));
-        assert_eq!(full(Some(true)), Some(Keys::Keep));
-        assert_eq!(full(Some(false)), None);
+        let admits = |closing| admitted_keys(7, Some(closing), None);
+        assert!(admits(cut));
+        assert!(admits(Closing { kept: None, ..cut }));
+        assert!(!admits(Closing { kept: Some(Some(12)), ..cut }));
+        assert!(!admits(Closing { kept: Some(None), ..cut }));
+        assert!(admits(Closing { kept: Some(None), recorded: i64::MIN, ..cut }));
+        assert!(!admits(Closing { position: 8, ..cut }));
+        assert!(!admits(Closing { same_database: false, ..cut }));
+        assert!(admitted_keys(7, Some(cut), Some(true)));
+        assert!(!admitted_keys(7, Some(cut), Some(false)));
     }
 }

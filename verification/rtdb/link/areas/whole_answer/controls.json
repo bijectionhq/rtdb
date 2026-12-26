@@ -35,6 +35,13 @@
     "theorem": "link_page_end"
   },
   {
+    "name": "a_wide_sum_escapes_into_the_finished_answer",
+    "file": "rust/crates/typed/src/query/group_limits.rs",
+    "find": "Term::Wide => fragment,",
+    "replace": "Term::Wide => true,",
+    "theorem": "link_accepts"
+  },
+  {
     "name": "a_present_subtotal_is_subtracted",
     "file": "rust/crates/typed/src/query/group_limits.rs",
     "find": "Some(b) => Some(a + b)",

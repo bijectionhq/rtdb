@@ -825,8 +825,8 @@ An ordinary submit stores the decided changes and collection evidence.
 A retry with no new effect needs no write.
 The WAL grows until explicit checkpoint.
 Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
-The standalone checkpoint format is `RTDBWAL2`.
-The embedded image formats are `RTDBTMEM` 12 for materialized snapshots and `RTDBTFUL` 12 for full snapshots.
+The standalone checkpoint format is `RTDBWAL3`.
+The embedded image formats are `RTDBTMEM` 13 for materialized snapshots and `RTDBTFUL` 13 for full snapshots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
 Images are authenticated, plaintext, and retain old data until collection and checkpoint.
@@ -836,10 +836,16 @@ After failed creation, inspect the directory before choosing a new one.
 
 Use `LocalDatabase::erase_status` on a directory, or `SingleWriter::erase_status` under the same writer lock as its database.
 A detached snapshot can answer only for the memory roots it holds.
-The writer reconstructs the pending decisions from the restored erase ledger before WAL replay.
+The writer freezes eligible positions in the restored checkpoint before replay, then rebuilds the remaining obligations from the recovered erase ledger.
 Each installed erase adds one obligation for all its ids.
 A checkpoint freezes the set already settled in memory and releases only those decisions after replacing both durable files.
 Pins released during copying and later decisions require another checkpoint.
+Pass a clock callback to `open` and `checkpoint` that samples the same time domain as the erase deadlines.
+RTDB samples it only after reaching the replacement barrier and syncs an authenticated stationary record with the eligible positions and sample.
+A complete sample survives recovery and subsequent checkpoints.
+A torn sample makes recovery date the discharge at its own barrier before serving.
+The reported file dates use the later of memory settlement and this sample.
+Clock accuracy remains the caller's responsibility.
 This describes reachable database files, excluding copies kept by other applications, backups and physical device remnants.
 
 An independent installation supplies a locked `Directory`, policy targets and a `Recovery` projection.
@@ -876,7 +882,7 @@ The hosted database shares the typed judge and retention semantics and uses its 
 
 ## Quiescent in-memory family images
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 2 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 3 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 An active descendant can keep its inherited row identity after the root retires because the image wraps the lineage subkey under the oldest surviving member's token key.
 The image includes a separate authenticator for every live database, each covering the entire directory and all member images.
@@ -890,11 +896,20 @@ An independent database still has a separate full snapshot format and the increm
 
 `rtdb_typed_memory::durable::LocalFamily` owns one directory lock and one passive checkpoint writer.
 The [standalone example](../../rust/crates/typed-memory/examples/durable_family.rs) creates a root and a branch, commits an application receipt, and reopens both in one transaction history.
-A caller can use `FamilyState::create_root`, `fork` and `retire` in a transaction.
-Use `Families::transact` or `Families::control` for operations that change a member head so the same turn records its intake position.
+Read the committed image with `LocalFamily::observe` when no answer handle needs retention.
+It inspects a detached copy without publishing a generation.
+A standalone transaction uses `FamilyState::create_root`, `fork`, `restore`, `retire`, `submit`, `reclaim` and `progress`.
+These operations keep the member roster and the family's intake positions together.
+Integrating hosts use `Families::transact` or `Families::control` with their own projections under their exclusive lock.
 Returning an error discards the detached candidate.
 An application that has ordered a refusal or a lost response must commit the decision and return that response as a value.
 Independent snapshots carry no live leases into the writer.
+The clock callbacks on `create`, `open` and `transaction` supply post-publication witnesses.
+Use `FamilyState::erase_status` inside the transaction for the durable status, which remains pending until publication.
+Read the committed receipt through `LocalFamily::erase_status` after the transaction returns.
+The underlying member's `MemoryDatabase::erase_status` covers memory only.
+If the replacement settles new erases, RTDB stores their dates in a second authenticated replacement of the same logical generation.
+A crash before the dates reach disk causes recovery to attach its own post-replacement witness.
 
 Hosts already holding an exclusive directory lock over their in-memory objects use `FamilyDirectory` with that lock held through publication.
 The published file begins with the tag `rtdb/typed-memory/durable-family/v1`.

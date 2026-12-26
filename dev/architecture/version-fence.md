@@ -81,9 +81,9 @@ A database's own position in that layout is never read or replaced, so each proc
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
-| Independent database checkpoint | `RTDBWAL2` | `typed-memory` `LocalDatabase::open` |
-| Memory snapshot | `RTDBTMEM` 12, `RTDBTFUL` 12 | `typed-memory` `snapshot.rs` |
-| Linked family image | `RTDBFAMS` 2 | `typed-memory` `Families::from_full_snapshot_bytes` |
+| Independent database checkpoint | `RTDBWAL3` | `typed-memory` `LocalDatabase::open` |
+| Memory snapshot | `RTDBTMEM` 13, `RTDBTFUL` 13 | `typed-memory` `snapshot.rs` |
+| Linked family image | `RTDBFAMS` 3 | `typed-memory` `Families::from_full_snapshot_bytes` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
 | Aligned rows | `RTDBAF01` | `value` `aligned.rs` |

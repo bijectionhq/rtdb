@@ -2,6 +2,7 @@
 //! Example keys are fixed for readability. Supply independent random
 //! member keys and keep the directory secret outside the directory.
 use std::{fs, io};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_typed_memory::{
     durable::LocalFamily,
     memory::{ForkShare, family::KeptCopy},
@@ -11,20 +12,23 @@ fn main() -> io::Result<()> {
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (scope, secret) = ([1; 16], [2; 32]);
     let (root, branch) = ([3; 16], [4; 16]);
-    let mut store = LocalFamily::create(&path, scope, &secret)?;
-    let cut = store.transaction(|state| {
+    let mut store = LocalFamily::create(&path, scope, &secret, || Timestamp(100))?;
+    let cut = store.transaction(|| Timestamp(100), |state| {
         state.create_root(root, [5; 32])?;
         state.fork(root, 0, KeptCopy { id: branch, token_key: [6; 32] }, ForkShare::Branch(None))?;
-        let cut = state.members[&branch].cut();
+        let cut = state.member(branch).unwrap().cut();
         state.metadata = b"branch created".to_vec();
         Ok(cut)
     })?;
     drop(store);
-    let reopened = LocalFamily::open(&path, scope, &secret)?;
-    let snapshot = reopened.snapshot()?;
-    assert_eq!(snapshot.families.root(branch), Some(root));
-    assert_eq!(snapshot.members[&branch].cut(), cut);
-    assert_eq!(snapshot.metadata, b"branch created");
+    let reopened = LocalFamily::open(&path, scope, &secret, || Timestamp(100))?;
+    let generation = reopened.sequence();
+    reopened.observe(|snapshot| {
+        assert_eq!(snapshot.root(branch), Some(root));
+        assert_eq!(snapshot.member(branch).unwrap().cut(), cut);
+        assert_eq!(snapshot.metadata, b"branch created");
+    })?;
+    assert_eq!(reopened.sequence(), generation);
     drop(reopened);
     fs::remove_dir_all(path)
 }

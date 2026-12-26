@@ -45,10 +45,7 @@
     "proof::fields_step::certificate_alone": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::anchored": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::time_stated": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::group_advances": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::partly_shown": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::images_asked": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-    "proof::fields_step::stops_within": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::longest_key": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::interval_fits": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
@@ -589,40 +586,6 @@
         }
       ]
     },
-    "w15_c08_fields_group_advances": {
-      "defect": "Admits a commit past the end of its page.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "find": "    later && at <= through && events > 0\n",
-          "replace": "    later && events > 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "function": "group_advances",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_fields_partly_shown": {
-      "defect": "Takes a commit that the page stops within for a whole one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "find": "    (resumes && at == after) || (stops && at == through)\n",
-          "replace": "    (resumes && at == after)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "function": "partly_shown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c08_fields_images_asked": {
       "defect": "Admits rows from before beside an erase.",
       "mutate": [
@@ -636,23 +599,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
           "function": "images_asked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_fields_stops_within": {
-      "defect": "Admits a stop that is not at the last event.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "find": "    by_event && reached && last_named\n",
-          "replace": "    by_event && reached\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
-          "function": "stops_within",
           "category": "postcondition not satisfied"
         }
       ]

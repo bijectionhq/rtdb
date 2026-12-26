@@ -1,7 +1,7 @@
 use super::{MemoryDatabase, Mutation, Visibility, apply, census_put, definition, erase_unit, expiring_at, table};
 use crate::memory::{ForkShare, pending::{PendingOutcome, PendingPage}};
 use rtdb_history::row_deadline::{Edit, RowRange};
-use rtdb_typed::{pending::PendingScope, submit::{Key, RowDeadlineAddress, RowDeadlineEdit}};
+use rtdb_typed::{pending::{PendingCut, PendingScope}, submit::{Key, RowDeadlineAddress, RowDeadlineEdit}};
 use rtdb_value::{labels::{LabelScope, ReaderScope}, place::row_key, timestamp::Timestamp};
 
 fn arm(place: &[u8], id: u8, role: &str, at_micros: i64) -> Mutation {
@@ -47,7 +47,7 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
     db.fire_due_deadlines(Timestamp(4)).unwrap();
     apply(&mut db, 6, vec![census_put(b"a", 2, b"unit/hidden")]);
     let first = page(&db, restricted, None, 1);
-    assert!(first.through.is_none() && !first.terminal && first.last_restore.is_none());
+    assert!(first.cut == PendingCut::Restricted && !first.terminal && first.last_restore.is_none());
     assert_eq!(first.dues.len(), 1);
     let token = first.next.unwrap();
     let second = page(&db, restricted, Some(&token), 1);
@@ -108,7 +108,9 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     assert!(matches!(db.pending_deadlines(public, Some(&hidden), 1).unwrap(), PendingOutcome::Restored(None)));
     db.fire_due_deadlines(Timestamp(6)).unwrap();
     let child = db.fork_with_birth([2; 16], db.cut().basis.position(), [8; 32], ForkShare::Continue).unwrap();
-    assert_eq!(page(&child, scope, None, 1).inherited_restore, Some(link));
+    let inherited = page(&child, scope, None, 1);
+    assert_eq!(inherited.cut, PendingCut::Inherited(child.cut()));
+    assert_eq!(inherited.inherited_restore, Some(link.span()));
     assert_eq!(db.next_deadline().unwrap(), Some(Timestamp(50)));
     let unsealed = db.prepare_pending(scope, None, 128).unwrap();
     db.seal_successor(db.family_cut(), [2; 16]).unwrap();
@@ -119,11 +121,11 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     let PendingOutcome::Page(parked) = terminal.suspended_page(&db, Timestamp(51)).unwrap() else { panic!() };
     assert_eq!(parked.dues, frozen.dues);
     assert!(frozen.terminal && frozen.dues.len() == 2);
-    assert_eq!(frozen.through, db.terminal_cut());
+    assert_eq!(frozen.cut, PendingCut::Exact(db.terminal_cut().unwrap()));
     assert_eq!(db.next_deadline().unwrap(), None);
     assert!(db.fire_due_deadlines(Timestamp(51)).is_err());
     assert!(db.journal_firing().is_err());
     assert_eq!(page(&db, scope, None, 128).dues, frozen.dues);
     let scoped = page(&db, public, None, 128);
-    assert!(!scoped.terminal && scoped.last_restore.is_none() && scoped.through.is_none());
+    assert!(!scoped.terminal && scoped.last_restore.is_none() && scoped.cut == PendingCut::Restricted);
 }

@@ -278,6 +278,25 @@ The native adapter binds fence premises in Submit and staged admission, and expo
 A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
+
+The passive `FamilyTurn` wraps a host's locked state.
+Its immutable view incurs no publication, while acquiring a mutable view records the strongest of stationary, decision and directory edits.
+Stationary edits include answer handles and clock observations even if the database position is unchanged.
+The enclosing installation holds its lock through publication and must fence the entire directory on uncertain publication.
+The result, including a lost reply, is opaque to this decision.
+A standalone `LocalFamily::observe` uses a detached linked snapshot because reader APIs can retain answer handles internally.
+To keep those handles, use `LocalFamily::transaction`, whose explicit error discards a detached candidate.
+`FamilyState` provides typed membership, restore, submission and collection operations.
+A host taking ownership of a recovered directory uses `into_parts` to install its projections once.
+
+`Families::transact` binds a request to one database, retry identity, principal, clock and observed predecessor.
+The retry branch compares precisely that body and the fresh branch consumes a single authority.
+`FamilyIssuer` remains a trusted installation hook for the member's policy checks, clock folding, journal and evidence projection under the same lock.
+A host cannot reconstruct the issued `LocalSubmission` from its public fields or substitute another body, stamp or policy after preparation.
+Installation consumes that submission and rechecks its timed predecessor.
+The hook must keep the original member installed and preserve the correspondence between its domain request and the native body it lowered.
+A timed cut alone does not authenticate a replacement member with the same identity and head.
+
 Each retained cut carries one 32-byte name of the log it descends from (`Ancestry`), derived under the token key from the name before it, the position, its time and what took the position.
 A `DecidedSubmit` holds the name it was decided on, and `install_decided` refuses a record that names another log before it applies any of it.
 The owner of a journal holds the order from the decision to the install. A record whose position something else took installs nowhere: the owner removes its bytes and decides again under the same key.

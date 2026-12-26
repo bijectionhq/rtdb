@@ -123,13 +123,6 @@ pub(super) fn within_inheritance(position: Option<u64>, through: Option<u64>) ->
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ((after || through) ==> enabled),
-))]
-pub(super) fn may_name_events(enabled: bool, after: bool, through: bool) -> bool {
-    enabled || !(after || through)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (requested && through > 0 && !inherited && !certified),
 ))]
 pub(super) fn needs_exact_seal(inherited: bool, requested: bool, certified: bool, through: u64) -> bool {
@@ -199,11 +192,9 @@ mod tests {
     }
 
     #[test]
-    fn event_positions_and_proof_exemptions_follow_the_open() {
+    fn inheritance_and_proof_exemptions_follow_the_open() {
         assert!(within_inheritance(Some(7), Some(7)));
         assert!(!within_inheritance(Some(8), Some(7)));
-        assert!(!may_name_events(false, false, true));
-        assert!(!may_name_events(false, true, false));
         assert!(needs_exact_seal(false, true, false, 1));
         assert!(!needs_exact_seal(false, true, false, 0));
         assert!(!needs_exact_seal(true, true, false, 1));

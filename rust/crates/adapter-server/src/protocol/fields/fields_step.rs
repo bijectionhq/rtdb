@@ -53,10 +53,6 @@ pub open spec fn feed_named(name: Seq<u8>) -> bool {
     name.len() > 0 && !dots(name) && forall|i: int| 0 <= i < name.len() ==> feed_byte(#[trigger] name[i])
 }
 
-pub open spec fn advances(previous: Option<u64>, at: u64, through: u64) -> bool {
-    at <= through && (previous matches Some(previous) ==> previous < at)
-}
-
 }
 
 /// Whether bytes have the size of a database id.
@@ -108,24 +104,6 @@ pub(super) fn time_stated(position: u64, timed: bool) -> bool {
     position != 0 || !timed
 }
 
-/// Whether a commit of a page comes after the one before it, within the page, and shows something.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (advances(previous, at, through) && events > 0)))]
-pub(super) fn group_advances(previous: Option<u64>, at: u64, through: u64, events: usize) -> bool {
-    let later = match previous {
-        Some(previous) => previous < at,
-        None => true,
-    };
-    later && at <= through && events > 0
-}
-
-/// Whether a page shows only a part of the commit at `at`: it resumes within it, or it stops within it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> ((resumes && at == after) || (stops && at == through)),
-))]
-pub(super) fn partly_shown(resumes: bool, after: u64, stops: bool, through: u64, at: u64) -> bool {
-    (resumes && at == after) || (stops && at == through)
-}
-
 /// Whether an event brings images that its interest asked for. An interest in ids gets no row, and only a put or a delete
 /// has rows from before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -137,18 +115,6 @@ pub(super) fn images_asked(shown: Shown, before: bool, ids_only: bool) -> bool {
         Shown::Delete => !(before && ids_only),
         Shown::Other => !before,
     }
-}
-
-/// Whether a page that says it stops within a commit does: it is read by events, and its last event is of the last commit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (by_event && previous == Some(through) && last_named),
-))]
-pub(super) fn stops_within(by_event: bool, previous: Option<u64>, through: u64, last_named: bool) -> bool {
-    let reached = match previous {
-        Some(previous) => previous == through,
-        None => false,
-    };
-    by_event && reached && last_named
 }
 
 /// Whether a birth began at the stated cut. One without a point began empty.

@@ -445,4 +445,62 @@ theorem a_narrowed_page_loses_the_sum :
 
 end Controls
 
+namespace Admission
+
+/- These are representation classes. Arithmetic overflow and the workspace
+budget are separate refusals after structural admission. -/
+inductive Operation where
+  | count | sum | extreme
+
+inductive Term where
+  | wide | null | nonnegative | negative | float | ordered | unordered
+  deriving DecidableEq
+
+def accepts (op : Operation) (t : Term) (fragment : Bool) : Bool :=
+  match op with
+  | .count => decide (t = .nonnegative)
+  | .sum => match t with
+    | .null => true
+    | .wide => fragment
+    | .nonnegative | .negative | .float => !fragment
+    | .ordered | .unordered => false
+  | .extreme => decide (t ≠ .wide ∧ t ≠ .unordered)
+
+/-- The three domains consumed by the merger before charging or adding. -/
+def consumes : Operation → Term → Prop
+  | .count, t => t = .nonnegative
+  | .sum, t => t = .wide ∨ t = .null
+  | .extreme, t => t ≠ .unordered ∧ t ≠ .wide
+
+theorem fragment_domain (op : Operation) (t : Term) :
+    accepts op t true = true ↔ consumes op t := by
+  cases op <;> cases t <;> simp [accepts, consumes]
+
+def admitted : List Operation → List Term → Bool
+  | [], [] => true
+  | op :: os, t :: ts => accepts op t true && admitted os ts
+  | _, _ => false
+
+theorem admission_coherence (ops : List Operation) (terms : List Term) :
+    admitted ops terms = true ↔ ops.length = terms.length ∧
+      ∀ pair ∈ ops.zip terms, consumes pair.1 pair.2 := by
+  induction ops generalizing terms with
+  | nil => cases terms <;> simp [admitted]
+  | cons op os ih =>
+    cases terms with
+    | nil => simp [admitted]
+    | cons t ts =>
+      simp only [admitted, Bool.and_eq_true, fragment_domain, ih, List.length_cons,
+        Nat.succ.injEq, List.zip_cons_cons, List.forall_mem_cons]
+      exact and_left_comm
+
+theorem wide_only_in_sum_fragments (op : Operation) (partialPage : Bool) :
+    accepts op .wide partialPage = true ↔ op = .sum ∧ partialPage = true := by
+  cases op <;> cases partialPage <;> simp [accepts]
+
+#print axioms admission_coherence
+#print axioms wide_only_in_sum_fragments
+
+end Admission
+
 end RTDB.Read.WholeAggregate

@@ -87,20 +87,6 @@ pub(super) fn owner_proves(claim: Option<OwnerClaim>, through: u64, end: Option<
     claim.version >= through && within && certified && claim.timed == claim.witnessed
 }
 
-/// Whether a page takes its reader on. One that ends at the position where it began does so only by an event within it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through != after || (began_within && !same_event))))]
-pub(super) fn moves_on(after: u64, through: u64, began_within: bool, same_event: bool) -> bool {
-    through != after || (began_within && !same_event)
-}
-
-/// Whether a page is within the limits of its reader. One delivery is told whatever its size, since no smaller page has it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes)),
-))]
-pub(super) fn within_limits(deliveries: usize, most: usize, bytes: usize, most_bytes: usize) -> bool {
-    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)
-}
-
 /// The remaining validation for a sealed page outside an owner-scoped feed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -201,13 +187,5 @@ mod tests {
         assert!(!owner_proves(Some(claim), 8, Some(8)));
         assert!(!owner_proves(Some(OwnerClaim { certificate: Some(8), ..claim }), 8, None));
         assert!(!owner_proves(Some(OwnerClaim { witnessed: false, ..claim }), 8, None));
-    }
-
-    #[test]
-    fn one_large_delivery_leaves_and_two_do_not() {
-        assert!(within_limits(1, 5, 100, 10));
-        assert!(!within_limits(2, 5, 100, 10));
-        assert!(!within_limits(6, 5, 1, 10));
-        assert!(moves_on(4, 4, true, false) && !moves_on(4, 4, false, false) && !moves_on(4, 4, true, true));
     }
 }

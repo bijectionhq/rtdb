@@ -2,7 +2,7 @@
 //! and copy a materialized image without blocking subsequent decisions.
 use std::io;
 use crate::memory::{MaterializedSnapshot, MemoryDatabase};
-use rtdb_value::codec::CanonicalCodec;
+use rtdb_value::{codec::CanonicalCodec, timestamp::Timestamp};
 use super::{
     Checkpoint, Directory, SingleWriter, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
     wal::{self, Log, Medium},
@@ -78,6 +78,7 @@ pub struct Rotation {
     sequence: u64,
     snapshot: MaterializedSnapshot,
     publication: Publication,
+    head: rtdb_value::coord::Version,
     eligible: Vec<rtdb_value::coord::Version>,
 }
 
@@ -99,7 +100,10 @@ impl Rotation {
 impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     /// A blocking checkpoint retains the entire history. A failure during either publication
     /// requires reopening, since the WAL name can now resolve to a different file.
-    pub fn checkpoint(&mut self, db: &MemoryDatabase, directory: &impl Directory<File = F>, format: &[u8; 8]) -> io::Result<()> {
+    pub fn checkpoint(
+        &mut self, db: &mut MemoryDatabase, directory: &impl Directory<File = F>, format: &[u8; 8],
+        now: impl FnOnce() -> Timestamp,
+    ) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
         let settled: Vec<_> = self.checkpointable_erases(db).collect();
@@ -107,9 +111,9 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         save_full(directory, format, db, sequence)?;
         let file = directory.replace("wal", |_| Ok(()))?;
         self.log = Log::opened(file, sequence);
+        self.replaced = db.cut().basis.version();
         self.checkpoint = sequence;
-        for at in settled { self.outstanding.remove(&at); }
-        Ok(())
+        self.record_barrier(db, settled, now).map(drop)
     }
 
     /// The caller has already collected through the head or a binding hold.
@@ -120,19 +124,25 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         self.log.mirror_to(mirror);
         Ok(Rotation {
             database: db.cut().basis.database_id(), sequence: self.sequence(),
-            snapshot, publication: Publication::Copying,
+            snapshot, publication: Publication::Copying, head: db.cut().basis.version(),
             eligible: self.checkpointable_erases(db).collect(),
         })
     }
 
     /// Always called, including after a failure while copying the host projection.
-    pub fn finish_rotation(&mut self, rotation: Rotation) -> io::Result<()> {
+    pub fn finish_rotation(
+        &mut self, db: &mut MemoryDatabase, rotation: Rotation, now: impl FnOnce() -> Timestamp,
+    ) -> io::Result<()> {
+        if rotation.database != db.cut().basis.database_id() {
+            self.stop();
+            return Err(invalid("checkpoint belongs to another database"));
+        }
         let (checkpoint, retired) = self.log.complete_publication(
             rotation.publication, self.checkpoint, rotation.sequence, rotation.eligible,
         ).ok_or_else(|| io::Error::other("uncertain WAL replacement, reopen database"))?;
+        if matches!(rotation.publication, Publication::Settled) { self.replaced = rotation.head; }
         self.checkpoint = checkpoint;
         // Decisions added during copying and keys released after capture still owe a replacement.
-        for at in retired { self.outstanding.remove(&at); }
-        Ok(())
+        self.record_barrier(db, retired, now).map(drop)
     }
 }

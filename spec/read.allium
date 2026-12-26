@@ -711,6 +711,10 @@ entity TypedRead {
     -- Ordered rows continue after the last examined candidate in the global order.
     -- Aggregates continue at the first unread prefix.
     -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
+    -- Admission compares keys in the fold's tuple order, rejecting duplicate numeric keys even at different scales.
+    -- Counts are nonnegative Int64 values, extrema require ordered scalars, and only sums admit a wide integer subtotal.
+    -- A sum fragment is a wide integer or null, never a rounded scalar. A finished sum is Int64, Float64 or null.
+    -- Admission and the merger use the same per-measure fragment domain before updating any group.
     -- A fold and a merger put keys together and compare extrema by one order of values, in which numbers of different scales are equal, and keep the earlier of two tied extrema.
     -- A group key and an extremum show one NaN, so the order of the rows does not choose among its bits.
     -- A computed key or extremum can keep 12, 12.0 or 12.00 of equal rows, live another than fresh: they are one number, and the caller, which knows the type of the expression, shows it in one form.
@@ -2658,7 +2662,16 @@ rule UnregisterInterest {
 
 rule AdvanceFeed {
     -- A pushed page starts at the feed's position and moves it to the page's through.
-    -- For a positioned hosted page, each original writer receipt and interest pair consumes one delivery slot.
+    -- Hosted and embedded readers judge the exclusive opening, inclusive ceiling, increasing nonempty groups and continuation before projection.
+    -- Only a cursor inside a commit can begin with that commit, always strictly after the acknowledged delivery.
+    -- The hosted delivery identity is a writer receipt and interest pair, the embedded identity is its native writer ordinal.
+    -- Within each commit these identities never decrease.
+    -- Consecutive fragments with the same identity share one slot, including at the page limit.
+    -- A new commit resets that identity but consumes the same page budget.
+    -- A partial cursor names the last visible delivery in the final group at through, before any host-side filtering.
+    -- A partial commit carries no transition evidence and cannot advance range completeness past its predecessor.
+    -- Native pages charge the retained sizes of every fragment, including survivors beside an erase.
+    -- Hosted pages count the encoded groups and shared images, and allow an oversized single delivery under the hard transport limit.
     -- All fragments of that delivery fit the encoded prefix together, including their visible before and put images.
     when: FeedPagePushed(feed, page)
     requires: feed.live_interests > 0

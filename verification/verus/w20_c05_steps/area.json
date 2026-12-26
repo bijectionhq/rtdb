@@ -54,7 +54,6 @@
     "proof::laws::undo_preserves_inheritance": "verification/verus/w20_c05_steps/laws.rs",
     "proof::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-    "proof::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::needs_exact_seal": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::laws::every_reported_answer_gets_one_work_receipt": "verification/verus/w20_c05_steps/laws.rs",
     "proof::census_step::names_nothing": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
@@ -322,23 +321,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
           "function": "within_inheritance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "event_on_whole_page": {
-      "defect": "A whole-commit page can end inside a commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-          "find": "enabled || !(after || through)",
-          "replace": "enabled || !after"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
-          "function": "may_name_events",
           "category": "postcondition not satisfied"
         }
       ]

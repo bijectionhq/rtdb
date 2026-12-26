@@ -20,7 +20,7 @@ use super::{Families, Id, MemoryDatabase};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 2;
+const FORMAT: u16 = 3;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {

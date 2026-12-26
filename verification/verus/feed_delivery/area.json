@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
-    "rust/crates/adapter-server/src/protocol/fields.rs",
+    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs",
     "rust/crates/database/src/feeds/feed.rs",
     "rust/crates/database/src/retained_batches.rs",
@@ -31,6 +32,14 @@
     "proof::page_end::await_progress": "rust/crates/database/src/feeds/page_end.rs",
     "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::delivery::group_advances": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::partly_shown": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::stops_within": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::may_name_events": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::moves_on": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::within_limits": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
     "proof::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
@@ -139,6 +148,123 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "w15_c08_fields_group_advances": {
+      "defect": "Admits a commit past the end of its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    later && at <= through && events > 0\n",
+          "replace": "    later && events > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "group_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c08_fields_partly_shown": {
+      "defect": "Takes a commit that the page stops within for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    (resumes && at == after) || (stops && at == through)\n",
+          "replace": "    (resumes && at == after)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "partly_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c08_fields_stops_within": {
+      "defect": "Admits a stop that is not at the last event.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    by_event && reached && last_named\n",
+          "replace": "    by_event && reached\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "stops_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "event_on_whole_page": {
+      "defect": "A whole-commit page can end inside a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "enabled || !(after || through)",
+          "replace": "enabled || !after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "may_name_events",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_stands_still": {
+      "defect": "A page that ends where it began, at a whole commit, is delivered again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    through != after || (began_within && !same_event)\n",
+          "replace": "    through != after || !same_event\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "moves_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_deliveries_pass_the_byte_limit": {
+      "defect": "A page of more than one delivery is longer than its reader takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "find": "    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)\n",
+          "replace": "    deliveries <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "function": "within_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_charge_extra_fragment": {
+      "defect": "A second fragment of the last delivery consumes another slot.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if fragment { Some(used) } else if used < limit", "replace": "if false { Some(used) } else if used < limit"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
+    },
+    "feed_unmetered_receipt": {
+      "defect": "A fresh receipt consumes no slot.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "else if used < limit { Some(used + 1) }", "replace": "else if used < limit { Some(used) }"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
+    },
+    "feed_window_ignores_limit": {
+      "defect": "A change page can leave the requested interval.",
+      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "asked == after && after <= through && fits", "replace": "asked == after && after <= through"}],
+      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "page_window", "category": "postcondition not satisfied"}]
+    },
     "a_previous_turn_loses_its_records": {
       "defect": "A receipt inside an earlier turn is assigned to the current database.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "return held[at].database;", "replace": "return current;"}],

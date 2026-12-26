@@ -95,6 +95,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.unit_bindings());
     vectors.push(f.retention());
     vectors.push(f.dropped_and_defined_again());
+    vectors.push(f.frozen_deadlines());
     vectors
 }
 
@@ -849,6 +850,33 @@ impl Fixture {
                     Expected::Read(ReadAnswer::InvalidQuery),
                 ),
                 read(Some("activated"), describe(&base), described(&target, None)),
+            ],
+        }
+    }
+
+    fn frozen_deadlines(&self) -> Vector {
+        let def = self.def("frozen_deadlines");
+        let through = self.time(5);
+        let pending = || Check {
+            operation: Operation::Dues { table: def.table.clone(), place: HERE.to_vec(), through },
+            expected: Expected::Dues(vec![
+                Due { place: HERE.to_vec(), id: vec![1], role: "run".into() },
+                Due { place: HERE.to_vec(), id: vec![2], role: "run".into() },
+            ]),
+        };
+        Vector {
+            name: "a terminal deadline walk preserves its exact fired image",
+            features: &["typed.reaction-dues"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![
+                    put(&def, row(HERE, 1, "one")), deadline(&def, HERE, 1, "run", self.time(3)),
+                    put(&def, row(HERE, 2, "two")), deadline(&def, HERE, 2, "run", self.time(3)),
+                    deadline(&def, HERE, 2, "later", self.time(300)),
+                ]), "armed"),
+                pending(),
+                Check { operation: Operation::Seal, expected: Expected::Done },
+                pending(),
             ],
         }
     }

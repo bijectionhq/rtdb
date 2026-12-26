@@ -109,7 +109,9 @@ fn merge_groups(
     let before = budget.charged();
     if !aggregate_step::within_limit(distinct, limit) { return Ok(false); }
     for GroupFragment { key, measures: terms } in page {
-        if !group_limits::matches_width(key.len(), terms.len(), (key_width, measures.len())) {
+        if !group_limits::matches_width(key.len(), terms.len(), (key_width, measures.len()))
+            || !measures.iter().zip(&terms).all(|(measure, term)| super::page_admission::mergeable(measure, term))
+        {
             return Err(invalid_fragment());
         }
         let key = group_key(key).ok_or_else(workspace::exhausted)?;
@@ -237,6 +239,24 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
 mod tests {
     use super::*;
     use crate::workspace::Workspace;
+
+    #[test]
+    fn admission_and_a_first_merge_agree_on_each_measure_domain() {
+        use MeasureFragment::{IntegerSum, Value as Scalar};
+        for measure in [Measure::Count, Measure::Sum("n".into()), Measure::Min("n".into()), Measure::Max("n".into())] {
+            let measures = vec![measure];
+            let shape = Shape::Aggregate { group_by: vec![], measures: measures.clone() };
+            for term in [
+                IntegerSum(3), Scalar(Value::Int64(-1)), Scalar(Value::Int64(0)), Scalar(Value::Null),
+                Scalar(Value::Float64(crate::model::F64(2.0))), Scalar(Value::List(vec![])),
+            ] {
+                let page = vec![GroupFragment { key: vec![], measures: vec![term] }];
+                let admits = super::super::page_admission::fragments(0, &measures, &page, |_| true);
+                let mut merger = AggregateMerger::new(&shape).unwrap();
+                assert_eq!(admits, merger.push(AggregateFragment::Groups(page), &mut Workspace::default()).is_ok());
+            }
+        }
+    }
 
     #[test]
     fn a_refused_subtotal_releases_the_page_and_keeps_the_wide_sum() {

@@ -28,7 +28,6 @@ use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 
 use rtdb_typed::instant::{Edit, Op, Sample};
 
-use super::ended_rows::{Cuts, first_told};
 use super::erase_turn::{EraseTurn, erase_turn};
 use super::purge_step;
 use super::{
@@ -231,6 +230,8 @@ impl Member {
 
 #[derive(Clone)]
 struct CommittedErase {
+    /// Witness sampled after the local files no longer referenced this decision's old roots.
+    published_at: Option<Timestamp>,
     sequence: usize,
     erased: TimedCut,
     ids: BTreeSet<[u8; 16]>,
@@ -398,31 +399,6 @@ impl Family {
                 work.names_keys = None;
                 *observed = now.map_or(*observed, |now| now.max(*observed));
             }
-        }
-    }
-
-    fn has_purged_row(cuts: &Cuts) -> bool {
-        cuts.values().any(|entry| entry.state.tables.values().any(|table| table.rows.values().any(|events| events.purged)))
-    }
-
-    fn recalled_commit(issuer: DatabaseId, id: DatabaseId, at: Version, observed: Timestamp, told: u64, cuts: &Cuts) -> Option<Version> {
-        if issuer == id {
-            purge_step::recall_issuer_commit(at.0, told).map(Version)
-        } else {
-            cuts.iter().find(|(_, entry)| entry.erased.inherited && entry.state.time == Some(observed)).map(|(at, _)| Version(*at))
-        }
-    }
-
-    /// Finds again after a snapshot was read which commits of `id` still tell of erased rows.
-    pub(super) fn recall_keys(&mut self, id: DatabaseId, cuts: &Cuts) {
-        let told = first_told(cuts);
-        let purged = Self::has_purged_row(cuts);
-        for ((issuer, at), erase) in self.erases.iter_mut() {
-            let Some(MemberPurge::Settled { observed, work }) = erase.members.get_mut(&id) else { continue };
-            let commit = Self::recalled_commit(*issuer, id, *at, *observed, told, cuts);
-            work.names_keys = commit.filter(|at| purge_step::recall_keeps_names_keys(
-                purged, cuts.get(&at.0).is_some_and(|entry| !entry.erased.by_table.is_empty()),
-            ));
         }
     }
 
@@ -801,6 +777,7 @@ impl Family {
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
         self.epoch += 1;
         let receipt = CommittedErase {
+            published_at: None,
             sequence: self.epoch,
             erased, ids: ids.iter().copied().collect(), units, tables, held, kept_totals, members,
             requested_at, target, erase_by,
@@ -935,17 +912,57 @@ impl MemoryDatabase {
     }
 
     /// One representative per decision. All its ids name the same member work.
-    /// Run before WAL replay, while the restored history still describes the files.
+    /// Rebuild all obligations after installing the last complete WAL record.
     pub(crate) fn checkpoint_erases(&self) -> BTreeMap<Version, [u8; 16]> {
         let family = self.erasures.lock().expect("memory erase ledger");
         let issuer = DatabaseId(self.id);
         family.erases.iter().filter_map(|(&(owner, at), work)| {
-            if owner != issuer || !Self::erase_is_pending(&family, issuer, work) { return None; }
+            if owner != issuer || work.published_at.is_some() { return None; }
             work.ids.first().map(|id| (at, *id))
         }).collect()
     }
 
+    /// Freeze eligible positions under the same lock as the checkpoint. A later
+    /// reclamation, even at the same head, must wait for another publication.
+    pub(crate) fn ready_for_publication(&self) -> Vec<Version> {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let issuer = DatabaseId(self.id);
+        family.erases.iter().filter_map(|(&(owner, at), work)| {
+            (owner == issuer && work.published_at.is_none() && !Self::erase_is_pending(&family, issuer, work)).then_some(at)
+        }).collect()
+    }
+
+    /// The caller has either completed both directory barriers or authenticated
+    /// a subsequent WAL record. No retry may redate a published decision.
+    pub(crate) fn record_publication(&self, positions: &[Version], observed: Timestamp) -> Result<()> {
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let issuer = DatabaseId(self.id);
+        if positions.is_empty() || !positions.is_sorted_by(|left, right| left < right)
+            || positions.iter().any(|at| family.erases.get(&(issuer, *at)).is_none_or(|work| {
+                work.published_at.is_some() || Self::erase_is_pending(&family, issuer, work)
+            }))
+        {
+            return Err(super::snapshot::invalid());
+        }
+        for at in positions {
+            let erase = family.erases.get_mut(&(issuer, *at)).ok_or_else(super::snapshot::invalid)?;
+            erase.published_at = Some(observed);
+        }
+        Ok(())
+    }
+
+    /// Memory snapshots owe no file replacement of their own.
     pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState> {
+        self.erase_evidence(id, false)
+    }
+
+    /// The local database and family directory both require a published
+    /// receipt, even for an erase that reached zero rows.
+    pub(crate) fn durable_erase_status(&self, id: &[u8; 16]) -> Result<ErasureState> {
+        self.erase_evidence(id, true)
+    }
+
+    fn erase_evidence(&self, id: &[u8; 16], durable: bool) -> Result<ErasureState> {
         self.require_live()?;
         let (position, _) = erasure_of(*id).ok_or_else(|| {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid erasure identity")
@@ -956,7 +973,7 @@ impl MemoryDatabase {
             .filter(|erase| erase.ids.contains(id))
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::NotFound).code(), "No such erase was recorded"))?;
         let (erased, requested_at, target, erase_by) = (all_copies.erased, all_copies.requested_at, all_copies.target, all_copies.erase_by);
-        if Self::erase_is_pending(&family, issuer, all_copies) {
+        if (durable && all_copies.published_at.is_none()) || Self::erase_is_pending(&family, issuer, all_copies) {
             return Ok(ErasureState::Pending {
                 erased, requested_at, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
             });
@@ -967,7 +984,7 @@ impl MemoryDatabase {
             erased, databases, held: all_copies.held,
             backups: self.retention.pins_before(erased.system_time), pages, derived: 0, sections, settled: Some(settled),
             audited: &BTreeSet::new(), routers: &BTreeSet::new(), routers_at: None, kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
-        }.evidence();
+        }.evidence_at_local_barrier(all_copies.published_at);
         let observed = evidence.record_at().ok_or_else(|| Anomaly::from_code(
             Kind::Fault(FaultKind::Internal).code(), "An in-memory purge settles every line with its time"))?;
         Ok(ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence })
@@ -1291,7 +1308,7 @@ impl Family {
                 return Err(super::snapshot::invalid());
             };
             snapshot_write!(out, (erase.erased, erase.requested_at, &erase.ids, &erase.units, &erase.tables, erase.held,
-                &erase.kept_totals, observed, work.snapshots, work.sections));
+                &erase.kept_totals, observed, work.snapshots, work.sections, work.names_keys, erase.published_at));
         }
         Ok(())
     }
@@ -1302,9 +1319,12 @@ impl Family {
         let lease = family.join(id, None)?;
         let mut previous = 0;
         for _ in 0..count {
-            let (cut, requested_at, ids, units, tables, held, totals, observed, snapshots, sections):
-                (TimedCut, _, Vec<[u8; 16]>, _, _, _, _, Timestamp, _, _) = snapshot_read!(input);
+            let (cut, requested_at, ids, units, tables, held, totals, observed, snapshots, sections, names_keys, published_at):
+                (TimedCut, _, Vec<[u8; 16]>, _, _, _, _, Timestamp, _, _, Option<Version>, Option<Timestamp>) = snapshot_read!(input);
             let at = cut.basis.position();
+            if !purge_step::snapshot_key_matches(at, names_keys.map(|target| target.0), published_at.is_some()) {
+                return Err(super::snapshot::invalid());
+            }
             if !purge_step::snapshot_erase_entry_valid(
                 cut.basis.database_id() == id.0, at, previous, head, ids.is_empty(), observed.0, cut.system_time.0,
             ) {
@@ -1312,7 +1332,8 @@ impl Family {
             }
             family.record(cut, requested_at, &ids, units, tables, held, totals, Default::default(), cover)?;
             let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
-            erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys: None } });
+            erase.published_at = published_at;
+            erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys } });
             previous = at;
         }
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
@@ -1356,7 +1377,7 @@ impl Family {
         snapshot_write!(out, self.erases.len());
         for (&(issuer, at), erase) in self.erases.iter() {
             snapshot_write!(out, (issuer, at, erase.sequence, erase.erased, erase.requested_at, &erase.ids, erase.target));
-            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len()));
+            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len(), erase.published_at));
             for (&member_id, status) in &erase.members {
                 let encoded = match status {
                     MemberPurge::Awaiting(_) => None,
@@ -1434,8 +1455,8 @@ impl Family {
         let (issuer, at, sequence, erased, requested_at, ids, target): (
             DatabaseId, Version, usize, TimedCut, Option<Timestamp>, BTreeSet<[u8; 16]>, Timestamp,
         ) = snapshot_read!(input);
-        let (erase_by, units, tables, held, kept_totals, purge_count): (
-            Timestamp, BTreeSet<UnitDigest>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize,
+        let (erase_by, units, tables, held, kept_totals, purge_count, published_at): (
+            Timestamp, BTreeSet<UnitDigest>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, Option<Timestamp>,
         ) = snapshot_read!(input);
         if !purge_step::full_snapshot_erase_valid(
             members.contains_key(&issuer), erased.basis.database_id() == issuer.0,
@@ -1445,7 +1466,7 @@ impl Family {
         }
         let purge_members = Self::decode_full_snapshot_purge_members(histories, purge_count, erased.system_time, input)?;
         Ok(((issuer, at), CommittedErase {
-            sequence, erased, ids, requested_at, target, erase_by, units, tables, held, kept_totals, members: purge_members,
+            published_at, sequence, erased, ids, requested_at, target, erase_by, units, tables, held, kept_totals, members: purge_members,
         }))
     }
 

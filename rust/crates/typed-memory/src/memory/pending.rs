@@ -8,7 +8,7 @@ use rtdb_history::row_deadline::{
     RowAddress, RowRange, Slots,
 };
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
-use rtdb_typed::{model::{MAX_NAME_BYTES, TableName}, pending::PendingScope, request_limit::admitted_limit};
+use rtdb_typed::{model::{MAX_NAME_BYTES, TableName}, pending::{PendingCut, PendingScope}, request_limit::admitted_limit};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut}, error::{Anomaly, IncorrectKind, Kind}, labels::ReaderScope,
     timestamp::Timestamp, unit_digest::UnitDigest,
@@ -27,10 +27,10 @@ use pending_step as step;
 /// the frontier is seen on the next pass from the beginning.
 #[derive(Debug)]
 pub struct PendingPage {
-    pub through: Option<TimedCut>,
+    pub cut: PendingCut<TimedCut>,
     pub terminal: bool,
     pub last_restore: Option<RestoreLink>,
-    pub inherited_restore: Option<RestoreLink>,
+    pub inherited_restore: Option<rtdb_history::basis::UndoneSpan>,
     pub dues: Vec<FiredRow>,
     pub next: Option<Vec<u8>>,
 }
@@ -120,11 +120,16 @@ impl PendingRead<'_> {
         let mut dues = db.pending_rows(self.scope, start, after.as_ref(), step::probe_rows(self.limit), &erased, suspended);
         let through = self.terminal.unwrap_or_else(|| db.cut());
         let next = next_watermark(db, self.context, self.limit, through, &mut dues)?;
-        Ok(PendingOutcome::Page(PendingPage {
-            through: step::disclosed(raw, Some(through)), terminal: raw && self.terminal.is_some(),
-            last_restore: step::disclosed(raw, db.restore_history().next_back()),
-            inherited_restore: step::disclosed(raw, db.inherited_restore()), dues, next,
-        }))
+        let last_restore = step::disclosed(raw, db.restore_history().next_back());
+        let inherited_restore = step::disclosed(raw, db.inherited_restore()).map(RestoreLink::span);
+        let terminal = raw && self.terminal.is_some();
+        let position = through.basis.position();
+        let cut = PendingCut::classify(
+            step::disclosed(raw, Some(through)), |cut| cut.basis.position(),
+            raw && position != 0 && position <= db.birth_position(), terminal,
+            last_restore.is_some() || inherited_restore.is_some(), !dues.is_empty(),
+        ).ok_or_else(|| invalid("Inconsistent pending deadline evidence"))?;
+        Ok(PendingOutcome::Page(PendingPage { cut, terminal, last_restore, inherited_restore, dues, next }))
     }
 }
 

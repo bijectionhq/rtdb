@@ -27,7 +27,7 @@ construction (`slots_length`), and its positions are versions, never the physica
   are those below the first version that reaches it.
 * `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
 
-`owed`, `within`, `clear` and `expired` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
+`charge`, `owed`, `within`, `clear` and `expired` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
 
 What the feed may give beyond `changes`: a change whose image was erased reaches a reader of the whole table as the
 address of its receipt, without the row. `without_withholding` elides it. So `shows` is false of such a delivery where
@@ -40,6 +40,20 @@ open RTDB.Read.Changes RTDB.Read.WholeAnswer
 
 /-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
 def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
+
+/-- The caller resolves the page maximum before this fold. A repeated
+fragment of one delivery never consumes a second slot, even at capacity. -/
+def charge (used limit : Nat) (fragment accepted : Bool) (next : Nat) : Prop :=
+  if fragment then accepted = true ∧ next = used
+  else if used < limit then accepted = true ∧ next = used + 1
+  else accepted = false ∧ next = used
+
+theorem charged_prefix {used limit next : Nat} {fragment accepted : Bool}
+    (funded : used ≤ limit) (step : charge used limit fragment accepted next) :
+    next ≤ limit ∧ (next = used + 1 ↔ accepted = true ∧ fragment = false) ∧
+      (accepted = false → next = used ∧ used = limit) := by
+  cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
+    simp [charge, room] at step ⊢ <;> omega
 
 /-- A scan reads the version, before its receipt is known. -/
 def within (at_ after through : Nat) (resumes : Bool) : Prop :=

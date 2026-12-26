@@ -38,6 +38,21 @@ pub open spec fn is_expired(after: u64, floor: u64, after_time: i64, floor_time:
     after < floor || (after_time < floor_time && dropped)
 }
 
+pub open spec fn advances(previous: Option<u64>, at: u64, through: u64) -> bool {
+    at <= through && (previous matches Some(previous) ==> previous < at)
+}
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.charge
+pub open spec fn charged(used: usize, limit: usize, fragment: bool, accepted: bool, next: usize) -> bool {
+    if fragment {
+        accepted && next == used
+    } else if used < limit {
+        accepted && (next as int) == (used as int) + 1
+    } else {
+        !accepted && next == used
+    }
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_owed(at, after, past)))]
@@ -155,4 +170,73 @@ pub fn restore_step(after: u64, through: u64, cap: u64, marker: u64, inside: boo
     } else {
         RestoreStep::Through(through)
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (asked == after && after <= through && (end is Some ==> through <= end->0)),
+))]
+pub fn page_window(asked: u64, after: u64, through: u64, end: Option<u64>) -> bool {
+    let fits = match end { Some(cap) => through <= cap, None => true };
+    asked == after && after <= through && fits
+}
+
+/// Only a new delivery consumes a slot. The repeated projections of the
+/// last delivery stay admissible at the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    charged(used, limit, fragment, out.is_some(), match out { Some(next) => next, None => used }),
+    used <= limit && out is Some ==> out->0 <= limit,
+))]
+pub fn charge(used: usize, limit: usize, fragment: bool) -> Option<usize> {
+    if fragment { Some(used) } else if used < limit { Some(used + 1) } else { None }
+}
+
+/// Whether a commit of a page comes after the one before it, within the page, and shows something.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (advances(previous, at, through) && events > 0)))]
+pub fn group_advances(previous: Option<u64>, at: u64, through: u64, events: usize) -> bool {
+    let later = match previous {
+        Some(previous) => previous < at,
+        None => true,
+    };
+    later && at <= through && events > 0
+}
+
+/// Whether a page shows only a part of the commit at `at`: it resumes within it, or it stops within it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((resumes && at == after) || (stops && at == through)),
+))]
+pub fn partly_shown(resumes: bool, after: u64, stops: bool, through: u64, at: u64) -> bool {
+    (resumes && at == after) || (stops && at == through)
+}
+
+/// Whether a page that says it stops within a commit does: it is read by events, and its last event is of the last commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (by_event && previous == Some(through) && last_named),
+))]
+pub fn stops_within(by_event: bool, previous: Option<u64>, through: u64, last_named: bool) -> bool {
+    let reached = match previous {
+        Some(previous) => previous == through,
+        None => false,
+    };
+    by_event && reached && last_named
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ((after || through) ==> enabled),
+))]
+pub fn may_name_events(enabled: bool, after: bool, through: bool) -> bool {
+    enabled || !(after || through)
+}
+
+/// Whether a page takes its reader on. One that ends at the position where it began does so only by an event within it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through != after || (began_within && !same_event))))]
+pub fn moves_on(after: u64, through: u64, began_within: bool, same_event: bool) -> bool {
+    through != after || (began_within && !same_event)
+}
+
+/// Whether a page is within the limits of its reader. One delivery is told whatever its size, since no smaller page has it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes)),
+))]
+pub fn within_limits(deliveries: usize, most: usize, bytes: usize, most_bytes: usize) -> bool {
+    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)
 }

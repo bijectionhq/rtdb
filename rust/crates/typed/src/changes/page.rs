@@ -1,0 +1,245 @@
+//! One admission fold for the native and wire representations of a change page.
+//! The caller authenticates the cut and decides which rows may be disclosed.
+//! Validate the page before filtering any fragments or acknowledging the cursor.
+use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, ReceiptedChange, RowChange, ChangeAction,
+    ChangeTransition, delivery, group_limit, series_event_bytes};
+use rtdb_value::coord::Cut;
+
+pub use super::cursor_order::complete_through;
+pub use super::delivery::{may_name_events, partly_shown, within_limits};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvalidPage {
+    Window,
+    Group,
+    Receipt,
+    DeliveryLimit,
+    ByteLimit,
+    Continuation,
+    PartialEvidence,
+}
+
+/// Bounds of the requested scan. A zero group limit selects RTDB's maximum.
+#[derive(Clone, Copy, Debug)]
+pub struct Window {
+    pub after: u64,
+    pub through: Option<u64>,
+    pub groups: u32,
+}
+
+/// A position is a native ordinal, or a hosted writer key paired with an interest.
+/// A whole-commit reader has no intra-commit ordering requirement.
+pub enum Order<K> {
+    Whole,
+    Positioned { after: Option<K>, end: Option<K>, events: u32 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Admitted {
+    pub complete_through: u64,
+    pub advances: bool,
+    pub deliveries: usize,
+}
+
+impl Window {
+    /// Each inner iterator is a nonempty group. Its entries name a delivery
+    /// on a positioned page and carry no position on a whole-commit page.
+    pub fn admit<K: Copy + Ord, I: ExactSizeIterator<Item = Result<Option<K>, InvalidPage>>>(
+        self, after: u64, through: u64, order: Order<K>,
+        groups: impl IntoIterator<Item = Result<(u64, I), InvalidPage>>,
+    ) -> Result<Admitted, InvalidPage> {
+        if !delivery::page_window(self.after, after, through, self.through) {
+            return Err(InvalidPage::Window);
+        }
+        let (resume, end, limit) = match order {
+            Order::Whole => (None, None, None),
+            Order::Positioned { after, end, events } => (after, end, Some(ChangeLimits { events, ..Default::default() }.event_limit())),
+        };
+        let mut previous = None;
+        let mut last = None;
+        let mut deliveries = 0;
+        for (index, group) in groups.into_iter().enumerate() {
+            let (at, entries) = group?;
+            if index >= group_limit(self.groups) || !delivery::within(at, after, through, resume.is_some())
+                || !delivery::group_advances(previous, at, through, entries.len())
+            {
+                return Err(InvalidPage::Group);
+            }
+            previous = Some(at);
+            last = None;
+            for entry in entries {
+                match (limit, entry?) {
+                    (None, None) => {}
+                    (Some(most), Some(key)) => {
+                        if !delivery::owed(at, after, resume.map(|start| key > start))
+                            || last.is_some_and(|prior| key < prior)
+                        {
+                            return Err(InvalidPage::Receipt);
+                        }
+                        deliveries = delivery::charge(deliveries, most, last == Some(key))
+                            .ok_or(InvalidPage::DeliveryLimit)?;
+                        last = Some(key);
+                    }
+                    (None, Some(_)) | (Some(_), None) => return Err(InvalidPage::Receipt),
+                }
+            }
+        }
+        if end.is_some() && !delivery::stops_within(limit.is_some(), previous, through, last == end) {
+            return Err(InvalidPage::Continuation);
+        }
+        let complete_through = complete_through(through, end.is_some())
+            .ok_or(InvalidPage::Continuation)?;
+        let advances = delivery::moves_on(after, through, resume.is_some(), resume == end);
+        Ok(Admitted { complete_through, deliveries, advances })
+    }
+
+    /// Whole-page clients that have already projected the deliveries to groups.
+    pub fn whole(self, after: u64, through: u64, groups: impl Iterator<Item = (u64, usize)>) -> Result<Admitted, InvalidPage> {
+        self.admit(after, through, Order::<()>::Whole, groups.map(|(at, count)| {
+            Ok((at, (count > 0).then_some(Ok(None)).into_iter()))
+        }))
+    }
+}
+
+/// Native in-process accounting charges the retained image sizes of every
+/// fragment. Wire images are shared and are measured once by their codec.
+pub fn change_bytes(change: &RowChange) -> usize {
+    let address = change.table.schema.len().saturating_add(change.table.name.len())
+        .saturating_add(change.place.len()).saturating_add(change.id.len());
+    let envelope = 48usize + std::mem::size_of::<Option<ChangeTransition>>();
+    let mut bytes = change.before.iter().fold(envelope.saturating_add(address), |bytes, row| {
+        bytes.saturating_add(row.charged_bytes())
+    });
+    if let ChangeAction::InstantSeries(edit) = &change.action {
+        bytes = bytes.saturating_add(series_event_bytes(edit));
+    }
+    if let ChangeAction::Put(after) = &change.action {
+        bytes = bytes.saturating_add(after.charged_bytes());
+    }
+    bytes
+}
+
+/// A producer reserves one whole delivery (all its fragments) or nothing.
+pub struct NativeBudget {
+    limits: ChangeLimits,
+    deliveries: usize,
+    bytes: usize,
+}
+
+impl NativeBudget {
+    pub fn new(limits: ChangeLimits) -> Self { Self { limits, deliveries: 0, bytes: 0 } }
+
+    pub fn reserve(&mut self, group_count: usize, bytes: usize) -> bool {
+        let Some(next) = delivery::charge(self.deliveries, self.limits.event_limit(), false) else { return false; };
+        let used = self.bytes.saturating_add(bytes);
+        if used > self.limits.byte_limit() || group_count > group_limit(self.limits.groups) { return false; }
+        self.deliveries = next;
+        self.bytes = used;
+        true
+    }
+}
+
+/// Check the native answer before a host discards images, receipts or a
+/// partial end. The caller supplies the visible ceiling of this particular read.
+pub fn native(
+    database: [u8; 16], after: ChangeCursor, ceiling: u64, limits: ChangeLimits,
+    cut: Cut, cursor: ChangeCursor, groups: &[ChangeGroup<ReceiptedChange>], ranges: &[RangeCompleteness],
+) -> Result<Admitted, InvalidPage> {
+    if cut.database_id() != database || cut.version() != cursor.version() { return Err(InvalidPage::Window); }
+    let window = Window { after: after.version().0, through: Some(ceiling), groups: limits.groups };
+    let order = Order::Positioned { after: after.ordinal(), end: cursor.ordinal(), events: limits.events };
+    let admitted = window.admit(window.after, cut.position(), order, groups.iter().map(|group| {
+        let partial = partly_shown(after.ordinal().is_some(), window.after, cursor.ordinal().is_some(), cut.position(), group.at.0);
+        Ok((group.at.0, group.events.iter().map(move |entry| {
+            if !entry.receipt.commit.is_at(database, group.at.0) { return Err(InvalidPage::Receipt); }
+            if partial && entry.transition.is_some() { return Err(InvalidPage::PartialEvidence); }
+            Ok(Some(entry.receipt.ordinal))
+        })))
+    }))?;
+    let bytes = groups.iter().flat_map(|group| &group.events)
+        .fold(0usize, |total, entry| total.saturating_add(change_bytes(&entry.change)));
+    if bytes > limits.byte_limit() { return Err(InvalidPage::ByteLimit); }
+    if ranges.iter().any(|range| range.complete_through.0 != admitted.complete_through) {
+        return Err(InvalidPage::PartialEvidence);
+    }
+    Ok(admitted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::num::NonZeroU64;
+    use rtdb_value::coord::Version;
+    use crate::{changes::{ChangeReceipt, Replaced}, model::TableName};
+
+    #[test]
+    fn only_a_fresh_delivery_spends_a_slot_and_a_partial_end_needs_its_last_delivery() {
+        let window = Window { after: 7, through: Some(8), groups: 2 };
+        let key = [1u8; 32];
+        let run = |groups: &[(u64, &[u64])], through, end, events| {
+            let order = Order::Positioned { after: Some((key, 0)), end, events };
+            window.admit(7, through, order, groups.iter().map(|(at, interests)| {
+                Ok((*at, interests.iter().map(|interest| Ok(Some((key, *interest))))))
+            }))
+        };
+        let end = Some((key, 1));
+        assert_eq!(run(&[(7, &[1, 1])], 7, end, 1),
+            Ok(Admitted { complete_through: 6, advances: true, deliveries: 1 }));
+        assert_eq!(run(&[(7, &[0])], 7, None, 1), Err(InvalidPage::Receipt));
+        assert_eq!(run(&[(7, &[2, 1])], 7, end, 2), Err(InvalidPage::Receipt));
+        assert_eq!(run(&[(7, &[1, 2])], 7, None, 1), Err(InvalidPage::DeliveryLimit));
+        assert_eq!(run(&[(7, &[1]), (8, &[1])], 8, end, 1), Err(InvalidPage::DeliveryLimit));
+        assert_eq!(run(&[(7, &[1]), (8, &[1])], 8, end, 2).unwrap().deliveries, 2);
+        assert_eq!(run(&[(7, &[1])], 8, end, 1), Err(InvalidPage::Continuation));
+        assert_eq!(run(&[(7, &[2])], 7, end, 1), Err(InvalidPage::Continuation));
+        assert_eq!(run(&[], 7, end, 1), Err(InvalidPage::Continuation));
+        assert!(run(&[], 7, None, 1).unwrap().advances);
+        assert!(!window.whole(7, 7, std::iter::empty()).unwrap().advances);
+        assert_eq!(window.whole(7, 8, [(7, 1)].into_iter()), Err(InvalidPage::Group));
+        assert_eq!(window.whole(7, 8, [(8, 0)].into_iter()), Err(InvalidPage::Group));
+        assert_eq!(window.whole(7, 8, [(8, 1), (8, 1)].into_iter()), Err(InvalidPage::Group));
+        assert_eq!(window.whole(7, 9, std::iter::empty()), Err(InvalidPage::Window));
+        assert_eq!(window.whole(6, 8, std::iter::empty()), Err(InvalidPage::Window));
+    }
+
+    #[test]
+    fn native_fragments_use_the_producer_byte_charge_and_the_exact_cut() {
+        let database = [5; 16];
+        let commit = Cut::new(database, 9);
+        let receipt = ChangeReceipt { commit, ordinal: NonZeroU64::new(1).unwrap() };
+        let event = ReceiptedChange {
+            receipt, transition: None, replaced: Replaced::NotStated,
+            change: RowChange {
+                table: TableName::new("app", "rows").unwrap(), id: vec![1], place: b"home".to_vec(),
+                action: ChangeAction::Erased, before: vec![],
+            },
+        };
+        let bytes = 2 * change_bytes(&event.change);
+        let group = ChangeGroup { at: Version(9), events: vec![event.clone(), event] };
+        let limits = ChangeLimits { groups: 1, events: 1, bytes: bytes as u32 };
+        let mut budget = NativeBudget::new(limits);
+        assert!(!budget.reserve(1, bytes + 1));
+        assert!(budget.reserve(1, bytes));
+        assert!(!budget.reserve(1, 0));
+        let check = |group, limits, complete| {
+            let mark = RangeCompleteness { start: vec![], end: None, complete_through: Version(complete) };
+            native(database, ChangeCursor::Commit(Version(8)), 9, limits, commit, receipt.cursor(), &[group], &[mark])
+        };
+        assert_eq!(check(group.clone(), limits, 8).unwrap().deliveries, 1);
+        assert_eq!(check(group.clone(), ChangeLimits { bytes: limits.bytes - 1, ..limits }, 8), Err(InvalidPage::ByteLimit));
+        assert_eq!(check(group.clone(), limits, 9), Err(InvalidPage::PartialEvidence));
+        let mut wrong = group;
+        wrong.events[0].receipt.commit = Cut::new([7; 16], 9);
+        assert_eq!(check(wrong, limits, 8), Err(InvalidPage::Receipt));
+    }
+
+    #[test]
+    fn one_oversized_wire_delivery_is_indivisible_but_two_must_fit() {
+        assert!(within_limits(1, 2, 10, 5));
+        assert!(!within_limits(2, 2, 10, 5));
+        assert!(within_limits(2, 2, 5, 5));
+        assert!(!within_limits(3, 2, 5, 5));
+        assert!(!may_name_events(false, false, true));
+        assert!(!may_name_events(false, true, false));
+    }
+}

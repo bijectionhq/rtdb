@@ -42,6 +42,8 @@ pub enum DecisionKind {
     Collection,
     #[codec(tag = 6)]
     Witness,
+    #[codec(tag = 7)]
+    Publication,
 }
 
 pub enum InvalidDecision {

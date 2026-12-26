@@ -210,4 +210,46 @@ theorem leaf_digest_of_ciphertext (digest : Ciphertext → Digest) {before after
     (sameStoredBytes : after = before) : history_leaf digest after = history_leaf digest before := by
   rw [sameStoredBytes]
 
+/-- The synchronized receipt is a stationary record. The clock sample
+is supplied only after the directory has durably replaced the old roots.
+A torn record obliges the opener to observe a fresh barrier. -/
+def localSettlement (memory : Int) (publication : Option Int) : Option Int :=
+  publication.map (fun atTime => if memory < atTime then atTime else memory)
+
+theorem local_settlement_requires_publication (memory : Int) :
+    localSettlement memory none = none := rfl
+
+theorem local_settlement_causal (memory barrier reported : Int)
+    (answer : localSettlement memory (some barrier) = some reported) :
+    memory ≤ reported ∧ barrier ≤ reported ∧ (reported = memory ∨ reported = barrier) := by
+  change some (if memory < barrier then barrier else memory) = some reported at answer
+  have observed := Option.some.inj answer
+  split at observed <;> omega
+
+/-- An on-time receipt implies that both the in-memory settlement and the
+file publication were on time, even across a recovery that dated the latter. -/
+theorem local_deadline_requires_both (memory barrier reported deadline : Int)
+    (answer : localSettlement memory (some barrier) = some reported)
+    (onTime : reported ≤ deadline) : memory ≤ deadline ∧ barrier ≤ deadline := by
+  obtain ⟨pages, files, _⟩ := local_settlement_causal memory barrier reported answer
+  exact ⟨Int.le_trans pages onTime, Int.le_trans files onTime⟩
+
+/-- Replay restores any previously committed publication before it may
+use the opening barrier. Only positions already eligible at capture count. -/
+def recoveredPublication (captured : Bool) (recorded : Option Int) (opening : Int) : Option Int :=
+  match recorded with
+  | some original => some original
+  | none => if captured then some opening else none
+
+theorem recovery_preserves_receipt (captured : Bool) (original opening : Int) :
+    recoveredPublication captured (some original) opening = some original := rfl
+
+theorem recovery_cannot_credit_replay (memory opening : Int) :
+    localSettlement memory (recoveredPublication false none opening) = none := rfl
+
+theorem repaired_receipt_waits_for_opening (memory opening reported : Int)
+    (answer : localSettlement memory (recoveredPublication true none opening) = some reported) :
+    opening ≤ reported :=
+  (local_settlement_causal memory opening reported answer).2.1
+
 end RTDB.Erase.Physical

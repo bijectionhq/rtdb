@@ -1,6 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Query.Aggregates
 import RTDB.Query.Semantics
+import RTDB.Read.WholeAggregate
 
 namespace RTDB.Link.whole_answer
 
@@ -61,6 +62,29 @@ theorem sums_merge_across_pages (xs ys : List (Option Int)) :
 #print axioms link_pages_spec
 #print axioms link_resumption_spec
 #print axioms erasure_blocks_group_resumption
+
+open RTDB.Read.WholeAggregate in
+def measureOf : Operation → Admission.Operation
+  | .Count => .count
+  | .Sum => .sum
+  | .Extreme => .extreme
+
+open RTDB.Read.WholeAggregate in
+def termOf : Term → Admission.Term
+  | .Wide => .wide
+  | .Null => .null
+  | .Nonnegative => .nonnegative
+  | .Negative => .negative
+  | .Float => .float
+  | .Ordered => .ordered
+  | .Unordered => .unordered
+
+theorem link_accepts (op : Operation) (term : Term) (fragment : Bool) :
+    accepts op term fragment =
+      RTDB.Read.WholeAggregate.Admission.accepts (measureOf op) (termOf term) fragment := by
+  cases op <;> cases term <;> cases fragment <;> rfl
+
+#print axioms link_accepts
 #print axioms link_page_end
 #print axioms delivered_slice
 #print axioms link_merge_sum_spec

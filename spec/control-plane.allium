@@ -3492,6 +3492,9 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- A restricted reader's Restored carries no cap, marker or time, only the discontinuity.
     -- A page's last_restore reads the captured head's lineage at its applied position, never the lineage at its row cut.
     -- Restricted pages omit raw through, its evidence, restore and terminal progress.
+    -- Empty progress carries neither dues nor a seal. A nonempty cut opens by its birth or by an exact frame of the local writer.
+    -- The same opening rule applies while suspended and for every frozen terminal page, including a final empty page.
+    -- Local restore progress carries the cap reading when available. Inherited progress carries only the ancestor interval.
     -- `through` is a version. The frame at it states the version, and the seal of its batch names only positions of the log.
     -- A database restored from another region counts them apart. In the history a database began with, the birth record opens the cut instead.
     -- A definite terminal refusal for a restricted reader is Gone(Ended) without coordinates.

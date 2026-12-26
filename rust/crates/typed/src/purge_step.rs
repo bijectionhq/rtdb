@@ -21,6 +21,18 @@ pub open spec fn recovered(objects: bool, logged: bool) -> bool {
 }
 }
 
+/// RTDB.Erase.Physical.localSettlement. Date a local file surface no
+/// earlier than either the purge or the sample taken after publication.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        memory <= out,
+        barrier <= out,
+        out == memory || out == barrier,
+))]
+pub(crate) fn local_file_time(memory: i64, barrier: i64) -> i64 {
+    if memory < barrier { barrier } else { memory }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == source(recorded, erased),
 ))]

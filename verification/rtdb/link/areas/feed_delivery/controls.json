@@ -28,6 +28,13 @@
     "theorem": "link_schema_touch_spec"
   },
   {
+    "name": "a_fresh_delivery_fits_at_capacity",
+    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "find": "    } else if used < limit {",
+    "replace": "    } else if used <= limit {",
+    "theorem": "link_charged"
+  },
+  {
     "name": "a_complete_selection_omits_an_image",
     "file": "rust/crates/typed/src/changes/replaced.rs",
     "find": "live == selected && selected < held",

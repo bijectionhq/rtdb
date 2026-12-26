@@ -782,6 +782,18 @@ rule CommitTransaction {
 -- A retained slot still requires the native receipt comparison under the current family erase mask.
 -- For a local erase, a receipt that read a bound parent or owner block depends on the originating table identified by the bound prefix.
 -- A ledger dependency with no identifiable table remains sensitive to every erase.
+-- A local family observation reads its selected members without publishing, spending a directory sequence or modifying the installed history.
+-- An observation may authenticate a cursor, inspect an armed timer or report a frozen pending page without taking mutable authority.
+-- A recorded answer, clock witness, firing, floor or installation edit requires publication even if the data head stays fixed.
+-- A family turn acquires its publication obligation at the first mutable borrow and keeps it through every reply, including a refusal or a lost response.
+-- The barrier for that turn covers every changed member and the installation projection before its response leaves.
+-- Publication uncertainty fences the whole directory until it reopens.
+-- A standalone transaction may abort a detached candidate before publication and cannot expose that candidate as an installed decision.
+-- At intake the local issuer binds one request to its database, principal, retry identity, predecessor and clock under exclusive order.
+-- A different database or retry identity receives no admission capability, and an expired slot takes precedence over a malformed lowering.
+-- Only a fresh admission can issue a single prepared order, deriving its stamp from the bound request window and family ordering context.
+-- Retry comparison uses the bound request without fresh stamping or mutable access to the member.
+-- The volatile or journaled installation consumes this order, refuses a changed predecessor and applies the same admitted request and policy.
 -- An independent embedded checkpoint requires settled family erases and rejects a linked family.
 -- At the frozen cut a covered receipt keeps its principal, retry identity and position without a comparison body.
 -- Other comparable receipts keep the recorded outcome, fingerprint, units, folded table dependencies and erase epoch.

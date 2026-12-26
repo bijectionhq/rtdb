@@ -208,111 +208,28 @@ pub fn valid_read_cut(cut: &proto::Cut) -> bool {
     cut.told().is_ok_and(|cut| step::time_stated(cut.position, cut.time_micros.is_some()))
 }
 
-/// The deliveries of a page so far, after the place of the last one within its commit.
-type Delivered<'a> = (Option<(&'a [u8], u64)>, usize);
-
-/// What every event of a changes page is judged against.
-struct Paged<'a, A> {
-    page: &'a proto::RowChangePage,
-    interests: &'a InterestIndex<A>,
-    database: &'a bytes::Bytes,
-    through: u64,
-    event_pages: bool,
-}
-
 fn invalid_changes() -> Status { internal("invalid adapter changes page") }
 
-/// Validate the ordered groups and count receipt-and-interest deliveries in positioned mode.
-pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64, event_pages: bool) -> Result<usize, Status> {
-    let database = &page.through.as_ref().ok_or_else(invalid_changes)?.database_id;
+/// The shared RTDB wire fold has checked the page. Bind the remaining
+/// disclosure decisions to the server's live interest registry.
+pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64) -> Result<(), Status> {
     if !page.range_completeness.is_empty() && !interests.range_completeness(through, page.through_event.is_some())
         .eq(page.range_completeness.iter().cloned())
     {
         return Err(invalid_changes());
     }
-    let paged = Paged { page, interests, database, through, event_pages };
-    let mut previous = None;
-    let mut delivered = (None, 0);
-    for group in &page.groups {
-        let at = group.at.ok_or_else(invalid_changes)?;
-        if !step::group_advances(previous, at, through, group.events.len()) {
-            return Err(invalid_changes());
-        }
-        previous = Some(at);
-        delivered = paged.deliver(at, &group.events, delivered.1)?;
-    }
-    paged.stops(previous, delivered.0)?;
-    Ok(delivered.1)
-}
-
-impl<'a, A> Paged<'a, A> {
-    /// Counts the events of the commit at `at` on top of `deliveries`.
-    fn deliver(&self, at: u64, events: &'a [proto::RowEvent], deliveries: usize) -> Result<Delivered<'a>, Status> {
-        events.iter().try_fold((None, deliveries), |delivered, event| self.deliver_event(at, event, delivered))
-    }
-
-    fn deliver_event(
-        &self, at: u64, event: &'a proto::RowEvent, (mut last_position, mut deliveries): Delivered<'a>,
-    ) -> Result<Delivered<'a>, Status> {
-        let (page, event_pages, invalid) = (self.page, self.event_pages, invalid_changes);
-        let (receipt, interest) = self.received(at, event)?;
-        let position = (receipt.event_key.as_ref(), interest);
-        let past = page.after_event.as_ref().map(|after| position > (after.event_key.as_ref(), after.interest));
-        if !rtdb_typed::changes::owed(at, page.after, past)
-            || event_pages && last_position.is_some_and(|last| position < last)
-        {
-            return Err(invalid());
-        }
-        if event_pages && last_position != Some(position) {
-            deliveries += 1;
-        }
-        last_position = Some(position);
-        self.require_shown(at, event, interest)?;
-        Ok((last_position, deliveries))
-    }
-
-    /// The receipt of an event and the interest that it answers. The receipt is of the commit at `at`.
-    fn received(&self, at: u64, event: &'a proto::RowEvent) -> Result<(&'a proto::ChangeWriterReceipt, u64), Status> {
-        let database = self.database;
-        let receipt = event.writer_receipt.as_ref().ok_or_else(invalid_changes)?;
-        if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-            cut.database_id != *database || cut.position != Some(at)
-        }) {
-            return Err(invalid_changes());
-        }
-        Ok((receipt, event.interest.ok_or_else(invalid_changes)?))
-    }
-
-    /// Refuses an event that its interest did not ask for, or whose parts do not fit each other.
-    fn require_shown(&self, at: u64, event: &proto::RowEvent, interest: u64) -> Result<(), Status> {
-        let selection = self.interests.get(interest).ok_or_else(invalid_changes)?;
+    for event in page.groups.iter().flat_map(|group| &group.events) {
+        let interest = event.interest.ok_or_else(invalid_changes)?;
+        let selection = interests.get(interest).ok_or_else(invalid_changes)?;
         let of_table = event.table.as_ref().is_some_and(|table| typed_wire::table_to_wire(&selection.table) == *table);
-        let partial = step::partly_shown(
-            self.page.after_event.is_some(), self.page.after, self.page.through_event.is_some(), self.through, at,
-        );
         let selected = event.transition.is_none()
-            || matches!(self.interests.target(interest), Some(super::interests::Target::Selection(_)));
+            || matches!(interests.target(interest), Some(super::interests::Target::Selection(_)));
         let ids_only = selection.projection == rtdb_typed::interest::ChangeProjection::Ids;
-        match of_table && selected && event_shaped(event, partial) && event_images(event, ids_only) {
-            true => Ok(()),
-            false => Err(invalid_changes()),
+        if !of_table || !selected || event.writer_receipt.is_none() || event.event.is_none() || !event_images(event, ids_only) {
+            return Err(invalid_changes());
         }
     }
-
-    /// Refuses a page whose end within a commit is not the last event that it shows.
-    fn stops(&self, previous: Option<u64>, last: Option<(&[u8], u64)>) -> Result<(), Status> {
-        let Some(end) = &self.page.through_event else { return Ok(()) };
-        let last_named = last == Some((end.event_key.as_ref(), end.interest));
-        match step::stops_within(self.event_pages, previous, self.through, last_named) {
-            true => Ok(()),
-            false => Err(invalid_changes()),
-        }
-    }
-}
-
-fn event_shaped(event: &proto::RowEvent, partial: bool) -> bool {
-    event.event.is_some() && typed_wire::changes::transition_shape(event, partial)
-        && typed_wire::changes::replaced_shape(event) && typed_wire::changes::named_later_shape(event)
+    Ok(())
 }
 
 /// Whether an event brings the images that its interest asked for, and an erased address no key of its row.

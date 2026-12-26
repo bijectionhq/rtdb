@@ -8,6 +8,40 @@ use crate::submit::reaction::ReactionAddress;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending_step;
 
+/// Evidence for the disclosed data cut. Restore progress can precede its
+/// next data frame. An ancestor's versions never select a local seal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingCut<T> {
+    Restricted,
+    Empty(T),
+    Inherited(T),
+    Exact(T),
+}
+
+impl<T> PendingCut<T> {
+    pub fn through(self) -> Option<T> {
+        match self {
+            Self::Restricted => None,
+            Self::Empty(cut) | Self::Inherited(cut) | Self::Exact(cut) => Some(cut),
+        }
+    }
+
+    /// The caller authenticates the birth or frame after determining which
+    /// evidence is permitted. A restricted page cannot disclose progress.
+    pub fn classify(
+        cut: Option<T>, version: impl FnOnce(&T) -> u64, inherited: bool,
+        terminal: bool, restores: bool, has_dues: bool,
+    ) -> Option<Self> {
+        let Some(cut) = cut else {
+            return (!inherited && !terminal && !restores).then_some(Self::Restricted);
+        };
+        if version(&cut) == 0 {
+            return (!inherited && !has_dues).then_some(Self::Empty(cut));
+        }
+        Some(if inherited { Self::Inherited(cut) } else { Self::Exact(cut) })
+    }
+}
+
 /// Selects pending dues by row, optional owner ordinal, and optional coordinate range.
 /// The Home owner has ordinal zero.
 /// A row uses its cell's coordinate, while Home rows and reaction custody addresses use coordinate zero.
@@ -43,4 +77,19 @@ impl PendingScope<'_> {
         let addressed = ReactionAddress::parts(&row.row_key).is_some();
         pending_step::reaction_slot(addressed, role == REACTION_PURPOSE, *self.reader == ReaderScope::Unrestricted)
     }
+}
+
+#[test]
+fn pending_opening_never_invents_a_local_writer_or_exposes_hidden_progress() {
+    let classify = |position, inherited, terminal, restores, dues| {
+        PendingCut::classify(position, |p: &u64| *p, inherited, terminal, restores, dues)
+    };
+    assert_eq!(classify(None, false, false, false, true), Some(PendingCut::Restricted));
+    assert_eq!(classify(None, false, true, false, false), None);
+    assert_eq!(classify(None, false, false, true, false), None);
+    assert_eq!(classify(Some(0), false, false, true, false), Some(PendingCut::Empty(0)));
+    assert_eq!(classify(Some(0), false, false, false, true), None);
+    assert_eq!(classify(Some(0), true, false, false, false), None);
+    assert_eq!(classify(Some(4), true, false, true, true), Some(PendingCut::Inherited(4)));
+    assert_eq!(classify(Some(5), false, true, true, true), Some(PendingCut::Exact(5)));
 }

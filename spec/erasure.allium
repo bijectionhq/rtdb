@@ -1778,7 +1778,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A host that raises the floor only by an age of history, and not at a checkpoint, leaves the erase pending for that age.
 -- Known limit: a fork or a pin that lives long delays the purge for as long. The erase settles at the first reclaim after it ends.
 -- The answer purged is about the memory of the engine, and it is not final before the files are clean. An older checkpoint, with the log after it, brings the key back, and the engine that opens it answers pending again.
--- So the host stores a checkpoint after that answer, removes the older checkpoints and every log record from before it, and only then counts the erase as purged.
+-- The local writer samples the supplied clock only after replacing the old files and synchronizing their directory.
+-- Its pages, log, objects, backups, derived files and index sections are dated at the later of that sample and memory settlement.
+-- Neither the clock's accuracy nor removal of external backups and device remnants follows from the directory barrier.
+-- A detached candidate answers for memory only. Read the committed receipt after publication.
 -- A row that is written again under another unit states its key again, and so do a deadline and a delete that name the key later. Such a key belongs to the later write.
 -- A receipt that lists the deadlines which its write ended names their rows, so it depends on the units of those rows. An erase of one of them takes the answer of the receipt with it, as in a hosted database (ReceiptsRedactWhatErasureCovers).
 -- An erase that reached only samples of instant series, or nothing, keeps no key and settles.

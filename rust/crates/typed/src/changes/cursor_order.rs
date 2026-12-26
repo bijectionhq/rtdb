@@ -51,10 +51,10 @@ pub(super) fn cursor_order(left: (u64, Option<u64>), right: (u64, Option<u64>)) 
         forall|last: Option<u64>, version: u64, ordinal: u64|
             partial == (last is Some) && out is Some && version <= out->0 ==> #[trigger] consumed((through, last), version, ordinal),
         // It claims every commit that is whole.
-        out is None ==> partial && through == 0,
-        out matches Some(at) ==> at == through || partial && at + 1 == through,
+        out is None <==> partial && through == 0,
+        out matches Some(at) ==> if partial { at + 1 == through } else { at == through },
 ))]
-pub(super) fn complete_through(through: u64, partial: bool) -> Option<u64> {
+pub fn complete_through(through: u64, partial: bool) -> Option<u64> {
     if !partial { Some(through) } else if through == 0 { None } else { Some(through - 1) }
 }
 

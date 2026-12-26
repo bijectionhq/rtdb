@@ -457,7 +457,10 @@ Collecting the cap preserves that reading. A branch remembers its inherited rest
 Use [`Families::submit`](../../rust/crates/typed-memory/src/memory/family/transaction.rs) for an unticketed submission.
 An integrating host calls `Families::transact` under its exclusive writer.
 The engine compares the retry horizon with the witnessed clock before offering any fresh admission.
-A retained receipt gets an immutable comparison against the incoming request. Only a fresh attempt receives a mutable participant and stamp authority.
+A retained receipt gets an immutable comparison against the incoming request.
+Only a fresh attempt receives a consuming `Fresh::execute` capability over that request.
+The family orders it against the captured predecessor with the admitted clock.
+The installation hook folds the clock and publishes the prepared order in one journal turn.
 A stationary refusal or replay consumes no epoch, and a retained or expired answer remains available when epochs run out.
 A new head requires capacity, including a purge resolution triggered by a replay.
 The directory accounts for a published head even when the answer was lost or redacted, and drives settlement from the erase ledger.

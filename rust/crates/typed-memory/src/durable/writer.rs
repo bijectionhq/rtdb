@@ -24,19 +24,28 @@ type Collection = RaisedFloor<TimedCut>;
 /// One single-writer request. The caller has already folded its physical
 /// witness, if any. A logical fixture can also advance time after a commit.
 pub struct LocalSubmission<'a> {
-    pub prepared: &'a PreparedSubmission<'a>,
-    pub principal: Digest,
-    pub visibility: &'a DecisionVisibility,
-    pub stamp: Timestamp,
-    pub witness: Option<WitnessedLower>,
-    pub cover: Option<u64>,
-    pub lease: Option<&'a GenerationLease>,
-    pub epochs: Option<&'a EpochExpectation>,
+    pub(crate) predecessor: TimedCut,
+    pub(crate) prepared: &'a PreparedSubmission<'a>,
+    pub(crate) principal: Digest,
+    pub(crate) visibility: &'a DecisionVisibility,
+    pub(crate) stamp: Timestamp,
+    pub(crate) witness: Option<WitnessedLower>,
+    pub(crate) cover: Option<u64>,
+    pub(crate) lease: Option<&'a GenerationLease>,
+    pub(crate) epochs: Option<&'a EpochExpectation>,
 }
 
-impl LocalSubmission<'_> {
+impl<'a> LocalSubmission<'a> {
+    pub fn prepared(&self) -> &'a PreparedSubmission<'a> { self.prepared }
+    pub fn witness(&self) -> Option<WitnessedLower> { self.witness }
+
+    /// Consume the one-shot handoff. No public constructor or field can
+    /// replace its request, time, admission policy or predecessor.
     /// Volatile family members must decide against their shared ledger.
-    pub fn order(&self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+    pub fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+        if db.cut() != self.predecessor {
+            return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
+        }
         let at = db.submission_time(self.stamp, self.witness);
         db.submit_ordered_recording(
             self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.lease, self.epochs,
@@ -95,6 +104,7 @@ enum Decision<'a> {
     Register(&'a [u8]),
     Answers(&'a [u8]),
     Firing(&'a [u8]),
+    Publication(&'a [u8]),
     Collection(&'a [u8]),
     Witness,
 }
@@ -108,6 +118,7 @@ impl<'a> Decision<'a> {
             Self::Answers(bytes) => (DecisionKind::Answers, bytes, empty, empty),
             Self::Firing(bytes) => (DecisionKind::Firing, bytes, empty, empty),
             Self::Collection(bytes) => (DecisionKind::Collection, bytes, empty, empty),
+            Self::Publication(bytes) => (DecisionKind::Publication, bytes, empty, empty),
             Self::Witness => (DecisionKind::Witness, empty, empty, empty),
         };
         let mut bytes = image(&kind);
@@ -131,6 +142,7 @@ impl<'a> Decision<'a> {
             DecisionKind::Answers => Self::Answers(body),
             DecisionKind::Firing => Self::Firing(body),
             DecisionKind::Collection => Self::Collection(body),
+            DecisionKind::Publication => Self::Publication(body),
             DecisionKind::Witness => Self::Witness,
         };
         Ok((decision, clock, host))
@@ -152,6 +164,13 @@ impl<'a> Decision<'a> {
                 Ok(Installed::Stationary)
             }
             Self::Collection(bytes) => database.install_collection(bytes).map(Installed::Collection).map_err(io::Error::other),
+            Self::Publication(bytes) => {
+                let (positions, observed): (Vec<Version>, Timestamp) = bincode::DefaultOptions::new()
+                    .with_fixint_encoding().with_limit(bytes.len() as u64).reject_trailing_bytes()
+                    .deserialize(bytes).map_err(|_| invalid("invalid local publication witness"))?;
+                database.record_publication(&positions, observed).map_err(io::Error::other)?;
+                Ok(Installed::Stationary)
+            }
             Self::Witness => Ok(Installed::Stationary),
         }
     }
@@ -177,7 +196,10 @@ pub struct SingleWriter<F> {
     pub(super) log: Log<F>,
     pending: Option<Vec<u8>>,
     pub(super) checkpoint: u64,
-    pub(super) outstanding: BTreeMap<Version, [u8; 16]>,
+    /// Last checkpoint head. A later erase still needs a replacement to
+    /// remove payload even while pins prevent its key settlement.
+    pub(super) replaced: Version,
+    outstanding: BTreeMap<Version, [u8; 16]>,
 }
 
 fn record_erases(owed: &mut BTreeMap<Version, [u8; 16]>, at: Version, installed: &Installed) {
@@ -204,13 +226,17 @@ fn stopped(error: Stop<io::Error>) -> io::Error {
 
 impl<F: Medium<Error = io::Error>> SingleWriter<F> {
     pub(super) fn created(file: F) -> Self {
-        Self { log: Log::opened(file, 0), pending: None, checkpoint: 0, outstanding: BTreeMap::new() }
+        Self { log: Log::opened(file, 0), pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new() }
     }
 
     pub fn recover<T: Recovery>(
         directory: &impl Directory<File = F>, file: F, length: u64, checkpoint: u64, target: &mut T,
+        now: impl FnOnce() -> Timestamp,
     ) -> Result<Self, T::Error> {
-        let mut outstanding = target.engine().checkpoint_erases();
+        // Only erases already clean in the checkpoint can be discharged by
+        // recovery's barrier. A later WAL collection still needs a checkpoint.
+        let replaced = target.engine().cut().basis.version();
+        let captured = target.engine().ready_for_publication();
         let mut sequence = checkpoint;
         let log = directory.recover::<T::Error>(file, length, checkpoint, |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
@@ -220,12 +246,38 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
             let (decision, clock, host) = Decision::decode(bytes)?;
             install_stated_clock(db, clock)?;
             let installed = decision.install(db)?;
-            record_erases(&mut outstanding, db.cut().basis.version(), &installed);
             let observed = stamp(db);
             target.project(before, installed, host)?;
             Ok(observed)
         })?;
-        Ok(Self { log, pending: None, checkpoint, outstanding })
+        let db = target.engine();
+        let outstanding = db.checkpoint_erases();
+        let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();
+        let mut writer = Self { log, pending: None, checkpoint, replaced, outstanding };
+        // A recovery repair is itself a committed decision. A host that
+        // tracks WAL coverage must observe that extra stationary record too.
+        let before = db.cut().basis.version();
+        if let Some(installed) = writer.record_barrier(db, retired, now)? {
+            target.project(before, installed, &[])?;
+        }
+        Ok(writer)
+    }
+
+    /// Sample only after successful replacement of the physical roots. The
+    /// sealed stationary record must be synced before any receipt can leave.
+    /// A torn record leaves the checkpoint eligible for a new recovery stamp.
+    pub(super) fn record_barrier(
+        &mut self, db: &mut MemoryDatabase, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
+    ) -> io::Result<Option<Installed>> {
+        if retired.is_empty() { return Ok(None); }
+        if !self.idle() || retired.iter().any(|at| !self.outstanding.contains_key(at)) {
+            self.stop();
+            return Err(invalid("publication outside the captured erase ledger"));
+        }
+        let bytes = bincode::serialize(&(&retired, now())).map_err(io::Error::other)?;
+        let installed = self.publish(db, Decision::Publication(&bytes), &[])?;
+        for at in retired { self.outstanding.remove(&at); }
+        Ok(Some(installed))
     }
 
     /// Host scheduling hint. A pin can still prevent a checkpoint from settling this decision.
@@ -233,7 +285,14 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         self.outstanding.last_key_value().map(|(&at, _)| at)
     }
 
-    pub fn checkpointable_erases<'a>(&'a self, db: &'a MemoryDatabase) -> impl Iterator<Item = Version> + 'a {
+    /// A replacement can remove a newly erased payload or discharge
+    /// the remaining obligation after key retention ended.
+    pub fn erase_checkpoint_due(&self, db: &MemoryDatabase) -> bool {
+        self.newest_outstanding_erase().is_some_and(|at| at > self.replaced)
+            || self.checkpointable_erases(db).next().is_some()
+    }
+
+    pub(super) fn checkpointable_erases<'a>(&'a self, db: &'a MemoryDatabase) -> impl Iterator<Item = Version> + 'a {
         self.outstanding.iter().filter_map(|(&at, id)| {
             matches!(db.erase_status(id), Ok(ErasureState::Purged { .. })).then_some(at)
         })
@@ -241,14 +300,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
 
     /// The memory ledger accounts for live roots. Older durable roots also have to disappear.
     pub fn erase_status(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
-        match db.erase_status(id)? {
-            ErasureState::Purged { erased, requested_at, target, erase_by, .. }
-                if self.outstanding.contains_key(&erased.basis.version()) => Ok(ErasureState::Pending {
-                    erased, requested_at, target, erase_by, family_masked: true,
-                    replica_unavailable_regions: Default::default(),
-                }),
-            state => Ok(state),
-        }
+        db.durable_erase_status(id)
     }
 
     pub fn sequence(&self) -> u64 { self.log.sequence() }
@@ -327,6 +379,7 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
         project: impl FnOnce(&DecidedSubmit, &SubmitOrder) -> io::Result<Projection<T>>,
     ) -> io::Result<Result<Published<T>, EpochRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
+        let (principal, prepared, after) = (input.principal, input.prepared, input.witness);
         let mut proposal = db.fork_snapshot();
         let (answer, record) = match writer_step::judged(input.order(&mut proposal)) {
             Judged::Refused(epoch) => {
@@ -334,14 +387,14 @@ impl<F: Medium<Error = io::Error>> SingleWriter<F> {
                 return Ok(Err(epoch));
             }
             Judged::Settled(answer) => {
-                let effect = db.journal_refused_pins(&proposal, &input.principal, &input.prepared.request().retry_key)
+                let effect = db.journal_refused_pins(&proposal, &principal, &prepared.request().retry_key)
                     .map_err(io::Error::other)?;
                 self.settle(db, effect.as_deref().map(Decision::Register))?;
                 return Ok(Ok(Published { answer, projection: None }));
             }
             Judged::Decided(answer, record) => (answer, record),
         };
-        let turn = PreparedTurn { proposal, record, after: input.witness };
+        let turn = PreparedTurn { proposal, record, after };
         let projection = match project(&turn.record, &answer) {
             Ok(projection) => projection,
             Err(error) => {

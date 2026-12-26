@@ -269,4 +269,24 @@ theorem stationary_collection {targets resolved : Nat} (debt : 0 < targets) (ret
         settlementChanged resolved ∨ retained = false) := by
   exact ⟨Or.inr debt, by simp [collectionChanged, settlementChanged]⟩
 
+/-- RTDB marks a family turn on the first mutable borrow. Multiple edits
+share a single publication. The eventual reply never erases a dirty turn. -/
+inductive Access where
+  | observe | stationary | decision | directory
+  deriving DecidableEq
+
+def needsPublication (accesses : List Access) : Bool :=
+  accesses.any fun a => decide (a ≠ .observe)
+
+theorem pure_turn (accesses : List Access) :
+    needsPublication accesses = false ↔ ∀ a ∈ accesses, a = .observe := by
+  simp [needsPublication]
+
+theorem stationary_survives (before after : List Access) :
+    needsPublication (before ++ .stationary :: after) = true := by
+  simp [needsPublication]
+
+#print axioms pure_turn
+#print axioms stationary_survives
+
 end RTDB.Read.FamilyIntake

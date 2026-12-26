@@ -164,7 +164,11 @@ pub(crate) fn sealed_change_page(
     let through = cut.told().map_err(|_| invalid_changes_page())?.position;
     if !change_page_stands(page, request, cut, through) { return Err(invalid_changes_page()); }
     if request.owner_scoped { owner_page(page, request, through)?; } else { change_page_proof(page, request, cut, through)?; }
-    change_groups(page, interests, through, false).map(drop)
+    let window = rtdb_typed::changes::page::Window {
+        after: request.after, through: request.through, groups: request.limit_groups,
+    };
+    rtdb_adapter_api::typed::changes::admit_page(page, window, None, None).map_err(|_| invalid_changes_page())?;
+    change_groups(page, interests, through)
 }
 
 /// Owner pages carry their own proof of completeness.

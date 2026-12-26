@@ -268,6 +268,19 @@ impl Adapter {
                 return Err(format!("unexpected due reply {reply:?}").into());
             };
             use wire::pending_row_dues_page::Remainder;
+            use rtdb_typed::pending::PendingCut;
+            let position = page.through.as_ref().map(|cut| {
+                if cut.database_id.as_ref() != self.target.id.as_slice() { return Err("foreign pending cut"); }
+                cut.position.ok_or("missing pending position")
+            }).transpose()?;
+            let opening = PendingCut::classify(
+                position, |at| *at, page.inherited.is_some(), page.terminal,
+                page.last_restore.is_some() || page.inherited_restore.is_some(), !page.dues.is_empty(),
+            ).ok_or("contradictory pending evidence")?;
+            let exact = matches!(opening, PendingCut::Exact(_));
+            if page.sealed.is_some() != exact || page.frame.is_some() != exact {
+                return Err("wrong pending frame or seal for cut".into());
+            }
             if page.dues.len() > 1 { return Err("pending page exceeded its limit".into()); }
             let clipped = matches!(&page.remainder, Some(Remainder::Continuation(_)));
             if page.remainder.is_none() || (clipped && page.dues.is_empty()) {

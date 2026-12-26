@@ -42,6 +42,12 @@ theorem link_schema_touch_spec (agreement : Option Bool) :
 #print axioms link_splits_generation
 #print axioms link_schema_touch_spec
 
+theorem link_charged (used limit : Nat) (fragment accepted : Bool) (next : Nat) :
+    charged used limit fragment accepted next ↔ FeedPage.charge used limit fragment accepted next := by
+  have one : (next : Int) = (used : Int) + 1 ↔ next = used + 1 := by omega
+  cases fragment <;> cases accepted <;> by_cases room : used < limit <;>
+    simp [charged, FeedPage.charge, room, one]
+
 theorem link_is_owed (position after : Nat) (past : Option Bool) :
     is_owed position after past ↔ FeedPage.owed position after past := by
   cases past with
@@ -111,6 +117,7 @@ theorem link_replacement_complete (held selected live : Nat)
 #print axioms link_replacement_empty
 #print axioms link_replacement_complete
 #print axioms link_selection_omitted
+#print axioms link_charged
 #print axioms link_is_owed
 #print axioms link_is_within
 #print axioms link_stays_clear

@@ -1,7 +1,7 @@
 //! Pure verified decision steps for `memory/purge.rs`.
 //!
 //! Covers instant-series edit forgetting flags, member open/singleton status,
-//! key-name retention and recall, lineage decision inheritance, family reflection
+//! key-name retention, lineage decision inheritance, family reflection
 //! and reachability, erase deadline origin and pending status, settlement event
 //! exclusion, payload-purge triggers, and snapshot decode validation.
 //!
@@ -107,28 +107,6 @@ pub fn release_key_expired(names_keys: Option<u64>, told: u64) -> bool {
         Some(at) => at < told,
         None => false,
     }
-}
-
-/// Returns the issuer's commit position if it is still at or above the first told version `told`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        at >= told ==> out == Some(at),
-        at < told ==> out is None,
-))]
-pub fn recall_issuer_commit(at: u64, told: u64) -> Option<u64> {
-    if at >= told {
-        Some(at)
-    } else {
-        None
-    }
-}
-
-/// Checks whether a recalled commit continues to name erased row keys.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (purged || erased_by_table_nonempty),
-))]
-pub fn recall_keeps_names_keys(purged: bool, erased_by_table_nonempty: bool) -> bool {
-    purged || erased_by_table_nonempty
 }
 
 /// Checks whether a decision cut lies within the shared birth cap on a lineage member.
@@ -264,6 +242,22 @@ pub fn cut_needs_payload_purge(
 ))]
 pub fn single_snapshot_allowed(members_len: usize, has_parent: bool) -> bool {
     members_len == 1 && !has_parent
+}
+
+/// A single-member image can owe only the issuing commit's keys.
+/// A published erase has already discharged that obligation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> match target {
+            None => true,
+            Some(position) => position == at && !published,
+        },
+))]
+pub fn snapshot_key_matches(at: u64, target: Option<u64>, published: bool) -> bool {
+    match target {
+        None => true,
+        Some(position) => position == at && !published,
+    }
 }
 
 /// Validates a decoded erase record in `Family::decode_snapshot`.

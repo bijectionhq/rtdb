@@ -22,7 +22,7 @@ use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOr
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_step;
 
-const FORMAT: &[u8; 8] = b"RTDBWAL2";
+const FORMAT: &[u8; 8] = b"RTDBWAL3";
 
 impl Medium for File {
     type Error = io::Error;
@@ -129,7 +129,8 @@ impl LocalDatabase {
         Ok(Self { database, writer: Some(Writer { journal: SingleWriter::created(file), directory }) })
     }
 
-    pub fn open(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32]) -> io::Result<Self> {
+    /// Read the caller's Store clock only if recovery must date file removal.
+    pub fn open(dir: impl AsRef<Path>, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
         let directory = Locked::acquire(dir.as_ref(), false)?;
         for name in ["checkpoint.bin.tmp", "wal.tmp"] {
             clear_staging(&directory.root.join(name))?;
@@ -138,7 +139,7 @@ impl LocalDatabase {
         let Restored { mut database, sequence, .. } = Restored::read(FORMAT, &bytes, Opening::Independent { id, key })?;
         let file = OpenOptions::new().read(true).write(true).open(directory.root.join("wal"))?;
         let length = file.metadata()?.len();
-        let journal = SingleWriter::recover(&directory, file, length, sequence, &mut database)?;
+        let journal = SingleWriter::recover(&directory, file, length, sequence, &mut database, now)?;
         Ok(Self { database, writer: Some(Writer { journal, directory }) })
     }
 
@@ -229,7 +230,7 @@ impl LocalDatabase {
             Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
         let input = LocalSubmission {
-            prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
+            predecessor: self.database.cut(), prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
         };
         self.publish(input)
     }
@@ -346,10 +347,11 @@ impl LocalDatabase {
 
     /// Settle the checkpoint name before discarding any WAL byte. A crash
     /// between the two publications leaves a valid, covered prefix.
-    pub fn checkpoint(&mut self) -> io::Result<()> {
+    /// Sample the caller's Store clock after replacing both durable names.
+    pub fn checkpoint(&mut self, now: impl FnOnce() -> Timestamp) -> io::Result<()> {
         self.ready()?;
         let Some(writer) = &mut self.writer else { return Err(io::ErrorKind::Unsupported.into()) };
-        writer.journal.checkpoint(&self.database, &writer.directory, FORMAT)
+        writer.journal.checkpoint(&mut self.database, &writer.directory, FORMAT, now)
     }
 }
 
@@ -418,11 +420,11 @@ mod tests {
         assert!(first.cut.is_some());
         assert_eq!(first.next, Some(Timestamp(10)));
         drop(db);
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(db.sweep_expired(Timestamp(10), [5; 24])?.unwrap().next, Some(Timestamp(20)));
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         drop(db);
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(db.snapshot()?.next_expiry(), Some(Timestamp(20)));
         assert!(db.sweep_expired(Timestamp(19), [6; 24])?.unwrap().cut.is_none());
         assert_eq!(db.sweep_expired(Timestamp(20), [7; 24])?.unwrap().next, None);
@@ -447,12 +449,12 @@ mod tests {
         assert_eq!(issue(&mut db, &input)?, decided);
         let cut = db.snapshot()?.cut();
         drop(db);
-        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        let mut reopened = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         input.ops.swap(0, 1);
         assert_eq!(issue(&mut reopened, &input)?, decided);
-        reopened.checkpoint()?;
+        reopened.checkpoint(|| Timestamp(100))?;
         drop(reopened);
-        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        let mut reopened = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(issue(&mut reopened, &input)?, decided);
         input.ops.pop();
         assert_eq!(issue(&mut reopened, &input)?, Err(Refusal::KeyConflict));
@@ -464,10 +466,10 @@ mod tests {
     #[test]
     fn memory_wal_and_checkpoint_retain_the_same_cut_and_retry() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100)).is_err());
         let mut db = LocalDatabase::create(&path, ID, KEY)?;
         assert!(LocalDatabase::create(&path, ID, KEY).is_err());
-        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100)).is_err());
         let mut memory = LocalDatabase::memory(ID, KEY);
         let _ = submit(&mut memory);
         let _ = submit(&mut db);
@@ -478,25 +480,25 @@ mod tests {
         let wal = path.join("wal");
         let prefix = fs::read(&wal)?;
         OpenOptions::new().append(true).open(&wal)?.write_all(&[1, 2, 3])?;
-        assert!(LocalDatabase::open(&path, [2; 16], KEY).is_err());
-        assert!(LocalDatabase::open(&path, ID, [8; 32]).is_err());
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert!(LocalDatabase::open(&path, [2; 16], KEY, || Timestamp(100)).is_err());
+        assert!(LocalDatabase::open(&path, ID, [8; 32], || Timestamp(100)).is_err());
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(fs::read(&wal)?, prefix);
         assert_eq!(db.snapshot()?.cut(), cut);
         let raised = db.reclaim(Version(1))?.unwrap();
         assert_eq!(raised.floor, cut);
         assert!(raised.clamp.is_none());
         let prefix = fs::read(&wal)?;
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         drop(db);
         // Crash after checkpoint publication but before WAL replacement.
         fs::write(&wal, prefix)?;
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(fs::metadata(&wal)?.len(), 0);
         let _ = submit(&mut db);
         assert_eq!(db.snapshot()?.cut(), cut);
         drop(db);
-        assert_eq!(LocalDatabase::open(&path, ID, KEY)?.snapshot()?.cut(), cut);
+        assert_eq!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?.snapshot()?.cut(), cut);
         fs::remove_dir_all(path)
     }
 
@@ -510,7 +512,7 @@ mod tests {
         let writer = &mut local.writer.as_mut().unwrap().journal;
         let replay = request.prepare_local(false, true).unwrap();
         let input = LocalSubmission {
-            prepared: &replay, principal: [4; 32], visibility: &visibility,
+            predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
         let rejected = writer.submit::<()>(&mut local.database, input, |_, _| panic!("unadmitted turn"))?
@@ -519,9 +521,18 @@ mod tests {
         assert_eq!(writer.sequence(), 0);
         let fresh = request.prepare_local(false, false).unwrap();
         let input = LocalSubmission {
-            prepared: &fresh, principal: [4; 32], visibility: &visibility,
+            predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
+        let mut unrelated = MemoryDatabase::create([7; 16], KEY);
+        let wrong_predecessor = LocalSubmission {
+            predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+        };
+        let before = unrelated.cut();
+        assert!(matches!(wrong_predecessor.order(&mut unrelated),
+            Ok((SubmitOrder::Refused(Refusal::EvidenceUnavailable), None))));
+        assert_eq!(unrelated.cut(), before);
         let failed = writer.submit::<()>(&mut local.database, input, |record, _| {
             assert_eq!(record.head().cut.through, Version(1));
             Err(io::Error::other("projection cancelled"))
@@ -531,7 +542,7 @@ mod tests {
         assert_eq!(local.database.cut(), original);
         let applied = submit(&mut local);
         drop(local);
-        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        let mut reopened = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(submit(&mut reopened), applied);
         assert_eq!(reopened.writer.as_ref().unwrap().journal.sequence(), 1);
         drop(reopened);
@@ -547,7 +558,7 @@ mod tests {
         let complete = fs::read(&wal)?;
         let _ = submit(&mut db);
         assert_eq!(fs::read(&wal)?, complete);
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         db.witness_time(Timestamp(17))?;
         let witness = fs::read(&wal)?;
         assert!(!witness.is_empty());
@@ -557,7 +568,7 @@ mod tests {
         let snapshot = db.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?;
         assert!(witness.len() < snapshot.len());
         drop(db);
-        let reopened = LocalDatabase::open(&path, ID, KEY)?;
+        let reopened = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert_eq!(reopened.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?, snapshot);
         drop(reopened);
         fs::remove_dir_all(path)
@@ -573,9 +584,9 @@ mod tests {
         assert!(db.snapshot().is_err());
         assert!(db.erase_status(&[0; 16]).is_err());
         assert!(db.witness_time(Timestamp(11)).is_err());
-        assert!(db.checkpoint().is_err());
+        assert!(db.checkpoint(|| Timestamp(100)).is_err());
         drop(db);
-        let mut reopened = LocalDatabase::open(&path, ID, KEY)?;
+        let mut reopened = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         reopened.witness_time(Timestamp(11))?;
         assert_eq!(reopened.snapshot()?.storage_witness(), Some(Timestamp(11)));
         drop(reopened);
@@ -593,9 +604,9 @@ mod tests {
         let enrolled = pin.enrollment();
         let expected = Some(FloorClamp { holder: FloorHolder::Hold, at: 1 });
         assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, expected);
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         drop(db);
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         let mut replay = db.enroll_cursor(cursor, 3, b"reader", Timestamp(3), None)?.unwrap();
         assert_eq!(replay.enrollment(), enrolled);
         assert!(db.advance_cursor_pin(&mut replay, ChangeCursor::Commit(Version(0)), Timestamp(3))?.is_err());
@@ -632,7 +643,7 @@ mod tests {
             let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
             let mut db = LocalDatabase::create(&path, ID, KEY)?;
             assert!(matches!(submit(&mut db), Evidence::Applied { .. }));
-            db.checkpoint()?;
+            db.checkpoint(|| Timestamp(100))?;
             let scope = ReaderScope::Unrestricted;
             let inline = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
             let page = complete(db.read_with_options(&queries, None, &scope, 1 << 20, inline, Timestamp(2), None))?.unwrap();
@@ -641,9 +652,9 @@ mod tests {
             let page = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None))?.unwrap();
             let answer = page.recorded_answers.into_iter().next().flatten().unwrap();
             assert!(fs::metadata(path.join("wal"))?.len() > 0);
-            if checkpoint { db.checkpoint()?; }
+            if checkpoint { db.checkpoint(|| Timestamp(100))?; }
             drop(db);
-            let mut db = LocalDatabase::open(&path, ID, KEY)?;
+            let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
             assert_eq!(db.snapshot()?.cut(), page.cut);
             let guarded = Submit {
                 retry_key: retry_key(2), guards: vec![answer.guard()],
@@ -694,10 +705,10 @@ mod tests {
         )?.unwrap() else { panic!("expected armed deadline") };
         let event = row_deadlines[0].armed.unwrap().event_id;
         let cut = db.snapshot()?.cut();
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         db.fire_due_deadlines(Timestamp(4))?.unwrap();
         drop(db);
-        let db = LocalDatabase::open(&path, ID, KEY)?;
+        let db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         let read = db.snapshot()?;
         assert_eq!(read.cut(), cut);
         let rows = RowRange { table: Some(&reference), start: &[], end: None };
@@ -725,7 +736,7 @@ mod tests {
         };
         let visibility = DecisionVisibility::unrestricted();
         db.submit(&Submit { retry_key: retry_key(2), ops: vec![put], ..request() }, [4; 32], &visibility, Timestamp(2))?.unwrap();
-        db.checkpoint()?;
+        db.checkpoint(|| Timestamp(100))?;
         let erase = Mutation::Erase(EraseUnits { units, permit: [1; 32], hold: None, requested_at: None });
         let Evidence::Applied { erasures, .. } = db.submit(
             &Submit { retry_key: retry_key(3), ops: vec![erase], ..request() }, [4; 32], &visibility, Timestamp(3),
@@ -736,13 +747,31 @@ mod tests {
         assert!(matches!(db.snapshot()?.erase_status(id).unwrap(), ErasureState::Purged { .. }));
         assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
         drop(db);
-        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(100))?;
         assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
-        db.checkpoint()?;
-        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Purged { .. }));
+        db.checkpoint(|| Timestamp(100))?;
+        let published = db.erase_status(id)?.unwrap();
+        let ErasureState::Purged { observed, evidence, .. } = &published else { panic!("both files are clean") };
+        assert_eq!(*observed, Timestamp(100));
+        assert_eq!(evidence.record_at(), Some(Timestamp(100)));
         drop(db);
-        let db = LocalDatabase::open(&path, ID, KEY)?;
-        assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Purged { .. }));
+        let db = LocalDatabase::open(&path, ID, KEY, || panic!("the WAL already dated the barrier"))?;
+        assert_eq!(db.erase_status(id)?.unwrap(), published);
+        // Recreate the crash window after WAL replacement and before the
+        // barrier witness reached disk. No subsequent user write is present.
+        drop(db);
+        let wal = path.join("wal");
+        let file = OpenOptions::new().write(true).open(&wal)?;
+        file.set_len(file.metadata()?.len() - 1)?;
+        file.sync_all()?;
+        drop(file);
+        let mut db = LocalDatabase::open(&path, ID, KEY, || Timestamp(200))?;
+        let repaired = db.erase_status(id)?.unwrap();
+        assert!(matches!(&repaired, ErasureState::Purged { observed: Timestamp(200), .. }));
+        db.checkpoint(|| panic!("an older receipt must not be redated"))?;
+        drop(db);
+        let db = LocalDatabase::open(&path, ID, KEY, || panic!("the checkpoint retained the original date"))?;
+        assert_eq!(db.erase_status(id)?.unwrap(), repaired);
         drop(db);
         fs::remove_dir_all(path)
     }
@@ -757,12 +786,12 @@ mod tests {
         let mut bytes = fs::read(&wal)?;
         *bytes.last_mut().unwrap() ^= 1;
         fs::write(&wal, &bytes)?;
-        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100)).is_err());
         assert_eq!(fs::read(&wal)?, bytes);
         fs::remove_file(wal)?;
-        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100)).is_err());
         fs::remove_file(path.join("checkpoint.bin"))?;
-        assert!(LocalDatabase::open(&path, ID, KEY).is_err());
+        assert!(LocalDatabase::open(&path, ID, KEY, || Timestamp(100)).is_err());
         fs::remove_dir_all(path)
     }
 }

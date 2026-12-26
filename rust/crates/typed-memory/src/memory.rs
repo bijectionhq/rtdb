@@ -28,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, page::{NativeBudget, change_bytes}, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys, staged_projections},
     erase::ErasedUnits,
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
@@ -1953,12 +1953,8 @@ impl MemoryDatabase {
                 }
             }
         }
-        let group_limit = group_limit(limits.groups);
-        let event_limit = limits.event_limit();
-        let byte_limit = limits.byte_limit();
+        let mut budget = NativeBudget::new(limits);
         let mut groups: Vec<ChangeGroup<ReceiptedChange>> = Vec::new();
-        let mut event_count = 0;
-        let mut bytes = 0usize;
         let mut next = ChangeCursor::Commit(Version(through));
         let mut puts = CommitPuts::default();
         for ((at, ordinal), time, stored) in candidates {
@@ -2004,10 +2000,7 @@ impl MemoryDatabase {
             let again = self.put_again_beside(at, stored, &change, rows, valid, scope, &erased, time, def)?;
             let charge = again.iter().fold(change_bytes(&change), |bytes, held| bytes.saturating_add(change_bytes(&held.change)));
             let new_group = groups.last().is_none_or(|group| group.at.0 != at);
-            if event_count >= event_limit
-                || bytes.saturating_add(charge) > byte_limit
-                || (new_group && groups.len() >= group_limit)
-            {
+            if !budget.reserve(groups.len() + usize::from(new_group), charge) {
                 let Some(last) = groups.last() else {
                     return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the requested page byte limit"));
                 };
@@ -2024,8 +2017,6 @@ impl MemoryDatabase {
             let group = groups.last_mut().expect("current group");
             group.events.push(ReceiptedChange { receipt, change, transition, replaced });
             group.events.extend(again.into_iter().map(|Selected { change, replaced }| ReceiptedChange { receipt, change, transition: None, replaced }));
-            event_count += 1;
-            bytes += charge;
         }
         let through = next.version().0;
         if let FeedSelection::Keyed(keyed, _) = selection {
@@ -2579,22 +2570,6 @@ fn slices_under(events: &EventList, valid: ValidTime) -> Vec<Slice<'_>> {
     }
     let (from, to) = span(valid);
     prior_images(events.window(from, to).map(|event| (event.valid, Some(event))), ValidTime::ALWAYS)
-}
-
-fn change_bytes(change: &RowChange) -> usize {
-    let address = change.table.schema.len().saturating_add(change.table.name.len())
-        .saturating_add(change.place.len()).saturating_add(change.id.len());
-    let envelope = 48usize + std::mem::size_of::<Option<rtdb_typed::changes::ChangeTransition>>();
-    let mut bytes = change.before.iter().fold(envelope.saturating_add(address), |bytes, row| {
-        bytes.saturating_add(row.charged_bytes())
-    });
-    if let ChangeAction::InstantSeries(edit) = &change.action {
-        bytes = bytes.saturating_add(rtdb_typed::changes::series_event_bytes(edit));
-    }
-    if let ChangeAction::Put(after) = &change.action {
-        bytes = bytes.saturating_add(after.charged_bytes());
-    }
-    bytes
 }
 
 impl StoredChange {

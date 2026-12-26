@@ -195,4 +195,35 @@ theorem framed_child_budget {left right : Bool} {frame memory width remaining ch
 #print axioms continuation_shape
 #print axioms same_key_requires_later_time
 
+namespace Pending
+
+/-- Only the writer's own cut requires its exact opening. A prior database
+supplies a birth proof. An empty prefix and a restricted page have neither. -/
+inductive Origin where
+  | hidden | empty | inherited | exact
+  deriving DecidableEq
+
+def classify (position : Option Nat) (birth terminal restores dues : Bool) : Option Origin :=
+  match position with
+  | none => if birth || terminal || restores then none else some .hidden
+  | some 0 => if birth || dues then none else some .empty
+  | some (_ + 1) => if birth then some .inherited else some .exact
+
+theorem restricted (birth terminal restores dues : Bool) :
+    classify none birth terminal restores dues = some .hidden ↔
+      birth = false ∧ terminal = false ∧ restores = false := by
+  cases birth <;> cases terminal <;> cases restores <;> simp [classify]
+
+theorem exact_iff (position : Option Nat) (birth terminal restores dues : Bool) :
+    classify position birth terminal restores dues = some .exact ↔
+      (∃ n, position = some (n + 1)) ∧ birth = false := by
+  cases position with
+  | none => cases birth <;> cases terminal <;> cases restores <;> simp [classify]
+  | some n => cases n <;> cases birth <;> cases dues <;> simp [classify]
+
+#print axioms restricted
+#print axioms exact_iff
+
+end Pending
+
 end RTDB.Read.WireEvidence

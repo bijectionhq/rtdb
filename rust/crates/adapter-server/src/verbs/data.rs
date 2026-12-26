@@ -12,7 +12,7 @@ use crate::protocol::{
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
 use super::answer_step::{FenceExtras, erased_evidence, fence_only, outcome_position};
-use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
+use super::change_step::{FeedTerms, PageClaim, page_fits};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_step;
@@ -186,9 +186,7 @@ pub(crate) fn change_page<A>(
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.told().map_err(|_| invalid())?.position;
-    if page.after != after
-        || page.after_event.as_ref() != after_event
-        || cut.database_id.as_ref() != open.database.0
+    if cut.database_id.as_ref() != open.database.0
         || !page_fits(
             FeedTerms { after, end: open.through, groups: open.limit_groups as usize, evidence: open.cut_evidence },
             PageClaim {
@@ -205,13 +203,11 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
-    if !reply_step::may_name_events(open.event_limits.is_some(), page.after_event.is_some(), page.through_event.is_some()) {
-        return Err(invalid());
-    }
+    let window = rtdb_typed::changes::page::Window { after, through: open.through, groups: open.limit_groups };
+    let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
+        .map_err(|_| invalid())?;
     if open.owner_scope.is_some() {
-        if !super::directory::owner_change_evidence(page, through, open.through)
-            || !moves_on(after, through, page.after_event.is_some(), page.through_event == page.after_event)
-        {
+        if !super::directory::owner_change_evidence(page, through, open.through) || !admitted.advances {
             return Err(invalid());
         }
     } else {
@@ -225,14 +221,7 @@ pub(crate) fn change_page<A>(
             seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
         }
     }
-    let deliveries = change_groups(page, interests, through, open.event_limits.is_some())?;
-    if let Some(limits) = open.event_limits {
-        let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows);
-        if !within_limits(deliveries, limits.event_limit(), bytes, limits.byte_limit()) {
-            return Err(invalid());
-        }
-    }
-    Ok(())
+    change_groups(page, interests, through)
 }
 
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in

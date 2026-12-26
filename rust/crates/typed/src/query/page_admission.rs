@@ -191,22 +191,59 @@ impl RankedSelection<'_> {
     }
 }
 
-pub fn groups(width: usize, measures: usize, groups: &[super::Group], values: impl Fn(&[crate::model::Value]) -> bool) -> bool {
+/// The operation determines the result domain even without a table description.
+/// The query planner checks the input column types against the schema.
+fn operation(measure: &super::Measure) -> super::group_limits::Operation {
+    use super::{Measure, group_limits::Operation};
+    match measure {
+        Measure::Count => Operation::Count,
+        Measure::Sum(_) => Operation::Sum,
+        Measure::Min(_) | Measure::Max(_) => Operation::Extreme,
+    }
+}
+
+fn scalar(value: &super::Value) -> super::group_limits::Term {
+    use super::{Value, group_limits::Term};
+    match value {
+        Value::Int64(n) => if *n < 0 { Term::Negative } else { Term::Nonnegative },
+        Value::Float64(_) => Term::Float,
+        Value::Null => Term::Null,
+        other => if super::tuple_expr::in_order(other).is_ok() { Term::Ordered } else { Term::Unordered },
+    }
+}
+
+/// A rounded floating subtotal cannot be merged. Integer sums stay wide until
+/// the last page. An empty subtotal is represented by a null scalar.
+pub(super) fn mergeable(measure: &super::Measure, term: &super::MeasureFragment) -> bool {
+    let kind = match term {
+        super::MeasureFragment::IntegerSum(_) => super::group_limits::Term::Wide,
+        super::MeasureFragment::Value(value) => scalar(value),
+    };
+    super::group_limits::accepts(operation(measure), kind, true)
+}
+
+pub fn groups(
+    width: usize, measures: &[super::Measure], groups: &[super::Group], values: impl Fn(&[crate::model::Value]) -> bool,
+) -> bool {
     groups.iter().all(|group| {
-        step::group_shape(group.key.len(), group.measures.len(), width, measures) && values(&group.key) && values(&group.measures)
-    }) && groups.is_sorted_by(|left, right| left.key < right.key)
+        step::group_shape(group.key.len(), group.measures.len(), width, measures.len())
+            && values(&group.key) && values(&group.measures)
+            && measures.iter().zip(&group.measures).all(|(measure, value)| super::group_limits::accepts(operation(measure), scalar(value), false))
+    }) && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
 }
 
 pub fn fragments(
-    width: usize, measures: usize, groups: &[super::GroupFragment], values: impl Fn(&[crate::model::Value]) -> bool,
+    width: usize, measures: &[super::Measure], groups: &[super::GroupFragment], values: impl Fn(&[crate::model::Value]) -> bool,
 ) -> bool {
     groups.iter().all(|group| {
-        step::group_shape(group.key.len(), group.measures.len(), width, measures) && values(&group.key)
-            && group.measures.iter().all(|measure| match measure {
-                super::MeasureFragment::Value(value) => values(std::slice::from_ref(value)),
-                super::MeasureFragment::IntegerSum(_) => true,
+        step::group_shape(group.key.len(), group.measures.len(), width, measures.len()) && values(&group.key)
+            && measures.iter().zip(&group.measures).all(|(measure, term)| {
+                mergeable(measure, term) && match term {
+                    super::MeasureFragment::Value(value) => values(std::slice::from_ref(value)),
+                    super::MeasureFragment::IntegerSum(_) => true,
+                }
             })
-    }) && groups.is_sorted_by(|left, right| left.key < right.key)
+    }) && groups.is_sorted_by(|left, right| super::tuple_expr::compare_key(&left.key, &right.key).is_lt())
 }
 
 pub fn expiry_window(after: i64, through: Option<i64>, observed: Option<i64>) -> bool {
@@ -229,14 +266,20 @@ mod tests {
 
     #[test]
     fn groups_check_order_arity_and_the_host_value_boundary() {
-        use crate::{model::Value, query::{Group, GroupFragment, MeasureFragment}};
+        use crate::{model::Value, query::{Group, GroupFragment, Measure, MeasureFragment}};
         let group = |n| Group { key: vec![Value::Int64(n)], measures: vec![Value::Int64(8)] };
-        assert!(groups(1, 1, &[group(1), group(2)], |_| true));
-        assert!(!groups(1, 1, &[group(1), group(1)], |_| true));
-        assert!(!groups(1, 2, &[group(1)], |_| true));
-        assert!(!groups(1, 1, &[group(1)], |v| v != [Value::Int64(8)]));
+        assert!(groups(1, &[Measure::Count], &[group(1), group(2)], |_| true));
+        assert!(!groups(1, &[Measure::Count], &[group(1), group(1)], |_| true));
+        assert!(!groups(1, &[Measure::Count, Measure::Count], &[group(1)], |_| true));
+        assert!(!groups(1, &[Measure::Count], &[group(1)], |v| v != [Value::Int64(8)]));
         let partial = GroupFragment { key: vec![], measures: vec![MeasureFragment::IntegerSum(i128::MAX)] };
-        assert!(fragments(0, 1, &[partial], |v| v.is_empty()));
+        assert!(!fragments(0, &[Measure::Count], std::slice::from_ref(&partial), |_| true));
+        assert!(fragments(0, &[Measure::Sum("n".into())], &[partial], |v| v.is_empty()));
+        let decimal = |scale, unscaled| Group {
+            key: vec![Value::Decimal { scale, unscaled }], measures: vec![Value::Int64(1)],
+        };
+        assert!(!groups(1, &[Measure::Count], &[decimal(1, 20), decimal(2, 200)], |_| true));
+        assert!(groups(1, &[Measure::Count], &[decimal(2, 150), decimal(1, 20)], |_| true));
         assert!(expiry_window(1, Some(2), Some(2)));
         assert!(!expiry_window(1, Some(2), Some(1)));
     }

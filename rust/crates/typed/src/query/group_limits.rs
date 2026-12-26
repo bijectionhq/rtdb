@@ -5,6 +5,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The two extrema share one admissible domain.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: whole_answer
+pub(super) enum Operation { Count, Sum, Extreme }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: whole_answer
+pub(super) enum Term { Wide, Null, Nonnegative, Negative, Float, Ordered, Unordered }
+
 /// One output term of a group: a key column or a measure, by position.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
@@ -33,8 +44,40 @@ pub(super) enum CountRefusal {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct SumOverflow;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == accepted(op, term, fragment),
+))]
+// lean-link: whole_answer = RTDB.Read.WholeAggregate.Admission.accepts
+pub(super) fn accepts(op: Operation, term: Term, fragment: bool) -> bool {
+    match op {
+        Operation::Count => match term {
+            Term::Nonnegative => true,
+            Term::Wide | Term::Null | Term::Negative | Term::Float | Term::Ordered | Term::Unordered => false,
+        },
+        Operation::Sum => match term {
+            Term::Null => true,
+            Term::Wide => fragment,
+            Term::Nonnegative | Term::Negative | Term::Float => !fragment,
+            Term::Ordered | Term::Unordered => false,
+        },
+        Operation::Extreme => match term {
+            Term::Wide | Term::Unordered => false,
+            Term::Null | Term::Nonnegative | Term::Negative | Term::Float | Term::Ordered => true,
+        },
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub(super) open spec fn accepted(op: Operation, term: Term, fragment: bool) -> bool {
+    match op {
+        Operation::Count => term is Nonnegative,
+        Operation::Sum => term is Null || (if fragment { term is Wide }
+            else { term is Nonnegative || term is Negative || term is Float }),
+        Operation::Extreme => !(term is Wide) && !(term is Unordered),
+    }
+}
 
 pub open spec fn exact(fragment: Option<i128>) -> Option<int> {
     match fragment {

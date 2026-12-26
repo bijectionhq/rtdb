@@ -59,19 +59,20 @@ impl Drop for Directory {
 }
 
 impl Directory {
-    fn open(&self) -> Result<LocalDatabase> {
-        Ok(LocalDatabase::open(&self.path, [1; 16], [7; 32])?)
+    fn open(&self, now: Timestamp) -> Result<LocalDatabase> {
+        Ok(LocalDatabase::open(&self.path, [1; 16], [7; 32], || now)?)
     }
 
     /// The detached parent is used only for observations. Replace it with
     /// what was actually recovered, even for refusals and stationary cuts.
-    fn recover(&self, mut writer: LocalDatabase, parent: &mut MemoryDatabase) -> Result<()> {
-        let image = writer.snapshot()?.export_full_snapshot_bytes()?;
+    fn recover(&self, mut writer: LocalDatabase, parent: &mut MemoryDatabase, now: Timestamp) -> Result<()> {
         if self.schedule == Reopen::Checkpoint {
-            writer.checkpoint()?;
+            writer.checkpoint(|| now)?;
         }
+        // Physical settlement can date a new receipt at the checkpoint barrier.
+        let image = writer.snapshot()?.export_full_snapshot_bytes()?;
         drop(writer);
-        *parent = self.open()?.snapshot()?;
+        *parent = self.open(now)?.snapshot()?;
         if parent.export_full_snapshot_bytes()? != image {
             return Err("reopen changed retained state, receipts or evidence".into());
         }
@@ -110,10 +111,11 @@ impl Memory {
     }
 
     fn fire(&mut self, through: Timestamp) -> Result<()> {
+        if self.parent.is_terminal() { return Ok(()); }
         if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             writer.fire_due_deadlines(through)??;
-            dir.recover(writer, &mut self.parent)
+            dir.recover(writer, &mut self.parent, self.now)
         } else {
             Ok(self.parent.fire_due_deadlines(through)?)
         }
@@ -129,7 +131,11 @@ impl Memory {
         loop {
             let answer = self.parent.pending_deadlines(PendingScope::of_rows(rows), after.as_deref(), 1)?;
             let PendingOutcome::Page(page) = answer else { return Err("unexpected pending restore".into()) };
-            if page.through != Some(self.parent.cut()) || page.dues.len() > 1 || (page.next.is_some() && page.dues.is_empty()) {
+            if page.cut.through() != Some(self.parent.cut()) || page.terminal != self.parent.is_terminal()
+                || page.last_restore != self.parent.restore_history().next_back()
+                || page.inherited_restore != self.parent.inherited_restore().map(|link| link.span())
+                || page.dues.len() > 1 || (page.next.is_some() && page.dues.is_empty())
+            {
                 return Err("invalid pending frontier".into());
             }
             for due in page.dues {
@@ -142,7 +148,7 @@ impl Memory {
             let Some(token) = page.next else { return Ok(dues) };
             after = Some(token);
             if let Some(dir) = &self.directory {
-                self.parent = dir.open()?.snapshot()?;
+                self.parent = dir.open(self.now)?.snapshot()?;
             }
         }
     }
@@ -167,7 +173,7 @@ impl Memory {
             within: batch.within,
         };
         let visibility = DecisionVisibility::unrestricted();
-        let mut writer = self.directory.as_ref().map(Directory::open).transpose()?;
+        let mut writer = self.directory.as_ref().map(|dir| dir.open(self.now)).transpose()?;
         let evidence = if let Some(lease) = batch.generation_lease(id.0) {
             let order = match &mut writer {
                 Some(local) => local.submit_with_lease(&request, PRINCIPAL, &visibility, batch.at, &lease)?,
@@ -186,7 +192,7 @@ impl Memory {
             db.submit(&request, PRINCIPAL, &visibility, batch.at)
         };
         if let (Some(dir), Some(writer)) = (&self.directory, writer) {
-            dir.recover(writer, db)?;
+            dir.recover(writer, db, self.now)?;
         }
         Ok(
             match evidence {
@@ -234,9 +240,9 @@ impl Runner for Memory {
             class: rtdb_history::history_pin::PinClass::Read };
         let terms = rtdb_history::history_pin::PinTerms::default();
         if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             writer.pin_feed(request, &PRINCIPAL, terms, self.now)??;
-            dir.recover(writer, &mut self.parent)?;
+            dir.recover(writer, &mut self.parent, self.now)?;
         } else {
             self.parent.pin_feed(request, &PRINCIPAL, terms, self.now)?;
         }
@@ -247,9 +253,9 @@ impl Runner for Memory {
         self.now = Timestamp(self.now.0 + 1);
         let cursor = ChangeCursor::Commit(Version(after));
         let enrolled = if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             let enrolled = writer.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)??;
-            dir.recover(writer, &mut self.parent)?;
+            dir.recover(writer, &mut self.parent, self.now)?;
             enrolled
         } else {
             self.parent.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)?
@@ -327,9 +333,9 @@ impl Runner for Memory {
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
         if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             writer.release_feed_pin(pin, &PRINCIPAL, self.now)??;
-            dir.recover(writer, &mut self.parent)
+            dir.recover(writer, &mut self.parent, self.now)
         } else {
             Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
         }
@@ -381,9 +387,9 @@ impl Runner for Memory {
         let scope = ReaderScope::Unrestricted;
         let (read, head) = if let Some(dir) = &self.directory {
             if database != Database::Parent { return Err("standalone fork read".into()); }
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             let read = writer.read(queries, at, &scope, 1 << 20, self.now, None).await?;
-            dir.recover(writer, &mut self.parent)?;
+            dir.recover(writer, &mut self.parent, self.now)?;
             (read, self.parent.cut().basis.position())
         } else {
             let db = match database {
@@ -580,9 +586,9 @@ impl Runner for Memory {
     async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
         self.now = self.now.max(time);
         if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             writer.witness_time(time)?;
-            dir.recover(writer, &mut self.parent)?;
+            dir.recover(writer, &mut self.parent, self.now)?;
         } else {
             self.parent.witness_time(time);
         }
@@ -594,9 +600,9 @@ impl Runner for Memory {
 
     async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
         let raised = if let Some(dir) = &self.directory {
-            let mut writer = dir.open()?;
+            let mut writer = dir.open(self.now)?;
             let result = writer.reclaim(Version(through))??;
-            dir.recover(writer, &mut self.parent)?;
+            dir.recover(writer, &mut self.parent, self.now)?;
             result
         } else {
             self.parent.reclaim(Version(through))?

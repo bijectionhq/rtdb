@@ -2,7 +2,14 @@
 -- A single writer tracks one removal obligation per erased decision while a reachable checkpoint or WAL can name erased rows.
 -- Only a capture after memory settlement followed by successful publication of both names discharges that obligation.
 -- A decision made while copying the capture remains outstanding.
--- Opening reconstructs obligations from the restored history before applying each later committed decision.
+-- A successful replacement records a stationary authenticated decision containing the eligible positions and the post-barrier clock sample.
+-- Only after syncing this record does the writer acknowledge durable settlement.
+-- A materialized checkpoint keeps each erase's exact surviving key target. An unrelated tombstone cannot retract a previous discharge.
+-- Recovery freezes eligible erases from the checkpoint before replay and retains all authenticated settlement dates.
+-- It samples a new barrier only for those frozen positions still undated after replay and synchronized replacement of the live suffix.
+-- A collection during replay cannot make another erase eligible for this barrier.
+-- A family replacement dates newly settled positions by a second authenticated write of the same logical generation after the first directory barrier.
+-- Reopening a family completes any missing dates after reissuing its published bytes.
 -- An isolated snapshot reports memory settlement only.
 -- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
 -- The exact set of live token keys authenticates every byte before any directory or database can open.
@@ -13,7 +20,9 @@
 -- A local family directory publishes a single authenticated encrypted checkpoint of its membership, histories, obligations, live keys, sequence and opaque host metadata.
 -- Its scope and storage secret stand independently of a retired founder and of all member tokens.
 -- Opening an existing directory never creates it and never promotes a staging image, even if the published image is damaged.
--- The local writer acknowledges a family turn only after the staging file is synced, renamed over its predecessor, and the directory is synced.
+-- Observation of an installed family does not touch the staging file or increment the durable generation.
+-- Mutable authority requires a single family publication even for a stationary edit and an uncertain response.
+-- The local writer acknowledges a mutating family turn only after the staging file is synced, renamed over its predecessor, and the directory is synced.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
 -- Single-database standalone and installation writers use one incremental decision format.

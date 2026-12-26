@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_typed::submit::{Head, Refusal, SWEEP_PRINCIPAL, Submit, maintenance_key};
 use rtdb_value::{
-    coord::{DatabaseId, LogId},
+    coord::{DatabaseId, LogId, TimedCut},
     error::{Anomaly, IncorrectKind, Kind, Result},
     labels::DecisionVisibility,
     lapse::WitnessedLower,
@@ -27,6 +27,7 @@ pub enum SweepFailure {
 }
 
 pub struct ExpiryPage {
+    predecessor: TimedCut,
     request: Submit,
     stamp: Timestamp,
     witness: WitnessedLower,
@@ -53,7 +54,7 @@ impl MemoryDatabase {
         let witness = WitnessedLower::from_persisted_widened(lower);
         let key = maintenance_key(lower, Duration::MAX, draw())?;
         let request = Submit::sweep(LogId::of(DatabaseId(basis.database_id())).bytes(), key, entries);
-        Ok(Some(ExpiryPage { request, stamp, witness }))
+        Ok(Some(ExpiryPage { predecessor: self.cut(), request, stamp, witness }))
     }
 }
 
@@ -63,7 +64,7 @@ impl ExpiryPage {
             Kind::Incorrect(IncorrectKind::Invalid).code(), "Expiry page exceeds submission envelope",
         ))?;
         Ok(order(LocalSubmission {
-            prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionVisibility::unrestricted(),
+            predecessor: self.predecessor, prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionVisibility::unrestricted(),
             stamp: self.stamp, witness: Some(self.witness), cover: None, lease: None, epochs: None,
         }))
     }

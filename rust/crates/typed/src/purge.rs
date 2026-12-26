@@ -534,14 +534,21 @@ impl PurgeFacts<'_> {
         )
     }
 
-    fn storage_lines(&self, audit: [u8; 32]) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
+    fn storage_lines(&self, audit: [u8; 32], local: Option<Timestamp>) -> (SurfaceLine, SurfaceLine, SurfaceLine, [u8; 32]) {
         let line = |surface, state, deleted, punctured, at| self.surface(audit, surface, state, deleted, punctured, at);
         let Some(durable) = &self.durable else {
+            let removed = self.settled.map(|memory| {
+                local.map_or(memory, |at| Timestamp(step::local_file_time(memory.0, at.0)))
+            });
+            let posture = match local {
+                Some(at) => self.digest("keys", [b"local-files".to_vec(), at.0.to_be_bytes().to_vec()].into_iter()),
+                None => self.digest("keys", std::iter::once(b"volatile".to_vec())),
+            };
             return (
-                line(StoreSurface::Log, SurfaceState::Deleted, 0, 0, self.settled),
-                line(StoreSurface::Objects, SurfaceState::Deleted, 0, 0, self.settled),
-                line(StoreSurface::Backups, SurfaceState::Deleted, self.backups, 0, self.settled),
-                self.digest("keys", std::iter::once(b"volatile".to_vec())),
+                line(StoreSurface::Log, SurfaceState::Deleted, 0, 0, removed),
+                line(StoreSurface::Objects, SurfaceState::Deleted, 0, 0, removed),
+                line(StoreSurface::Backups, SurfaceState::Deleted, self.backups, 0, removed),
+                posture,
             );
         };
         let complete = self.reviews_complete(durable);
@@ -578,13 +585,22 @@ impl PurgeFacts<'_> {
 
     /// Each digest binds the issuing database, erase position and the ordered facts the line counts.
     pub fn evidence(self) -> PurgeEvidence {
+        self.evidence_at_local_barrier(None)
+    }
+
+    /// Date the local file surfaces at the later of memory settlement and the
+    /// post-publication witness. A local barrier confers no pool attestation.
+    pub fn evidence_at_local_barrier(self, local: Option<Timestamp>) -> PurgeEvidence {
         let audit = self.digest("audit", names(self.audited));
-        let (log, objects, backups, key_posture) = self.storage_lines(audit);
+        let (log, objects, backups, key_posture) = self.storage_lines(audit, local);
+        // Local pages and derived sections can survive in the old image
+        // until that same replacement. Head masking remains a logical fact.
+        let physical = if self.durable.is_none() { objects.settled } else { self.settled };
         let mut surfaces = vec![
-            self.surface(audit, StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, self.settled),
+            self.surface(audit, StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, physical),
             log, objects.clone(), backups,
-            self.surface(audit, StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
-            self.surface(audit, StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
+            self.surface(audit, StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, physical),
+            self.surface(audit, StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, physical),
             // The erase mask hides the erased versions in the head index from the erase's commit on.
             self.surface(audit, StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
         ];

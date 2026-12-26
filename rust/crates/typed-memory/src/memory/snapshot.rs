@@ -9,12 +9,12 @@ use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, re
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_step;
 
-use snapshot_step::{Closing, KeyEvidence, Keys};
+use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 12;
+const FORMAT: u16 = 13;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 12;
+const FULL_FORMAT: u16 = 13;
 
 struct SnapshotDigest;
 
@@ -314,7 +314,7 @@ impl MemoryDatabase {
         let clocks_agree = restores.iter().all(|link| agrees(link.cap, link.cap_time) && agrees(link.marker, link.marker_commit));
         let entry = snapshot_step::complete_cuts(history.get(&head), clocks_agree, input.len()).ok_or_else(invalid)?;
         let state = Arc::clone(&entry.state);
-        lineage.restore_keys(id, head, &history)?;
+        lineage.validate_keys(id, head, &history)?;
         Ok(Self {
             id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
@@ -328,24 +328,16 @@ impl MemoryDatabase {
 }
 
 impl Lineage {
-    fn restore_keys(&self, id: [u8; 16], head: u64, history: &Cuts) -> Result<()> {
-        let mut family = self.family.lock().expect("new memory erase ledger");
+    fn validate_keys(&self, id: [u8; 16], head: u64, history: &Cuts) -> Result<()> {
+        let family = self.family.lock().expect("new memory erase ledger");
         let closing = family.terminal(DatabaseId(id)).map(|cut| Closing {
             same_database: cut.basis.database_id() == id,
             position: cut.basis.position(),
             recorded: cut.system_time.0,
             kept: history.get(&cut.basis.position()).map(|entry| entry.state.time.map(|time| time.0)),
         });
-        let evidence = match self.mode {
-            SnapshotMode::Materialized => KeyEvidence::Materialized,
-            SnapshotMode::Full => KeyEvidence::Full {
-                target_present: family.key_targets().get(&id).map(|at| history.contains_key(&at.0)),
-            },
-        };
-        match snapshot_step::admitted_keys(head, closing, evidence).ok_or_else(invalid)? {
-            Keys::Recall => family.recall_keys(DatabaseId(id), history),
-            Keys::Keep => {}
-        }
+        let target_present = family.key_targets().get(&id).map(|at| history.contains_key(&at.0));
+        if !snapshot_step::admitted_keys(head, closing, target_present) { return Err(invalid()); }
         Ok(())
     }
 }
