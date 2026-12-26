@@ -194,6 +194,21 @@ fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
     assert(!again);
 }
 
+/// RETURNING fixes the basis exactly on success or an earlier read.
+/// The answer still carries the original rows or refusal.
+fn returning_fixes_the_basis<T, E>(before: bool, answer: Result<T, E>, found: Found)
+    -> (out: (Result<T, E>, JudgedAt, bool))
+    ensures
+        out.0 == answer,
+        out.2 <==> !before && answer is Err,
+        before || answer is Ok ==> out.1 is Kept,
+{
+    let mut shown = before;
+    let result = record_returning(&mut shown, answer);
+    let at = judged_at(crate::basis::settled(false, shown), found);
+    (result, at, resolves_again(shown))
+}
+
 /// No answer rests on an unconfirmed basis alone: a commit that appends nothing or fails there is resolved again.
 fn an_unconfirmed_answer_is_not_given() {
     let nothing = judged_at(crate::basis::settled(false, false), Found::Nothing);

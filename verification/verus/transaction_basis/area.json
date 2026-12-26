@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::basis::read_at": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::record_returning": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::confirm": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::stage": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::settled": "rust/crates/session/src/txn/basis.rs",
@@ -35,6 +36,7 @@
     "proof::laws::every_read_answers_at_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_answered_read_in_a_transaction_shows_its_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_shown_basis_judges_the_commit": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::returning_fixes_the_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::new_characteristics_replace_no_shown_basis": "verification/verus/transaction_basis/laws.rs",
     "proof::laws::a_declared_key_is_not_lost": "verification/verus/transaction_basis/laws.rs",
@@ -51,6 +53,57 @@
     "proof::laws::a_commit_that_draws_opens_confirmed": "verification/verus/transaction_basis/laws.rs"
   },
   "controls": {
+    "a_failed_returning_forgets_the_basis": {
+      "defect": "A later RETURNING failure clears a previous read and allows a fresh resolution.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => { *shown = false; Err(error) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "record_returning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_returning_answer_is_unobserved": {
+      "defect": "A successful RETURNING sets no read marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "*shown = true;",
+          "replace": "*shown = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "record_returning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conflict_uses_the_marker_before_returning": {
+      "defect": "A conflict can move a basis the client has just observed.",
+      "mutate": [
+        {
+          "file": "verification/verus/transaction_basis/laws.rs",
+          "find": "(result, at, resolves_again(shown))",
+          "replace": "(result, at, resolves_again(before))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/transaction_basis/laws.rs",
+          "function": "returning_fixes_the_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_second_read_takes_a_fresh_basis": {
       "defect": "Two reads of one transaction see different snapshots.",
       "mutate": [

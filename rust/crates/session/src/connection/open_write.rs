@@ -3,7 +3,7 @@ use std::future::Future;
 use rtdb_tx::{resolution::ReturnedRows, values::TxOp};
 use rtdb_value::error::Result;
 
-use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis, txn::basis::settled};
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis, txn::basis::{record_returning, settled}};
 
 /// The staged write of a session and whether the client has read from it.
 pub struct OpenWrite {
@@ -37,9 +37,8 @@ impl OpenWrite {
     }
 
     pub async fn apply_returning(&mut self, operation: &TxOp) -> Result<ReturnedRows> {
-        let returned = self.staged.apply_returning(operation).await?;
-        self.read = true;
-        Ok(returned)
+        let answer = self.staged.apply_returning(operation).await;
+        record_returning(&mut self.read, answer)
     }
 
     /// What a read inside the transaction reads; the transaction's first resolution then knows its client read from it.

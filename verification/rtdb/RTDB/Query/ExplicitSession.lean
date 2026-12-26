@@ -313,6 +313,10 @@ def freshMode : AttemptOrigin → ReadMode
   | .staged => .linearizable
   | .fresh draws => if opensConfirmed false draws then .linearizable else .optimistic
 
+def shownAfterReturning : Bool → Bool → Bool
+  | _, true => true
+  | shown, false => shown
+
 def basisSettled : Bool → Bool → Bool
   | _, true => true
   | confirmed, false => confirmed
@@ -452,6 +456,15 @@ theorem a_shown_write_cannot_move_on_resolution_or_conflict (confirmed : Bool) (
     judgedAt (basisSettled confirmed true) result = .kept ∧ mayResolveAgain true = false := by
   cases confirmed <;> cases result <;> exact ⟨rfl, rfl⟩
 
+/-- A successful RETURNING fixes the basis even if it returned no rows.
+A failed RETURNING cannot erase an earlier observation. -/
+theorem returning_keeps_every_observation (shown succeeded confirmed : Bool) (result : Resolution) :
+    (mayResolveAgain (shownAfterReturning shown succeeded) = true ↔ shown = false ∧ succeeded = false) ∧
+    (shown = true ∨ succeeded = true →
+      judgedAt (basisSettled confirmed (shownAfterReturning shown succeeded)) result = .kept) := by
+  cases shown <;> cases succeeded <;> cases result <;>
+    simp [shownAfterReturning, mayResolveAgain, basisSettled, judgedAt]
+
 /-- Neither a second draw nor a change of returned rows can repair a failed or empty resolution. -/
 theorem draws_and_returning_keep_the_first_resolution (other shown : Bool) (result : Resolution) :
     judgedAt (basisSettled (opensConfirmed true other) shown) result = .kept ∧
@@ -508,6 +521,7 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms a_declared_key_is_not_dropped
 #print axioms a_confirmed_commit_carries_the_basis_that_blocks_retry
 #print axioms a_shown_write_cannot_move_on_resolution_or_conflict
+#print axioms returning_keeps_every_observation
 #print axioms draws_and_returning_keep_the_first_resolution
 #print axioms an_optimistic_resolution_rechecks_only_empty_or_failed
 #print axioms a_lost_snapshot_is_told_before_even_inspection

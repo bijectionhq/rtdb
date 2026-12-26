@@ -112,6 +112,10 @@ theorem link_confirmed_first (returning draws : Bool) :
     confirmed_first returning draws ↔ ExplicitSession.opensConfirmed returning draws = true := by
   cases returning <;> cases draws <;> simp [confirmed_first, ExplicitSession.opensConfirmed]
 
+theorem link_shown_after_returning (shown succeeded : Bool) :
+    shown_after_returning shown succeeded ↔ ExplicitSession.shownAfterReturning shown succeeded = true := by
+  cases shown <;> cases succeeded <;> simp [shown_after_returning, ExplicitSession.shownAfterReturning]
+
 theorem link_settled_spec (confirmed shown : Bool) :
     settled_spec confirmed shown ↔ ExplicitSession.basisSettled confirmed shown = true := by
   cases confirmed <;> cases shown <;> simp [settled_spec, ExplicitSession.basisSettled]
@@ -147,6 +151,7 @@ theorem link_mode_of (origin : ExplicitSession.AttemptOrigin) :
 #print axioms link_stages
 #print axioms link_shapes
 #print axioms link_confirmed_first
+#print axioms link_shown_after_returning
 #print axioms link_settled_spec
 #print axioms link_judged
 #print axioms link_resolves_again_spec

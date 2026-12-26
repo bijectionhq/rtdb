@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_failed_returning_forgets_the_read",
+    "file": "rust/crates/session/src/txn/basis.rs",
+    "find": "open spec fn shown_after_returning(shown: bool, succeeded: bool) -> bool {\n    shown || succeeded",
+    "replace": "open spec fn shown_after_returning(shown: bool, succeeded: bool) -> bool {\n    succeeded",
+    "theorem": "link_shown_after_returning"
+  },
+  {
     "name": "a_draw_opens_locally",
     "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
     "find": "Start::New { draws: false } => WriteReadMode::Optimistic,",

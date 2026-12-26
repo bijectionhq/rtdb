@@ -3705,7 +3705,7 @@ rust/crates/session/src/connection/control/control_step.rs	rust/crates/session	k
 rust/crates/session/src/connection/control/set.rs	rust/crates/session	kernel	10	0	0	0	0	1	0	7	0	2	0	0	-
 rust/crates/session/src/connection/control/set_step.rs	rust/crates/session	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c16_steps
 rust/crates/session/src/connection/control/show_step.rs	rust/crates/session	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	statement_choices
-rust/crates/session/src/connection/open_write.rs	rust/crates/session	kernel	9	0	0	3	0	4	0	2	0	0	0	0	-
+rust/crates/session/src/connection/open_write.rs	rust/crates/session	kernel	9	0	0	3	0	2	0	4	0	0	0	0	-
 rust/crates/session/src/connection/placed_write.rs	rust/crates/session	kernel+test	27	0	0	3	0	8	2	4	10	0	0	0	-
 rust/crates/session/src/connection/placed_write/found_step.rs	rust/crates/session	kernel+test	9	3	2	0	0	0	0	0	1	3	5	0	found_writes
 rust/crates/session/src/connection/write_retry.rs	rust/crates/session	kernel+test	58	0	0	0	0	2	0	13	41	2	0	0	-
@@ -3770,7 +3770,7 @@ rust/crates/session/src/statement_time.rs	rust/crates/session	kernel+test	10	0	0
 rust/crates/session/src/statement_time/limit.rs	rust/crates/session	kernel	4	4	0	0	0	0	0	0	0	0	4	0	session_values
 rust/crates/session/src/txn.rs	rust/crates/session	kernel+test	81	0	0	16	0	0	2	23	38	2	0	0	-
 rust/crates/session/src/txn/access_step.rs	rust/crates/session	kernel+test	8	5	0	0	0	0	0	0	1	2	5	0	session_access
-rust/crates/session/src/txn/basis.rs	rust/crates/session	kernel+test	27	0	11	0	0	0	0	0	3	13	11	0	-
+rust/crates/session/src/txn/basis.rs	rust/crates/session	kernel+test	29	0	12	0	0	0	0	0	4	13	12	0	-
 rust/crates/session/src/txn/budget.rs	rust/crates/session	kernel	7	7	0	0	0	0	0	0	0	0	7	0	retry_identity
 rust/crates/session/src/txn/characteristics.rs	rust/crates/session	kernel	5	4	0	0	0	0	0	0	0	1	4	0	session_values
 rust/crates/session/src/txn/client_step.rs	rust/crates/session	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w17_c02_steps

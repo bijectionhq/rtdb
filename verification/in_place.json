@@ -71976,6 +71976,7 @@
         "rtdb_session::txn::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
         "rtdb_session::txn::basis::opens_confirmed": "rust/crates/session/src/txn/basis.rs",
         "rtdb_session::txn::basis::read_at": "rust/crates/session/src/txn/basis.rs",
+        "rtdb_session::txn::basis::record_returning": "rust/crates/session/src/txn/basis.rs",
         "rtdb_session::txn::basis::resolves_again": "rust/crates/session/src/txn/basis.rs",
         "rtdb_session::txn::basis::rows": "rust/crates/session/src/txn/basis.rs",
         "rtdb_session::txn::basis::settled": "rust/crates/session/src/txn/basis.rs",
@@ -72009,6 +72010,18 @@
           "file": "rust/crates/session/src/txn/basis.rs",
           "find": "-> bool { !shown }",
           "replace": "-> bool { true }"
+        },
+        "a_failed_returning_forgets_the_basis": {
+          "function": "rtdb_session::txn::basis::record_returning",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => { *shown = false; Err(error) },"
+        },
+        "a_returning_answer_is_unobserved": {
+          "function": "rtdb_session::txn::basis::record_returning",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "*shown = true;",
+          "replace": "*shown = false;"
         },
         "a_database_cancellation_is_retried": {
           "function": "rtdb_session::connection::placed_write::found_step::staged_failure",

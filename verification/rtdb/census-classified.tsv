@@ -25950,7 +25950,9 @@ rust/crates/session/src/connection/control/set.rs	install_control	shell	Installs
 rust/crates/session/src/connection/control/set.rs	set_control	shell	Captures the catalog, evaluates and installs a successful result.
 rust/crates/session/src/connection/control/set.rs	set_control_timezone	shell	Normalizes and charges the supplied zone before publishing it.
 rust/crates/session/src/connection/open_write.rs	apply	shell	passes the call on with its own arguments
+rust/crates/session/src/connection/open_write.rs	apply_returning	shell	record_returning takes the staged result intact and updates the read marker. The staged SQL validation remains open.
 rust/crates/session/src/connection/open_write.rs	prepare_basis	shell	passes the call on with its own arguments; open callees: capture (session/src/connection/placed_write.rs)
+rust/crates/session/src/connection/open_write.rs	resolve_first	shell	tags the original resolution with the stored read marker and propagates the original refusal
 rust/crates/session/src/connection/placed_write.rs	admit_first_attempt	shell	projects the staged result, cancellation token and error kinds into staged_failure and resolution_basis and returns their choice
 rust/crates/session/src/connection/placed_write.rs	apply	shell	passes the call on with its own arguments
 rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	WriteRead::into_read gives the cut and its confirmation, then the batch opens at that cut

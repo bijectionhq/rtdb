@@ -272,6 +272,11 @@ pub(crate) open spec fn rows_of(token: bool, time: bool, clock: bool) -> Rows {
     if token { Rows::Token } else if time || clock { Rows::AsOf } else { Rows::Newest }
 }
 
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.shownAfterReturning
+pub(crate) open spec fn shown_after_returning(shown: bool, succeeded: bool) -> bool {
+    shown || succeeded
+}
+
 // lean-link: transaction_basis = RTDB.Query.ExplicitSession.basisSettled
 pub(crate) open spec fn settled_spec(confirmed: bool, shown: bool) -> bool {
     confirmed || shown
@@ -318,6 +323,22 @@ pub(crate) fn stage(stands: Stands) -> Stage {
         Stands::Idle | Stands::Undeclared => Stage::Begins,
         Stands::Unopened { .. } | Stands::Staged { .. } => Stage::Continues,
         Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
+    }
+}
+
+/// A successful RETURNING exposes the basis even for an empty answer.
+/// A failure preserves any earlier observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == answer,
+    *final(shown) == shown_after_returning(*old(shown), answer is Ok),
+))]
+pub(crate) fn record_returning<T, E>(shown: &mut bool, answer: Result<T, E>) -> Result<T, E> {
+    match answer {
+        Ok(rows) => {
+            *shown = true;
+            Ok(rows)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -404,6 +425,18 @@ fn a_failed_transaction_accepts_no_work() {
     assert_eq!([told(Asks::End), told(Asks::Inspection), told(Asks::Work), told(Asks::Commit)], [Heard::Accepted, Heard::Accepted, Heard::Failed, Heard::Failed]);
     let untold = |asks| hears(Some(FailedBy::Snapshot), asks);
     assert_eq!([untold(Asks::End), untold(Asks::Inspection), untold(Asks::Work), untold(Asks::Commit)], [Heard::Accepted, Heard::Overtaken, Heard::Overtaken, Heard::Overtaken]);
+}
+
+#[cfg(test)]
+#[test]
+fn an_empty_returning_answer_blocks_retry_even_after_a_later_failure() {
+    let mut shown = false;
+    assert_eq!(record_returning::<Vec<u8>, _>(&mut shown, Err(7)), Err(7));
+    assert!(resolves_again(shown));
+    assert_eq!(record_returning::<Vec<u8>, u8>(&mut shown, Ok(vec![])), Ok(vec![]));
+    assert!(settled(false, shown));
+    assert_eq!(record_returning::<Vec<u8>, _>(&mut shown, Err(9)), Err(9));
+    assert!(!resolves_again(shown));
 }
 
 #[cfg(test)]
