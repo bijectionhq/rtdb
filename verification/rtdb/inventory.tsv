@@ -57,6 +57,7 @@ rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs	w19_c05_steps	verus	k
 rust/crates/adapter-api/src/typed.rs	w7_db_cell_sql_steps	verus	keep	r-w1-core	W7-DB-CELL-SQL-1..5: pure verified decision steps and state machines for database (serving, adapter_changes), adapter-api (typed), cell (agent/residency), and sql-syntax (parser) (w7_db_cell_sql_steps)	inferred	active
 rust/crates/adapter-api/src/typed/answer.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	inferred	active
 rust/crates/adapter-api/src/typed/answer_step.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	design	active
+rust/crates/adapter-api/src/typed/publication.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
 rust/crates/typed-memory/src/memory/family.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed-memory/src/memory/family_step.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed/src/erase/member_reply.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
@@ -6788,6 +6789,7 @@ rust/crates/typed/src/submit/decision.rs	header_commitment	verus	keep	r-w10-syst
 rust/crates/typed/src/submit/decision/layout.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
 rust/crates/typed/src/submit/decision/leaf.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
 rust/crates/typed/src/submit/disclosure.rs	arm_disclosure	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	design	active
+rust/crates/typed/src/submit/envelope.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/erase_only.rs	erase_only	verus	keep	r-w4-query	RTDB.Writer.SuspensionKind.erasesOnly: a submit asks only erasure where its condition adds nothing and it names an operation in either branch, each an erase	design	active
 rust/crates/typed/src/submit/erasure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/typed/src/submit/erasure.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
@@ -6798,6 +6800,7 @@ rust/crates/typed/src/submit/global_changes.rs	typed_steps	verus	keep	r-w1-core	
 rust/crates/typed/src/submit/global_changes/page_cut.rs	typed_steps	verus	keep	r-w1-core	TYPED-STEPS-1: the deciding step of a dated admission, a page of global changes, a replaced window entry, a decimal cast, a seed reservation and a join conjunct keeps its law	design	active
 rust/crates/typed/src/submit/instant.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
 rust/crates/typed/src/submit/label_ceiling.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
+rust/crates/typed/src/submit/order.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
 rust/crates/typed/src/submit/reaction.rs	reaction_debt_counts	verus	keep	r-w4-query	REACTION-DEBT-1: the armed and fired counts of a place change by exactly the slot that turns and agree with its first due	design	active
 rust/crates/typed/src/submit/reaction.rs	reaction_key	verus	keep	r-w4-query	REACTION-KEY-1, REACTION-KEY-2, REACTION-KEY-3: the row key of a reaction deadline and the reaction, lane and place that it names determine each other, and no place has the key of an enrollment	design	active
 rust/crates/typed/src/submit/reaction.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
@@ -17342,6 +17345,12 @@ verification/verus/subject_order/ordered_merge.rs	-	verus	keep	r-w1-core	The ord
 verification/verus/subject_order/ordered_merge.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 verification/verus/subject_order/proof.rs	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 verification/verus/subject_order/proof.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+verification/verus/submit_order/area.json	-	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+verification/verus/submit_order/area.json	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+verification/verus/submit_order/laws.rs	-	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+verification/verus/submit_order/laws.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+verification/verus/submit_order/proof.rs	-	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
+verification/verus/submit_order/proof.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active
 verification/verus/submit_told/area.json	-	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
 verification/verus/submit_told/area.json	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
 verification/verus/submit_told/laws.rs	-	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active

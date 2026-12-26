@@ -1,0 +1,54 @@
+{
+  "summary": "Routing a typed mutation preserves every submitted slot exactly once in its lane and keeps terminal erases after ordinary and deadline edits.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/envelope.rs",
+    "rust/crates/adapter-api/src/typed/publication.rs"
+  ],
+  "flags": ["--no-external-by-default"],
+  "required_functions": {
+    "proof::order::mixed_erase": "rust/crates/typed/src/submit/order.rs",
+    "proof::order::route": "rust/crates/typed/src/submit/order.rs",
+    "proof::order::select": "rust/crates/typed/src/submit/order.rs",
+    "proof::order::terminal_slot": "rust/crates/typed/src/submit/order.rs",
+    "proof::laws::membership": "verification/verus/submit_order/laws.rs",
+    "proof::laws::partition": "verification/verus/submit_order/laws.rs"
+  },
+  "controls": {
+    "unguarded_erase": {
+      "defect": "A guard beside an erase does not require mixed routing.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "    has_erase && (alternative || guarded || has_deadline || has_ordinary)\n",
+        "replace": "    has_erase && (alternative || has_deadline || has_ordinary)\n"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "mixed_erase", "category": "postcondition not satisfied"}]
+    },
+    "misplaced_erase": {
+      "defect": "A terminal erase is published in the home part.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "Placement::Erase => Some(Lane::Terminal),\n        Placement::Home",
+        "replace": "Placement::Erase => Some(Lane::Home),\n        Placement::Home"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "route", "category": "postcondition not satisfied"}]
+    },
+    "discard_multi_slot_lane": {
+      "defect": "A lane with more than one mutation is silently dropped.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "    result\n}",
+        "replace": "    if result.len() > 1 { return Vec::new(); }\n    result\n}"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_erase_id": {
+      "defect": "All terminal erases take the first physical slot.",
+      "mutate": [{
+        "file": "rust/crates/typed/src/submit/order.rs",
+        "find": "ordinary as u128 + deadlines as u128 + rank as u128",
+        "replace": "ordinary as u128 + deadlines as u128"
+      }],
+      "expect": [{"file": "rust/crates/typed/src/submit/order.rs", "function": "terminal_slot", "category": "postcondition not satisfied"}]
+    }
+  }
+}

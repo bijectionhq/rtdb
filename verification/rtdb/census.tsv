@@ -4500,7 +4500,7 @@ rust/crates/typed/src/submit/global_changes/resume.rs	rust/crates/typed	kernel+t
 rust/crates/typed/src/submit/guard_order.rs	rust/crates/typed	kernel+test	4	0	0	0	0	2	0	0	1	1	0	0	-
 rust/crates/typed/src/submit/instant.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	valid_selection
 rust/crates/typed/src/submit/label_ceiling.rs	rust/crates/typed	kernel	2	1	0	0	0	0	0	0	0	1	1	0	label_ceiling
-rust/crates/typed/src/submit/order.rs	rust/crates/typed	kernel	6	0	0	0	0	4	0	0	0	2	0	0	-
+rust/crates/typed/src/submit/order.rs	rust/crates/typed	kernel	6	4	0	0	0	0	0	0	0	2	4	0	submit_order
 rust/crates/typed/src/submit/ordinal.rs	rust/crates/typed	kernel+test	10	0	0	3	0	5	0	0	1	1	0	0	-
 rust/crates/typed/src/submit/page.rs	rust/crates/typed	kernel+test	8	0	0	0	0	5	0	0	3	0	0	0	-
 rust/crates/typed/src/submit/reaction.rs	rust/crates/typed	kernel+test	90	0	0	18	0	1	0	59	6	6	0	0	-
