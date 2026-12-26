@@ -12762,6 +12762,9 @@ rust/crates/fold-persisted/src/typed_columns.rs	may_define	shell	Supplies table-
 rust/crates/fold-persisted/src/typed_columns.rs	reaches_definition	shell	asks reached about the first applied definition for a table whose owner is typed
 rust/crates/fold-persisted/src/typed_columns.rs	reaching	shell	reads the memo under its lock and clones a history accepted by covers
 rust/crates/fold-persisted/src/typed_columns.rs	through_head	shell	opens the history at the supplied head and forwards it to over with that version
+rust/crates/fold-persisted/src/typed_definition.rs	decode_definition	shell	projects the binary definition cell into the optional bytes judged by envelope::payload
+rust/crates/fold-persisted/src/typed_definition.rs	decode_definition_bytes	shell	maps the two envelope errors to invalid rows and delegates the returned payload to Serde
+rust/crates/fold-persisted/src/typed_definition.rs	encode_definition	shell	streams the Serde definition after envelope::begin and wraps the resulting binary cell
 rust/crates/format/src/alp.rs	aggregate	shell	merges each run of a range
 rust/crates/format/src/alp.rs	aggregate_range	shell	one call with the ordered sum
 rust/crates/format/src/alp.rs	aggregate_range_scaled	shell	one call with the scaled sum

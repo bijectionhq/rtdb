@@ -1828,10 +1828,11 @@ rust/crates/fold-persisted/src/snapshot/snapshot.rs	rust/crates/fold-persisted	k
 rust/crates/fold-persisted/src/snapshot/snapshot_step.rs	rust/crates/fold-persisted	kernel	18	14	0	0	0	0	0	0	0	4	14	0	w8_ffc_steps
 rust/crates/fold-persisted/src/transaction_tests.rs	rust/crates/fold-persisted	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/fold-persisted/src/typed_cell.rs	rust/crates/fold-persisted	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
-rust/crates/fold-persisted/src/typed_cell/layout.rs	rust/crates/fold-persisted	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/typed_cell/layout.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	definition_line
 rust/crates/fold-persisted/src/typed_columns.rs	rust/crates/fold-persisted	kernel+test	21	0	0	2	0	5	0	6	8	0	0	0	-
 rust/crates/fold-persisted/src/typed_columns/visibility.rs	rust/crates/fold-persisted	kernel+test	12	7	0	0	0	0	0	0	5	0	7	0	definition_line;w20_c12_steps
-rust/crates/fold-persisted/src/typed_definition.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	5	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/typed_definition.rs	rust/crates/fold-persisted	kernel+test	7	0	0	1	0	2	0	3	1	0	0	0	-
+rust/crates/fold-persisted/src/typed_definition/envelope.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	definition_line
 rust/crates/fold-persisted/src/unread_cell.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
 rust/crates/fold-persisted/tests/deps.rs	rust/crates/fold-persisted	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/format/build.rs	rust/crates/format	test	2	0	0	0	0	0	0	0	2	0	0	0	-

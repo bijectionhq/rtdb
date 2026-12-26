@@ -1,6 +1,8 @@
 {
   "summary": "Which definitions of a table a read at or after a floor can resolve to, by time or by version, and the version below which a drop hides every row from all of them. A rewrite deletes such rows for good. Premises: the generations of a line never fall, and a version at or after the floor lies behind every definition set before it. RTDB.Erase.DroppedRows has the same bound over reads by time. A restore and a fork keep the definitions through their cut, so no read at or below it changes. A SQL scan takes the definition of its instant from the same line and shows no row that a rewrite may take. `shown_from` gives the first version whose rows a read at a version shows. A typed read applies both bounds to its definitions. A cached history through the newest relevant change reaches each visible definition. Only added columns can supply a backfill to earlier rows.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/typed_definition.rs",
+    "rust/crates/fold-persisted/src/typed_cell.rs",
     "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/fold-persisted/src/history/definitions.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
@@ -12,6 +14,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::envelope::begin": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "proof::envelope::payload": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+    "proof::layout::decimal_shape": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+    "proof::layout::keep_struct_field": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+    "proof::laws::registry_round_trip": "verification/verus/definition_line/laws.rs",
+    "proof::laws::decimal_layout_preserves_scale": "verification/verus/definition_line/laws.rs",
     "proof::visibility::bounded": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::visibility::column": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::visibility::covers": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
@@ -35,6 +43,97 @@
     "proof::line::shown_from": "rust/crates/fold-persisted/src/history/definitions/line.rs"
   },
   "controls": {
+    "registry_appends_an_extra_version": {
+      "defect": "The writer inserts a second version byte before the definition.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "find": "bytes.extend_from_slice(ENCODING);",
+        "replace": "bytes.extend_from_slice(ENCODING); bytes.push(1);"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "function": "begin",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "registry_reports_a_missing_cell_as_a_bad_version": {
+      "defect": "The reader loses the distinction between an absent cell and a foreign encoding.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "find": "None => return Err(Invalid::Missing)",
+        "replace": "None => return Err(Invalid::Format)"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "function": "payload",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "registry_keeps_the_prefix": {
+      "defect": "A correct prefix also reaches the JSON decoder.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "find": "    Ok(rest)",
+        "replace": "    Ok(bytes)"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "function": "payload",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "registry_reads_back_an_empty_definition": {
+      "defect": "The round trip discards the complete JSON payload.",
+      "mutate": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "find": "            Some(read)",
+        "replace": "            Some(Vec::new())"
+      }],
+      "expect": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "function": "registry_round_trip",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decimal_cells_lose_their_scale": {
+      "defect": "The stored column type uses an integral scale for every decimal.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "find": "(DECIMAL_PRECISION, scale as i32, DECIMAL_BIT_WIDTH)",
+        "replace": "(DECIMAL_PRECISION, 0, DECIMAL_BIT_WIDTH)"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "function": "decimal_shape",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "struct_writes_only_null_fields": {
+      "defect": "A stored struct drops every present field and writes the nulls.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "find": "-> bool { !is_null }",
+        "replace": "-> bool { is_null }"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/typed_cell/layout.rs",
+        "function": "keep_struct_field",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "declared_scale_is_ignored": {
+      "defect": "A comparison uses the value's scale on both sides.",
+      "mutate": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "find": "layout::decimal_shape(declared)",
+        "replace": "layout::decimal_shape(written)"
+      }],
+      "expect": [{
+        "file": "verification/verus/definition_line/laws.rs",
+        "function": "decimal_layout_preserves_scale",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "memo_ignores_the_version_still_needed": {
       "defect": "Count a short memo as covering the version of every visible definition.",
       "mutate": [{

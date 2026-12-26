@@ -3,7 +3,9 @@
 use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered::StructFields, value::Value};
 
-const ENCODING: &[u8] = b"rtdb.typed.definition\x01";
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod envelope;
+
 pub const DEFINITION_CELL: &str = "def";
 
 pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
@@ -11,21 +13,23 @@ pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
 pub fn definition_id(table: &TableName) -> Vec<u8> { table.to_string().into_bytes() }
 
 pub fn encode_definition(defined: &Defined) -> Result<Value> {
-    let mut body = ENCODING.to_vec();
+    let mut body = envelope::begin();
     serde_json::to_writer(&mut body, defined).map_err(|error| invalid(error.to_string()))?;
     Ok(Value::Binary(body))
 }
 
 pub fn decode_definition(cells: &StructFields<Value>) -> Result<Defined> {
-    let Some(Value::Binary(body)) = cells.get(DEFINITION_CELL) else {
-        return Err(invalid("The typed registry row lacks a binary definition"));
-    };
-    decode_definition_bytes(Some(body))
+    decode_definition_bytes(match cells.get(DEFINITION_CELL) {
+        Some(Value::Binary(body)) => Some(body.as_slice()),
+        _ => None,
+    })
 }
 
 pub fn decode_definition_bytes(body: Option<&[u8]>) -> Result<Defined> {
-    let body = body.ok_or_else(|| invalid("The typed registry row lacks a binary definition"))?;
-    let body = body.strip_prefix(ENCODING).ok_or_else(|| invalid("Unknown typed definition format"))?;
+    let body = envelope::payload(body).map_err(|why| match why {
+        envelope::Invalid::Missing => invalid("The typed registry row lacks a binary definition"),
+        envelope::Invalid::Format => invalid("Unknown typed definition format"),
+    })?;
     serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))
 }
 
@@ -41,7 +45,14 @@ mod tests {
     fn the_typed_registry_opens_only_the_current_definition_encoding() {
         let definition = Defined::fresh(rtdb_typed::model::legal_hold_definition());
         let row = |cell| StructFields::from([(DEFINITION_CELL.to_owned(), cell)]);
-        assert_eq!(decode_definition(&row(encode_definition(&definition).unwrap())).unwrap(), definition);
+        let encoded = encode_definition(&definition).unwrap();
+        let json = serde_json::to_vec(&definition).unwrap();
+        let expected = [b"rtdb.typed.definition\x01".as_slice(), &json].concat();
+        assert_eq!(encoded, Value::Binary(expected));
+        assert_eq!(decode_definition(&row(encoded)).unwrap(), definition);
+        let wrong = [b"rtdb.typed.definition\x02".as_slice(), &json].concat();
+        assert!(decode_definition_bytes(Some(&wrong)).is_err());
+        assert!(decode_definition_bytes(None).is_err());
         assert!(decode_definition(&row(Value::Utf8(serde_json::to_string(&definition).unwrap()))).is_err());
     }
 }

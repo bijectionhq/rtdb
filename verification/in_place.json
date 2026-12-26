@@ -27038,6 +27038,8 @@
         "rtdb_fold_persisted::typed_columns::visibility::prior_generation": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
         "rtdb_fold_persisted::typed_columns::visibility::reached": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
         "rtdb_fold_persisted::typed_columns::visibility::replace_history": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
+        "rtdb_fold_persisted::typed_definition::envelope::begin": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+        "rtdb_fold_persisted::typed_definition::envelope::payload": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::grown": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::larger": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
         "rtdb_fold_persisted::catalog::pages::section_sizes::section_step::lies_on": "rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs",
@@ -27653,6 +27655,18 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": "if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }",
           "replace": ""
+        },
+        "definition_adds_a_second_version": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::begin",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "bytes.extend_from_slice(ENCODING);",
+          "replace": "bytes.extend_from_slice(ENCODING); bytes.push(1);"
+        },
+        "definition_payload_keeps_the_prefix": {
+          "function": "rtdb_fold_persisted::typed_definition::envelope::payload",
+          "file": "rust/crates/fold-persisted/src/typed_definition/envelope.rs",
+          "find": "    Ok(rest)",
+          "replace": "    Ok(bytes)"
         },
         "decimal_shape_uses_a_smaller_precision": {
           "function": "rtdb_fold_persisted::typed_cell::layout::decimal_shape",

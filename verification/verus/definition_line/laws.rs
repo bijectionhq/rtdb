@@ -1,9 +1,41 @@
 //! What a rewrite and an eviction may take from a table.
 
-use super::{line::*, visibility};
+use super::{envelope, layout, line::*, visibility};
 use vstd::prelude::*;
 
 verus! {
+
+/// Appending the encoded definition after the writer's prefix gives the reader exactly that definition.
+fn registry_round_trip(body: &[u8]) -> (out: Option<Vec<u8>>)
+    ensures out matches Some(read) && read@ == body@,
+{
+    let mut encoded = envelope::begin();
+    encoded.extend_from_slice(body);
+    proof {
+        assert(encoded@.take(envelope::ENCODING@.len() as int) =~= envelope::ENCODING@);
+    }
+    match envelope::payload(Some(encoded.as_slice())) {
+        Err(_) => None,
+        Ok(rest) => {
+            proof {
+                assert(encoded@.skip(envelope::ENCODING@.len() as int) =~= rest@);
+                assert(encoded@.skip(envelope::ENCODING@.len() as int) =~= body@);
+            }
+            let mut read = Vec::new();
+            read.extend_from_slice(rest);
+            Some(read)
+        },
+    }
+}
+
+/// Different scales cannot alias when the writer and the definition both choose decimal layouts.
+fn decimal_layout_preserves_scale(written: u8, declared: u8) -> (out: ((i32, i32, u16), (i32, i32, u16)))
+    ensures
+        out.0 == out.1 <==> written == declared,
+        out.0.0 == 38 && out.0.2 == 128,
+{
+    (layout::decimal_shape(written), layout::decimal_shape(declared))
+}
 
 /// A row written at `version` is in the answer of a read that resolves to definition `k`.
 pub(crate) open spec fn shows(lines: Seq<Line>, k: int, version: u64) -> bool {
