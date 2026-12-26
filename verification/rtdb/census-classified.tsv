@@ -182,6 +182,7 @@ rust/crates/adapter-api/src/evidence/floors.rs	verify_raise	shell	seal_binds of 
 rust/crates/adapter-api/src/evidence/floors.rs	verify_retained	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the four fields of a statement; statement_items of the verified floors_step counts them
 rust/crates/adapter-api/src/evidence/fork_discard.rs	admit_ended_child	shell	Projects wire cause, successor and prefix for replay_child, ending and successor, preserving distinct malformed and identity refusals.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	admit_fork_reply	shell	Binds wire reply to child identity and permits closure only for explicit expiry reads.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	digests	shell	Hashes the original reservation coordinates and retry key under the reservation and decision domains.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	from	shell	Copies child, parent cut and feed key into the reservation query before reservation_route binds it to the parent database.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
@@ -343,7 +344,7 @@ rust/crates/adapter-api/src/status/admission.rs	admit	shell	Decodes the metadata
 rust/crates/adapter-api/src/status/admission.rs	admit_metadata	shell	Converts protobuf kind and effect tags into key_failure and metadata_effect and lowers the selected verdict with its original error.
 rust/crates/adapter-api/src/status/admission.rs	decision	shell	Lowers the selected route with its wire payload, using receipt_position for unverifiable keys and body_root for fallback evidence.
 rust/crates/adapter-api/src/status/admission.rs	error_effect	shell	Reads the nested protobuf diagnostic effect or its unspecified discriminant.
-rust/crates/adapter-api/src/status/admission.rs	error_view	shell	Projects metadata tags and the optional feature into the typed ErrorView, including metadata_only and error_decides_the_fork.
+rust/crates/adapter-api/src/status/admission.rs	error_view	shell	Projects metadata tags and the optional feature into the typed ErrorView, including metadata_only and error_reports_fork_state.
 rust/crates/adapter-api/src/status/admission.rs	ingress_error	shell	Decodes each raw binary header after checking its fields. select_header chooses the retained value and determines when to stop.
 rust/crates/adapter-api/src/status/admission.rs	into_hint	shell	Pairs the decoded detail with its optional metadata without settling a decision.
 rust/crates/adapter-api/src/status/admission.rs	projection	shell	Projects the exchange discriminant into projects_exchange before delegating the refusal to Exchange::projection.
@@ -375,8 +376,8 @@ rust/crates/adapter-api/src/status/anomaly.rs	unsupported	shell	names the featur
 rust/crates/adapter-api/src/status/anomaly.rs	wire_cut	shell	builds a cut
 rust/crates/adapter-api/src/status/anomaly.rs	wire_pool_need	shell	names each work on the wire
 rust/crates/adapter-api/src/status/anomaly.rs	wire_remedy	shell	copies the form that remedy_form gives
-rust/crates/adapter-api/src/status/verdict.rs	decides_the_fork	shell	Names the terminal fork reasons in the refusal body.
-rust/crates/adapter-api/src/status/verdict.rs	error_decides_the_fork	shell	Names the terminal fork reasons in typed status metadata.
+rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Names the fork observations in the refusal body.
+rust/crates/adapter-api/src/status/verdict.rs	error_reports_fork_state	shell	Names the fork observations in typed status metadata.
 rust/crates/adapter-api/src/status/verdict.rs	judged_by_writer	shell	Classifies writer reasons and passes the unsigned envelope to step::judged.
 rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Names the three metadata errors that end retry authority.
 rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exchange-specific reason and wire fields through step::project.

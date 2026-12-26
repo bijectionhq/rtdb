@@ -333,7 +333,7 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
 
 #[tokio::test]
 async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
-    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_NEVER_ADMITTED};
+    use rtdb_cell_records::errors::{FORK_DISCARD_SELECTED, FORK_RESERVATION_MISSING};
 
     let (desk, records, attach) = prepared_fork(ForkSourceDoes::Moves).await;
     let (caller, order) = attach_order();
@@ -348,7 +348,7 @@ async fn an_attach_of_a_fork_that_expired_did_nothing_on_every_repeat() {
 
     let unknown = ReceiptKey { key: "attach-unknown".into(), ..order };
     let refused = desk.admit(&caller, &unknown, 1_003, under("unknown", attach("fork"))).await.unwrap_err();
-    assert_eq!(refused.code, FORK_NEVER_ADMITTED, "another reservation hears nothing of the end");
+    assert_eq!(refused.code, FORK_RESERVATION_MISSING, "another reservation hears nothing of the end");
 }
 
 #[tokio::test]

@@ -441,7 +441,7 @@ fn conflict_loss_tag(kind: &ConflictKind) -> read_progress_step::PageLossKindTag
             | ConflictKind::StagedRestored { .. } | ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryBirthRebound
             | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace | ConflictKind::Suspended
             | ConflictKind::HeadMoved | ConflictKind::Fenced | ConflictKind::WriterEpochStale | ConflictKind::Quarantined
-            | ConflictKind::NameTaken | ConflictKind::ForkNeverAdmitted | ConflictKind::ForkAttachSelected
+            | ConflictKind::NameTaken | ConflictKind::ForkReservationMissing | ConflictKind::ForkAttachSelected
             | ConflictKind::ForkDiscardSelected | ConflictKind::ForkIdSpent | ConflictKind::BirthEndedUnborn
             | ConflictKind::BirthPoolUncovered | ConflictKind::RestoreGivenUp | ConflictKind::LedgerOvertaken
             | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved | ConflictKind::LossRefuted

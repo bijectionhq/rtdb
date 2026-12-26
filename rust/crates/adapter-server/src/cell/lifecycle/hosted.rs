@@ -540,7 +540,7 @@ impl LifecycleApi {
                         proto::ForkMode::ReplayOnly => self.desk.replay_fork(caller, &key, now, &cell_req).await,
                         proto::ForkMode::ResolveForkExpiry => match self.desk.resolve_fork_expiry(caller, &key, now, &cell_req).await {
                             Ok(ForkResolution::NeverAttached) => return Ok(Done::NeverAttached),
-                            Ok(ForkResolution::NeverAdmitted) => return Ok(Done::ForkNeverAdmitted),
+                            Ok(ForkResolution::NeverAdmitted) => return Ok(Done::NeverAdmitted),
                             Ok(ForkResolution::Replay(answer)) => Ok(answer),
                             Err(error) => Err(error),
                         },

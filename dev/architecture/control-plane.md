@@ -120,11 +120,12 @@ A replay without a live birth keeps three cases apart. `ForkIdSpent`: no fork ex
 It leaves expiry open, even when the caller's clock has passed the retry window.
 A child held elsewhere, an unreadable birth, an unattributed loss or an unfinished order with a live reservation gives `Unavailable`.
 `ForkMode::ResolveForkExpiry` reads the same order and never prepares, attaches or discards a child.
-Only an exact preparation digest or its matching completed receipt together with a never-attached disposition gives `ForkDiscardSelected`.
+Only an exact preparation digest or its matching completed receipt together with a never-attached disposition gives the `NeverAttached` reply.
 A surviving route, loss or recorded audience prevents that answer.
 After disposal, the recorded drop of a child hidden in its reservation pool still agrees with expiry or discard.
 Expiry can win before the head ends, and a spent id or an end alone leaves earlier publication open.
-Only a settled parent route in the queried pool can establish `ForkNeverAdmitted`.
+An Attach that finds no matching preparation reports `ForkReservationMissing`, even when a pending Fork can still prepare it.
+Only a settled parent route in the queried pool can establish the `NeverAdmitted` reply.
 The desk reads the watermark before the receipt in each current and departed pool, then checks the replay evidence, the child's route and end and the unchanged parent placement.
 Every watermark must cover the key and no receipt may still admit publication.
 A delayed preparation may still bear a child, but Attach cannot publish it after expiry.

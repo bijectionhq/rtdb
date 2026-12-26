@@ -116,7 +116,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::NameTaken) => Reason::NameTaken(NameTaken {
             name: error.taken_name().unwrap_or_default().to_owned(),
         }),
-        Kind::Conflict(ConflictKind::ForkNeverAdmitted) => Reason::ForkNeverAdmitted(Empty {}),
+        Kind::Conflict(ConflictKind::ForkReservationMissing) => Reason::ForkReservationMissing(Empty {}),
         Kind::Conflict(ConflictKind::ForkAttachSelected) => Reason::ForkAttachSelected(Empty {}),
         Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
         Kind::Conflict(ConflictKind::ForkIdSpent) => Reason::ForkIdSpent(Empty {}),
@@ -817,7 +817,7 @@ mod tests {
         let cases = [
             (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { fence: None, current: None, raised_at: None, epoch: Some(3) })),
             (Kind::Conflict(ConflictKind::NameTaken), Reason::NameTaken(NameTaken { name: "orders".into() })),
-            (Kind::Conflict(ConflictKind::ForkNeverAdmitted), Reason::ForkNeverAdmitted(Empty {})),
+            (Kind::Conflict(ConflictKind::ForkReservationMissing), Reason::ForkReservationMissing(Empty {})),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
             (Kind::Conflict(ConflictKind::ForkIdSpent), Reason::ForkIdSpent(Empty {})),

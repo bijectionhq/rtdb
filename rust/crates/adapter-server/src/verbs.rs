@@ -1738,6 +1738,8 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     let decoded = DecodedFork::decode(&request)?;
     let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
     let outcome = match backend.fork(decoded).await {
+        Ok(crate::cell::lifecycle::ForkAnswer::NeverAttached) => Outcome::NeverAttached(proto::Empty {}),
+        Ok(crate::cell::lifecycle::ForkAnswer::NeverAdmitted) => Outcome::NeverAdmitted(proto::Empty {}),
         Ok(crate::cell::lifecycle::ForkAnswer::Ended(gone)) => Outcome::EndedChild(gone),
         Ok(crate::cell::lifecycle::ForkAnswer::Born(forked)) => {
             lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;

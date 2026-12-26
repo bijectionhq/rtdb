@@ -62,7 +62,7 @@ pub const BIRTH_ENDED_UNBORN: Code = Code::new("rtdb.multi/birth-ended-unborn", 
 pub const BIRTH_POOL_UNCOVERED: Code = Code::new("rtdb.multi/birth-pool-uncovered", Kind::Conflict(ConflictKind::BirthPoolUncovered));
 /// No pool that the caller's grant covers can take the database now. It is the same answer whatever keeps the pools from it.
 pub const NO_BIRTH_POOL: Code = Code::new("rtdb.multi/no-birth-pool", Kind::Busy(BusyKind::NoBirthPool));
-pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
+pub const FORK_RESERVATION_MISSING: Code = Code::new("rtdb.multi/fork-reservation-missing", Kind::Conflict(ConflictKind::ForkReservationMissing));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
 /// An Attach whose audience and explicit ceilings have another digest than the one the fork's birth signed.
 pub const FORK_AUDIENCE: Code = Code::new("rtdb.multi/fork-audience", Kind::Incorrect(IncorrectKind::Invalid));

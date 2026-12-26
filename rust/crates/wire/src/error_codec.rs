@@ -570,7 +570,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::WriterEpochStale), ErrorKind::ConflictWriterEpochStale),
             (Kind::Conflict(ConflictKind::Quarantined), ErrorKind::ConflictQuarantined),
             (Kind::Conflict(ConflictKind::NameTaken), ErrorKind::ConflictNameTaken),
-            (Kind::Conflict(ConflictKind::ForkNeverAdmitted), ErrorKind::ConflictForkNeverAdmitted),
+            (Kind::Conflict(ConflictKind::ForkReservationMissing), ErrorKind::ConflictForkReservationMissing),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
             (Kind::Conflict(ConflictKind::ForkIdSpent), ErrorKind::ConflictForkIdSpent),

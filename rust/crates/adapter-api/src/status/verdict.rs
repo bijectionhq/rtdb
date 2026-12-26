@@ -87,16 +87,16 @@ impl Exchange {
     }
 }
 
-/// The fork's fate can be known even when an earlier attempt under the order's key
-/// remains open. Never-admitted is final only after the caller stops sending Fork.
-pub fn decides_the_fork(reason: &Reason) -> bool {
-    matches!(reason, Reason::ForkIdSpent(_) | Reason::ForkDiscardSelected(_) | Reason::ForkNeverAdmitted(_))
+/// These observations survive an open order effect. A missing reservation
+/// describes the lookup alone and never certifies that a fork ended.
+pub fn reports_fork_state(reason: &Reason) -> bool {
+    matches!(reason, Reason::ForkIdSpent(_) | Reason::ForkDiscardSelected(_) | Reason::ForkReservationMissing(_))
 }
 
-/// The same terminal fork reasons in an RTDB metadata error.
-pub fn error_decides_the_fork(error: &Error) -> bool {
+/// The same fork observations in an RTDB metadata error.
+pub fn error_reports_fork_state(error: &Error) -> bool {
     matches!(ErrorKind::try_from(error.kind), Ok(ErrorKind::ConflictForkIdSpent |
-        ErrorKind::ConflictForkDiscardSelected | ErrorKind::ConflictForkNeverAdmitted))
+        ErrorKind::ConflictForkDiscardSelected | ErrorKind::ConflictForkReservationMissing))
 }
 
 /// The request has lost its receipt, its history, or its anchor.
@@ -159,20 +159,20 @@ mod tests {
     }
 
     #[test]
-    fn metadata_distinguishes_terminal_forks_from_closed_keys() {
-        use super::{Error, ErrorKind, error_decides_the_fork, key_is_closed};
+    fn metadata_distinguishes_fork_observations_from_closed_keys() {
+        use super::{Error, ErrorKind, error_reports_fork_state, key_is_closed};
 
         for (kind, fork, key) in [
             (ErrorKind::ConflictForkIdSpent as i32, true, false),
             (ErrorKind::ConflictForkDiscardSelected as i32, true, false),
-            (ErrorKind::ConflictForkNeverAdmitted as i32, true, false),
+            (ErrorKind::ConflictForkReservationMissing as i32, true, false),
             (ErrorKind::NotFoundKeyExpired as i32, false, true),
             (ErrorKind::ConflictRetryHistoryLost as i32, false, true),
             (ErrorKind::ConflictRetryAnotherPlace as i32, false, true),
             (-1, false, false),
         ] {
             let error = Error { kind, ..Default::default() };
-            assert_eq!(error_decides_the_fork(&error), fork);
+            assert_eq!(error_reports_fork_state(&error), fork);
             assert_eq!(key_is_closed(&error), key);
         }
     }

@@ -6,7 +6,7 @@ use rtdb_wire::{error::v1 as error_wire, error_codec::ERROR_HEADER};
 use tonic::Status;
 
 use crate::data::v1 as data_wire;
-use super::verdict::{Exchange, decides_the_fork, error_decides_the_fork, key_is_closed};
+use super::verdict::{Exchange, reports_fork_state, error_reports_fork_state, key_is_closed};
 use step::{ErrorView, ReplyView, Route};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -135,7 +135,7 @@ pub fn admit_metadata(error: error_wire::Error) -> Decision {
     let unresolved = matches!(kind, Kind::Unspecified | Kind::UnavailableOutcomeUnknown |
         Kind::InterruptedEquivocated | Kind::InterruptedCompletionUnknown);
     match step::metadata_effect(
-        effect == Effect::NotApplied, kind == Kind::ConflictForkDiscardSelected, error_decides_the_fork(&error), unresolved,
+        effect == Effect::NotApplied, kind == Kind::ConflictForkDiscardSelected, error_reports_fork_state(&error), unresolved,
     ) {
         step::Effect::Ended => Decision::ForkEnded,
         step::Effect::Unknown => Decision::UnsettledMetadata(error),
@@ -166,7 +166,7 @@ fn error_view(error: &error_wire::Error) -> ErrorView {
     use error_wire::{ErrorKind as Kind, OutcomeEffect as Effect};
 
     ErrorView {
-        decides_fork: error_decides_the_fork(error),
+        decides_fork: error_reports_fork_state(error),
         retry_unverifiable: error.kind == Kind::ConflictRetryUnverifiable as i32,
         not_applied: error_effect(error) == Effect::NotApplied as i32,
         may_have_applied: error_effect(error) == Effect::MayHaveApplied as i32,
@@ -195,7 +195,7 @@ fn reply_view(reply: &data_wire::Refusal) -> ReplyView {
     use data_wire::refusal::Reason;
 
     ReplyView {
-        decides_fork: reply.reason.as_ref().is_some_and(decides_the_fork),
+        decides_fork: reply.reason.as_ref().is_some_and(reports_fork_state),
         retry_unverifiable: matches!(&reply.reason, Some(Reason::RetryUnverifiable(_))),
         not_applied: reply.effect == data_wire::refusal::Effect::NotApplied as i32,
         unavailable: matches!(&reply.reason, Some(Reason::Unavailable(_))),

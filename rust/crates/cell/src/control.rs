@@ -637,7 +637,7 @@ impl ControlPlane {
         let pool = records.named(cell, request.child).await?
             .filter(|birth| birth.value.fork_source == Some(request.source) && birth.value.feed_key == request.feed_key)
             .and_then(|birth| birth.value.fork_reservation_pool)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The child has no fork reservation"))?;
         let placement = self.resolve_attach_placement(&pool, request.child, &request.reservation, &cover).await?;
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,

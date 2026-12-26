@@ -243,7 +243,7 @@ fn all_reasons() -> Vec<Reason> {
             restored_marker: None,
             cap: None,
         }),
-        Reason::ForkNeverAdmitted(Empty {}),
+        Reason::ForkReservationMissing(Empty {}),
         Reason::SplitChildRejected(refusal::SplitChildRejected {
             child_database_id: Bytes::new(),
             cause: refusal::split_child_rejected::Cause::NotReserved.into(),

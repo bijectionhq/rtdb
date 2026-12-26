@@ -1498,7 +1498,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_attach_needs_a_chain_over_its_preparation_pool_and_over_the_placement_that_an_earlier_attempt_claimed() {
-        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, FORK_NEVER_ADMITTED, NO_BIRTH_POOL};
+        use rtdb_cell_records::errors::{BIRTH_POOL_UNCOVERED, FORK_RESERVATION_MISSING, NO_BIRTH_POOL};
         use rtdb_cell_records::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, ForkDisposition, ForkPublication, ForkSource};
         use rtdb_value::{coord::TerminalCut, error::OutcomeEffect};
 
@@ -1532,12 +1532,12 @@ mod tests {
         // An unknown child and one that ended under another reservation get one answer.
         let gone = Db(Uuid::from_u128(3));
         let never = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((never.code.clone(), never.is_without_effect()), (FORK_NEVER_ADMITTED, false));
+        assert_eq!((never.code.clone(), never.is_without_effect()), (FORK_RESERVATION_MISSING, false));
         let access = EndedAccess::of(gone, &a, &Default::default());
         let kept = NamedRecord::at_birth(None, Some(BirthStatement::new([0x5a; 32]).unwrap()));
         records.record_end(&harness.cell, gone, &EndedDatabase::of(gone, &kept, DatabaseEnd::Dropped, EndedAt::default(), access)).await.unwrap();
         let ended = attach(gone, only(&[&a]), &a).await;
-        assert_eq!((ended.code.clone(), ended.is_without_effect()), (FORK_NEVER_ADMITTED, false));
+        assert_eq!((ended.code.clone(), ended.is_without_effect()), (FORK_RESERVATION_MISSING, false));
 
         let none = ask(only(&[&b]), &b).await;
         assert_eq!((none.code.clone(), none.effect()), (NO_BIRTH_POOL, OutcomeEffect::NotApplied));

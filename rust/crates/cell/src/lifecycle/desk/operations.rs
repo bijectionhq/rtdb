@@ -476,7 +476,7 @@ impl LifecycleDesk {
         if matches!(start, AttachStart::Claim | AttachStart::Follow)
             && !child_birth.as_ref().is_some_and(|birth| birth.fork_source == Some(expected) && birth.feed_key == feed_key)
         {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation holds no matching fork of this child"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation holds no matching fork of this child"));
         }
         let state = match (start, claimed) {
             (AttachStart::GivenUp, _) => return Err(fork_given_up()),
@@ -492,7 +492,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The fork is not prepared yet; retry"));
                 }
                 let (AttachStart::Claim, Some(LifecycleOutcome::Forked { birth_bytes, .. }), Some(child_birth)) = (start, forked, child_birth) else {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation holds no prepared fork of this child"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation holds no prepared fork of this child"));
                 };
                 self.require_fork_placement(pool, placement).await?;
                 let prepared = expected;

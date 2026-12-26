@@ -274,8 +274,8 @@ pub enum ConflictKind {
     Quarantined,
     /// The name binds another database.
     NameTaken,
-    /// The fork was never admitted.
-    ForkNeverAdmitted,
+    /// This request found no matching preparation. A concurrent Fork can still prepare it.
+    ForkReservationMissing,
     /// The fork's disposition already attached it.
     ForkAttachSelected,
     /// The fork's disposition already discarded it.
@@ -603,7 +603,7 @@ impl Kind {
                 | ConflictKind::WriterEpochStale
                 | ConflictKind::Quarantined
                 | ConflictKind::NameTaken
-                | ConflictKind::ForkNeverAdmitted
+                | ConflictKind::ForkReservationMissing
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
                 | ConflictKind::ForkIdSpent
@@ -727,7 +727,7 @@ impl Kind {
                 | ConflictKind::WriterEpochStale
                 | ConflictKind::Quarantined
                 | ConflictKind::NameTaken
-                | ConflictKind::ForkNeverAdmitted
+                | ConflictKind::ForkReservationMissing
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
                 | ConflictKind::ForkIdSpent

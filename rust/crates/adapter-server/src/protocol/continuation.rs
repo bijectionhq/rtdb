@@ -53,7 +53,7 @@ fn page_event(reason: &Reason) -> Event {
         | CounterType(_) | ZeroVector(_) | EpochExhausted(_) | GenerationEnded(_) | GenerationBelowFloor(_)
         | NotErasable(_) | PinConflict(_) | FeedPinLapsed(_) | NameTaken(_) | ErasureIssuedByAncestor(_)
         | NoDecision(_) | HeadMoved(_) | NotForkedAt(_) | Terminal(_) | Suspended(_) | WriterQuarantined(_)
-        | OutsideWindow(_) | ForkNeverAdmitted(_) | SplitChildRejected(_) | ForkAttachSelected(_)
+        | OutsideWindow(_) | ForkReservationMissing(_) | SplitChildRejected(_) | ForkAttachSelected(_)
         | ForkDiscardSelected(_) | ForkIdSpent(_) | BirthEndedUnborn(_) | BirthPoolUncovered(_) | RestoreGivenUp(_)
         | PoolHeadReplayHistoryLoss(_) | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
         | StageHeld(_) | HoldUnfound(_) | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)

@@ -136,7 +136,7 @@ impl LifecycleDesk {
             return Err(if reservation.issued_at_millis <= self.expired_through(asked).await? {
                 rtdb_cell_records::errors::receipt_expired()
             } else {
-                Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The reservation forked no such child")
+                Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation forked no such child")
             });
         };
         let Some(source) = prepared.fork_source else { return Ok(false) };

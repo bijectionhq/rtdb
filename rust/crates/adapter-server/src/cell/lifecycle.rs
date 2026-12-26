@@ -59,7 +59,7 @@ enum Done {
     Forked(ForkedChild),
     EndedChild(proto::refusal::Gone),
     NeverAttached,
-    ForkNeverAdmitted,
+    NeverAdmitted,
     ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
     TerminalSealed(proto::TerminalSealed),
@@ -71,6 +71,8 @@ enum Done {
 pub enum ForkAnswer {
     Born(ForkedChild),
     Ended(proto::refusal::Gone),
+    NeverAttached,
+    NeverAdmitted,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,9 +193,9 @@ impl BoundLifecycle {
             Ok(Done::EndedChild(end)) if replay => Ok(ForkAnswer::Ended(end)),
             // Only the desk's explicit answers can certify absence. A lower-level refusal
             // may speak about an individual attempt or a different order.
-            Ok(Done::NeverAttached) if resolving => Err(Refused::open(Reason::ForkDiscardSelected(Empty {}))),
-            Ok(Done::ForkNeverAdmitted) if resolving => Err(Refused::settled(Reason::ForkNeverAdmitted(Empty {}))),
-            Err(error) if resolving && matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkNeverAdmitted(_)) =>
+            Ok(Done::NeverAttached) if resolving => Ok(ForkAnswer::NeverAttached),
+            Ok(Done::NeverAdmitted) if resolving => Ok(ForkAnswer::NeverAdmitted),
+            Err(error) if resolving && matches!(error.reason(), Reason::ForkDiscardSelected(_) | Reason::ForkReservationMissing(_)) =>
                 Err(Refused::open(unavailable())),
             Err(error) => Err(error),
             _ => Err(Refused::open(unavailable())),

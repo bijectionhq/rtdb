@@ -732,7 +732,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     };
     for field in ["parent", "position", "time", "feed"] {
         let wrong = mismatched(attach.clone(), field);
-        assert_eq!(desk.admit(&caller, &retry, 1_030, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+        assert_eq!(desk.admit(&caller, &retry, 1_030, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_RESERVATION_MISSING);
         assert!(records.fork_disposition(&pool, child).await.unwrap().is_none());
         assert!(records.read_route(&cell, child).await.unwrap().is_none());
         assert!(records.binding(&cell, child).await.unwrap().unwrap().access.is_hidden());
@@ -744,7 +744,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
         let wrong = mismatched(attach.clone(), field);
         assert_eq!(desk.admit(&caller, &retry, 1_031, wrong.clone()).await.unwrap_err().code, rtdb_cell_records::errors::RETRY_CONFLICT);
         let retry_again = ReceiptKey { key: format!("again-{field}"), ..retry.clone() };
-        assert_eq!(desk.admit(&caller, &retry_again, 1_031, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+        assert_eq!(desk.admit(&caller, &retry_again, 1_031, wrong).await.unwrap_err().code, rtdb_cell_records::errors::FORK_RESERVATION_MISSING);
     }
     assert_eq!(desk.admit(&caller, &retry, 1_031, attach).await.unwrap(), outcome);
     assert_eq!(dispatcher.dispatches.lock().len(), after_attach);

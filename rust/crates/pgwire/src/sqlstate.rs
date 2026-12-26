@@ -129,7 +129,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::WriterEpochStale
             | ConflictKind::Quarantined
             | ConflictKind::NameTaken
-            | ConflictKind::ForkNeverAdmitted
+            | ConflictKind::ForkReservationMissing
             | ConflictKind::ForkAttachSelected
             | ConflictKind::ForkDiscardSelected
             | ConflictKind::ForkIdSpent
@@ -309,7 +309,7 @@ mod tests {
         }
         for leaf in [
             ConflictKind::Fenced, ConflictKind::WriterEpochStale, ConflictKind::Quarantined, ConflictKind::NameTaken,
-            ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
+            ConflictKind::ForkReservationMissing, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
             ConflictKind::ForkIdSpent,
             ConflictKind::BirthEndedUnborn,
             ConflictKind::BirthPoolUncovered,

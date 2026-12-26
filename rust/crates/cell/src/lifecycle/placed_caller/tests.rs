@@ -167,7 +167,7 @@ async fn a_chain_attaches_only_the_callers_own_fork_of_a_database_it_covers_and_
     let hears_of_no_child = async || {
         for proof in [&own, &foreign, &wide, &elsewhere] {
             let refused = fixture.judge(attach, &order, &audience, proof).await.unwrap_err();
-            assert_eq!(refused.code, rtdb_cell_records::errors::FORK_NEVER_ADMITTED);
+            assert_eq!(refused.code, rtdb_cell_records::errors::FORK_RESERVATION_MISSING);
         }
     };
     hears_of_no_child().await;

@@ -5025,7 +5025,7 @@ class ControlPlaneShellTests(ShellCase):
              'return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_EXPIRED, "Expired").into());'),
             ("lifecycle-receipts", "an expired fork reservation leaves prior use indeterminate",
              "return Err(rtdb_cell_records::errors::receipt_expired());",
-             'return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Expired"));'),
+             'return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "Expired"));'),
             ("route-journal", move_law,
              "Ok(Some(outcome)) => outcome,", "Ok(Some(_)) => return Err(error),"),
             ("route-journal", move_law,

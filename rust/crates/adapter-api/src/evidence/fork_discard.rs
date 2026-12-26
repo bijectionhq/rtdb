@@ -19,6 +19,24 @@ pub enum ForkEnd {
 }
 
 impl ForkRequest {
+    /// An expiry certificate is a reply to the resolution read alone.
+    /// A refusal, including a missing reservation on Attach, is never that certificate.
+    pub fn admit_fork_reply(&self, reply: crate::cell::v1::ForkReply) -> Result<crate::cell::v1::fork_reply::Outcome> {
+        use crate::cell::v1::{ForkMode, fork_reply::Outcome};
+        let answer = reply.outcome.ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let permitted = match &answer {
+            Outcome::NeverAdmitted(_) | Outcome::NeverAttached(_) => self.mode() == ForkMode::ResolveForkExpiry,
+            Outcome::EndedChild(_) => matches!(self.mode(), ForkMode::ReplayOnly | ForkMode::ResolveForkExpiry),
+            Outcome::Forked(_) | Outcome::Refusal(_) => true,
+        };
+        if !permitted || reply.database_id != self.child_database_id || reply.database_id.len() != 16
+            || reply.database_id.as_ref() == [0; 16]
+        {
+            return Err(Invalid::Identity.anomaly());
+        }
+        Ok(answer)
+    }
+
     pub fn admit_ended_child(&self, echoed: &[u8], end: crate::data::v1::refusal::Gone) -> Result<ForkEnd> {
         use crate::{cell::v1::ForkMode, data::v1::refusal::GoneCause};
         let malformed = || Invalid::Malformed.anomaly();
@@ -160,6 +178,24 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use crate::cell::v1::{DiscardedForkHead, discarded_fork_head::Birth};
+
+    #[test]
+    fn only_resolution_of_the_named_child_accepts_closure() {
+        use crate::cell::v1::{ForkMode, ForkReply, fork_reply::Outcome};
+        let child = Bytes::from_static(&[7; 16]);
+        for outcome in [Outcome::NeverAdmitted(Default::default()), Outcome::NeverAttached(Default::default())] {
+            let mut reply = ForkReply { database_id: child.clone(), outcome: Some(outcome) };
+            let mut request = ForkRequest { child_database_id: child.clone(), ..Default::default() };
+            for mode in [ForkMode::Order, ForkMode::ReplayOnly, ForkMode::Unspecified] {
+                request.mode = mode as i32;
+                assert!(request.admit_fork_reply(reply.clone()).is_err());
+            }
+            request.mode = ForkMode::ResolveForkExpiry as i32;
+            assert!(request.admit_fork_reply(reply.clone()).is_ok());
+            reply.database_id = Bytes::from_static(&[8; 16]);
+            assert!(request.admit_fork_reply(reply).is_err());
+        }
+    }
 
     #[test]
     fn replay_binds_even_a_prefixless_loss_to_its_child() {

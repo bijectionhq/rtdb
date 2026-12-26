@@ -128,7 +128,7 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
         ConflictKind::WriterEpochStale => matches!(right, ConflictKind::WriterEpochStale),
         ConflictKind::Quarantined => matches!(right, ConflictKind::Quarantined),
         ConflictKind::NameTaken => matches!(right, ConflictKind::NameTaken),
-        ConflictKind::ForkNeverAdmitted => matches!(right, ConflictKind::ForkNeverAdmitted),
+        ConflictKind::ForkReservationMissing => matches!(right, ConflictKind::ForkReservationMissing),
         ConflictKind::ForkAttachSelected => matches!(right, ConflictKind::ForkAttachSelected),
         ConflictKind::ForkDiscardSelected => matches!(right, ConflictKind::ForkDiscardSelected),
         ConflictKind::ForkIdSpent => matches!(right, ConflictKind::ForkIdSpent),

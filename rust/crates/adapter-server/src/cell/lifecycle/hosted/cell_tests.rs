@@ -1393,7 +1393,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
 
     async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         self.0.lock().push(request.child);
-        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "this placement publishes nothing").into())
+        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "this placement publishes nothing").into())
     }
 }
 
@@ -1596,7 +1596,7 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
 
 #[tokio::test]
 async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
-    use crate::protocol::{decode::cell::DecodedFork, status::RefusalVerbExt};
+    use crate::{cell::lifecycle::ForkAnswer, protocol::decode::cell::DecodedFork};
     use rtdb_cell_records::records::ForkDisposition;
 
     let caller = Lapsed::new().await;
@@ -1612,18 +1612,14 @@ async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
     // The test pool records a completed preparation and no signed reply.
     caller.before.fork(caller.fork()).await.unwrap_err();
     records.put_fork_disposition(&api.pool, child, None, &ForkDisposition::Expired).await.unwrap().applied().unwrap();
-    let expired = proto::Refusal::for_order(crate::protocol::Verb::Fork, caller.before.fork(ask(child)).await.unwrap_err());
-    assert!(matches!(expired.reason, Some(Reason::ForkDiscardSelected(_))));
-    assert_eq!(expired.effect(), proto::refusal::Effect::MayHaveApplied);
+    assert_eq!(caller.before.fork(ask(child)).await.unwrap(), ForkAnswer::NeverAttached);
 
     let other = Db(Uuid::from_u128(6));
     let never = DecodedFork {
         retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), ..ask(other)
     };
     records.receipt_watermarks().create(&records.receipt_watermark_key(&api.pool).unwrap(), &0).await.unwrap();
-    let absent = proto::Refusal::for_order(crate::protocol::Verb::Fork, caller.before.fork(never).await.unwrap_err());
-    assert!(matches!(absent.reason, Some(Reason::ForkNeverAdmitted(_))));
-    assert_eq!(absent.effect(), proto::refusal::Effect::NotApplied);
+    assert_eq!(caller.before.fork(never).await.unwrap(), ForkAnswer::NeverAdmitted);
     assert_eq!(caller.dispatcher.acts.lock().len(), 1);
 }
 

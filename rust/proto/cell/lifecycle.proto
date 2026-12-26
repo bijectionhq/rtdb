@@ -314,9 +314,9 @@ enum ForkMode {
   // Prepare a child or answer the decision under this key.
   FORK_MODE_ORDER = 2;
   // Read the same evidence as replay and resolve the reservation without ordering anything.
-  // ForkNeverAdmitted means the key has expired in every pool that served the parent,
+  // NeverAdmitted means the key has expired in every pool that served the parent,
   // no attachable preparation stands and no Attach under it can have published the child.
-  // ForkDiscardSelected means expiry or discard won this exact reservation before publication.
+  // NeverAttached means expiry or discard won this exact reservation before publication.
   // Neither EndedChild nor ForkIdSpent rules out an earlier Attach.
   // NoDecision, Unavailable or KeyExpired leaves publication unresolved.
   FORK_MODE_RESOLVE_FORK_EXPIRY = 3;
@@ -456,6 +456,11 @@ message ForkReply {
     // REPLAY_ONLY or RESOLVE_FORK_EXPIRY. Authorized disposition of database_id, including loss without a surviving cut.
     // This is a read of the child end, never evidence that no earlier fork was applied.
     rtdb.data.v1.Refusal.Gone ended_child = 3;
+    // RESOLVE_FORK_EXPIRY only. Neither answer permits past or future publication.
+    // The original key expired across all parent placements without a standing reservation.
+    rtdb.data.v1.Empty never_admitted = 4;
+    // Expiry or discard won the exact reservation, even if preparation took effect.
+    rtdb.data.v1.Empty never_attached = 5;
   }
 }
 

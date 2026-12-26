@@ -450,7 +450,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let publish = assignment_chain(&signer, holder, Coverage::Cell, rights, publish_access, now);
     let reply = client.attach(with_chain(attach.clone(), &publish)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::ForkNeverAdmitted(_)))));
+        if matches!(refusal.reason, Some(Reason::ForkReservationMissing(_)))));
     let mut fresh = attach;
     fresh.fresh_tenant_disposition = Some(proto::TenantDisposition {
         disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
