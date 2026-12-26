@@ -74404,6 +74404,8 @@
         "rtdb_query_operators::reduction_step::scale_duration_value": "rust/crates/query-operators/src/reduction_step.rs",
         "rtdb_query_operators::reduction_step::variance_divisor": "rust/crates/query-operators/src/reduction_step.rs",
         "rtdb_query_operators::reduction_step::with_digits_matches": "rust/crates/query-operators/src/reduction_step.rs",
+        "rtdb_query_operators::result::funding::conformed": "rust/crates/query-operators/src/result/funding.rs",
+        "rtdb_query_operators::result::funding::mixed_copy": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::admission": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::conform_scratch": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::result::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
@@ -75539,6 +75541,18 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "Some((&pages[at], at + 1))",
           "replace": "Some((&pages[at], at))"
+        },
+        "result_conformance_drops_owner": {
+          "function": "rtdb_query_operators::result::funding::conformed",
+          "file": "rust/crates/query-operators/src/result/funding.rs",
+          "find": "(array, scratch, EmittedFunding::Shared(owner))",
+          "replace": "(array, scratch, EmittedFunding::Copy)"
+        },
+        "result_discards_complete_copy": {
+          "function": "rtdb_query_operators::result::funding::mixed_copy",
+          "file": "rust/crates/query-operators/src/result/funding.rs",
+          "find": "Ok(Some((values, charge))) => Some((values, charge, EmittedFunding::Copy)),",
+          "replace": "Ok(Some((values, charge))) => None,"
         },
         "result_relayout_shares_all": {
           "function": "rtdb_query_operators::result::funding::admission",

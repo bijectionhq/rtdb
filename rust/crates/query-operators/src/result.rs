@@ -150,7 +150,7 @@ fn emit_result_column<'a>(
             .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
         if let Some(array) = rtdb_columnar::conform_column(column, logical, layout) {
-            return Ok((array, scratch, EmittedFunding::Shared(batch.column_reservation(source))));
+            return Ok(funding::conformed(array, scratch, batch.column_reservation(source)));
         }
     }
     if let Some((array, scratch)) = rtdb_columnar::relayout_output(column, logical, layout, memory)? {
@@ -165,9 +165,9 @@ fn emit_result_column<'a>(
     }
     // The full writer still determines error order and reports original row positions.
     if let Column::Selected(selected) = column
-        && let Ok(Some((array, scratch))) = selected.copy_mixed_result(column, logical, layout, memory)
+        && let Some(output) = funding::mixed_copy(selected.copy_mixed_result(column, logical, layout, memory))
     {
-        return Ok((array, scratch, EmittedFunding::Copy));
+        return Ok(output);
     }
     let short = rtdb_lang::has_short_integer(logical);
     let mut members = memory.reserve(0)?;

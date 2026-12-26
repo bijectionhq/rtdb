@@ -32,8 +32,17 @@ fn a_relayout_charges_only_the_source_buffers_it_keeps(array: usize, owner: usiz
     let relaid = funding::relayout(Some((array, owner)));
     let parts = funding::admission(relaid);
     assert(parts == (Some(array), Some(owner), false));
-    let shared = funding::admission::<usize, usize>(funding::EmittedFunding::Shared(owner));
+    let (unchanged, scratch, charge) = funding::conformed::<_, _, usize, _>(array, 0usize, owner);
+    assert(unchanged == array && scratch == 0);
+    let shared = funding::admission(charge);
     assert(shared == (None, Some(owner), true));
+    let copied = funding::mixed_copy::<_, _, usize, usize, usize>(Ok(Some((array, owner))));
+    assert(copied is Some);
+    if let Some((values, paid, separate)) = copied {
+        assert(values == array && paid == owner);
+        let fresh = funding::admission(separate);
+        assert(fresh == (None, None, false));
+    }
 }
 
 proof fn enrollment_requires_a_matching_register_and_ledger(

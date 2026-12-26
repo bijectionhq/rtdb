@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::funding::conformed": "rust/crates/query-operators/src/result/funding.rs",
+    "proof::funding::mixed_copy": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::needs_page_backing": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
     "proof::funding::schema_bound": "rust/crates/query-operators/src/result/funding.rs",
@@ -76,6 +78,16 @@
     "proof::laws::accepted_neutral_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
   },
   "controls": {
+    "result_conformance_drops_owner": {
+      "defect": "A conformed array loses its original funding.",
+      "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"(array, scratch, EmittedFunding::Shared(owner))","replace":"(array, scratch, EmittedFunding::Copy)"}],
+      "expect": [{"file":"rust/crates/query-operators/src/result/funding.rs","function":"conformed","category":"postcondition not satisfied"}]
+    },
+    "result_discards_complete_copy": {
+      "defect": "A complete speculative copy is discarded and the writer starts over.",
+      "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"Ok(Some((values, charge))) => Some((values, charge, EmittedFunding::Copy)),","replace":"Ok(Some((values, charge))) => None,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/result/funding.rs","function":"mixed_copy","category":"postcondition not satisfied"}]
+    },
     "result_relayout_loses_owner": {
       "defect": "A relayout keeps borrowed buffers without the input reservation.",
       "mutate": [{"file":"rust/crates/query-operators/src/result/funding.rs","find":"Some((source, owner)) => EmittedFunding::Relayout(source, owner),","replace":"Some((source, owner)) => EmittedFunding::Copy,"}],

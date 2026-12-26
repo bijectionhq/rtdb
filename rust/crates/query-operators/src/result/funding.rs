@@ -10,6 +10,29 @@ pub(super) enum EmittedFunding<A, R> {
     Relayout(A, R),
 }
 
+/// Conformance preserves all buffers, even when the new field has different metadata.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (array, scratch, EmittedFunding::<A, R>::Shared(owner)),
+))]
+pub(super) fn conformed<T, S, A, R>(array: T, scratch: S, owner: R) -> (T, S, EmittedFunding<A, R>) {
+    (array, scratch, EmittedFunding::Shared(owner))
+}
+
+/// A speculative mixed copy cannot determine the first error in input row order.
+/// Only a complete copy bypasses the full writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match attempt {
+        Ok(Some((array, scratch))) => Some((array, scratch, EmittedFunding::<A, R>::Copy)),
+        Ok(None) | Err(_) => None,
+    },
+))]
+pub(super) fn mixed_copy<T, S, A, R, E>(attempt: Result<Option<(T, S)>, E>) -> Option<(T, S, EmittedFunding<A, R>)> {
+    match attempt {
+        Ok(Some((values, charge))) => Some((values, charge, EmittedFunding::Copy)),
+        Ok(None) | Err(_) => None,
+    }
+}
+
 /// A relayout of a direct Arrow column retains its original array and the matching charge together.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match original {
@@ -101,6 +124,17 @@ pub(super) fn conform_scratch(layout: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_mixed_copy_replaces_the_ordered_writer() {
+        let attempt = mixed_copy::<u8, u8, u8, u8, u8>;
+        assert!(attempt(Err(3)).is_none());
+        assert!(attempt(Ok(None)).is_none());
+        let (values, charge, copied) = attempt(Ok(Some((4, 7)))).unwrap();
+        assert_eq!((values, charge, admission(copied)), (4, 7, (None, None, false)));
+        let (values, charge, shared) = conformed::<_, _, u8, _>(4, 7, 11);
+        assert_eq!((values, charge, admission(shared)), (4, 7, (None, Some(11), true)));
+    }
 
     #[test]
     fn relayout_preserves_the_source_pair_without_claiming_all_buffers() {
