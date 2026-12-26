@@ -10,12 +10,30 @@
     "laws"
   ],
   "required_functions": {
+    "proof::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
   "controls": {
+    "a_hold_loses_its_last_nanosecond": {
+      "defect": "An owner cannot use the exact published period.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "period_ns <= (longest_hold_seconds(place) as u128)",
+          "replace": "period_ns < (longest_hold_seconds(place) as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "fits_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_place_holds_past_the_published_number": {
       "defect": "the answer whether a place keeps to the published number is turned round",
       "mutate": [

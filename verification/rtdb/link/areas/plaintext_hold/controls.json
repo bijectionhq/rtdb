@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_period_is_compared_in_microseconds",
+    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "find": "period_ns <= hold_seconds(place) * 1000000000",
+    "replace": "period_ns <= hold_seconds(place) * 1000000",
+    "theorem": "link_period_fits_spec"
+  },
+  {
     "name": "writer_rows_held_longer",
     "file": "rust/crates/effects/src/plaintext_hold.rs",
     "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// Whether an owner",

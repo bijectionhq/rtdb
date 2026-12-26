@@ -87,6 +87,10 @@ def seconds : Place → Nat
   | .writerLive => 900
   | .segmentKey => 36
 
+/-- A period including the wait until the next check must fit the published bound. -/
+def periodFits (periodNs : Nat) (place : Place) : Bool :=
+  decide (periodNs ≤ seconds place * 1000000000)
+
 structure Copy where
   place : Place
   limit : Option Nat

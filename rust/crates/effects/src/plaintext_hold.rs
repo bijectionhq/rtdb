@@ -65,6 +65,12 @@ pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {
     age_us < hold_us
 }
 
+/// Owners may use the entire period, including the final nanosecond.
+// lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.periodFits
+pub open spec fn period_fits_spec(period_ns: nat, place: PlaintextPlace) -> bool {
+    period_ns <= hold_seconds(place) * 1000000000
+}
+
 } // verus!
 
 /// The longest that `place` keeps a copy, in seconds.
@@ -150,10 +156,17 @@ fn micros(span: Duration) -> u64 {
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(longest_hold_seconds(PlaintextPlace::WriterRows));
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == period_fits_spec(period_ns as nat, place),
+))]
+const fn fits_nanos(period_ns: u128, place: PlaintextPlace) -> bool {
+    period_ns <= (longest_hold_seconds(place) as u128) * 1_000_000_000
+}
+
 /// Whether `period` fits what `place` may keep. An owner asserts this in a constant.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
-    period.as_nanos() <= Duration::from_secs(longest_hold_seconds(place)).as_nanos()
+    fits_nanos(period.as_nanos(), place)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
