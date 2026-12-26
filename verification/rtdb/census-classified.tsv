@@ -29218,7 +29218,6 @@ rust/crates/typed-memory/src/memory.rs	get_key_value	shell	thin variant projecti
 rust/crates/typed-memory/src/memory.rs	global_generation	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	global_generations_at	shell	delegates access gate to memory_step::gate_global_generations
 rust/crates/typed-memory/src/memory.rs	grouped_carries_at	shell	delegates carry boundary fold to memory_step::decide_carry_slot
-rust/crates/typed-memory/src/memory.rs	head_at	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	held_past_erase	shell	looks the row up in the state of the commit, unless its key is marked erased
 rust/crates/typed-memory/src/memory.rs	hid_row	shell	asks may_hold_erased for each erased address
 rust/crates/typed-memory/src/memory.rs	hides_image	shell	reads the mask of the removal, or asks row_erased for each image
@@ -29464,9 +29463,6 @@ rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the inta
 rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.
 rust/crates/typed-memory/src/memory/family.rs	write_body	shell	Appends the encoded optional member position to the derived cursor header and forwards serialization failure.
-rust/crates/typed-memory/src/memory/family/transition.rs	database	shell	Borrows the member database itself.
-rust/crates/typed-memory/src/memory/family/transition.rs	family_cut	shell	Projects the database identity, current position and observed time into the selected cut.
-rust/crates/typed-memory/src/memory/family/transition.rs	from	shell	Wraps the original database anomaly in SealError without changing its kind.
 rust/crates/typed-memory/src/memory/family/transition.rs	has_pending_settlement	shell	Queries the shared erase ledger under its lock.
 rust/crates/typed-memory/src/memory/family/transition.rs	record_resolution	shell	The in-memory member has no external resolution record to append.
 rust/crates/typed-memory/src/memory/family/transition.rs	resolve_owed	shell	Reads the pending ledger entry under lock and applies only the timestamp selected by settlement_time.
@@ -29506,7 +29502,6 @@ rust/crates/typed-memory/src/memory/predecessor.rs	from_iter	shell	thin predeces
 rust/crates/typed-memory/src/memory/predecessor.rs	generation_floor	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	global_generation	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	has_open_ancestor	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	head	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	indexed_guard	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	indexed_guard_selection	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	inherited_erase_touches	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -30125,7 +30120,6 @@ rust/crates/typed/src/erase/binding.rs	is_system_table	shell	binding row and ide
 rust/crates/typed/src/erase/binding.rs	minted_after	shell	dated unit representation and witness adapter over the binding verdicts
 rust/crates/typed/src/erase/binding.rs	new	shell	binding row and identity adapter over binding_step and stored unit decoding
 rust/crates/typed/src/erase/binding.rs	new_dated	shell	dated unit representation and witness adapter over the binding verdicts
-rust/crates/typed/src/erase/binding.rs	of_parts	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	order	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	page	shell	subject scan and route adapter over binding_step and page merge
 rust/crates/typed/src/erase/binding.rs	point	shell	binding row and identity adapter over binding_step and stored unit decoding
@@ -30562,7 +30556,6 @@ rust/crates/typed/src/judge/bounds.rs	record_timed_steps	shell	thin bounds judge
 rust/crates/typed/src/judge/bounds.rs	refusal	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	removed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	replace	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
-rust/crates/typed/src/judge/bounds.rs	rises	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	seed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	seed_if_nonempty	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	seed_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -31140,7 +31133,6 @@ rust/crates/typed/src/optimizer.rs	end	shell	without and ended decide; lifts the
 rust/crates/typed/src/optimizer.rs	over_allowance	shell	puts one fixed error code and its text together
 rust/crates/typed/src/optimizer.rs	seek	shell	seek_cost decides
 rust/crates/typed/src/ordered_merge.rs	advance	shell	Pulls the next entry from the selected range and replaces its head only after selection::advance accepts the suffix.
-rust/crates/typed/src/ordered_merge.rs	count	shell	Forwards the length of the nonzero-sized tie vector to entry_count, which includes the first entry.
 rust/crates/typed/src/ordered_merge.rs	disordered	shell	Constructs the typed section-corruption anomaly.
 rust/crates/typed/src/ordered_merge.rs	entries	shell	Projects entries from the first head followed by every tied head.
 rust/crates/typed/src/ordered_merge.rs	has_more	shell	Reports whether the first heap seat supplies a candidate position.
