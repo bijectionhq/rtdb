@@ -46036,12 +46036,14 @@
         "rtdb_format::ipc::funded::funded_step::covers": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::extended": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::frame_end": "rust/crates/format/src/ipc/funded/funded_step.rs",
+        "rtdb_format::ipc::funded::funded_step::frame_table": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::is_whole": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::null_is_undeclared": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::outgrows": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::owned_bytes": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::preferred_capacity": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::prefix_is_valid": "rust/crates/format/src/ipc/funded/funded_step.rs",
+        "rtdb_format::ipc::funded::funded_step::retained_frame": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::funded::funded_step::taken": "rust/crates/format/src/ipc/funded/funded_step.rs",
         "rtdb_format::ipc::page_cut::chunk_lengths": "rust/crates/format/src/ipc/page_cut.rs",
         "rtdb_format::ipc::page_cut::cut_file": "rust/crates/format/src/ipc/page_cut.rs",
@@ -48877,6 +48879,12 @@
           "find": "        },\n        Framing::Metadata { end, .. } => FrameEnd::At(end),",
           "replace": "        },\n        Framing::Metadata { start, .. } => FrameEnd::At(start),"
         },
+        "w14_c03_funded_frame_table": {
+          "function": "rtdb_format::ipc::funded::funded_step::frame_table",
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "find": "bytes.checked_add(shared)",
+          "replace": "Some(bytes)"
+        },
         "w14_c03_funded_is_whole": {
           "function": "rtdb_format::ipc::funded::funded_step::is_whole",
           "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
@@ -48912,6 +48920,12 @@
           "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
           "find": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation && length > 0 }",
           "replace": "pub(crate) fn prefix_is_valid(continuation: bool, length: i32) -> bool { continuation || length > 0 }"
+        },
+        "w14_c03_funded_retained_frame": {
+          "function": "rtdb_format::ipc::funded::funded_step::retained_frame",
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "find": "retained.checked_add(owner.checked_mul(2)?)",
+          "replace": "retained.checked_add(owner)"
         },
         "w14_c03_funded_taken": {
           "function": "rtdb_format::ipc::funded::funded_step::taken",

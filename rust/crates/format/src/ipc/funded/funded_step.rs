@@ -46,6 +46,27 @@ pub(crate) open spec fn missing(end: usize, held: usize) -> int { if held < end 
 ))]
 pub(crate) fn owned_bytes(payload: usize) -> Option<usize> { payload.checked_add(128) }
 
+/// One shared reservation backs all the slots, including unused capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> slots * width + shared <= usize::MAX,
+    out matches Some(total) ==> total == slots * width + shared,
+))]
+pub(crate) fn frame_table(slots: usize, width: usize, shared: usize) -> Option<usize> {
+    let bytes = slots.checked_mul(width)?;
+    bytes.checked_add(shared)
+}
+
+/// Each message retains two independent byte owners, even for an empty body.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> held + header + body + 2 * owner <= usize::MAX,
+    out matches Some(total) ==> total == held + header + body + 2 * owner,
+))]
+pub(crate) fn retained_frame(held: usize, header: usize, body: usize, owner: usize) -> Option<usize> {
+    let buffers = header.checked_add(body)?;
+    let retained = held.checked_add(buffers)?;
+    retained.checked_add(owner.checked_mul(2)?)
+}
+
 /// Whether a reservation covers what it is charged with.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (needed <= reserved),

@@ -20,6 +20,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::dictionary_then_batch": "verification/verus/w14_c03_steps/laws.rs",
     "proof::laws::two_cells_are_funded": "verification/verus/w14_c03_steps/laws.rs",
     "proof::laws::stored_page_estimates": "verification/verus/w14_c03_steps/laws.rs",
     "proof::store_step::page_limit": "rust/crates/blob/src/store/store_step.rs",
@@ -40,6 +41,8 @@
     "proof::rows_only_step::sparse_row": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::rows_only_step::all_named": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::funded_step::owned_bytes": "rust/crates/format/src/ipc/funded/funded_step.rs",
+    "proof::funded_step::frame_table": "rust/crates/format/src/ipc/funded/funded_step.rs",
+    "proof::funded_step::retained_frame": "rust/crates/format/src/ipc/funded/funded_step.rs",
     "proof::funded_step::covers": "rust/crates/format/src/ipc/funded/funded_step.rs",
     "proof::funded_step::extended": "rust/crates/format/src/ipc/funded/funded_step.rs",
     "proof::funded_step::outgrows": "rust/crates/format/src/ipc/funded/funded_step.rs",
@@ -394,6 +397,40 @@
         {
           "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
           "function": "all_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c03_funded_frame_table": {
+      "defect": "Leaves the shared reservation out of the frame table charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "find": "bytes.checked_add(shared)",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "function": "frame_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c03_funded_retained_frame": {
+      "defect": "Charges only one of the two retained buffer owners.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "find": "retained.checked_add(owner.checked_mul(2)?)",
+          "replace": "retained.checked_add(owner)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/funded/funded_step.rs",
+          "function": "retained_frame",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,6 +6,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A dictionary followed by its batch shares the table and keeps four buffer owners.
+fn dictionary_then_batch(held: usize, dh: usize, db: usize, bh: usize, bb: usize, owner: usize) -> (out: Option<usize>)
+    ensures
+        out is Some <==> held + dh + db + bh + bb + 4 * owner <= usize::MAX,
+        out matches Some(n) ==> n == held + dh + db + bh + bb + 4 * owner,
+{
+    let Some(next) = funded_step::retained_frame(held, dh, db, owner) else { return None };
+    funded_step::retained_frame(next, bh, bb, owner)
+}
+
 /// Stored pages accumulate each estimate once, including all descriptors in the first subtotal.
 fn stored_page_estimates(field: usize, rows: usize, left: usize, right: usize) -> (out: Option<usize>)
     ensures

@@ -11,7 +11,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid, within};
+use super::{OwnedStream, admission::{addressable, allocation_add, allocation_mul}, invalid, within};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod funded_step;
@@ -308,6 +308,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn frame_charges_cover_both_owners_and_the_shared_reservation_once() {
+        let held = step::frame_table(3, 8, 16).unwrap();
+        assert_eq!(held, 40);
+        let dictionary = step::retained_frame(held, 7, 0, 4).unwrap();
+        assert_eq!(dictionary, 55);
+        assert_eq!(step::retained_frame(dictionary, 11, 12, 4), Some(86));
+        assert_eq!(step::frame_table(usize::MAX, 2, 0), None);
+        assert_eq!(step::frame_table(usize::MAX, 1, 1), None);
+        assert_eq!(step::retained_frame(usize::MAX - 8, 0, 0, 4), Some(usize::MAX));
+        assert_eq!(step::retained_frame(usize::MAX - 7, 0, 0, 4), None);
+        assert_eq!(step::retained_frame(0, 0, 0, usize::MAX), None);
+    }
+
+    #[test]
     fn funded_encoder_reports_an_invalid_arrow_schema() {
         let memory = MemoryBudget::new(1 << 20);
         let mut encoder = Encoder::new(&Schema::empty(), &memory).unwrap();
@@ -550,10 +564,11 @@ impl Encoder {
         let mut frames = Vec::with_capacity(allocation_add(dictionaries.len(), 1)?);
         let bytes_owner = size_of::<EncodedIpcBytes>() + size_of::<usize>();
         let reservation_owner = size_of::<OnceLock<MemoryReservation>>() + 2 * size_of::<usize>();
-        let mut retained = allocation_add(allocation_mul(frames.capacity(), size_of::<T>())?, reservation_owner)?;
+        let mut retained = addressable(step::frame_table(frames.capacity(), size_of::<T>(), reservation_owner))?;
         for encoded in dictionaries.into_iter().chain(std::iter::once(data)) {
-            retained = allocation_add(retained, allocation_add(encoded.ipc_message.capacity(), encoded.arrow_data.capacity())?)?;
-            retained = allocation_add(retained, 2 * bytes_owner)?;
+            retained = addressable(step::retained_frame(
+                retained, encoded.ipc_message.capacity(), encoded.arrow_data.capacity(), bytes_owner,
+            ))?;
             frames.push(wrap(
                 Bytes::from_owner(EncodedIpcBytes {
                     bytes: encoded.ipc_message,

@@ -15730,6 +15730,7 @@ rust/crates/format/src/ipc/funded.rs	check_declared_nulls	shell	breaks_declarati
 rust/crates/format/src/ipc/funded.rs	declared_batch	shell	refuses a batch of another schema or with an undeclared null, then encodes it; open callees: encode_reserved (this file)
 rust/crates/format/src/ipc/funded.rs	decode	shell	passes the bytes to the stream reader and returns its pages
 rust/crates/format/src/ipc/funded.rs	encode	shell	writes one stream into an output and returns its bytes
+rust/crates/format/src/ipc/funded.rs	encode_reserved	shell	Encodes dictionaries and the batch, wraps each buffer with the shared reservation and settles the capacities counted by frame_table and retained_frame.
 rust/crates/format/src/ipc/funded.rs	exceeds	shell	builds one fixed refusal
 rust/crates/format/src/ipc/funded.rs	fixed_list_breaks	shell	asks shows_break of the items
 rust/crates/format/src/ipc/funded.rs	flush	shell	answers without an act
