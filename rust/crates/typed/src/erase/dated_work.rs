@@ -11,7 +11,7 @@ use rtdb_value::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod earliest_end;
-use earliest_end::earliest_end;
+use earliest_end::{earliest_end, finite, fixed_expiry};
 
 /// A unit's original committed admission. Exact lineage openings carry this
 /// value forward across forks, restores, and admitted loss successors.
@@ -100,8 +100,8 @@ pub fn admit(
     let OpenedDatedWork { request: expiry, witnessed_lower, mint_window_micros, units } = evidence;
     if expiry.identity != request || expiry.founder != founder || founder.0 == [0; 16]
         || request.database.0 == [0; 16] || request.database.0 != decision.basis.database_id()
-        || decision.basis.position() == 0 || !finite(decision.system_time)
-        || !finite(expiry.issued_at) || !finite(expiry.expires_at)
+        || decision.basis.position() == 0 || !finite(decision.system_time.0)
+        || !finite(expiry.issued_at.0) || !finite(expiry.expires_at.0)
         || expiry.issued_at > decision.system_time || expiry.expires_at <= expiry.issued_at
         || i128::from(expiry.expires_at.0) - i128::from(expiry.issued_at.0) > i128::from(expiry.lifetime_at_issuance_micros.get())
         || units.keys().any(|unit| !written.contains(unit))
@@ -117,15 +117,15 @@ pub fn admit(
                     && admission.origin.basis.database_id() != [0; 16] && admission.origin.basis.position() != 0
                     && (admission.origin.basis.database_id() != predecessor.database_id()
                         || admission.origin.basis.position() <= predecessor.position())
-                    && finite(admission.origin.system_time) && admission.origin.system_time <= decision.system_time
-                    && finite(admission.expires_at) && admission.expires_at > admission.origin.system_time
+                    && finite(admission.origin.system_time.0) && admission.origin.system_time <= decision.system_time
+                    && finite(admission.expires_at.0) && admission.expires_at > admission.origin.system_time
             }
         };
         if !valid {
             return Err(Refusal::Malformed);
         }
     }
-    let lower = witnessed_lower.filter(|time| finite(*time)).ok_or(Refusal::AuthorityUnavailable)?;
+    let lower = witnessed_lower.filter(|time| finite(time.0)).ok_or(Refusal::AuthorityUnavailable)?;
     let committed: Vec<_> = units.values().filter_map(|proof| match proof {
         UnitEvidence::Committed(admission) => Some(admission.expires_at.0),
         UnitEvidence::FirstMint { .. } => None,
@@ -139,22 +139,13 @@ pub fn admit(
     for (unit, proof) in units {
         if let UnitEvidence::FirstMint { .. } = proof {
             let window = mint_window_micros.ok_or(Refusal::AuthorityUnavailable)?;
-            let expires_at = fixed_expiry(decision.system_time, window).ok_or(Refusal::Malformed)?;
+            let expires_at = fixed_expiry(decision.system_time.0, window.get())
+                .map(Timestamp).ok_or(Refusal::Malformed)?;
             admit_before = earliest_end(admit_before, &[expires_at.0], lower.0).ok_or(Refusal::Expired)?;
             new_units.push(DatedUnitAdmission { unit, founder, origin: decision, expires_at });
         }
     }
     Ok(AdmittedWork { new_units, admit_before: Timestamp(admit_before) })
-}
-
-fn finite(value: Timestamp) -> bool {
-    value != Timestamp::MIN && value != Timestamp::MAX
-}
-
-fn fixed_expiry(mint: Timestamp, window: NonZeroU64) -> Option<Timestamp> {
-    let expiry = i128::from(mint.0) + i128::from(window.get());
-    let expiry = Timestamp(i64::try_from(expiry).ok()?);
-    finite(expiry).then_some(expiry)
 }
 
 #[cfg(test)]
@@ -181,6 +172,15 @@ mod tests {
             mint_window_micros: NonZeroU64::new(20),
             units: BTreeMap::from([(UNIT, proof)]),
         }
+    }
+
+    #[test]
+    fn the_mint_window_can_cross_the_epoch_but_never_reach_an_unbounded_endpoint() {
+        assert!(!finite(Timestamp::MIN.0));
+        assert!(!finite(Timestamp::MAX.0));
+        assert_eq!(fixed_expiry(i64::MIN + 1, u64::MAX - 2), Some(i64::MAX - 1));
+        assert_eq!(fixed_expiry(i64::MIN + 1, u64::MAX - 1), None);
+        assert_eq!(fixed_expiry(i64::MIN + 1, u64::MAX), None);
     }
 
     #[test]

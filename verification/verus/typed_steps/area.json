@@ -12,6 +12,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::mint_closes_at_the_class_window": "verification/verus/typed_steps/laws.rs",
+    "proof::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::page_cut::page_cut": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
     "proof::resume::resume": "rust/crates/typed/src/submit/global_changes/resume.rs",
@@ -32,6 +35,16 @@
       "defect": "A partial page resumes at the first unreturned position and loses every key there.",
       "mutate": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "find": "    (count, last)\n}", "replace": "    (count, positions[count])\n}"}],
       "expect": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "function": "cursor", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_witness": {
+      "defect": "The unbounded lower endpoint supplies a clock witness.",
+      "mutate": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "find": "time != i64::MIN && time != i64::MAX", "replace": "time != i64::MAX"}],
+      "expect": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "function": "finite", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_mint": {
+      "defect": "A first mint ends at the reserved upper endpoint.",
+      "mutate": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "find": "end >= i64::MAX as i128", "replace": "end > i64::MAX as i128"}],
+      "expect": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "function": "fixed_expiry", "category": "postcondition not satisfied"}]
     },
     "work_outlives_an_admission": {
       "defect": "Dated work goes on after an admission that it rests on.",

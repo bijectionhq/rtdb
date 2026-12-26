@@ -7,6 +7,41 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: dated_work = RTDB.Erase.DatedWork.bounded
+pub open spec fn finite_spec(time: i64) -> bool {
+    i64::MIN < time && time < i64::MAX
+}
+
+// lean-link: dated_work = RTDB.Erase.DatedWork.mintExpiry
+pub open spec fn fixed_expiry_spec(mint: i64, window: u64) -> Option<i64> {
+    let finish = mint as int + window as int;
+    if (i64::MIN as int) < finish && finish < i64::MAX as int {
+        Some(finish as i64)
+    } else {
+        None
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == finite_spec(time)))]
+pub(super) fn finite(time: i64) -> bool {
+    time != i64::MIN && time != i64::MAX
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fixed_expiry_spec(mint, window)))]
+pub(super) fn fixed_expiry(mint: i64, window: u64) -> Option<i64> {
+    let end = mint as i128 + window as i128;
+    if end <= i64::MIN as i128 || end >= i64::MAX as i128 {
+        None
+    } else {
+        Some(end as i64)
+    }
+}
+
 /// The earliest of `first` and `ends`, or `None` where it is not after `lower`. No admission ends before the work does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

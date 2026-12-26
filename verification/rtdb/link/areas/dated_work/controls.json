@@ -1,0 +1,16 @@
+[
+  {
+    "name": "unbounded_lower_is_a_witness",
+    "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "find": "i64::MIN < time && time < i64::MAX",
+    "replace": "i64::MIN <= time && time < i64::MAX",
+    "theorem": "link_finite_spec"
+  },
+  {
+    "name": "mint_ends_at_unbounded_upper",
+    "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "find": "finish < i64::MAX as int",
+    "replace": "finish <= i64::MAX as int",
+    "theorem": "link_fixed_expiry_spec"
+  }
+]

@@ -6556,7 +6556,7 @@ class TransactionShellTests(ShellCase):
             ("fresh work closes at the earlier fixed expiry and requires witnessed time",
              "earliest_end(expiry.expires_at.0, &committed, lower.0)", "earliest_end(expiry.expires_at.0, &[], lower.0)"),
             ("only first mints get a new expiry at the ordered stamp and class window",
-             "fixed_expiry(decision.system_time, window)", "fixed_expiry(lower, window)"),
+             "fixed_expiry(decision.system_time.0, window.get())", "fixed_expiry(lower.0, window.get())"),
             ("the transaction derives request and written units from the selected ordered effect",
              "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&self.effects).map(UnitDigest)\n            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();",
              "        let decision = self.receipt.timed_cut();\n        let written: BTreeSet<_> = crate::record_effect::written_units(&[]).map(UnitDigest)\n            .chain(self.metadata.instant_units().map(|unit| UnitDigest::of(unit))).collect();"),
