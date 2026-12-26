@@ -46614,7 +46614,9 @@
         "rtdb_lang::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
+        "rtdb_lang::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::empty_suffix": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::extend_percent": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::like_transition": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::percent": "rust/crates/lang/src/regex_step.rs",
@@ -47150,6 +47152,18 @@
           "file": "rust/crates/lang/src/bits.rs",
           "find": "        BitOp::Or => left | right,\n",
           "replace": "        BitOp::Or => left ^ right,\n"
+        },
+        "binary_like_restarts_pattern_at_end": {
+          "function": "rtdb_lang::regex_step::bytes_like",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "    empty_suffix(pattern, next)\n}",
+          "replace": "    empty_suffix(pattern, 0)\n}"
+        },
+        "binary_like_refuses_empty_tail": {
+          "function": "rtdb_lang::regex_step::empty_suffix",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "        next += 1;\n    }\n    true",
+          "replace": "        next += 1;\n    }\n    false"
         },
         "w20_c15_regex_percent": {
           "function": "rtdb_lang::regex_step::percent",

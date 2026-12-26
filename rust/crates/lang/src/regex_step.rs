@@ -17,9 +17,9 @@ type Cursor = (usize, usize, Checkpoint);
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn many(token: u8) -> bool { token == 37 }
+pub open spec fn many(token: u8) -> bool { token == 37 }
 
-pub(crate) open spec fn one(token: u8, byte: u8) -> bool {
+pub open spec fn one(token: u8, byte: u8) -> bool {
     token != 37 && (token == 95 || token == byte)
 }
 
@@ -30,6 +30,42 @@ pub(crate) open spec fn retry(checkpoint: Checkpoint) -> Option<Cursor> {
             Some((next, after, Some((next, after))))
         }
         _ => None,
+    }
+}
+
+pub open spec fn reached(open: Checkpoint) -> int {
+    match open { None => 0, Some((end, _)) => end as int }
+}
+
+/// A percent may be extended from its current end, never from a later position.
+pub open spec fn in_bounds(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize, open: Checkpoint) -> bool {
+    &&& reached(open) <= at <= input.len() <= usize::MAX
+    &&& next <= pattern.len() <= usize::MAX
+    &&& (open matches Some(saved) ==> saved.1 <= next)
+}
+
+/// The shortest expansion of the most recent percent is tried first.
+/// A retry increases its end. Between retries the pattern advances.
+pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize, open: Checkpoint) -> bool
+    decreases usize::MAX - reached(open), usize::MAX - next,
+{
+    if !in_bounds(input, pattern, at, next, open) {
+        false
+    } else if at == input.len() {
+        forall|i: int| next <= i < pattern.len() ==> many(#[trigger] pattern[i])
+    } else if next < pattern.len() && many(pattern[next as int]) {
+        let after = (next + 1) as usize;
+        accepts(input, pattern, at, after, Some((at, after)))
+    } else if next < pattern.len() && one(pattern[next as int], input[at as int]) {
+        accepts(input, pattern, (at + 1) as usize, (next + 1) as usize, open)
+    } else {
+        match open {
+            None => false,
+            Some((end, after)) => {
+                let later = (end + 1) as usize;
+                accepts(input, pattern, later, after, Some((later, after)))
+            }
+        }
     }
 }
 
@@ -66,6 +102,65 @@ pub(crate) fn extend_percent(checkpoint: Checkpoint) -> Option<Cursor> {
     Some((next, after, Some((next, after))))
 }
 
+/// Only percent tokens can match an empty suffix.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the pattern index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (forall|i: int| start <= i < pattern@.len() ==> many(#[trigger] pattern@[i])),
+))]
+fn empty_suffix(pattern: &[u8], start: usize) -> bool {
+    let mut next = start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= next,
+            forall|i: int| start <= i < next ==> many(#[trigger] pattern@[i]),
+        decreases pattern@.len() - next,
+    ))]
+    while next < pattern.len() {
+        if !percent(pattern[next]) { return false; }
+        next += 1;
+    }
+    true
+}
+
+/// SQL LIKE over BINARY matches bytes, including zero and non-UTF-8 bytes.
+#[allow(clippy::indexing_slicing, reason = "The loop and token guards bound the two byte indices.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == accepts(input@, pattern@, 0, 0, None),
+))]
+pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
+    let (mut at, mut next) = (0usize, 0usize);
+    let mut open: Checkpoint = None;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            in_bounds(input@, pattern@, at, next, open),
+            accepts(input@, pattern@, 0, 0, None) == accepts(input@, pattern@, at, next, open),
+        decreases input@.len() - reached(open), pattern@.len() - next,
+    ))]
+    while at < input.len() {
+        let token = if next < pattern.len() { Some(pattern[next]) } else { None };
+        match like_transition(token, input[at]) {
+            LikeAction::Open => {
+                next += 1;
+                open = Some((at, next));
+            }
+            LikeAction::Consume => {
+                at += 1;
+                next += 1;
+            }
+            LikeAction::Retry => {
+                let cursor = match extend_percent(open) {
+                    Some(cursor) => cursor,
+                    None => return false,
+                };
+                at = cursor.0;
+                next = cursor.1;
+                open = cursor.2;
+            }
+        }
+    }
+    empty_suffix(pattern, next)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     last is None ==> out == 0,
     last matches Some(end) ==> out == end,
@@ -77,6 +172,16 @@ pub(crate) fn unmatched_start(last: Option<usize>) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_can_rewind_both_offsets_but_always_extend_the_last_percent() {
+        assert!(bytes_like(b"aabaaab", b"%aaab"));
+        assert!(bytes_like(b"xxa\0\xffb", b"%a%_b%%"));
+        assert!(!bytes_like(b"ab", b"%ab_"));
+        assert!(!bytes_like(b"x", b""));
+        assert!(bytes_like(b"", b"%%%"));
+        assert!(!bytes_like(b"", b"%_%"));
+    }
 
     #[test]
     fn percent_never_consumes_the_literal_percent_as_a_single_byte() {

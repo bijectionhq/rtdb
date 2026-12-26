@@ -15,39 +15,16 @@ use rtdb_value::{
 };
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
-use crate::regex_step::{LikeAction, extend_percent, like_transition, percent, unmatched_start};
+use crate::regex_step::unmatched_start;
 use crate::regex_work::{capture_digit, charge_search, search_budget};
 
+pub use crate::regex_step::bytes_like;
 pub use crate::regex_work::PATTERN_BYTES;
 
 const QUERY_NFA_LIMIT: usize = 256 * 1024;
 const QUERY_DFA_LIMIT: usize = 64 * 1024;
 const QUERY_NEST_LIMIT: u32 = 128;
 const QUERY_PROGRAM_BYTES: usize = 2 * (QUERY_NFA_LIMIT + QUERY_DFA_LIMIT);
-
-/// SQL LIKE over BINARY: `%` is any number of bytes, `_` is one byte, and every other byte is itself.
-pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
-    let (mut at, mut next) = (0, 0);
-    // The last `%`: where its bytes end so far, and the pattern after it.
-    let mut open: Option<(usize, usize)> = None;
-    while let Some(byte) = input.get(at) {
-        match like_transition(pattern.get(next).copied(), *byte) {
-            LikeAction::Open => {
-                next += 1;
-                open = Some((at, next));
-            }
-            LikeAction::Consume => {
-                at += 1;
-                next += 1;
-            }
-            LikeAction::Retry => {
-                let Some(cursor) = extend_percent(open) else { return false };
-                (at, next, open) = cursor;
-            }
-        }
-    }
-    pattern.iter().skip(next).copied().all(percent)
-}
 
 /// XTQL `like` over BINARY applies the wildcard substitutions to the hexadecimal text.
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
