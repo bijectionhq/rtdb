@@ -1,5 +1,33 @@
 [
   {
+    "name": "the_end_of_a_source_is_a_row",
+    "file": "rust/crates/format/src/batch/columns_step.rs",
+    "find": "out == (row < rows)",
+    "replace": "out == (row <= rows)",
+    "theorem": "link_source_row"
+  },
+  {
+    "name": "lend_a_partial_column",
+    "file": "rust/crates/format/src/batch/columns_step.rs",
+    "find": "out == (picks == cells)",
+    "replace": "out == (picks <= cells)",
+    "theorem": "link_covers_column"
+  },
+  {
+    "name": "ignore_one_null_key",
+    "file": "rust/crates/format/src/batch/columns_step.rs",
+    "find": "out == (nulls == 0)",
+    "replace": "out == (nulls <= 1)",
+    "theorem": "link_complete_keys"
+  },
+  {
+    "name": "require_both_absence_exceptions",
+    "file": "rust/crates/format/src/batch/columns_step.rs",
+    "find": "out == (nullable || nothing)",
+    "replace": "out == (nullable && nothing)",
+    "theorem": "link_takes_absent"
+  },
+  {
     "name": "a_mismatched_tail_with_a_missing_row_is_lent",
     "file": "rust/crates/format/src/ipc/record_spans_step.rs",
     "find": "mismatch is None || mismatch == Some(rows)",

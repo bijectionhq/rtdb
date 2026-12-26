@@ -86,4 +86,31 @@ theorem shared_offsets_preserve_child_rows {rows first : Nat} (lent : share_offs
 #print axioms link_share_offsets
 #print axioms shared_offsets_preserve_child_rows
 
+theorem link_source_row (row rows : Nat) :
+    source_row row rows ↔ entryPresent row rows := by
+  simp [source_row, entryPresent_iff]
+
+theorem link_covers_column (picks cells : Nat) :
+    covers_column picks cells ↔ sameExtent picks cells := by
+  simp [covers_column, extent_eq]
+
+theorem link_complete_keys (nulls : Nat) :
+    complete_keys nulls ↔ noSelection nulls := by
+  exact link_omitted nulls
+
+theorem link_takes_absent (nullable nothing : Bool) :
+    takes_absent nullable nothing ↔ allowsAbsent nullable nothing := by
+  cases nullable <;> cases nothing <;> simp [takes_absent, allowsAbsent]
+
+theorem aligned_picks_cover_every_cell {picks cells : Nat} (allPicked : covers_column picks cells) (row : Nat) :
+    source_row row picks ↔ entryPresent row cells := by
+  rw [link_source_row, entryPresent_iff, entryPresent_iff]
+  exact (link_covers_column _ _).mp allPicked row
+
+#print axioms link_source_row
+#print axioms link_covers_column
+#print axioms link_complete_keys
+#print axioms link_takes_absent
+#print axioms aligned_picks_cover_every_cell
+
 end RTDB.Link.arrow_validity

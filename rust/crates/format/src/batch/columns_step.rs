@@ -39,18 +39,28 @@ pub(super) fn can_gather(present: bool, plain: bool) -> bool {
     present && plain
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (picks == cells)))]
+/// Check the backing before Arrow is asked about the validity bit at this row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (row < rows)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.entryPresent
+pub(super) fn source_row(row: usize, rows: usize) -> bool {
+    row < rows
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (picks == cells)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.sameExtent
 pub(super) fn covers_column(picks: usize, cells: usize) -> bool {
     picks == cells
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (nulls == 0)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nulls == 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.noSelection
 pub(super) fn complete_keys(nulls: usize) -> bool {
     nulls == 0
 }
 
 /// Whether the column can say that a document lacks the field.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nullable || nothing))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (nullable || nothing)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.allowsAbsent
 pub(super) fn takes_absent(nullable: bool, nothing: bool) -> bool {
     nullable || nothing
 }
@@ -96,6 +106,21 @@ pub(super) fn fixed_span(row: usize, size: i32) -> Option<(usize, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lending_requires_the_entire_selection_and_complete_map_keys() {
+        assert!(covers_column(0, 0));
+        assert!(!source_row(0, 0));
+        assert!(source_row(usize::MAX - 1, usize::MAX));
+        assert!(!source_row(usize::MAX, usize::MAX));
+        assert!(!covers_column(2, 3));
+        assert!(!covers_column(3, 2));
+        assert!(complete_keys(0));
+        assert!(!complete_keys(1));
+        assert!(takes_absent(true, false));
+        assert!(takes_absent(false, true));
+        assert!(!takes_absent(false, false));
+    }
 
     #[test]
     fn a_plan_and_a_span_past_every_address_are_refused() {

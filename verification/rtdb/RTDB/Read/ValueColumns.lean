@@ -158,6 +158,22 @@ def sameExtent (a b : Nat) : Prop := ∀ i, i < a ↔ i < b
 
 def noSelection (count : Nat) : Prop := ¬ ∃ i, i < count
 
+/-- Every slot must carry a value precisely for a non-nullable type with inhabitants. -/
+def allowsAbsent (nullable nothing : Bool) : Prop :=
+  ¬ (nullable = false ∧ nothing = false)
+
+theorem missing_requires_permission (nullable nothing : Bool) (nulls : Nat) :
+    (allowsAbsent nullable nothing ∨ noSelection nulls) ↔
+      (nullable = false → nothing = false → nulls = 0) := by
+  have empty : noSelection nulls ↔ nulls = 0 := by
+    constructor
+    · intro h
+      by_contra positive
+      exact h ⟨0, by omega⟩
+    · rintro rfl ⟨i, hi⟩
+      omega
+  cases nullable <;> cases nothing <;> simp [allowsAbsent, empty]
+
 /-- A cursor must name an actual descriptor, so an empty inventory admits no cursor. -/
 def entryPresent (index entries : Nat) : Prop := ∃ slot : Fin entries, slot.val = index
 

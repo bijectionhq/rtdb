@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::unseen::{Shown, unseen};
+use crate::{columns_step, driver_step, leaf_step, score_step, sql_preparation_step, tally_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,6 +34,15 @@ proof fn the_active_prefix_counts_the_same_token(held: Seq<u32>, width: usize, o
 }
 
 
+
+/// The compact array may stand in for the copy only when its addressable rows coincide with the selection.
+fn lent_rows(picks: usize, cells: usize, row: usize) {
+    let lend = columns_step::covers_column(picks, cells);
+    let picked = columns_step::source_row(row, picks);
+    let selected = columns_step::source_row(row, cells);
+    assert(lend ==> picked == selected);
+    assert(picks != cells ==> !lend);
+}
 
 /// The values of a list end before those of any later one start.
 proof fn spans_of_two_rows_never_meet(row: int, later: int, size: int)

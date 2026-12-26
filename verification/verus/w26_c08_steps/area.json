@@ -35,6 +35,8 @@
     "proof::columns_step::plan_bytes": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::can_gather": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::covers_column": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::columns_step::source_row": "rust/crates/format/src/batch/columns_step.rs",
+    "proof::laws::lent_rows": "verification/verus/w26_c08_steps/laws.rs",
     "proof::columns_step::complete_keys": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::takes_absent": "rust/crates/format/src/batch/columns_step.rs",
     "proof::columns_step::source_fits": "rust/crates/format/src/batch/columns_step.rs",
@@ -244,6 +246,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "source_allows_the_past_end_row": {
+      "defect": "The caller can inspect a validity bit beyond the last row.",
+      "mutate": [{"file":"rust/crates/format/src/batch/columns_step.rs","find":"    row < rows\n","replace":"    row <= rows\n"}],
+      "expect": [{"file":"rust/crates/format/src/batch/columns_step.rs","function":"source_row","category":"postcondition not satisfied"}]
+    },
+    "lending_compares_the_picks_to_themselves": {
+      "defect": "The aligned source is lent when the selection contains additional missing cells.",
+      "mutate": [{"file":"verification/verus/w26_c08_steps/laws.rs","find":"columns_step::covers_column(picks, cells)","replace":"columns_step::covers_column(picks, picks)"}],
+      "expect": [{"file":"verification/verus/w26_c08_steps/laws.rs","function":"lent_rows","category":"assertion failed"}]
     },
     "w26_c08_columns_covers_column": {
       "defect": "Lends a partial selection.",

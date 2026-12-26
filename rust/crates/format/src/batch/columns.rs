@@ -110,7 +110,7 @@ fn gather_row<'s, 'a>(
 ) -> Result<Option<(usize, &'s mut Source<'a>)>> {
     let Some(slot) = source_slot(slots, sources, field, array, target, logical, memory)? else { return Ok(None); };
     let Some(source) = sources.get_mut(slot) else { return Ok(None); };
-    if row >= array.len() || (!logical.nullable() && array.is_null(row)) { return Ok(None); }
+    if !columns_step::source_row(row, array.len()) || (!logical.nullable() && array.is_null(row)) { return Ok(None); }
     let whole = valid_cell(field, array, row, true);
     let unread = !whole && source.own_type && rtdb_columnar::read_value_as(logical, field, array, row).is_err();
     if taken_cell(whole, source.own_type, unread) == Taken::Read { return Ok(None); }
@@ -178,7 +178,7 @@ fn build_column(
     }
     let build = || copy_or_lend(sources, aligned, &arrays, cells, memory);
     let Some(array) = fund_column(target, memory, &arrays, cells, build)? else { return Ok(None); };
-    if !logical.nullable() && *logical != LogicalType::Nothing && array.logical_null_count() != 0 {
+    if !columns_step::takes_absent(logical.nullable(), *logical == LogicalType::Nothing) && array.logical_null_count() != 0 {
         return Ok(None);
     }
     Ok(Some(array))

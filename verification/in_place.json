@@ -44870,6 +44870,7 @@
         "rtdb_format::batch::columns::columns_step::plan_bytes": "rust/crates/format/src/batch/columns_step.rs",
         "rtdb_format::batch::columns::columns_step::source_fits": "rust/crates/format/src/batch/columns_step.rs",
         "rtdb_format::batch::columns::columns_step::source_layout": "rust/crates/format/src/batch/columns_step.rs",
+        "rtdb_format::batch::columns::columns_step::source_row": "rust/crates/format/src/batch/columns_step.rs",
         "rtdb_format::batch::columns::columns_step::takes_absent": "rust/crates/format/src/batch/columns_step.rs",
         "rtdb_format::batch::damaged_cell::taken_cell": "rust/crates/format/src/batch/damaged_cell.rs",
         "rtdb_format::batch::event_columns::EventColumn::eq": "rust/crates/format/src/batch/event_columns.rs",
@@ -50110,6 +50111,12 @@
           "file": "rust/crates/format/src/batch/columns_step.rs",
           "find": "    (relayout, !relayout && same_logical)\n",
           "replace": "    (relayout, same_logical)\n"
+        },
+        "gather_uses_the_row_count_as_an_index": {
+          "function": "rtdb_format::batch::columns::columns_step::source_row",
+          "file": "rust/crates/format/src/batch/columns_step.rs",
+          "find": "    row < rows\n",
+          "replace": "    row <= rows\n"
         },
         "w26_c08_columns_takes_absent": {
           "function": "rtdb_format::batch::columns::columns_step::takes_absent",
