@@ -80476,7 +80476,10 @@
         "rtdb_writer::speculation::conflict_window::kept_run::suffix_start": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
         "rtdb_writer::speculation::conflict_window::window_step::advance_span": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::conflict_window::window_step::allow_rebind": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "rtdb_writer::speculation::conflict_window::window_step::indexed_write": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "rtdb_writer::speculation::conflict_window::window_step::non_home": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::conflict_window::window_step::rebase_complete": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "rtdb_writer::speculation::conflict_window::window_step::receipt_probe": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::conflict_window::window_step::receipt_conflict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::conflict_window::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
         "rtdb_writer::speculation::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
@@ -80547,8 +80550,32 @@
         "conflict_window_accepts_a_residual_key": {
           "function": "rtdb_writer::speculation::conflict_window::window_step::rebase_complete",
           "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
-          "find": "Ok(left) => if left > 0 {",
-          "replace": "Ok(left) => if left > 1 {"
+          "find": "((out == Ok::<Option<R>, E>(None)) == (left > 0))",
+          "replace": "((out == Ok::<Option<R>, E>(None)) == (left > 1))"
+        },
+        "conflict_window_discards_the_rebased_read": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::rebase_complete",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "Ok(reads) => Ok(Some(reads)),",
+          "replace": "Ok(_) => Ok(None),"
+        },
+        "conflict_window_skips_the_retained_scan": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::indexed_write",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "    indexed && scan()",
+          "replace": "    indexed"
+        },
+        "conflict_window_ignores_non_home_placement": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::non_home",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "matches!(home, Some(false))",
+          "replace": "matches!(home, Some(true))"
+        },
+        "conflict_window_swallows_the_header_error": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::receipt_probe",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(false),"
         },
         "coord_engine_steps_later_position": {
           "function": "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase",

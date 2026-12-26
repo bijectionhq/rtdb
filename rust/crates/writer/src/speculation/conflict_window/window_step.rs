@@ -58,6 +58,39 @@ pub(crate) enum WindowVerdict {
     Conflict,
 }
 
+/// An index hit can come from beyond this predecessor. Only the retained interval can confirm it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires indexed ==> call_requires(scan, ()),
+    ensures
+        !indexed ==> !out,
+        indexed ==> call_ensures(scan, (), out),
+))]
+pub(super) fn indexed_write<F: FnOnce() -> bool>(indexed: bool, scan: F) -> bool {
+    indexed && scan()
+}
+
+/// A candidate only conflicts with placement on a table the intervening decision actually wrote.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (home == Some(false))))]
+pub(super) fn non_home(home: Option<bool>) -> bool {
+    matches!(home, Some(false))
+}
+
+/// Missing candidate evidence prevents reuse. A malformed header must surface its error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|iid: I| #[trigger] call_requires(check, (iid,)),
+    ensures
+        header is None ==> out == Ok::<bool, E>(true),
+        header matches Some(Err(error)) ==> out == Err::<bool, E>(error),
+        header matches Some(Ok(iid)) ==> (out matches Ok(hit) && call_ensures(check, (iid,), hit)),
+))]
+pub(super) fn receipt_probe<I, E, F: FnOnce(I) -> bool>(header: Option<Result<I, E>>, check: F) -> Result<bool, E> {
+    match header {
+        None => Ok(true),
+        Some(Err(error)) => Err(error),
+        Some(Ok(iid)) => Ok(check(iid)),
+    }
+}
+
 /// A write of the receipts table excludes a conflict only with a batch that misses this iid.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (batch_hit != Some(false)),

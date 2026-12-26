@@ -33863,8 +33863,10 @@ rust/crates/writer/src/speculation/candidate.rs	materialize	shell	passes the cal
 rust/crates/writer/src/speculation/candidate.rs	settle_erased_staging	shell	passes the call on with its own arguments; open callees: settle_erased_staging (writer/src/pipeline/writer/publication.rs or writer/src/speculation.rs)
 rust/crates/writer/src/speculation/conflict_window.rs	admit_conflict_window	shell	connects the judgment to allow_rebind with a lazy lookup on the candidate anchor, key and predecessor
 rust/crates/writer/src/speculation/conflict_window.rs	advance_receipts_through	shell	forwards the retained interval through the cut's erasure masks and gives the residual count or error to rebase_complete
+rust/crates/writer/src/speculation/conflict_window.rs	has_non_home_write	shell	projects the placement of each candidate table in the retained decisions into non_home
 rust/crates/writer/src/speculation/conflict_window.rs	has_receipt_iid_conflict	shell	scans the receipts table headers for the iid and passes batch evidence to receipt_conflict
 rust/crates/writer/src/speculation/conflict_window.rs	has_retained_range	shell	reports whether retained_range returned an iterator
+rust/crates/writer/src/speculation/conflict_window.rs	judge_window	shell	binds the exact interval, drift, placement and read evidence to window_verdict with receipt_probe on the first candidate header
 rust/crates/writer/src/speculation/conflict_window.rs	next_generation	shell	installs the checked successor and a fresh liveness token and clears the old suffix and index
 rust/crates/writer/src/speculation/conflict_window.rs	record_written	shell	updates the byte tally and footprint index while removing oldest entries as directed by evict
 rust/crates/writer/src/speculation/conflict_window.rs	retained_interval	shell	unzips the footprints and writes from the same retained_range iterator

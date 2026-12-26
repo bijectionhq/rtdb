@@ -188,7 +188,7 @@ impl ConflictWindow {
     ) -> bool {
         history.into_iter().any(|decision| {
             candidate_tables.keys().any(|table| {
-                decision.write.tables().get(table).is_some_and(|written| !written.placement().is_home())
+                window_step::non_home(decision.write.tables().get(table).map(|written| written.placement().is_home()))
             })
         })
     }
@@ -213,8 +213,10 @@ impl ConflictWindow {
         window_verdict(
             self.retained_range(premise.mark, premise.predecessor.basis.position()),
             |history| history.len() == 0 && reads.cut() != premise.predecessor,
-            |history| self.footprint_index.has_non_home_after(premise.mark.position)
-                && Self::has_non_home_write(history.clone(), premise.candidate_tables),
+            |history| window_step::indexed_write(
+                self.footprint_index.has_non_home_after(premise.mark.position),
+                || Self::has_non_home_write(history.clone(), premise.candidate_tables),
+            ),
             // A receipt is conservatively stale even if no write changed its iid. The physical conflicts are excluded first, so
             // the caller advances only its visibility instant in memory.
             |history| reads.only_receipt_touched_indexed(
@@ -227,10 +229,12 @@ impl ConflictWindow {
             ),
             |history| {
                 let table = receipts_table();
-                let Some(batch) = premise.candidate_tables.get(&table).and_then(|write| write.batch()) else { return Ok(true) };
-                let iid = batch.header(0)?.iid;
-                Ok(self.footprint_index.receipt_iid_touched_after(iid, premise.mark.position)
-                    && Self::has_receipt_iid_conflict(history.clone(), &table, iid))
+                let header = premise.candidate_tables.get(&table).and_then(|write| write.batch())
+                    .map(|batch| batch.header(0).map(|event| event.iid));
+                window_step::receipt_probe(header, |iid| window_step::indexed_write(
+                    self.footprint_index.receipt_iid_touched_after(iid, premise.mark.position),
+                    || Self::has_receipt_iid_conflict(history.clone(), &table, iid),
+                ))
             },
         )
     }
@@ -542,6 +546,19 @@ mod tests {
         let replacement = ConflictWindow::new([2; 16]);
         assert_ne!(replacement.generation().incarnation, gen0.incarnation);
         assert_eq!(replacement.generation().generation, 0);
+    }
+
+    #[test]
+    fn a_receipt_probe_preserves_errors_and_requires_an_in_range_write_to_confirm_an_index_hit() {
+        use window_step::{indexed_write, non_home, receipt_probe};
+        assert!(!non_home(None));
+        assert!(!non_home(Some(true)));
+        assert!(non_home(Some(false)));
+        assert_eq!(receipt_probe::<u64, u8, _>(None, |_| unreachable!()), Ok(true));
+        assert_eq!(receipt_probe::<u64, u8, _>(Some(Err(7)), |_| unreachable!()), Err(7));
+        assert_eq!(receipt_probe::<_, u8, _>(Some(Ok(5)), |iid| indexed_write(true, || iid == 6)), Ok(false));
+        assert_eq!(receipt_probe::<_, u8, _>(Some(Ok(5)), |iid| indexed_write(true, || iid == 5)), Ok(true));
+        assert!(!indexed_write(false, || unreachable!()));
     }
 
     #[test]

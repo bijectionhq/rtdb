@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::window_step::indexed_write": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::window_step::non_home": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::window_step::receipt_probe": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::laws::receipt_index_preserves_the_exact_hit": "verification/verus/kept_run/laws.rs",
     "proof::kept_run::successor": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::evict": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::window_step::advance_span": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
@@ -28,6 +32,38 @@
     "proof::window_step::window_verdict": "rust/crates/writer/src/speculation/conflict_window/window_step.rs"
   },
   "controls": {
+    "index_hit_bypasses_the_retained_interval": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "    indexed && scan()",
+        "replace": "    indexed"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "indexed_write", "category": "postcondition not satisfied"}]
+    },
+    "missing_table_causes_a_placement_conflict": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "matches!(home, Some(false))",
+        "replace": "!matches!(home, Some(true))"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "non_home", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_candidate_batch_allows_reuse": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "match header {\n        None => Ok(true),",
+        "replace": "match header {\n        None => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "receipt_probe", "category": "postcondition not satisfied"}]
+    },
+    "a_bad_candidate_header_becomes_a_miss": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Some(Err(error)) => Err(error),",
+        "replace": "Some(Err(_)) => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "receipt_probe", "category": "postcondition not satisfied"}]
+    },
     "a_generation_stays_live": {
       "defect": "The writer reuses a generation when invalidating its snapshots.",
       "mutate": [

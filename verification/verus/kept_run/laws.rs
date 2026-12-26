@@ -1,6 +1,6 @@
 // A read moves forward only over decisions that are all kept and in order.
 use crate::kept_run::{after, required_count, successor, suffix_start};
-use crate::window_step::{allow_rebind, rebase_complete, window_verdict};
+use crate::window_step::{allow_rebind, indexed_write, rebase_complete, receipt_probe, window_verdict};
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +21,23 @@ fn a_rebase_returns_only_complete_evidence(pending: Result<usize, u8>, updated: 
     assert(answer matches Ok(Some(value)) ==> (pending == Ok::<usize, u8>(0usize) && updated == Ok::<u64, u8>(value)));
     assert(answer matches Err(error) ==> (pending == Err::<usize, u8>(error)
         || (pending == Ok::<usize, u8>(0usize) && updated == Err::<u64, u8>(error))));
+}
+
+/// Index completeness is the premise supplied by the footprint index.
+/// A hit outside the retained range must neither reject this candidate nor hide a bad header.
+fn receipt_index_preserves_the_exact_hit(header: Option<Result<u64, u8>>, written: u64, indexed: bool)
+    requires header == Some(Ok::<u64, u8>(written)) ==> indexed,
+{
+    let check = |iid: u64| -> (hit: bool) ensures hit == (indexed && iid == written) {
+        let scan = || -> (same: bool) ensures same == (iid == written) { iid == written };
+        indexed_write(indexed, scan)
+    };
+    let result = receipt_probe(header, check);
+    assert(result == match header {
+        None => Ok::<bool, u8>(true),
+        Some(Err(error)) => Err::<bool, u8>(error),
+        Some(Ok(iid)) => Ok::<bool, u8>(iid == written),
+    });
 }
 
 /// Exact composition of the retained-history read, receipt conflict check and visibility update.
