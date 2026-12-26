@@ -16,7 +16,7 @@ theorem link_first_in_interval (after cut : Nat) (found : Option Nat) :
       · intro empty
         exact Nat.le_of_not_lt fun later => empty ⟨cut, later, Nat.le_refl cut⟩
   | some first =>
-      change first = after + 1 ∧ first ≤ cut ↔
+      change (first : Int) = (after : Int) + 1 ∧ first ≤ cut ↔
         after < first ∧ first ≤ cut ∧ ∀ v, after < v → v ≤ cut → first ≤ v
       constructor
       · rintro ⟨start, within⟩

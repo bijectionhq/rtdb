@@ -77211,6 +77211,14 @@
         "rtdb_typed::query::spatial::spatial_step::resolve_meet_outcome": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::resumes_at_order": "rust/crates/typed/src/query/spatial/spatial_step.rs",
         "rtdb_typed::query::spatial::spatial_step::split_entry_id_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::cursor_is_on_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::distance_is_sound": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::is_inside": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "rtdb_typed::query::spatial_join::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
         "rtdb_typed::query::staged::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
         "rtdb_typed::query::staged::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
@@ -79941,6 +79949,54 @@
           "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
           "find": "        OrderCmp::Equal => after_version != u64::MAX,",
           "replace": "        OrderCmp::Equal => true,"
+        },
+        "w22_c05_join_cursor_is_on_page": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::cursor_is_on_page",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(done) => done < rows,\n        None => true,",
+          "replace": "Some(done) => done <= rows,\n        None => true,"
+        },
+        "w22_c05_join_distance_is_sound": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::distance_is_sound",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "Some(bits) => admission::valid_distance(bits),",
+          "replace": "Some(bits) => true,"
+        },
+        "w22_c05_join_is_inside": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::is_inside",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "!admission::nearest_cursor_clean(skip, right)",
+          "replace": "!admission::nearest_cursor_clean(skip, false)"
+        },
+        "w22_c05_join_fault": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::join_fault",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "if !cursor_is_on_page(skip, rows) { return Some(JoinFault::Cursor); }",
+          "replace": "if !cursor_is_on_page(skip, rows) { return None; }"
+        },
+        "w22_c05_join_left_page_fault": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::left_page_fault",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "LeftPage::EmbeddedCursor => LeftFault::EmbeddedCursor,",
+          "replace": "LeftPage::EmbeddedCursor => LeftFault::Limit,"
+        },
+        "w22_c05_join_names_places": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::names_places",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "!(scope.left_membership || scope.right_membership)",
+          "replace": "!scope.left_membership"
+        },
+        "w22_c05_join_nearest_fault": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::nearest_fault",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "if !admission::join_limit(per, cap) { return Some(NearestFault::Per); }",
+          "replace": "if !admission::join_limit(per, cap) { return None; }"
+        },
+        "w22_c05_join_page_fits": {
+          "function": "rtdb_typed::query::spatial_join::spatial_join_step::page_fits",
+          "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+          "find": "LeftPage::Ranked(limit) => admission::join_limit(limit, rows),",
+          "replace": "LeftPage::Ranked(limit) => limit <= rows,"
         },
         "w10_spatial_split_entry_allows_trailing": {
           "function": "rtdb_typed::query::spatial::spatial_step::split_entry_id_valid",

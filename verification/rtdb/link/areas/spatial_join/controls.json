@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_cursor_points_past_the_page",
+    "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "find": "None => true,\n        Some(done) => done < rows,",
+    "replace": "None => true,\n        Some(done) => done <= rows,",
+    "theorem": "link_cursor_room"
+  }
+]

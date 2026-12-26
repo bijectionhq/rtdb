@@ -188,6 +188,24 @@ section Pairs
 
 variable {L M : Type}
 
+/-- A spatial continuation names a left row as well as the completed rows before it.
+This tests the page capacity, before reading the actual page. -/
+def cursorRoom (skip : Option Nat) (rows : Nat) : Prop :=
+  match skip with
+  | none => True
+  | some done => ∃ rest, rows = done + 1 + rest
+
+/-- Every position of a full page that passes the cursor gate leaves a left row to resume. -/
+theorem a_cursor_leaves_a_row (page : List L) (done : Nat) :
+    cursorRoom (some done) page.length ↔ 0 < (page.drop done).length := by
+  rw [List.length_drop]
+  change (∃ rest, page.length = done + 1 + rest) ↔ 0 < page.length - done
+  constructor
+  · rintro ⟨rest, length⟩
+    omega
+  · intro left
+    exact ⟨page.length - (done + 1), by omega⟩
+
 /-- The pairs of left rows with the matches each still owes, in the order of the join. -/
 def pairs (owed : List (L × List M)) : List (L × M) := owed.flatMap fun row => row.2.map fun m => (row.1, m)
 

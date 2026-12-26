@@ -33,6 +33,11 @@ use crate::{
     model::{F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_join_step;
+
+use spatial_join_step::{JoinFault, LeftFault, LeftPage, NearestFault, Scope};
+
 /// The left facts one join page reads. A page that pairs none of them
 /// still advances past them.
 pub const JOIN_LEFT_ROWS: u32 = 32;
@@ -206,30 +211,30 @@ impl Query {
     /// evidence that one right read per fact would not preserve.
     pub fn check_nearest(&self, left_def: &TableDef, right_def: &TableDef) -> Result<(), String> {
         let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let limit = match left.as_ref() {
+        let page = match left.as_ref() {
             Shape::Text { limit, after: None, .. } | Shape::Spatial { limit, after: None, .. }
-                | Shape::Vector { limit, after: None, near: Some(Nearness::Exact), .. } => *limit,
+                | Shape::Vector { limit, after: None, near: Some(Nearness::Exact), .. } => LeftPage::Ranked(*limit),
             Shape::Text { .. } | Shape::Spatial { .. } | Shape::Vector { near: Some(Nearness::Exact), .. } =>
-                return Err("A correlated nearest read resumes its left ranking through its own cursor".into()),
-            _ => return Err("A correlated nearest read ranks its left facts by text, exact vector or spatial index".into()),
+                LeftPage::EmbeddedCursor,
+            _ => LeftPage::Unsupported,
         };
-        if !admission::join_limit(limit, JOIN_LEFT_ROWS) {
-            return Err(format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"));
-        }
-        if !admission::join_limit(*per, NEAREST_PER) {
-            return Err(format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"));
-        }
-        if !admission::valid_distance(radius_m.0.to_bits()) {
-            return Err("A correlated nearest distance must be finite and nonnegative".into());
-        }
-        if self.section_after.is_some() {
-            return Err("A correlated nearest read resumes through its own cursor".into());
-        }
-        if self.predicate.has_membership() || right.predicate.has_membership() {
-            return Err("A correlated nearest read reads named places on both sides".into());
-        }
-        if after.as_ref().is_some_and(|after| !admission::nearest_cursor_clean(after.skip, after.right.is_some())) {
-            return Err("A correlated nearest cursor resumes only its left ranking".into());
+        let cursor = after.as_ref().map(|after| (after.skip, after.right.is_some()));
+        if let Some(fault) = spatial_join_step::nearest_fault(
+            page, JOIN_LEFT_ROWS, *per, NEAREST_PER, radius_m.0.to_bits(), self.join_scope(right), cursor,
+        ) {
+            return Err(match fault {
+                NearestFault::Left(LeftFault::Unsupported) =>
+                    "A correlated nearest read ranks its left facts by text, exact vector or spatial index".into(),
+                NearestFault::Left(LeftFault::EmbeddedCursor) =>
+                    "A correlated nearest read resumes its left ranking through its own cursor".into(),
+                NearestFault::Left(LeftFault::Limit) =>
+                    format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"),
+                NearestFault::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
+                NearestFault::Radius => "A correlated nearest distance must be finite and nonnegative".into(),
+                NearestFault::Section => "A correlated nearest read resumes through its own cursor".into(),
+                NearestFault::Membership => "A correlated nearest read reads named places on both sides".into(),
+                NearestFault::Cursor => "A correlated nearest cursor resumes only its left ranking".into(),
+            });
         }
         // Only a point column: a geometry column could hold a line or polygon, which has no one origin.
         super::check_names(left_def, [(super::Use::Origin, origin.as_str())])
@@ -247,23 +252,28 @@ impl Query {
         probe.check(right_def)
     }
 
+    fn join_scope(&self, right: &JoinRight) -> Scope {
+        Scope {
+            section_cursor: self.section_after.is_some(),
+            left_membership: self.predicate.has_membership(),
+            right_membership: right.predicate.has_membership(),
+        }
+    }
+
     /// The join's own bounds and both sides' shapes, against their tables.
     pub fn check_join(&self, left: &TableDef, right_def: &TableDef) -> Result<(), String> {
         let Shape::SpatialJoin { right, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        if !admission::join_limit(*limit, MAX_ANSWER_ROWS) {
-            return Err(format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"));
-        }
-        if distance_m.is_some_and(|distance| !admission::valid_distance(distance.0.to_bits())) {
-            return Err("A spatial join distance must be finite and nonnegative".into());
-        }
-        if self.section_after.is_some() {
-            return Err("A spatial join resumes through its own cursor".into());
-        }
-        if self.predicate.has_membership() || right.predicate.has_membership() {
-            return Err("A spatial join reads named places on both sides".into());
-        }
-        if after.as_ref().is_some_and(|after| after.skip >= JOIN_LEFT_ROWS) {
-            return Err("A spatial join cursor names a left fact past its page".into());
+        if let Some(fault) = spatial_join_step::join_fault(
+            *limit, MAX_ANSWER_ROWS, distance_m.map(|distance| distance.0.to_bits()), self.join_scope(right),
+            after.as_ref().map(|after| after.skip), JOIN_LEFT_ROWS,
+        ) {
+            return Err(match fault {
+                JoinFault::Limit => format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"),
+                JoinFault::Distance => "A spatial join distance must be finite and nonnegative".into(),
+                JoinFault::Section => "A spatial join resumes through its own cursor".into(),
+                JoinFault::Membership => "A spatial join reads named places on both sides".into(),
+                JoinFault::Cursor => "A spatial join cursor names a left fact past its page".into(),
+            });
         }
         project.check(left)?;
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
