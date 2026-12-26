@@ -54,7 +54,7 @@ fn a_decision_without_its_reading_drops_nothing(form: StatementForm<'_>)
     requires
         form.ruling matches Some(ruling) && match ruling {
             RulingForm::NoneStands { position, .. } => position is None,
-            RulingForm::BranchRetired { position, .. } => position is None,
+            RulingForm::ParentEnd { position, .. } => position is None,
             _ => false,
         },
 {

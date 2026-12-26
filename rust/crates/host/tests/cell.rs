@@ -3639,7 +3639,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     node.put(parent, &[(2, "parent only")]).await.unwrap();
 
     let (parent_writer, _) = freeze(&node, parent, 1).await;
-    let ended = drop_frozen(&node, parent, "parent", parent_writer, HoldDecision::NoInstallation).await.unwrap();
+    let ended = drop_frozen(&node, parent, "parent", parent_writer, HoldDecision::TargetOnly).await.unwrap();
     assert!(matches!(ended, LifecycleOutcome::Dropped { database, .. } if database == parent));
     node.dispose_due().await.unwrap();
     let objects = cell.objects();
@@ -3664,7 +3664,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 
     let (writer, _) = freeze(&node, child, 4).await;
     assert!(writer > first_writer);
-    let retired = || HoldDecision::BranchRetired { database: parent, position };
+    let retired = || HoldDecision::ParentEnd { database: parent, position };
     assert_eq!(drop_frozen(&node, child, "child", first_writer, retired()).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
     assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none());
     let ended = drop_frozen(&node, child, "child", writer, retired()).await.unwrap();
@@ -3814,7 +3814,7 @@ async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
     }).await.unwrap();
 
     let (writer, _) = freeze(&node, parent, 1).await;
-    drop_frozen(&node, parent, "parent", writer, HoldDecision::NoInstallation).await.unwrap();
+    drop_frozen(&node, parent, "parent", writer, HoldDecision::TargetOnly).await.unwrap();
     let forks = || async {
         let LifecycleReadAnswer::Forks(Some(list)) = node.acts().read(LifecycleRead::Forks { db: parent, after: None }).await.unwrap()
             else { panic!("a dropped database answers with its forks") };
@@ -4479,7 +4479,7 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
     node.put(db, &[(1, "kept")]).await.unwrap();
     node.add_owner_counter(db).await.unwrap();
     let (writer_epoch, frozen) = freeze(&node, db, 1).await;
-    let refused = drop_frozen(&node, db, "owing", writer_epoch, HoldDecision::NoInstallation).await.unwrap_err();
+    let refused = drop_frozen(&node, db, "owing", writer_epoch, HoldDecision::TargetOnly).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
     assert!(!matches!(head(&node, db).await, Register::End { .. }), "nothing ended");
     let records = node.registers().control_records();
@@ -4514,7 +4514,7 @@ async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_or
         };
         node.suspend(db, SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![1; 16], began_by }).await.unwrap();
         for _ in 0..2 {
-            let ended = drop_frozen_saying(&node, db, name, writer_epoch, HoldDecision::NoInstallation, abandoned).await.unwrap();
+            let ended = drop_frozen_saying(&node, db, name, writer_epoch, HoldDecision::TargetOnly, abandoned).await.unwrap();
             let LifecycleOutcome::Dropped { database, record, .. } = ended else { panic!("dropped: {ended:?}") };
             assert_eq!((database, record.counters.lost), (db, Some(1)), "{name}");
         }

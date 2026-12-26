@@ -209,7 +209,7 @@ impl LifecycleApi {
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
-        }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned));
+        }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
             name,

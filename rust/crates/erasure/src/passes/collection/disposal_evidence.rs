@@ -92,7 +92,7 @@ impl std::fmt::Display for UnreadWait {
             Self::HoldDecision => write!(f, "The drop's order carries no usable decision about legal holds, which counts as a hold. {certified}"),
             Self::LaterHold => write!(f, "A legal hold placed after the drop was ordered may cover the database. The order of an original must \
                         name its writer epoch, and the origin of the database must be readable. The order of a branch must name the \
-                        branch's recorded end in its parent (`branch_retired`). Otherwise the wait of a branch ends once the original \
+                        branch's recorded end in its parent (`parent_end`). Otherwise the wait of a branch ends once the original \
                         that it was forked from is dropped too, under the same hold decision and with a suspended writer. \
                         A drop that an earlier version of RTDB recorded for the original counts as well. \
                         A repeated order does not change the first one. {certified}"),

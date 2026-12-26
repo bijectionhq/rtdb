@@ -3050,6 +3050,9 @@ class ControlPlaneShellTests(ShellCase):
         shell = "drop-deadline"
         default = "rtdb_history::erasure_time::LEGAL_ERASURE_BOUND"
         for law, original, mutants in (
+            ("the drop deadline uses checked native erasure arming and refuses overflow",
+             "legal_erase_by_bound(admitted, legal_erasure_bound)",
+             ("legal_erase_by_bound(admitted, std::time::Duration::ZERO)",)),
             ("every drop a desk admits is stamped with the bound the desk was configured with (K11)",
              "DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds)",
              (f"DropRecord::stamp(fork_time_lo_micros, {default}, origin, holds)",
@@ -3058,9 +3061,9 @@ class ControlPlaneShellTests(ShellCase):
              "DropRecord::stamp(lo, self.legal_erasure_bound,",
              (f"DropRecord::stamp(lo, {default},",)),
             ("the control plane's drop is stamped through its desk's configured bound (K11)",
-             "let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned));",
+             "let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;",
              (f"let record = DropRecord::stamp(lo_micros, {default}, origin, holds);",
-              "let record = self.desk.drop_record(lo_micros, DropOrigin::default(), holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned));")),
+              "let record = self.desk.drop_record(lo_micros, DropOrigin::default(), holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;")),
             ("a node's lifecycle acts take the bound its storage domain is configured with (K11)",
              "databases.opener().legal_erasure_bound(),",
              (f"{default},",)),

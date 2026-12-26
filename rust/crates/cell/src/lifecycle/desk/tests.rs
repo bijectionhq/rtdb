@@ -557,7 +557,7 @@ async fn a_drop_carries_the_configured_legal_erasure_bound() {
         &rtdb_effects::system::effects(),
         Cell::new("c1"), records, HistoryPolicy::default(), 30_000, dispatcher, bound,
     );
-    let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
+    let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default()).unwrap();
     assert_eq!(record.unreadable_by_micros, 1_000 + 90 * 86_400 * 1_000_000 + 7_000_000);
     let default = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_ne!(record.unreadable_by_micros, 1_000 + default, "not the default bound");
@@ -575,7 +575,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(),
         Duration::from_secs(10 * 86_400),
     );
-    let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
+    let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default()).unwrap();
     assert_eq!(records.record_drop(&pool, db, &promised).await.unwrap(), promised);
 
     let after = LifecycleDesk::new(
@@ -583,7 +583,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher,
         Duration::from_secs(400 * 86_400),
     );
-    let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
+    let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default()).unwrap();
     assert_ne!(retried.unreadable_by_micros, promised.unreadable_by_micros);
     assert_eq!(records.record_drop(&pool, db, &retried).await.unwrap(), promised, "the first record answers a retry");
     assert_eq!(records.dropped(&pool, db).await.unwrap(), Some(promised));
@@ -1066,7 +1066,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
             dispatched.fetch_add(1, Ordering::SeqCst);
             crate::lifecycle::seed_receipt_watermark(&records, &pool, receipt.issued_at_millis).await.unwrap();
             records.delete_unfinished_receipt(&pool, &receipt, fingerprint).await.unwrap();
-            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) })
+            Ok(LifecycleOutcome::Dropped { database: db, end_position: 10, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() })
         }
     }).await.unwrap_err();
     assert_eq!(dispatched.load(Ordering::SeqCst), 1);
@@ -1645,8 +1645,8 @@ async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatc
 
 #[test]
 fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner() {
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) };
-    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() };
+    let loser = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 6, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() };
     let pending = ExistingReceipt { fingerprint_matches: true, outcome: None };
     let finished = ExistingReceipt { fingerprint_matches: true, outcome: Some(winner.clone()) };
     let other = ExistingReceipt { fingerprint_matches: false, outcome: None };
@@ -1659,8 +1659,8 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
 
     assert_eq!(finish_receipt_step(winner.clone(), true, Some(&finished)), FinishReceiptStep::Recorded(winner.clone()));
     assert_eq!(finish_receipt_step(loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) }, false, Some(&other)), FinishReceiptStep::Conflict);
-    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound) }, false, Some(&pending)), FinishReceiptStep::Unavailable);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() }, false, Some(&other)), FinishReceiptStep::Conflict);
+    assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() }, false, Some(&pending)), FinishReceiptStep::Unavailable);
 }
 
 fn no_installation(restored: Db) -> RestoreStatement {

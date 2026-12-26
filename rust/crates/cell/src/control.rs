@@ -1183,7 +1183,7 @@ impl ControlPlane {
         let origin = DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()),
         };
-        let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned));
+        let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;
         let (now, key) = self.receipt_key(operator).await?;
         match self.desk.admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope, lost }, budget).await? {
             LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),

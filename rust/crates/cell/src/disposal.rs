@@ -91,7 +91,7 @@ enum SelectedOrder {
 }
 
 /// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
-/// selected exactly that record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
+/// selected exactly that record. Everything else is unknown, which counts as a hold. So does `TargetOnly`: it refers to
 /// no list of holds, so nothing says that such a list was complete. A decision about another database than `dropped` was
 /// refused with its order, and here it is unknown as well. The writer epoch is the one that the drop was accepted under.
 fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
@@ -103,7 +103,7 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
     };
     match &stored.holds {
         DropHolds::Unbound => OrderedHolds::Unknown,
-        DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
+        DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::TargetOnly => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {
                 decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),
@@ -117,9 +117,9 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
 /// The branch whose recorded end the decision names. A branch under any other decision is judged by the drop of its original.
 fn ended_branch(statement: &HoldStatement) -> Option<EndedBranch> {
     match statement.decision {
-        HoldDecision::BranchRetired { database, .. } =>
+        HoldDecision::ParentEnd { database, .. } =>
             Some(EndedBranch { branch: statement.dropped.0.as_u128(), original: database.0.as_u128() }),
-        HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::NoInstallation => None,
+        HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::TargetOnly => None,
     }
 }
 
@@ -133,7 +133,7 @@ fn ruling(statement: &HoldStatement) -> Option<HoldRuling> {
             let [high, low] = halves.map(u128::from_be_bytes);
             Some(HoldRuling::Released { high, low })
         }
-        HoldDecision::BranchRetired { .. } | HoldDecision::NoInstallation => None,
+        HoldDecision::ParentEnd { .. } | HoldDecision::TargetOnly => None,
     }
 }
 
@@ -488,7 +488,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Discard)), "a discarded fork");
     let unbound = drop(DropHolds::Unbound);
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
-    let outside = drop(said(HoldDecision::NoInstallation));
+    let outside = drop(said(HoldDecision::TargetOnly));
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
     let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: Some(rtdb_value::coord::Version(40)) }));
     assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
@@ -500,7 +500,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let scoped = DropRecord { origin: DropOrigin { scope_epoch: Some(6), ..DropOrigin::default() }, ..other.clone() };
     assert!(matches!(ordered_holds(Some(&scoped), &named(&scoped)), OrderedHolds::Clear { ended: None, writer_epoch: Some(6), .. }));
     assert!(!clear(ordered_holds(Some(&scoped), &named(&other))), "the End selected the order without a writer");
-    let retired = drop(said(HoldDecision::BranchRetired { database: ledger, position: 9 }));
+    let retired = drop(said(HoldDecision::ParentEnd { database: ledger, position: 9 }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
         OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), ruling: None, .. }));
 

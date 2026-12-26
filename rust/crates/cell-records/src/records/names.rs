@@ -1259,7 +1259,7 @@ mod tests {
         records.create_named(&cell, db, &born).await.unwrap();
         records.claim_route(&cell, "orders", &pool, db, true).await.unwrap();
         let unbound = super::super::DropRecord::stamp(0, std::time::Duration::from_secs(60),
-            super::super::DropOrigin::default(), super::super::DropHolds::Unbound);
+            super::super::DropOrigin::default(), super::super::DropHolds::Unbound).unwrap();
         records.record_drop(&pool, db, &unbound).await.unwrap();
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
         assert_eq!(records.drop_target(&cell, "orders").await.unwrap(), None);
@@ -1270,7 +1270,7 @@ mod tests {
         let (records, cell, pool) = records();
         let [stopped, second, third, fourth] = [11, 12, 13, 14].map(|id| Db(Uuid::from_u128(id)));
         let unbound = super::super::DropRecord::stamp(0, std::time::Duration::from_secs(60),
-            super::super::DropOrigin::default(), super::super::DropHolds::Unbound);
+            super::super::DropOrigin::default(), super::super::DropHolds::Unbound).unwrap();
         let taken = crate::errors::NAME_TAKEN;
 
         records.claim_route(&cell, "orders", &pool, stopped, true).await.unwrap();

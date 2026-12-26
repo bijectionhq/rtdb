@@ -1,7 +1,6 @@
 //! Drop evidence and its create-only storage.
 
 use super::*;
-use rtdb_value::coord::Version;
 
 /// Maximum byte length of the opaque caller label on a database drop.
 pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
@@ -43,93 +42,10 @@ impl DropCounters {
     pub fn ordered(abandoned: bool) -> Self { Self { abandoned, lost: None } }
 }
 
-/// What the owner of the legal holds decided before it ordered a drop. RTDB keeps no record of the holds in force, so it
-/// cannot check this answer. It stores the answer with the drop, and an order without one does not decode.
-/// The owner answers from its complete list of holds only. An empty list that may miss an entry is no answer, and then no
-/// order may be sent: RTDB cannot tell the two apart, and it destroys data on this answer.
-/// The answer must also still be true when the order arrives: no hold that covers the dropped database can be committed
-/// after the read, unless no attempt of this drop order is ever sent.
-/// Bijection meets this duty in `admit_drop` (887cdfb86b8): only `EveryHold::compare` forms the complete list, by comparing
-/// its ledger with the Original's own index of holds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum HoldDecision {
-    /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
-    /// its custody ledger, never the quarantined database. RTDB judges `position` only if `database` is the dropped one.
-    /// `fence_version` is the version at which the suspension stood when the holds were read, as its receipt told it. It is
-    /// `None` only for a database that nothing can suspend ([`HoldStatement::fence_told`]). An order for a quarantined one names its quarantine instead, and
-    /// RTDB takes on trust that the holds were read after it.
-    NoneStands {
-        database: Db,
-        position: u64,
-        #[serde(deserialize_with = "Deserialize::deserialize")]
-        fence_version: Option<Version>,
-    },
-    /// The holds that still stood were released by the signed statement of this digest. `fence_version` is as in `NoneStands`.
-    Released {
-        statement: [u8; 32],
-        #[serde(deserialize_with = "Deserialize::deserialize")]
-        fence_version: Option<Version>,
-    },
-    /// The database belongs to no installation, so no hold can cover it.
-    NoInstallation,
-    /// `database`, the parent of the dropped branch, recorded the end of the branch before this order was sent. No hold stood at
-    /// `position` of the parent, and none was committed between `position` and that record. A hold placed after the record does
-    /// not cover the branch, so no hold can follow this order. The dropped database is the branch or the last one that continues
-    /// it after a declared loss, and the end covers each of them. RTDB checks both ids against its own records and takes the
-    /// rest from the owner. A branch under any other decision is settled only by the drop of its original under the same decision.
-    BranchRetired { database: Db, position: u64 },
-}
-
-/// A hold decision with the database it allows to drop. Every order carries one, and RTDB refuses it for another database.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HoldStatement {
-    pub dropped: Db,
-    /// The database that the owner's own records name for this decision: the original of the installation, a branch, a custody
-    /// ledger. `dropped` is that one, or the last one that continues it after declared losses. The owner learns the successor
-    /// from RTDB's answers, so a wrong answer could name a database of somebody else. RTDB follows the
-    /// signed births of the successors back to it before it ends the head. A sender never copies this id from an answer or from
-    /// the request of its caller.
-    pub listed: Db,
-    /// The restore over which this was decided, by the digest of its order. A committed restore that nobody can finish hides the
-    /// head. It undoes commits, so a hold that was lifted above its cut stands again, and the head below it does not show
-    /// that. So whoever ends the database there says that they looked at the holds as the restore leaves them. `None` where no
-    /// restore hides the head. RTDB refuses the order unless it names the one that hides the head when the End is sealed
-    /// ([`DropHolds::require_restore`]).
-    #[serde(deserialize_with = "Deserialize::deserialize")]
-    pub restore: Option<[u8; 32]>,
-    pub decision: HoldDecision,
-}
-
-/// What a decision that was read from a list of holds says about the moment of the read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FenceTold {
-    /// The fence of the suspension over which the holds were read.
-    pub fence: Option<Version>,
-    /// The version at which the holds were read, if that was in the dropped database. No other one can be compared with its fence.
-    pub read: Option<Version>,
-}
-
-impl HoldStatement {
-    /// The fence that this decision was taken over. `None` for a decision that read no list of holds.
-    pub fn fence_told(&self) -> Option<FenceTold> {
-        match self.decision {
-            HoldDecision::NoneStands { database, position, fence_version } =>
-                Some(FenceTold { fence: fence_version, read: (database == self.dropped).then_some(Version(position)) }),
-            HoldDecision::Released { fence_version, .. } => Some(FenceTold { fence: fence_version, read: None }),
-            HoldDecision::NoInstallation | HoldDecision::BranchRetired { .. } => None,
-        }
-    }
-
-    /// Refuses the statement for a drop of any other database than the one it names.
-    pub fn require_dropped(&self, database: Db) -> Result<()> {
-        if self.dropped == database { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::DROP_STATEMENT, format!(
-            "The hold decision allows the drop of {}, and the order drops {database}", self.dropped,
-        )))
-    }
-}
+/// Stored control records use the same authority as native and wire clients, with the register's database id.
+pub type HoldDecision = rtdb_history::disposal::Authority<Db>;
+pub type HoldStatement = rtdb_history::disposal::Statement<Db>;
+pub use rtdb_history::disposal::FenceTold;
 
 /// Why no legal hold keeps the dropped database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,11 +100,15 @@ impl DropRecord {
     /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
     /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
     /// of the setting never moves this drop's deadline (K11).
-    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Self {
-        Self {
-            unreadable_by_micros: super::life_step::drop_deadline(fork_time_lo_micros, legal_erasure_bound.as_micros()), admitted_at_micros: Some(fork_time_lo_micros),
+    /// The common arming rule rounds up to whole microseconds and refuses an unrepresentable deadline.
+    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Result<Self> {
+        let admitted = rtdb_value::timestamp::Timestamp(fork_time_lo_micros);
+        let deadline = rtdb_history::erasure_time::legal_erase_by_bound(admitted, legal_erasure_bound)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DROP_DEADLINE, "The drop deadline is outside the timestamp range"))?;
+        Ok(Self {
+            unreadable_by_micros: deadline.0, admitted_at_micros: Some(fork_time_lo_micros),
             origin, holds, counters: DropCounters::default(),
-        }
+        })
     }
 
     /// Refuses an order that names no writer epoch. Without one nothing ties its hold decision to a writer that stopped,

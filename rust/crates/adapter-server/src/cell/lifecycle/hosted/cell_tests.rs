@@ -295,7 +295,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
             dropped_database_id: db.0.as_bytes().to_vec(),
             listed_database_id: db.0.as_bytes().to_vec(),
             hidden_restore_id: None,
-            decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())),
+            decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())),
         }),
         owed_counters_abandoned: false,
     }).unwrap();
@@ -342,12 +342,12 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         }).await.unwrap();
     }
     let order_of = |target: Db, database, named, retry: u8| Request::Drop(DecodedDrop {
-        holds: HoldStatement { dropped: named, listed: if target == last { branch } else { named }, restore: None, decision: HoldDecision::BranchRetired { database, position: 40 } },
+        holds: HoldStatement { dropped: named, listed: if target == last { branch } else { named }, restore: None, decision: HoldDecision::ParentEnd { database, position: 40 } },
         ..DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(target.0.as_bytes()), writer_epoch: 2 }),
             retry_key: issued_key(retry),
             caller_label: Bytes::from_static(b"retirement"),
-            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: target.0.as_bytes().to_vec(), listed_database_id: target.0.as_bytes().to_vec(), hidden_restore_id: None, decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: target.0.as_bytes().to_vec(), listed_database_id: target.0.as_bytes().to_vec(), hidden_restore_id: None, decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())) }),
             owed_counters_abandoned: false,
         }).unwrap()
     });
@@ -490,7 +490,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     let drop = |db: Db, retry| DecodedDrop {
         scope: ScopeRef { database_id: db, writer_epoch: 2 }, retry_key: issued_key(retry),
         caller_label: Bytes::from_static(b"tenant-request"),
-        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::NoInstallation },
+        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly },
         owed_counters_abandoned: false,
     };
     let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
@@ -871,7 +871,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     };
     let drop = |db| DecodedDrop {
         scope: scope(db), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
-        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::NoInstallation },
+        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly },
         owed_counters_abandoned: false,
     };
     let forbidden = Reason::Forbidden(Empty {});
@@ -1529,7 +1529,7 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
         let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false };
         let (api, caller) = (&api, &caller);
         async move {
-            reason_of(api.delete_installation(caller, &request, HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::NoInstallation }).await)
+            reason_of(api.delete_installation(caller, &request, HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly }).await)
         }
     };
     let retry = Err(Reason::Unavailable(Empty {}));
@@ -1642,7 +1642,7 @@ async fn a_repeated_drop_refused_for_its_caller_may_have_applied() {
     let lapsed = Lapsed::over_its_database(rtdb_trust::access::Access::DROP).await;
     let drop = DecodedDrop {
         scope: lapsed.scope(), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
-        holds: HoldStatement { dropped: lapsed.own, listed: lapsed.own, restore: None, decision: HoldDecision::NoInstallation },
+        holds: HoldStatement { dropped: lapsed.own, listed: lapsed.own, restore: None, decision: HoldDecision::TargetOnly },
         owed_counters_abandoned: false,
     };
     lapsed.before.drop_database(drop.clone()).await.unwrap();

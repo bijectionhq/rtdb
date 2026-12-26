@@ -1000,7 +1000,7 @@ It needs all of these:
   The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
   Two things settle it.
-  The first is an order that carries `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  The first is an order that carries `HoldDecision::ParentEnd`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
@@ -1291,7 +1291,7 @@ These cases still have no way out, unless a copy of the entry is found:
 
 - A resume had begun when the entry was lost. Only its own seat finishes it.
 - The keepers of the last segment have no quorum. Then only a declared loss ends the database.
-- The drop decided on `NoInstallation`, and frames that no root covers are unread. Its disposal waits.
+- The drop decided on `TargetOnly`, and frames that no root covers are unread. Its disposal waits.
 
 The rebuild of a lost fence register suspends an installation before it drops it, so it cannot drop such a database. Order that drop directly.
 

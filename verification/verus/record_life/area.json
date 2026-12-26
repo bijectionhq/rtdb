@@ -18,7 +18,6 @@
   "required_functions": {
     "proof::life_step::goes_on": "rust/crates/cell-records/src/records/life_step.rs",
     "proof::life_step::kept_long_enough": "rust/crates/cell-records/src/records/life_step.rs",
-    "proof::life_step::drop_deadline": "rust/crates/cell-records/src/records/life_step.rs",
     "proof::life_step::names_its_writer": "rust/crates/cell-records/src/records/life_step.rs",
     "proof::life_step::resume_holds_together": "rust/crates/cell-records/src/records/life_step.rs",
     "proof::life_step::suspension_began": "rust/crates/cell-records/src/records/life_step.rs",
@@ -27,7 +26,6 @@
     "proof::life_step::surviving_time": "rust/crates/cell-records/src/records/life_step.rs",
     "proof::laws::the_end_of_an_attach_is_seen_once": "verification/verus/record_life/laws.rs",
     "proof::laws::a_fork_is_attached_or_discarded": "verification/verus/record_life/laws.rs",
-    "proof::laws::a_deadline_grows_with_its_bound": "verification/verus/record_life/laws.rs",
     "proof::laws::an_expired_lease_stays_expired": "verification/verus/record_life/laws.rs"
   },
   "controls": {
@@ -95,23 +93,6 @@
         {
           "file": "rust/crates/cell-records/src/records/life_step.rs",
           "function": "kept_long_enough",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_late_deadline_wraps": {
-      "defect": "A deadline that cannot be stored becomes the time of the admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-records/src/records/life_step.rs",
-          "find": "} else { i64::MAX }",
-          "replace": "} else { admitted }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-records/src/records/life_step.rs",
-          "function": "drop_deadline",
           "category": "postcondition not satisfied"
         }
       ]

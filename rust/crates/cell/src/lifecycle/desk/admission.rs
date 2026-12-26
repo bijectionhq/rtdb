@@ -102,7 +102,7 @@ impl LifecycleDesk {
                 let name = self.recorded_name(database).await?;
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop").into()); };
-                (name, self.drop_record(lo_micros, origin, holds, counters))
+                (name, self.drop_record(lo_micros, origin, holds, counters)?)
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
@@ -142,11 +142,8 @@ impl LifecycleDesk {
     /// can come after the birth record was forgotten. Then nothing is compared here and nothing is at risk: the disposal
     /// compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
     async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
-
-        let DropHolds::Ordered(HoldStatement { decision: HoldDecision::BranchRetired { database, .. }, .. }) = holds else {
-            return Ok(());
-        };
+        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else { return Ok(()) };
+        let Some(database) = statement.required_parent() else { return Ok(()) };
         let Some(mut born) = self.records.named(&self.cell, db).await?.map(|named| named.value) else { return Ok(()) };
         // A lost database keeps its record while its successor is linked to it.
         let mut line = std::collections::BTreeSet::from([db]);
@@ -154,7 +151,7 @@ impl LifecycleDesk {
             let Some(continued) = self.records.named(&self.cell, lost).await? else { break };
             born = continued.value;
         }
-        if born.fork_source.is_none_or(|source| source.parent != *database) {
+        if born.fork_source.is_none_or(|source| source.parent != database) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,
                 "The hold decision must name the database that the dropped branch was forked from"));
         }

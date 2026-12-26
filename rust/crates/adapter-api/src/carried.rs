@@ -13,7 +13,7 @@ use vstd::prelude::*;
 use bytes::Bytes;
 use rtdb_typed::{fence::issued::IssuedForm, submit::Instant};
 use rtdb_wire::{
-    admission::v1::{hold_decision::{BranchRetired, Decision, NoInstallation, NoneStands, Released}, HoldDecision},
+    admission::v1::{hold_decision::{ParentEnd, Decision, TargetOnly, NoneStands, Released}, HoldDecision},
     told::{holds::{RulingForm, StatementForm}, reach::{reach, Reach}},
 };
 
@@ -288,8 +288,8 @@ pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
     wire.decision matches Some(Decision::Released(released)) ==> (out.ruling matches Some(RulingForm::Released {
         statement, fence_version,
     }) && statement@ == released.statement_digest@ && fence_version == released.fence_version),
-    wire.decision matches Some(Decision::NoInstallation(_)) ==> (out.ruling matches Some(RulingForm::NoInstallation)),
-    wire.decision matches Some(Decision::BranchRetired(retired)) ==> (out.ruling matches Some(RulingForm::BranchRetired {
+    wire.decision matches Some(Decision::TargetOnly(_)) ==> (out.ruling matches Some(RulingForm::TargetOnly)),
+    wire.decision matches Some(Decision::ParentEnd(retired)) ==> (out.ruling matches Some(RulingForm::ParentEnd {
         database, position,
     }) && database@ == retired.database_id@ && position == retired.position),
 ))]
@@ -306,8 +306,8 @@ pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
             Some(Decision::Released(Released { statement_digest, fence_version })) => Some(RulingForm::Released {
                 statement: statement_digest, fence_version: *fence_version,
             }),
-            Some(Decision::NoInstallation(NoInstallation {})) => Some(RulingForm::NoInstallation),
-            Some(Decision::BranchRetired(BranchRetired { database_id, position })) => Some(RulingForm::BranchRetired {
+            Some(Decision::TargetOnly(TargetOnly {})) => Some(RulingForm::TargetOnly),
+            Some(Decision::ParentEnd(ParentEnd { database_id, position })) => Some(RulingForm::ParentEnd {
                 database: database_id, position: *position,
             }),
             None => None,

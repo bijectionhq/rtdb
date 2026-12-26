@@ -17,15 +17,6 @@ fn a_fork_is_attached_or_discarded(same: bool, first_look: bool) {
     assert(!discarded && !attached);
 }
 
-/// RECORD-LIFE-3: a longer bound never gives an earlier deadline.
-fn a_deadline_grows_with_its_bound(admitted: i64, bound: u128, longer: u128)
-    requires bound <= longer,
-{
-    let first = drop_deadline(admitted, bound);
-    let second = drop_deadline(admitted, longer);
-    assert(first <= second);
-}
-
 /// RECORD-LIFE-4: a member whose lease is over takes no work at any later time.
 fn an_expired_lease_stays_expired(draining: bool, expires: i64, now: i64, later: i64, reads: bool)
     requires expires <= now, now <= later,

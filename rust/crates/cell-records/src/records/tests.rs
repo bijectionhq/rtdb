@@ -786,7 +786,7 @@ fn a_hold_decision_drops_only_the_database_it_names() {
     let (dropped, other) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
     // The ledger that the decision was read from names neither, and is not judged.
     let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) };
-    for decision in [ledger, HoldDecision::Released { statement: [3; 32], fence_version: Some(Version(40)) }, HoldDecision::NoInstallation] {
+    for decision in [ledger, HoldDecision::Released { statement: [3; 32], fence_version: Some(Version(40)) }, HoldDecision::TargetOnly] {
         let statement = HoldStatement { dropped, listed: dropped, restore: None, decision };
         assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
         for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
@@ -809,12 +809,22 @@ fn only_a_position_of_the_dropped_database_is_compared_with_its_fence() {
     assert_eq!(told(none(ledger)), Some(FenceTold { fence: Some(Version(40)), read: None }), "the ledger counts its own positions");
     assert_eq!(told(none(dropped)), Some(FenceTold { fence: Some(Version(40)), read: Some(Version(7)) }));
     assert_eq!(told(HoldDecision::Released { statement: [3; 32], fence_version: None }), Some(FenceTold { fence: None, read: None }));
-    assert_eq!(told(HoldDecision::NoInstallation), None);
-    assert_eq!(told(HoldDecision::BranchRetired { database: ledger, position: 7 }), None);
+    assert_eq!(told(HoldDecision::TargetOnly), None);
+    assert_eq!(told(HoldDecision::ParentEnd { database: ledger, position: 7 }), None);
     let silent = r#"{"released":{"statement":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}}"#;
     assert!(serde_json::from_str::<HoldDecision>(silent).is_err(), "a stored decision always says whether it was taken over a fence");
     let earlier = format!("{}{}", &silent[..silent.len() - 2], r#","fence":40}}"#);
     assert!(serde_json::from_str::<HoldDecision>(&earlier).is_err(), "the log position that an earlier build stored is not read as a version");
+}
+
+#[test]
+fn a_drop_uses_the_same_checked_bound_as_an_erase() {
+    let stamp = |at, duration| DropRecord::stamp(at, duration, DropOrigin::default(), DropHolds::Unbound);
+    assert_eq!(stamp(31, Duration::from_nanos(1)).unwrap().unreadable_by_micros, 32);
+    let legal = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+    let last = i64::MAX - i64::try_from(legal.as_micros()).unwrap();
+    assert_eq!(stamp(last, legal).unwrap().unreadable_by_micros, i64::MAX);
+    assert_eq!(stamp(last + 1, legal).unwrap_err().code, crate::errors::DROP_DEADLINE);
 }
 
 #[tokio::test]
@@ -1067,7 +1077,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
         outcome: None,
         issued_at_millis: 1_000,
     };
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), crate::records::DropHolds::Unbound) };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), crate::records::DropHolds::Unbound).unwrap() };
     let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
     let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
     let finished_bytes = Bytes::from(
@@ -1203,7 +1213,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         assert_eq!(records.pool_class(&pool).await.unwrap(), Some(class));
 
         let db = Db(Uuid::from_u128(42));
-        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default(), crate::records::DropHolds::Unbound);
+        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default(), crate::records::DropHolds::Unbound).unwrap();
         let stood = records.record_drop(&pool, db, &drop_record).await.unwrap();
         assert_eq!(stood, drop_record);
 

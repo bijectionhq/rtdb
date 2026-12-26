@@ -40,16 +40,6 @@ pub(crate) fn kept_long_enough(seen: i64, now: i64, kept: i64) -> bool {
     now as i128 - seen as i128 >= kept as i128
 }
 
-/// The time by which a drop has to be done, from the keepers' lower bound of its admission. It never lies before the bound is
-/// over, except where no such time can be stored.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if admitted + bound <= i64::MAX { admitted + bound } else { i64::MAX as int },
-))]
-pub(crate) fn drop_deadline(admitted: i64, bound: u128) -> i64 {
-    let room = (i64::MAX as i128 - admitted as i128) as u128;
-    if bound <= room { (admitted as i128 + bound as i128) as i64 } else { i64::MAX }
-}
-
 /// Whether a drop says which writer stopped before its holds were read. A drop that nobody ordered decided about no holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (ordered ==> (scope_epoch matches Some(epoch) && epoch > 0)),

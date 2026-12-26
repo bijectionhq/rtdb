@@ -1005,8 +1005,8 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
             database: id(database), position, fence_version: fence_version.map(Version),
         },
         Ruling::Released { statement, fence_version } => HoldDecision::Released { statement, fence_version: fence_version.map(Version) },
-        Ruling::NoInstallation => HoldDecision::NoInstallation,
-        Ruling::BranchRetired { database, position } => HoldDecision::BranchRetired { database: id(database), position },
+        Ruling::TargetOnly => HoldDecision::TargetOnly,
+        Ruling::ParentEnd { database, position } => HoldDecision::ParentEnd { database: id(database), position },
     };
     Ok(HoldStatement { dropped: id(dropped), listed: id(listed), restore, decision })
 }
@@ -1511,7 +1511,7 @@ mod tests {
 
     #[test]
     fn drop_carries_the_admitted_writer_epoch_caller_label_and_hold_decision() {
-        use rtdb_wire::admission::v1::hold_decision::{BranchRetired, Decision, NoneStands};
+        use rtdb_wire::admission::v1::hold_decision::{ParentEnd, Decision, NoneStands};
 
         let label = Bytes::from_static(&[0, 255]);
         let mut request = proto::DropRequest {
@@ -1555,11 +1555,11 @@ mod tests {
         assert!(decoded.owed_counters_abandoned);
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
-        let retired = |database_id| Decision::BranchRetired(BranchRetired { database_id, position: Some(11) });
+        let retired = |database_id| Decision::ParentEnd(ParentEnd { database_id, position: Some(11) });
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
-            HoldStatement { dropped: id(3), listed: id(2), restore: None, decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
+            HoldStatement { dropped: id(3), listed: id(2), restore: None, decision: HoldDecision::ParentEnd { database: id(4), position: 11 } });
         request.holds = decision(vec![3; 16], retired(vec![]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));

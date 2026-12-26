@@ -11,6 +11,7 @@ pub mod basis;
 pub mod certificate;
 pub mod change_positions;
 pub mod commit_proof;
+pub mod disposal;
 mod entry;
 pub mod erasure_time;
 pub mod errors;

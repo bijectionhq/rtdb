@@ -341,13 +341,13 @@ mod tests {
     fn the_end_of_a_drop_tells_when_it_was_admitted_and_whether_it_was_ordered() {
         let db = Db(uuid::Uuid::from_u128(1));
         let hour = std::time::Duration::from_secs(3600);
-        let ordered = DropHolds::ordered(HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::NoInstallation }, db).unwrap();
-        let told = |holds| EndedAt::of(4, 9, Some(&DropRecord::stamp(50, hour, DropOrigin::default(), holds)), 80);
+        let ordered = DropHolds::ordered(HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly }, db).unwrap();
+        let told = |holds| EndedAt::of(4, 9, Some(&DropRecord::stamp(50, hour, DropOrigin::default(), holds).unwrap()), 80);
         assert_eq!((told(ordered.clone()).dropped_at_micros, told(ordered.clone()).ordered), (Some(50), Some(true)));
         assert_eq!((told(DropHolds::Unbound).dropped_at_micros, told(DropHolds::Unbound).ordered), (Some(50), Some(false)));
         assert_eq!(EndedAt::of(4, 9, None, 80), EndedAt { head_version: 4, position: 9, recorded_at_millis: 80, ..EndedAt::default() });
 
-        let old = DropRecord { admitted_at_micros: None, ..DropRecord::stamp(50, hour, DropOrigin::default(), ordered) };
+        let old = DropRecord { admitted_at_micros: None, ..DropRecord::stamp(50, hour, DropOrigin::default(), ordered).unwrap() };
         let stored = serde_json::to_string(&old).unwrap();
         assert!(!stored.contains("admitted_at_micros"), "a record without it keeps its bytes: {stored}");
         assert_eq!(serde_json::from_str::<DropRecord>(&stored).unwrap(), old);

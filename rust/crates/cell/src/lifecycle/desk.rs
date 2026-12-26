@@ -993,9 +993,9 @@ impl LifecycleDesk {
     pub fn drop_record(
         &self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin, holds: rtdb_cell_records::records::DropHolds,
         counters: rtdb_cell_records::records::DropCounters,
-    ) -> rtdb_cell_records::records::DropRecord {
-        let stamped = rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds);
-        rtdb_cell_records::records::DropRecord { counters, ..stamped }
+    ) -> Result<rtdb_cell_records::records::DropRecord> {
+        let stamped = rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds)?;
+        Ok(rtdb_cell_records::records::DropRecord { counters, ..stamped })
     }
 
     pub(crate) fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }

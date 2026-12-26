@@ -1267,7 +1267,12 @@ So whoever holds the capability of the owner can still end a wrong database: an 
 After two losses in a row the birth of the middle database is needed. Once disposal took its log, that birth cannot be read any more, the drop of the last database is refused for good, and its end stays owed.
 The owner avoids this: after each declared loss it checks the signed birth of the successor, writes the successor into its own record, and lists that one from then on. This has to be done before the lost database is disposed of.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.
-The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another parent than the birth record.
+A drop carries one `rtdb_history::disposal::Statement` with the owner's listed id, the exact target and the hidden restore, if any.
+The issuer alone judges whether the database is exempt from holds.
+Its `TargetOnly` grant cannot settle a relative or clear an unreadable range.
+The same native deadline rule as an erase applies to each new drop, including an unbound end.
+It rounds the configured bound up to whole microseconds and refuses overflow before sealing.
+The order for a branch names the end that the branch's parent recorded (`ParentEnd`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
 `rtdb.admin.v1.Admin/DeleteInstallation` returns the installation name, the encoded `rtdb.cell.v1.Dropped` reply and the unreadability deadline copied from that reply.
 Row deadlines run in store-microseconds, rewind on in-place restore with a new event id derived from the restore marker, defer without dropping while suspended, fire once after `Resume`, and fire destination-only after a pool move.

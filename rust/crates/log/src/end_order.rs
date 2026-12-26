@@ -58,8 +58,8 @@ struct Statement {
 enum Decision {
     NoneStands {},
     Released { statement: [u8; 32] },
-    NoInstallation,
-    BranchRetired {},
+    TargetOnly,
+    ParentEnd {},
 }
 
 /// The order in the `record` that an End selects. `None` for an End that no drop order made.
@@ -74,7 +74,7 @@ pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Refusal> {
     };
     Ok(Some(match decision {
         Decision::Released { statement } => EndOrder::on_release(&statement, restore.as_ref(), quarantine.as_ref()),
-        Decision::NoneStands {} | Decision::NoInstallation | Decision::BranchRetired {} => EndOrder::recorded(kept.get().as_bytes()),
+        Decision::NoneStands {} | Decision::TargetOnly | Decision::ParentEnd {} => EndOrder::recorded(kept.get().as_bytes()),
     }))
 }
 
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(named(Value::Null, released, json!("Ordinary")), EndOrder::on_release(&[5; 32], None, None));
 
         let none = |position: u64| json!({ "none_stands": { "database": "x", "position": position, "fence_version": 2 } });
-        let others = [none(7), none(8), json!("no_installation"), json!({ "branch_retired": { "database": "x", "position": 7 } })]
+        let others = [none(7), none(8), json!("target_only"), json!({ "parent_end": { "database": "x", "position": 7 } })]
             .map(|decision| named(Value::Null, decision, json!("Ordinary")));
         for (at, order) in others.iter().enumerate() { assert!(!others[..at].contains(order), "{at}"); }
 

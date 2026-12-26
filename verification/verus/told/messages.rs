@@ -200,10 +200,10 @@ pub mod admission {
         pub mod hold_decision {
             pub struct NoneStands { pub database_id: Vec<u8>, pub position: Option<u64>, pub fence_version: Option<u64> }
             pub struct Released { pub statement_digest: Vec<u8>, pub fence_version: Option<u64> }
-            pub struct NoInstallation {}
-            pub struct BranchRetired { pub database_id: Vec<u8>, pub position: Option<u64> }
+            pub struct TargetOnly {}
+            pub struct ParentEnd { pub database_id: Vec<u8>, pub position: Option<u64> }
             pub enum Decision {
-                NoneStands(NoneStands), Released(Released), NoInstallation(NoInstallation), BranchRetired(BranchRetired),
+                NoneStands(NoneStands), Released(Released), TargetOnly(TargetOnly), ParentEnd(ParentEnd),
             }
         }
     }

@@ -2518,7 +2518,7 @@ mod tests {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
                 record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, listed: db, restore, decision: HoldDecision::NoInstallation,
+                    dropped: db, listed: db, restore, decision: HoldDecision::TargetOnly,
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -2603,11 +2603,11 @@ mod tests {
 
         let order = EndOrder::on_release(&[5; 32], Some(&[4; 32]), Some(&[6; 32]));
         assert_eq!(forms(evidence(Some([4; 32]), released, quarantined)), [Some(order); 3]);
-        let unread = forms(evidence(None, HoldDecision::NoInstallation, DropScope::Ordinary));
+        let unread = forms(evidence(None, HoldDecision::TargetOnly, DropScope::Ordinary));
         assert!(unread[0].is_some_and(|order| unread == [Some(order); 3]));
         for decision in [
             HoldDecision::NoneStands { database: db, position: 7, fence_version: None },
-            HoldDecision::BranchRetired { database: db, position: 7 },
+            HoldDecision::ParentEnd { database: db, position: 7 },
         ] {
             let named = forms(evidence(None, decision, DropScope::Ordinary));
             assert!(named[0].is_some() && named != unread);
@@ -2723,7 +2723,7 @@ mod tests {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
                 record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, listed: db, restore, decision: HoldDecision::NoInstallation,
+                    dropped: db, listed: db, restore, decision: HoldDecision::TargetOnly,
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,

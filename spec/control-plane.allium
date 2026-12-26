@@ -1545,7 +1545,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool's rtdb.admin.v1.Admin listener admits CreateInstallation and DeleteInstallation under the host's installation administration grants and dispatches lifecycle create and drop.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
--- RTDB keeps no record of the legal holds in force, so every order that drops a named or census database carries what the owner of the holds decided: none stands at a position of the database that records them, a signed statement released them, the database belongs to no installation, or it is a branch whose parent recorded its end before the order.
+-- The owner of the holds decides whether a named or census database may be dropped.
+-- Each order carries exactly one authority: a complete register read at a position, a signed release digest, a target-only exemption or the end of a fork recorded by its parent.
+-- Target-only authority cannot clear an unreadable range or settle a relative.
+-- Only a read of the target itself is compared with the suspension fence. The issuer guarantees completeness and ordering for a read of another register.
+-- A fresh Drop arms its configured bound from the keeper lower bound under the same checked rule as an erase.
+-- The duration rounds up to whole microseconds and an unrepresentable deadline refuses the order before any End is sealed.
 -- An operator's act on a name reads the route of the name and its binding in that pool from the registers, never from a cache.
 -- A name that a move just left is read again through its new route, and one whose move has no published route yet answers move-in-flight.
 -- So only a name that serves no database answers as gone, and only then does an operator's drop answer as done.
@@ -1575,7 +1580,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
 -- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
--- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
+-- A quarantine requires evidence that covers the unreadable head. An owner that cannot establish clearance orders no Drop.
 -- Only an operator's order ends a quarantined head. It names the digest of the quarantine that stands, which ReadQuarantine answers from the head, and any other order for that head is refused.
 -- An order that names a quarantine where none stands is refused too. An order over a head that ended is a repetition, whatever it names.
 -- The digest shows that the order was written after the quarantine. That the holds were read after it is a premise that RTDB does not check.

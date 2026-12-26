@@ -559,7 +559,7 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "            position: present(\"holds.branch_retired.position\", position)?,\n",
+          "find": "            position: present(\"holds.parent_end.position\", position)?,\n",
           "replace": "            position: match position { Some(position) => position, None => 0 },\n"
         }
       ],

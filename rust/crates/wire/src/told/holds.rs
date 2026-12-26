@@ -28,8 +28,8 @@ pub struct Statement {
 pub enum Ruling {
     NoneStands { database: [u8; 16], position: u64, fence_version: Option<u64> },
     Released { statement: [u8; 32], fence_version: Option<u64> },
-    NoInstallation,
-    BranchRetired { database: [u8; 16], position: u64 },
+    TargetOnly,
+    ParentEnd { database: [u8; 16], position: u64 },
 }
 
 /// The fields of `HoldDecision` as they came or as they go. No decision is `None`.
@@ -45,8 +45,8 @@ pub struct StatementForm<'a> {
 pub enum RulingForm<'a> {
     NoneStands { database: &'a [u8], position: Option<u64>, fence_version: Option<u64> },
     Released { statement: &'a [u8], fence_version: Option<u64> },
-    NoInstallation,
-    BranchRetired { database: &'a [u8], position: Option<u64> },
+    TargetOnly,
+    ParentEnd { database: &'a [u8], position: Option<u64> },
 }
 
 /// A decision over everything that a lost cell held above its certified cut.
@@ -106,9 +106,9 @@ impl RulingForm<'_> {
                     && statement@ == digest@ && fence_version == fence
                 &&& statement@.len() == 32
             },
-            Self::NoInstallation => ruling is NoInstallation,
-            Self::BranchRetired { database, position } => {
-                &&& ruling matches Ruling::BranchRetired { database: named, position: at }
+            Self::TargetOnly => ruling is TargetOnly,
+            Self::ParentEnd { database, position } => {
+                &&& ruling matches Ruling::ParentEnd { database: named, position: at }
                     && database@ == named@ && position == Some(at)
                 &&& database@.len() == 16
             },
@@ -141,7 +141,7 @@ pub proof fn one_ruling(form: RulingForm<'_>, one: Ruling, other: Ruling)
     match (one, other) {
         (Ruling::NoneStands { database: a, .. }, Ruling::NoneStands { database: b, .. }) => { assert(a =~= b); },
         (Ruling::Released { statement: a, .. }, Ruling::Released { statement: b, .. }) => { assert(a =~= b); },
-        (Ruling::BranchRetired { database: a, .. }, Ruling::BranchRetired { database: b, .. }) => { assert(a =~= b); },
+        (Ruling::ParentEnd { database: a, .. }, Ruling::ParentEnd { database: b, .. }) => { assert(a =~= b); },
         _ => {},
     }
 }
@@ -180,9 +180,9 @@ pub fn statement_form(statement: &Statement) -> StatementForm<'_> {
             RulingForm::NoneStands { database: database.as_slice(), position: Some(*position), fence_version: *fence_version },
         Ruling::Released { statement, fence_version } =>
             RulingForm::Released { statement: statement.as_slice(), fence_version: *fence_version },
-        Ruling::NoInstallation => RulingForm::NoInstallation,
-        Ruling::BranchRetired { database, position } =>
-            RulingForm::BranchRetired { database: database.as_slice(), position: Some(*position) },
+        Ruling::TargetOnly => RulingForm::TargetOnly,
+        Ruling::ParentEnd { database, position } =>
+            RulingForm::ParentEnd { database: database.as_slice(), position: Some(*position) },
     };
     let restore = match &statement.restore {
         Some(restore) => Some(restore.as_slice()),
@@ -214,10 +214,10 @@ pub fn statement_of(form: StatementForm<'_>) -> Result<Statement, Refused> {
             statement: exact::<32>("holds.released.statement_digest", statement)?,
             fence_version,
         },
-        RulingForm::NoInstallation => Ruling::NoInstallation,
-        RulingForm::BranchRetired { database, position } => Ruling::BranchRetired {
-            database: exact::<16>("holds.branch_retired.database_id", database)?,
-            position: present("holds.branch_retired.position", position)?,
+        RulingForm::TargetOnly => Ruling::TargetOnly,
+        RulingForm::ParentEnd { database, position } => Ruling::ParentEnd {
+            database: exact::<16>("holds.parent_end.database_id", database)?,
+            position: present("holds.parent_end.position", position)?,
         },
     };
     Ok(Statement { dropped, listed, restore, ruling })

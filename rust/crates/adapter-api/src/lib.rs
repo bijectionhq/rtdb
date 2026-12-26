@@ -273,6 +273,7 @@ pub mod operator {
 
 pub mod carried;
 pub mod client;
+pub mod disposal;
 pub mod evidence;
 pub mod pool_relay;
 pub mod status;

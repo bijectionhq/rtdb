@@ -23,6 +23,17 @@ pub open spec fn covering_wait(duration: (u64, u32), rate: u32) -> int {
     logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_002
 }
 
+/// The same checked arming rule now covers a database drop as well as an erase.
+/// A longer bound cannot give an earlier representable deadline or repair overflow.
+pub proof fn a_deadline_grows_with_its_bound(at: Timestamp, bound: (u64, u32), longer: (u64, u32))
+    requires nanoseconds(bound) <= nanoseconds(longer),
+    ensures
+        fence(at, bound) <= fence(at, longer),
+        fence(at, bound) > i64::MAX ==> fence(at, longer) > i64::MAX,
+{
+    assert((nanoseconds(bound) + 999) / 1_000 <= (nanoseconds(longer) + 999) / 1_000);
+}
+
 /// A claim that starts at `start` ends by `horizon`, at most `duration` later.
 pub open spec fn within(start: Timestamp, duration: (u64, u32), horizon: Timestamp) -> bool {
     horizon.0 <= fence(start, duration)

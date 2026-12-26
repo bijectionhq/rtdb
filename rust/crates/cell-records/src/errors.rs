@@ -23,7 +23,9 @@ pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Inco
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// A drop order whose hold decision allows the drop of another database.
-pub const DROP_STATEMENT: Code = Code::new("rtdb.cell/drop-statement", Kind::Incorrect(IncorrectKind::Invalid));
+pub use rtdb_history::errors::DROP_STATEMENT;
+/// A drop cannot promise a time outside the keeper's timestamp range.
+pub const DROP_DEADLINE: Code = Code::new("rtdb.cell/drop-deadline", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order whose hold decision does not name the restore that hides the head, or names one that no longer does.
 pub const DROP_RESTORE: Code = Code::new("rtdb.cell/drop-restore", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order that names no writer epoch.

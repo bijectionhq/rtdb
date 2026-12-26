@@ -72,8 +72,8 @@ message HoldDecision {
   // one, so a decision about one database never drops a second. The issuer states it where it decides; it does not copy
   // it from the order.
   bytes dropped_database_id = 5;
-  // Required: the 16-byte id of the database that the owner's own records name for this decision, such as the original of
-  // the installation, a branch or a custody ledger. The dropped database is that one, or continues it after declared losses.
+  // Required: the 16-byte database id in the owner's own records.
+  // The dropped database is that one, or continues it after declared losses.
   // A database continues another one only if the signed birth of each successor, from the last back to the listed one, says
   // that it succeeds the declared loss of the one before it. RTDB refuses any other order. The issuer takes this id from its
   // own signed record, and never from an answer of RTDB or the request of its caller. So a wrong answer about a successor
@@ -86,7 +86,7 @@ message HoldDecision {
   // RTDB refuses the order if another restore hides the head, or none does: it was finished or given up.
   optional bytes hidden_restore_id = 7;
   // No hold stood at `position`, a version, of the database that records the owner's holds. That is not always the database
-  // the order drops: the holds of an installation are read from its custody ledger. RTDB judges `position` only if
+  // the order drops: an owner may keep the register in another database. RTDB judges `position` only if
   // `database_id` is the dropped database itself: then it must reach the fence. It cannot compare a version of another
   // database with the fence. That no hold of the dropped database was overlooked there rests on the order in which the
   // issuer works: it freezes the database first, and reads the holds then. No check of RTDB proves that.
@@ -113,8 +113,9 @@ message HoldDecision {
     // As in NoneStands.
     optional uint64 fence_version = 3;
   }
-  // The database belongs to no installation, so no hold can cover it.
-  message NoInstallation {}
+  // The owner attests that no hold can apply to this target. It makes no claim about a register
+  // of holds, a relative or an unreadable range.
+  message TargetOnly {}
   // The Drop is for a branch, and the branch's parent recorded its end before this order was sent. No hold stood at
   // `position` of the parent, and none was committed between `position` and that record. The owner never lets a hold that is
   // placed after the record cover the branch. A Drop of a branch that carries `none_stands` instead says nothing about
@@ -123,7 +124,7 @@ message HoldDecision {
   // The successor of a branch that was lost is dropped by the same end, and then it is `dropped_database_id`.
   // A branch, and what continues a lost branch, refuses holds of its own: that is a promise of the issuer, which RTDB cannot
   // check. The issuer suspends the successor too before it sends the Drop.
-  message BranchRetired {
+  message ParentEnd {
     // The parent, which records the holds and the end of the branch. The branch is `dropped_database_id`, or was
     // continued by it after a declared loss.
     bytes database_id = 1;
@@ -133,8 +134,8 @@ message HoldDecision {
   oneof decision {
     NoneStands none_stands = 1;
     Released released = 2;
-    NoInstallation no_installation = 3;
-    BranchRetired branch_retired = 4;
+    TargetOnly target_only = 3;
+    ParentEnd parent_end = 4;
   }
 }
 

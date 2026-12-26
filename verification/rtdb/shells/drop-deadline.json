@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-records/src/records/drop.rs"
+      ],
+      "require": {
+        "the drop deadline uses checked native erasure arming and refuses overflow": "let admitted = rtdb_value::timestamp::Timestamp\\(fork_time_lo_micros\\);\\s*let deadline = rtdb_history::erasure_time::legal_erase_by_bound\\(admitted, legal_erasure_bound\\)\\s*\\.ok_or_else[\\s\\S]*?DROP_DEADLINE[\\s\\S]*?\\?;\\s*Ok\\(Self \\{\\s*unreadable_by_micros: deadline\\.0,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, counters, \\.\\.plan\\.record \\}\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, origin, holds, counters\\)\\)"
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, counters, \\.\\.plan\\.record \\}\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, origin, holds, counters\\)\\?\\)"
       }
     },
     {
@@ -177,7 +185,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*retry:\\s*None,\\s*scope_epoch:\\s*Some\\(writer_epoch\\.get\\(\\)\\),\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*holds,\\s*rtdb_cell_records::records::DropCounters::ordered\\(owed_counters_abandoned\\)\\);"
+        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*retry:\\s*None,\\s*scope_epoch:\\s*Some\\(writer_epoch\\.get\\(\\)\\),\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*holds,\\s*rtdb_cell_records::records::DropCounters::ordered\\(owed_counters_abandoned\\)\\)\\?;"
       }
     },
     {

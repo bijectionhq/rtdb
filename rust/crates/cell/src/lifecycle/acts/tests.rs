@@ -1735,7 +1735,7 @@ async fn a_drop_ends_only_the_database_that_its_owner_listed_or_what_continues_i
         record: DropRecord {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(),
             holds: DropHolds::ordered(HoldStatement {
-                dropped, listed, restore: None, decision: HoldDecision::BranchRetired { database: Db(Uuid::from_u128(49)), position: 7 },
+                dropped, listed, restore: None, decision: HoldDecision::ParentEnd { database: Db(Uuid::from_u128(49)), position: 7 },
             }, dropped).unwrap(),
         },
     };
