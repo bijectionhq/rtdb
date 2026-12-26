@@ -1,11 +1,9 @@
 //! The parts of one answer read each identity once.
 
-use crate::slice_step::id_slices;
+use crate::slice_step::{holds, id_slices};
 use vstd::prelude::*;
 
 verus! {
-
-spec fn holds(slice: (u128, u128), id: u128) -> bool { slice.0 <= id <= slice.1 }
 
 spec fn chained(slices: Seq<(u128, u128)>) -> bool {
     &&& forall|i: int| 0 <= i < slices.len() ==> (#[trigger] slices[i]).0 <= slices[i].1

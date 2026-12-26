@@ -7,6 +7,38 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn holds(slice: (u128, u128), id: u128) -> bool {
+    slice.0 <= id <= slice.1
+}
+
+}
+
+/// The same inclusive membership used in the proof of exactly one reader per identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds(slice, id)))]
+pub(super) fn contains_id(slice: (u128, u128), id: u128) -> bool {
+    slice.0 <= id && id <= slice.1
+}
+
+/// A range is inhabited precisely when it contains its first identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> start <= end,
+    out <==> holds((start, end), start),
+))]
+pub(super) fn inhabited(start: u128, end: u128) -> bool {
+    start <= end
+}
+
+/// A partition exists exactly when it has a first slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> 0 < count && index < count,
+))]
+pub(super) fn has_slice(index: u32, count: u32) -> bool {
+    index < count
+}
+
 /// The last identity of the slice from `start` where `left` slices share what is left from there. The widths differ by one
 /// at most, and every later slice keeps an identity of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

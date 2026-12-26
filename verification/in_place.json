@@ -62290,7 +62290,10 @@
         "rtdb_session::admission::admission_step::told_refusal": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::uncancelled": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::visible_reads": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::analytical::slice_step::contains_id": "rust/crates/session/src/analytical/slice_step.rs",
+        "rtdb_session::analytical::slice_step::has_slice": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::id_slices": "rust/crates/session/src/analytical/slice_step.rs",
+        "rtdb_session::analytical::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::analytical::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
         "rtdb_session::capture::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
         "rtdb_session::capture::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
@@ -62582,6 +62585,24 @@
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "pair.checked_add(256)",
           "replace": "Some(pair)"
+        },
+        "slice_skips_last_identity": {
+          "function": "rtdb_session::analytical::slice_step::contains_id",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "slice.0 <= id && id <= slice.1",
+          "replace": "slice.0 <= id && id < slice.1"
+        },
+        "slice_refuses_singleton": {
+          "function": "rtdb_session::analytical::slice_step::inhabited",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    start <= end\n}",
+          "replace": "    start < end\n}"
+        },
+        "slice_admits_extra_index": {
+          "function": "rtdb_session::analytical::slice_step::has_slice",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    index < count\n}",
+          "replace": "    index <= count\n}"
         },
         "w19_c09_capture_inherits_stop": {
           "function": "rtdb_session::capture::capture_step::is_stopped",

@@ -23587,6 +23587,11 @@ rust/crates/session/src/admission.rs	transact	shell	admitted_write, transact and
 rust/crates/session/src/admission.rs	transaction_writer	shell	puts each value in the writer of its coordinates
 rust/crates/session/src/admission.rs	tx_status	shell	reads the receipt between two checks of the attachment
 rust/crates/session/src/admission.rs	write_provenance	shell	passes the permit or the configured grant to its own provenance
+rust/crates/session/src/analytical.rs	contains	shell	reads the three identities in big-endian order and delegates inclusive membership to contains_id
+rust/crates/session/src/analytical.rs	full	shell	pairs the two fixed identity extrema
+rust/crates/session/src/analytical.rs	new	shell	IidRange translates inhabited into INVALID_OPTIONS and PartitionSliceSpec validates the assembled ticket
+rust/crates/session/src/analytical.rs	partition_uniform	shell	has_slice admits the first index before id_slices divides the space and each pair is written in big-endian order
+rust/crates/session/src/analytical.rs	validate	shell	has_slice checks the index and IidRange::new admits any supplied bounds
 rust/crates/session/src/capture.rs	admitted_snapshot	shell	passes the admitted read to DatabaseSnapshot::admitted
 rust/crates/session/src/capture.rs	clone	shell	Preserves the capture variant and clones only its Arc
 rust/crates/session/src/capture.rs	cut	shell	Forwards to the cut of the stored capture

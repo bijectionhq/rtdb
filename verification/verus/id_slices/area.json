@@ -7,11 +7,65 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::slice_step::contains_id": "rust/crates/session/src/analytical/slice_step.rs",
+    "proof::slice_step::has_slice": "rust/crates/session/src/analytical/slice_step.rs",
+    "proof::slice_step::inhabited": "rust/crates/session/src/analytical/slice_step.rs",
     "proof::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
     "proof::slice_step::id_slices": "rust/crates/session/src/analytical/slice_step.rs",
     "proof::laws::each_identity_is_in_one_slice": "verification/verus/id_slices/laws.rs"
   },
   "controls": {
+    "the_last_identity_goes_unread": {
+      "defect": "A scan skips its inclusive upper bound even though the next reader starts after that identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "slice.0 <= id && id <= slice.1",
+          "replace": "slice.0 <= id && id < slice.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "contains_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_singleton_is_empty": {
+      "defect": "A slice with exactly one identity is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    start <= end\n}",
+          "replace": "    start < end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "inhabited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_extra_reader_passes": {
+      "defect": "An index equal to the slice count is admitted, even in an empty partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    index < count\n}",
+          "replace": "    index <= count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "has_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_slices_have_no_room": {
       "defect": "The first of many slices takes all that is left, and the others read nothing.",
       "mutate": [

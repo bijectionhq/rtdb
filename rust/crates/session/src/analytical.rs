@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slice_step;
-use slice_step::id_slices;
+use slice_step::{contains_id, has_slice, id_slices, inhabited};
 
 /// Statement-level read parameters for admitting a cut-pinned stateless analytical query.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,7 +83,7 @@ pub struct IidRange {
 impl IidRange {
     /// Constructs a validated inclusive IID range, refusing inverted bounds (`start > end`).
     pub fn new(start: Iid, end: Iid) -> Result<Self> {
-        if start > end {
+        if !inhabited(u128::from_be_bytes(start.0), u128::from_be_bytes(end.0)) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_OPTIONS,
                 "Analytical partition IID range start exceeds end",
@@ -102,13 +102,14 @@ impl IidRange {
 
     /// Whether `iid` falls within this inclusive range `[start, end]`.
     pub fn contains(&self, iid: Iid) -> bool {
-        self.start <= iid && iid <= self.end
+        let slice = (u128::from_be_bytes(self.start.0), u128::from_be_bytes(self.end.0));
+        contains_id(slice, u128::from_be_bytes(iid.0))
     }
 
     /// Partitions the entire 128-bit IID space `[Iid::MIN, Iid::MAX]` into `count` exact,
     /// disjoint, contiguous inclusive ranges whose union equals the full keyspace.
     pub fn partition_uniform(count: u32) -> Result<Vec<Self>> {
-        if count == 0 {
+        if !has_slice(0, count) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_OPTIONS,
                 "Analytical partition slice count must be at least 1",
@@ -142,19 +143,14 @@ impl PartitionSliceSpec {
 
     /// Validates slice bounds (`count >= 1`, `index < count`, and `start <= end` when `iid_range` is set).
     pub fn validate(&self) -> Result<()> {
-        if self.count == 0 || self.index >= self.count {
+        if !has_slice(self.index, self.count) {
             return Err(Anomaly::from_code(
                 crate::errors::INVALID_OPTIONS,
                 "Analytical partition slice index is out of bounds",
             ));
         }
-        if let Some(range) = self.iid_range
-            && range.start > range.end
-        {
-            return Err(Anomaly::from_code(
-                crate::errors::INVALID_OPTIONS,
-                "Analytical partition IID range start exceeds end",
-            ));
+        if let Some(range) = self.iid_range {
+            IidRange::new(range.start, range.end)?;
         }
         Ok(())
     }
@@ -212,6 +208,20 @@ mod tests {
                 assert_eq!(hits, 1, "each IID must fall in exactly one slice for count={count}");
             }
         }
+    }
+
+    #[test]
+    fn a_single_identity_can_be_the_last_slice_across_a_byte_carry() {
+        let before = Iid(255u128.to_be_bytes());
+        let id = Iid(256u128.to_be_bytes());
+        let last = IidRange::new(id, id).unwrap();
+        assert!(last.contains(id));
+        assert!(!last.contains(before));
+        assert!(!last.contains(Iid(257u128.to_be_bytes())));
+        assert!(IidRange::new(before, id).unwrap().contains(id));
+        assert!(IidRange::new(id, before).is_err());
+        assert!(PartitionSliceSpec::new(u32::MAX - 1, u32::MAX, Some(last), [0; 32]).is_ok());
+        assert!(PartitionSliceSpec::new(u32::MAX, u32::MAX, None, [0; 32]).is_err());
     }
 
     #[test]

@@ -3563,8 +3563,8 @@ rust/crates/seal/src/record.rs	rust/crates/seal	kernel+test	14	0	0	1	0	0	0	7	5	1
 rust/crates/session/src/admission.rs	rust/crates/session	kernel+test	35	0	0	4	0	0	0	29	1	1	0	0	-
 rust/crates/session/src/admission/admission_step.rs	rust/crates/session	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w14_c09_steps
 rust/crates/session/src/admission/authority.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	1	0	answer_delivery
-rust/crates/session/src/analytical.rs	rust/crates/session	kernel+test	9	0	0	0	0	7	0	0	2	0	0	0	-
-rust/crates/session/src/analytical/slice_step.rs	rust/crates/session	kernel	2	2	0	0	0	0	0	0	0	0	2	0	id_slices
+rust/crates/session/src/analytical.rs	rust/crates/session	kernel+test	10	0	0	0	0	1	0	6	3	0	0	0	-
+rust/crates/session/src/analytical/slice_step.rs	rust/crates/session	kernel	5	5	0	0	0	0	0	0	0	0	5	0	id_slices
 rust/crates/session/src/capture.rs	rust/crates/session	kernel+test	25	0	0	5	0	7	2	10	1	0	0	0	-
 rust/crates/session/src/capture/capture_step.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w19_c09_steps
 rust/crates/session/src/capture/kind.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	2	0	session_values
