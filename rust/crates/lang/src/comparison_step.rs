@@ -30,6 +30,7 @@ pub(crate) enum IdEqAnyStart<N, T> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: quantified_membership
 pub(crate) enum IdEqAnyStep {
     NoMatch,
     Unknown,
@@ -205,9 +206,28 @@ pub(crate) fn id_eq_any_start<N, T>(needle: Option<N>, array: IdEqArray<T>) -> I
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// False preserves the prefix, true settles it, and unknown raises only a false prefix.
+// lean-link: quantified_membership = RTDB.Query.Relational.disj
+pub(crate) open spec fn id_eq_any_fold_step_spec(found: IdEqAnyStep, equal: Option<bool>) -> IdEqAnyStep {
+    match equal {
+        Some(true) => IdEqAnyStep::Matched,
+        Some(false) => found,
+        None => match found {
+            IdEqAnyStep::NoMatch => IdEqAnyStep::Unknown,
+            _ => found,
+        },
+    }
+}
+
+}
+
 /// A match is terminal, even after an unknown comparison.
 #[cfg_attr(verus_keep_ghost, verus_spec(step =>
     ensures
+        step == id_eq_any_fold_step_spec(found, equal),
         step is Matched <==> (found is Matched || equal == Some(true)),
         step is NoMatch <==> (found is NoMatch && equal == Some(false)),
         step is Unknown <==> ((found is Unknown && equal != Some(true)) || (found is NoMatch && equal is None)),

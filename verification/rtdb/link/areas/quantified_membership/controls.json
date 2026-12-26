@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_match_cannot_overcome_an_unknown_prefix",
+    "file": "rust/crates/lang/src/comparison_step.rs",
+    "find": "Some(true) => IdEqAnyStep::Matched,",
+    "replace": "Some(true) => found,",
+    "theorem": "link_id_eq_any_fold_step_spec"
+  },
+  {
+    "name": "a_later_miss_erases_the_prefix",
+    "file": "rust/crates/lang/src/comparison_step.rs",
+    "find": "Some(false) => found,",
+    "replace": "Some(false) => IdEqAnyStep::NoMatch,",
+    "theorem": "link_id_eq_any_fold_step_spec"
+  },
+  {
+    "name": "an_unknown_comparison_counts_as_false",
+    "file": "rust/crates/lang/src/comparison_step.rs",
+    "find": "IdEqAnyStep::NoMatch => IdEqAnyStep::Unknown,",
+    "replace": "IdEqAnyStep::NoMatch => IdEqAnyStep::NoMatch,",
+    "theorem": "link_id_eq_any_fold_step_spec"
+  },
+  {
+    "name": "an_unknown_comparison_overrides_a_match",
+    "file": "rust/crates/lang/src/comparison_step.rs",
+    "find": "_ => found,",
+    "replace": "_ => IdEqAnyStep::Unknown,",
+    "theorem": "link_id_eq_any_fold_step_spec"
+  }
+]
