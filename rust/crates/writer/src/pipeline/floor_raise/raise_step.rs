@@ -33,6 +33,19 @@ pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
 
 } // verus!
 
+/// An unreadable root warrants rolling past an unpublished cut only if the cut and head folded different raises.
+/// No cut and a cut that folded no raise are distinct.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut matches Some(floor) && floor != raised),
+))]
+pub(super) fn roll_past_cut(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
+    match (cut, raised) {
+        (None, _) | (Some(None), None) => false,
+        (Some(None), Some(_)) | (Some(Some(_)), None) => true,
+        (Some(Some(at)), Some(head)) => at != head,
+    }
+}
+
 /// A request past the head is refused even when a lower hold would clamp it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (requested <= head)))]
 pub(super) fn within_head(requested: u64, head: u64) -> bool {
@@ -93,6 +106,9 @@ pub(super) fn unfinished(end: u64, in_force: u64, root: Option<u64>) -> bool {
 
 #[test]
 fn a_raise_stops_at_the_lowest_hold_and_is_recorded_once() {
+    assert!(!roll_past_cut(None, Some(7)) && !roll_past_cut(Some(None), None));
+    assert!(roll_past_cut(Some(None), Some(7)) && roll_past_cut(Some(Some(5)), Some(7)));
+    assert!(!roll_past_cut(Some(Some(7)), Some(7)));
     assert!(within_head(7, 7) && !within_head(8, 7));
     assert!(!limits_raise(7, 7) && limits_raise(6, 7));
     assert!(collection_owed(5, 6, 7) && !collection_owed(6, 6, 7) && !collection_owed(6, 7, 6));

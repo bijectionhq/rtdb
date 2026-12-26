@@ -60,7 +60,11 @@ impl WriterCore {
     /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
     async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
         if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
-            if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE || !self.cut_precedes_raise()? { return Err(refused); }
+            if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE { return Err(refused); }
+            let state = self.require_prefix()?;
+            let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
+            let cut = state.cut.as_ref().map(|cut| cut.meta.raised_floor().map(|raised| raised.position));
+            if !raise_step::roll_past_cut(cut, raised) { return Err(refused); }
             // A database that stores no root takes no write in the end, and the raise is its way back.
             if !matches!(self.seat_lifecycle().roll_past_cut().await?, Roll::InPlace(_)) { return Err(refused); }
             let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
@@ -75,13 +79,6 @@ impl WriterCore {
             self.flush_read().arm_collect().await;
         }
         Ok(floor)
-    }
-
-    /// Whether the unpublished cut was taken before the last raise that this head folded.
-    fn cut_precedes_raise(&self) -> Result<bool> {
-        let state = self.require_prefix()?;
-        let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
-        Ok(state.cut.as_ref().is_some_and(|cut| cut.meta.raised_floor().map(|raised| raised.position) != raised))
     }
 
     /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's

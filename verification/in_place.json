@@ -70920,9 +70920,13 @@
         "rtdb_writer::pipeline::fences::enrollment_step::passes_unasked": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
         "rtdb_writer::pipeline::fences::enrollment_step::waits": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::within_head": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::arriving": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::averaged": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
         "rtdb_writer::pipeline::flow::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
@@ -71736,6 +71740,12 @@
           "file": "rust/crates/writer/src/due/first_step.rs",
           "find": "(Some(at), Some(other)) => at <= other,",
           "replace": "(Some(at), Some(other)) => at < other,"
+        },
+        "floor_raise_matching_cut_rolls": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(Some(at)), Some(head)) => at != head,",
+          "replace": "(Some(Some(at)), Some(head)) => at <= head,"
         },
         "flush_cut_receipt_observe_ignores_rows": {
           "function": "rtdb_writer::flush_cut::receipt::observe",

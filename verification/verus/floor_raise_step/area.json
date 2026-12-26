@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -20,6 +21,23 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "matching_floor_reopens_a_cut": {
+      "defect": "An unreadable root triggers rollover even when the unpublished cut already folded the same raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(Some(at)), Some(head)) => at != head,",
+          "replace": "(Some(Some(at)), Some(head)) => at <= head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "roll_past_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_higher_hold_wins": {
       "defect": "The raise is clamped by a hold above the lowest one.",
       "mutate": [
