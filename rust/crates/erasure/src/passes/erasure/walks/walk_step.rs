@@ -61,7 +61,7 @@ pub(super) fn covers_audit(knew_roots: bool, answered: bool) -> bool {
 /// Whether a pass records an earlier walk again under what its audit answers. It does not where it walked the database
 /// itself, nor where the walk came after all of that already.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!reached && !answered),
+    ensures out == (!reached && !answered),
 ))]
 // lean-link: erase_review = RTDB.Erase.Review.RepeatWalk
 pub(super) fn stands_again(reached: bool, answered: bool) -> bool {

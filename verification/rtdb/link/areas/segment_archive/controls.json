@@ -23,8 +23,8 @@
   {
     "name": "a_twin_extent_covers_another_segment",
     "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "find": "out <==> (first == a && last == b && segment == id)",
-    "replace": "out <==> (first == a && last == b)",
+    "find": "out == (first == a && last == b && segment == id)",
+    "replace": "out == (first == a && last == b)",
     "theorem": "link_same_pack"
   },
   {
@@ -37,8 +37,8 @@
   {
     "name": "zero_allowance_reads_the_manifest",
     "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-    "find": "out <==> (after < through && limit > 0)",
-    "replace": "out <==> (after < through)",
+    "find": "out == (after < through && limit > 0)",
+    "replace": "out == (after < through)",
     "theorem": "link_needs_page"
   },
   {

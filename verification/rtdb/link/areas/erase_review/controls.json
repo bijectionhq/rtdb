@@ -44,8 +44,8 @@
   {
     "name": "an_unanswered_failure_needs_no_new_record",
     "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
-    "find": "ensures out <==> (!reached && !answered)",
-    "replace": "ensures out <==> (!reached && answered)",
+    "find": "ensures out == (!reached && !answered)",
+    "replace": "ensures out == (!reached && answered)",
     "theorem": "link_stands_again"
   },
   {

@@ -42,7 +42,7 @@ pub(crate) fn accumulate_bytes(sum: u64, bytes: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (first == a && last == b && segment == id),
+    ensures out == (first == a && last == b && segment == id),
 ))]
 // lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.SamePack
 pub(crate) fn same_pack(first: u64, last: u64, segment: u128, a: u64, b: u64, id: u128) -> bool {
@@ -113,7 +113,7 @@ pub(crate) fn canonical_spelling(name: &[u8], canonical: &[u8]) -> bool {
 
 /// The cursor is exclusive. No successor lookup is needed at or beyond the requested end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (after < through && limit > 0),
+    ensures out == (after < through && limit > 0),
 ))]
 // lean-link: segment_archive = RTDB.Reclaim.SegmentArchive.NeedsPage
 pub(crate) fn needs_page(after: u64, through: u64, limit: usize) -> bool {
