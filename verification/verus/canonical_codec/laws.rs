@@ -227,6 +227,22 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
     }
 }
 
+/// Reading the cut, signed time and selection context leaves exactly the last emitted place.
+pub fn census_cursor_preserves_place(
+    header: &CursorHeader, stored: &[u8], Ghost(place): Ghost<Seq<u8>>,
+)
+    requires stored@ == header.ahead(place),
+{
+    proof {
+        reveal(CursorHeader::__codec_pack);
+        reveal(Pair::__fits);
+        reveal(Pair::__ahead);
+        assert(header.fits());
+        assert(stored@ == header.cut@ + header.system_time.ahead(header.context@ + place));
+    }
+    a_header_ends_where_it_was_written(header, stored, Ghost(place));
+}
+
 /// The issued revision precedes the intake and member epochs, leaving the entire member position behind.
 pub fn family_cursor_preserves_position(
     header: &FamilyCursor, stored: &[u8], Ghost(position): Ghost<Seq<u8>>,

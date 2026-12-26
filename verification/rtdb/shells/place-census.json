@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/place_census.rs"
+      ],
+      "require": {
+        "the census cursor appends the last place after its timed cut and context": "let bytes = image\\(&stored::CursorHeader \\{\\s*cut: self\\.cut\\.basis\\.to_bytes\\(\\), system_time: self\\.cut\\.system_time\\.0, context: self\\.context,\\s*\\}\\);\\s*place_census_step::cursor_bytes\\(bytes, &self\\.after\\)",
+        "only a bounded nonempty cursor suffix resumes the restored selection": "let \\(header, after\\) = stored::CursorHeader::restore\\(bytes\\)\\.map_err\\(\\|_\\| PageToken::invalid\\(\\)\\)\\?;\\s*if !place_census_step::names_place\\(after\\.len\\(\\), MAX_KEY_BYTES\\) \\{\\s*return Err\\(PageToken::invalid\\(\\)\\);\\s*\\}\\s*let cut = TimedCut \\{ basis: Cut::from_bytes\\(&header\\.cut\\)\\?, system_time: Timestamp\\(header\\.system_time\\) \\};\\s*Ok\\(Self \\{ cut, context: header\\.context, after: after\\.to_vec\\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
@@ -115,7 +124,8 @@
         "rust/crates/typed/src/place_census.rs"
       ],
       "require": {
-        "the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)": "(?s)pub fn held_window.*?if cut\\.version\\(\\) < hold\\.from.*?stamp\\.update\\(hold\\.opened\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.from\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.name\\.as_bytes\\(\\)\\);.*?if\\s+resume\\.is_some_and\\(\\|cursor\\|\\s+!admission::held_resume\\(\\s+cursor\\.cut\\.basis\\.database_id\\(\\)\\s+==\\s+cut\\.database_id\\(\\),\\s+cursor\\.cut\\.basis\\.version\\(\\)\\.0,\\s+cut\\.version\\(\\)\\.0,\\s+cursor\\.context\\s+==\\s+context,\\s+\\)\\)\\s+\\{\\s+return\\s+Err\\(PageToken::invalid\\(\\)\\);\\s+\\}\\s+let range = occupancy::after\\(resume\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\);",
+        "the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)": "(?s)pub fn held_window.*?let cut = self\\.cut\\.basis;\\s*if !admission::held_cut\\(hold\\.from\\.0, cut\\.version\\(\\)\\.0\\) \\{\\s*return Err\\(PageToken::invalid\\(\\)\\);\\s*\\}.*?self\\.stamp_selection\\(&mut stamp\\);\\s*stamp\\.update\\(self\\.generation\\.to_be_bytes\\(\\)\\);\\s*stamp\\.update\\(hold\\.opened\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.from\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.name\\.as_bytes\\(\\)\\);\\s*stamp\\.update\\(self\\.scope\\.read_fingerprint\\(\\)\\);\\s*stamp\\.update\\(self\\.erasure\\);\\s*let context = stamp\\.finalize\\(\\)\\.into\\(\\);\\s*if\\s+resume\\.is_some_and\\(\\|cursor\\|\\s+!admission::held_resume\\(\\s+cursor\\.cut\\.basis\\.database_id\\(\\)\\s+==\\s+cut\\.database_id\\(\\),\\s+cursor\\.cut\\.basis\\.version\\(\\)\\.0,\\s+cut\\.version\\(\\)\\.0,\\s+cursor\\.context\\s+==\\s+context,\\s+\\)\\)\\s+\\{\\s+return\\s+Err\\(PageToken::invalid\\(\\)\\);\\s+\\}\\s+let range = occupancy::after\\(resume\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\);",
+        "the census frontier uses the admitted page size and reads the selected generation in range": "fn frontier\\(&self\\) -> occupancy::Frontier \\{\\s*occupancy::Frontier::for_page\\(self\\.limit\\)\\s*\\}\\s*pub fn page\\(&self, read: &IndexRead<'_>\\) -> Result<UnsealedPage> \\{\\s*self\\.finish\\(occupancy::extents\\(read, &self\\.range, self\\.census\\.generation\\)\\)\\s*\\}",
         "the passed interval includes every admitted place through the last emitted key or the end of the range (R81)": "(?s)pub fn finish.*?extents\\.by_ref\\(\\)\\.take\\(self\\.limit\\.get\\(\\)\\).*?let cursor = if extents\\.next\\(\\)\\.transpose\\(\\)\\?\\.is_some\\(\\) \\{\\s*let after = places\\.last\\(\\).*?\\} else \\{\\s*None\\s*\\};.*?let upper = occupancy::after\\(cursor\\.as_ref\\(\\)\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\)\\.0;\\s*let range = \\(self\\.range\\.0\\.clone\\(\\), upper\\);\\s*let footprint = DerivedFootprint::place_census_range\\(table\\.table_ref\\(\\), generation, erasure, range, hold\\.clone\\(\\)\\);",
         "the ordered witness retains its original hold and tests first occupancy only in its passed range (R81)": "(?s)pub fn admits_range.*?admission::range_admitted\\(\\s+held\\s+==\\s+Some\\(\\&premise\\.hold\\),\\s+premise\\.hold\\.from\\.0,\\s+since,\\s+self\\.version\\.0,\\s+self\\.admits\\(table,\\s+\\&premise\\.census\\),\\s+\\)\\s+\\}.*?if\\s+!self\\.admits_range\\(table,\\s+premise,\\s+since,\\s+held\\)\\s+\\{\\s+return\\s+Ok\\(Judgment::Invalid\\);\\s+\\}\\s+self\\.judge\\(table,\\s+\\&premise\\.census,\\s+since,\\s+\\|generation,\\s+since\\|\\s+\\{\\s+has_new\\(\\&premise\\.range,\\s+generation,\\s+since\\)\\.map\\(place_census_step::new_places\\)"
       }

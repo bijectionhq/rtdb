@@ -160,7 +160,7 @@ impl<'a> Census<'a> {
     /// Admit a fresh cut for exactly the same named enrollment and selection.
     pub fn held_window(self, resume: Option<&Cursor>, hold: &'a PlaceCensusHold, limit: NonZeroUsize) -> Result<Window<'a>> {
         let cut = self.cut.basis;
-        if cut.version() < hold.from {
+        if !admission::held_cut(hold.from.0, cut.version().0) {
             return Err(PageToken::invalid());
         }
         let mut stamp = Sha256::new_with_prefix(b"rtdb.read/place-census-held-context/v1\0");
@@ -384,6 +384,8 @@ mod tests {
     fn a_held_continuation_survives_a_changed_file_inventory_a_plain_one_does_not() {
         let (table, scope, one) = (table(), ReaderScope::Unrestricted, NonZeroUsize::new(1).unwrap());
         let hold = hold();
+        assert!(census(&table, &scope, 0).held_window(None, &hold, one).is_err());
+        assert!(census(&table, &scope, 1).held_window(None, &hold, one).is_ok());
         let page = census(&table, &scope, 5).held_window(None, &hold, one).unwrap().finish(listed(&[b"a", b"b"])).unwrap();
         let Evidence::Range { cursor: Some(cursor), .. } = page.next else { panic!("a full held page carries its continuation") };
         assert_eq!(page.places, [b"a".to_vec()]);

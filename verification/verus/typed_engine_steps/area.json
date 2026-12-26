@@ -27,6 +27,8 @@
     "proof::census_admission::table_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
+    "proof::census_admission::held_cut": "rust/crates/typed/src/place_census/admission.rs",
+    "proof::laws::held_page_admission": "verification/verus/typed_engine_steps/laws.rs",
     "proof::census_admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
     "proof::laws::lost_generation_blocks_ranges": "verification/verus/typed_engine_steps/laws.rs",
@@ -174,6 +176,16 @@
       "defect": "A plain continuation ignores the retained context.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "    same_context && same_cut", "replace": "    same_cut"}],
       "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "retained_resume", "category": "postcondition not satisfied"}]
+    },
+    "census_admission_held_cut": {
+      "defect": "The first page at the lower bound of a live hold is refused.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "current >= lower", "replace": "current > lower"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "held_cut", "category": "postcondition not satisfied"}]
+    },
+    "census_publication_uses_first_page": {
+      "defect": "Publication compares the first page with the predecessor even when a later page crossed it.",
+      "mutate": [{"file": "verification/verus/typed_engine_steps/laws.rs", "find": "range_admitted(true, lower, page, predecessor, true)", "replace": "range_admitted(true, lower, first, predecessor, true)"}],
+      "expect": [{"file": "verification/verus/typed_engine_steps/laws.rs", "function": "held_page_admission", "category": "assertion failed"}]
     },
     "census_admission_held_resume": {
       "defect": "A held continuation goes backwards.",

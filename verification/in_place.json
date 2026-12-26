@@ -94166,6 +94166,7 @@
         "rtdb_typed::pending::pending_step::admits_place": "rust/crates/typed/src/pending/pending_step.rs",
         "rtdb_typed::pending::pending_step::reaction_slot": "rust/crates/typed/src/pending/pending_step.rs",
         "rtdb_typed::place_census::admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
+        "rtdb_typed::place_census::admission::held_cut": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
@@ -96054,6 +96055,12 @@
           "file": "rust/crates/typed/src/place_census/place_census_step.rs",
           "find": "length != 0 && length <= maximum",
           "replace": "length <= maximum"
+        },
+        "census_held_cut": {
+          "function": "rtdb_typed::place_census::admission::held_cut",
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "current >= lower",
+          "replace": "current <= lower"
         },
         "census_new_places": {
           "function": "rtdb_typed::place_census::place_census_step::new_places",

@@ -391,6 +391,20 @@ class ReadShellTests(ShellCase):
 
     def test_held_place_census(self):
         for law, original, mutants in (
+            ("the census cursor appends the last place after its timed cut and context",
+             "place_census_step::cursor_bytes(bytes, &self.after)", ("place_census_step::cursor_bytes(bytes, &[])",)),
+            ("only a bounded nonempty cursor suffix resumes the restored selection",
+             "names_place(after.len(), MAX_KEY_BYTES)", ("names_place(bytes.len(), MAX_KEY_BYTES)",)),
+            ("only a bounded nonempty cursor suffix resumes the restored selection",
+             "after: after.to_vec()", ("after: bytes.to_vec()",)),
+            ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",
+             "!admission::held_cut(hold.from.0, cut.version().0)", ("!admission::held_cut(0, cut.version().0)",)),
+            ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",
+             "stamp.update(self.generation.to_be_bytes());", ("",)),
+            ("the census frontier uses the admitted page size and reads the selected generation in range",
+             "occupancy::Frontier::for_page(self.limit)", ("occupancy::Frontier::for_guard()",)),
+            ("the census frontier uses the admitted page size and reads the selected generation in range",
+             "occupancy::extents(read, &self.range, self.census.generation)", ("occupancy::extents(read, &self.range, 0)",)),
             ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",
              "stamp.update(hold.opened.0.to_be_bytes());", ("stamp.update(hold.from.0.to_be_bytes());",)),
             ("the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)",

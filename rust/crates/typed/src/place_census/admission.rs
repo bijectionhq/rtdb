@@ -36,6 +36,13 @@ pub(super) fn retained_resume(same_cut: bool, same_context: bool) -> bool {
     same_context && same_cut
 }
 
+/// The hold protects the first page at its lower bound and every page after it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (lower <= current)))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.heldCut
+pub(super) fn held_cut(lower: u64, current: u64) -> bool {
+    current >= lower
+}
+
 /// The held cursor can advance within a database, but cannot go backwards.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (same_database && previous <= current && same_context),

@@ -55,6 +55,16 @@ pub fn epoch_removal_invalidates_erasure(live: Option<bool>) {
     assert(deletion && hold && !creation);
 }
 
+/// A forward traversal under the same live hold may publish up to and including the predecessor.
+pub fn held_page_admission(lower: u64, first: u64, page: u64, predecessor: u64) {
+    let start = crate::census_admission::held_cut(lower, first);
+    let resumed = crate::census_admission::held_resume(true, first, page, true);
+    let publish = crate::census_admission::range_admitted(true, lower, page, predecessor, true);
+    if start && resumed {
+        assert(publish == (page <= predecessor));
+    }
+}
+
 /// No current table can revive a witness whose retained generation disappeared.
 pub fn lost_generation_blocks_ranges(current: u64, floor: u64, since: u64, predecessor: u64) {
     let table = crate::census_admission::table_admitted(true, true, true, true, None, Some(current), current);

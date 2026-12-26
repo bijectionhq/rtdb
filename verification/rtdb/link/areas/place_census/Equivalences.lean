@@ -9,6 +9,11 @@ theorem link_retained_resume (cut context : Bool) :
     retained_resume cut context ↔ PlaceCensus.retained cut context := by
   cases cut <;> cases context <;> simp [retained_resume, PlaceCensus.retained]
 
+theorem link_held_cut (lower current : Nat) :
+    held_cut lower current ↔ PlaceCensus.heldCut lower current := by
+  simp only [held_cut, PlaceCensus.heldCut]
+  exact ⟨fun bound _ later => Nat.le_trans bound later, fun held => held current (Nat.le_refl _)⟩
+
 theorem link_held_resume (database : Bool) (previous current : Nat) (context : Bool) :
     held_resume database previous current context ↔ PlaceCensus.held database previous current context := by
   cases database <;> cases context <;> simp [held_resume, PlaceCensus.held]
@@ -47,6 +52,7 @@ theorem link_is_kept (lower floor : Nat) :
 #print axioms link_names_place
 #print axioms link_is_kept
 #print axioms link_retained_resume
+#print axioms link_held_cut
 #print axioms link_held_resume
 #print axioms link_range_admitted
 

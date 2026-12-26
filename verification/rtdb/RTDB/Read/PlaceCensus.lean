@@ -7,6 +7,10 @@ namespace RTDB.Read.PlaceCensus
 /-- A retained cursor identifies one timed cut and one inventory. -/
 def retained (cut context : Bool) : Prop := cut = true ∧ context = true
 
+/-- No part of the future traversal can precede the lower bound of its hold. -/
+def heldCut (lower current : Nat) : Prop :=
+  ∀ page : Nat, current ≤ page → lower ≤ page
+
 /-- A named enrollment permits advancing to a later cut of the same database. -/
 def held (database : Bool) (previous current : Nat) (context : Bool) : Prop :=
   database = true ∧ previous ≤ current ∧ context = true
@@ -39,6 +43,12 @@ theorem smaller_page (requested capacity smaller : Nat)
     (fits : pageFits requested capacity) (reduced : smaller ≤ requested) :
     pageFits smaller capacity :=
   fun i hi => fits i (Nat.lt_of_lt_of_le hi reduced)
+
+theorem held_page_retained (lower floor first page : Nat) (database context : Bool)
+    (live : kept lower floor) (start : heldCut lower first)
+    (resume : held database first page context) :
+    floor ≤ page :=
+  live page (start page resume.2.1)
 
 theorem admitted_witness_retained (lower floor witness upper : Nat) (enrollment table : Bool)
     (live : kept lower floor) (accepted : admissible enrollment lower witness upper table) :
