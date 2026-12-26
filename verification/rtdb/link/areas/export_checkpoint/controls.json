@@ -19,5 +19,26 @@
     "find": "if slots { Deadlines::Unreadable } else { Deadlines::Empty }",
     "replace": "Deadlines::Empty",
     "theorem": "link_deadlines_from_spec"
+  },
+  {
+    "name": "another_epoch_can_certify",
+    "file": "rust/crates/writer/src/image_export/cut_step.rs",
+    "find": "if seen == writer { Verdict::Exact }",
+    "replace": "if seen != writer { Verdict::Exact }",
+    "theorem": "link_certify_spec"
+  },
+  {
+    "name": "a_matching_position_hides_a_time_gap",
+    "file": "rust/crates/writer/src/image_export/cut_step.rs",
+    "find": "if position == cut && time == requested {",
+    "replace": "if position == cut {",
+    "theorem": "link_certify_spec"
+  },
+  {
+    "name": "an_absent_tenure_is_exact",
+    "file": "rust/crates/writer/src/image_export/cut_step.rs",
+    "find": "None => Verdict::Gap\n",
+    "replace": "None => Verdict::Exact\n",
+    "theorem": "link_certify_spec"
   }
 ]

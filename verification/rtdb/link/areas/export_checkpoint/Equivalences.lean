@@ -25,4 +25,23 @@ theorem link_deadlines_from_spec {T : Type} [Nonempty T] (store : Option T) (slo
 #print axioms ExportCheckpoint.exactly_empty
 #print axioms ExportCheckpoint.at_floor_read_or_refuse
 
+def certificationOf : Verdict → ExportCheckpoint.Certification
+  | .Exact => .exactCut
+  | .Gap => .gap
+  | .WrongEpoch => .wrongEpoch
+
+theorem link_certify_spec (position : Nat) (time : Int) (epoch : Option Nat)
+    (cut : Nat) (requested : Int) (writer : Nat) :
+    certificationOf (certify_spec position time epoch cut requested writer) =
+      ExportCheckpoint.certification position time epoch cut requested writer := by
+  cases epoch with
+  | none => simp [certify_spec, ExportCheckpoint.certification, certificationOf]
+  | some seen =>
+    by_cases atCut : position = cut ∧ time = requested <;> by_cases tenure : seen = writer <;>
+      simp [certify_spec, ExportCheckpoint.certification, certificationOf, atCut, tenure]
+
+#print axioms link_certify_spec
+#print axioms ExportCheckpoint.certified_iff
+#print axioms ExportCheckpoint.incomplete_precedes_tenure
+
 end RTDB.Link.export_checkpoint

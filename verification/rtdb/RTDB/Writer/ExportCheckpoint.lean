@@ -35,4 +35,33 @@ theorem at_floor_read_or_refuse {T : Type} (store : Option T) (floor : Nat) :
       | none => .unreadable := by
   cases store <;> simp [select]
 
+inductive Certification where
+  | exactCut
+  | gap
+  | wrongEpoch
+
+def certification (position : Nat) (time : Int) (epoch : Option Nat)
+    (cut : Nat) (requested : Int) (writer : Nat) : Certification :=
+  match epoch with
+  | none => .gap
+  | some seen =>
+    if position = cut ∧ time = requested then
+      if seen = writer then .exactCut else .wrongEpoch
+    else .gap
+
+theorem certified_iff (position : Nat) (time : Int) (epoch : Option Nat)
+    (cut : Nat) (requested : Int) (writer : Nat) :
+    certification position time epoch cut requested writer = .exactCut ↔
+      position = cut ∧ time = requested ∧ epoch = some writer := by
+  cases epoch with
+  | none => simp [certification]
+  | some seen =>
+    by_cases p : position = cut <;> by_cases t : time = requested <;> by_cases e : seen = writer <;>
+      simp [certification, p, t, e]
+
+theorem incomplete_precedes_tenure (position : Nat) (time : Int) (epoch : Option Nat)
+    (cut : Nat) (requested : Int) (writer : Nat) (gap : ¬ (position = cut ∧ time = requested)) :
+    certification position time epoch cut requested writer = .gap := by
+  cases epoch <;> simp [certification, gap]
+
 end RTDB.Writer.ExportCheckpoint

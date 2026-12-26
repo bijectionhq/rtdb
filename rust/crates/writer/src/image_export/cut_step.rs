@@ -20,13 +20,28 @@ pub(super) fn contribution(root: u64, record: u64, cut: u64) -> Contribution {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: export_checkpoint
 pub(super) enum Verdict {
     Exact,
     Gap,
     WrongEpoch,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: export_checkpoint = RTDB.Writer.ExportCheckpoint.certification
+pub(super) open spec fn certify_spec(position: u64, time: i64, epoch: Option<u64>, cut: u64, requested: i64, writer: u64) -> Verdict {
+    if position == cut && time == requested {
+        match epoch {
+            Some(seen) => if seen == writer { Verdict::Exact } else { Verdict::WrongEpoch },
+            None => Verdict::Gap
+        }
+    } else { Verdict::Gap }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == certify_spec(position, time, epoch, cut, requested, writer),
     (out == Verdict::Exact) == (position == cut && time == requested && epoch == Some(writer)),
     (out == Verdict::Gap) == (position != cut || time != requested || epoch == None),
     (out == Verdict::WrongEpoch) == (position == cut && time == requested && (epoch matches Some(e) && e != writer)),
