@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_miss_at_the_first_claim_is_stale",
+    "file": "rust/crates/session/src/key_births/settle_step.rs",
+    "find": "else if position < first_claim { None }",
+    "replace": "else if position <= first_claim { None }",
+    "theorem": "link_history_at"
+  },
+  {
+    "name": "a_surviving_fragment_releases_a_key",
+    "file": "rust/crates/session/src/key_births/settle_step.rs",
+    "find": "History::Survived => Key::HistoryLost,",
+    "replace": "History::Survived => Key::Released,",
+    "theorem": "link_key_after_miss"
+  },
+  {
     "name": "a_failed_returning_forgets_the_read",
     "file": "rust/crates/session/src/txn/basis.rs",
     "find": "open spec fn shown_after_returning(shown: bool, succeeded: bool) -> bool {\n    shown || succeeded",

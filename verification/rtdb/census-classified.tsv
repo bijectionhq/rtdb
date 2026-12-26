@@ -25987,6 +25987,8 @@ rust/crates/session/src/inputs.rs	rows	shell	wraps the answer of TxOp::put_rows
 rust/crates/session/src/inputs.rs	single_page	shell	passes the call on with its own arguments; open callees: single_arrow_page (tx/src/values.rs)
 rust/crates/session/src/inputs.rs	validate_page	shell	passes the call on with its own arguments; open callees: validate_client_columns (columnar/src/client_input.rs)
 rust/crates/session/src/key_births.rs	another_place	shell	constructs RetryAnotherPlace with prior use unknown
+rust/crates/session/src/key_births.rs	own_receipt	shell	local_receipt checks both birth identifiers and returns the original receipt, with absence mapped to Unavailable
+rust/crates/session/src/key_births.rs	unanswered	shell	logs the diagnostic code and constructs an Unavailable refusal with same-key retry instructions
 rust/crates/session/src/node_runtime.rs	admit_analytical_statement	shell	require_erasure decides; then the settings are copied and QueryAdmission::new follows
 rust/crates/session/src/node_runtime.rs	admit_cell_statement	shell	builds the catalog of one held read and passes it to QueryAdmission::new
 rust/crates/session/src/node_runtime.rs	admit_retained_statement	shell	passes the call on with its own arguments; open callees: admit_retained_catalog (session/src/connection/attached_connection.rs)

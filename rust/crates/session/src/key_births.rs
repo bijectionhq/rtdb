@@ -100,8 +100,8 @@ fn unanswered(error: &Anomaly) -> Anomaly {
 
 /// `receipt` if `database` decided it. One that it inherited is of a key of its ancestor, which only Control may point to.
 pub(crate) fn own_receipt(receipt: Receipt, database: [u8; 16]) -> Result<Receipt> {
-    if receipt.basis.database_id() == database { return Ok(receipt); }
-    Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The receipt is of an ancestor of the named database"))
+    settle_step::local_receipt(receipt.basis.database_id(), database, receipt).ok_or_else(||
+        Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The receipt is of an ancestor of the named database"))
 }
 
 /// The answer of a rebound key: its receipt, or the refusal that says whether the key is free ([`settled`]). An expired key

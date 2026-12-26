@@ -71845,6 +71845,7 @@
         "rtdb_session::connection::write_retry::write_retry_step::reveals_hold": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_step::send_cause": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::key_births::settle_step::history_read": "rust/crates/session/src/key_births/settle_step.rs",
+        "rtdb_session::key_births::settle_step::local_receipt": "rust/crates/session/src/key_births/settle_step.rs",
         "rtdb_session::key_births::settle_step::settled": "rust/crates/session/src/key_births/settle_step.rs",
         "rtdb_session::node_runtime::node_step::entry": "rust/crates/session/src/node_runtime/node_step.rs",
         "rtdb_session::node_runtime::node_step::fragment_place": "rust/crates/session/src/node_runtime/node_step.rs",
@@ -72373,6 +72374,24 @@
           "file": "rust/crates/session/src/restart/step.rs",
           "find": "missing: held.missing + 1, unreadable: held.unreadable",
           "replace": "missing: if held.unreadable { held.missing + 1 } else { held.missing }, unreadable: true"
+        },
+        "session_key_inherited_receipt": {
+          "function": "rtdb_session::key_births::settle_step::local_receipt",
+          "file": "rust/crates/session/src/key_births/settle_step.rs",
+          "find": "        Some(receipt)\n    } else {\n        None",
+          "replace": "        Some(receipt)\n    } else {\n        Some(receipt)"
+        },
+        "session_key_first_claim_off_by_one": {
+          "function": "rtdb_session::key_births::settle_step::history_read",
+          "file": "rust/crates/session/src/key_births/settle_step.rs",
+          "find": "Original::Ended => if position < first_claim {",
+          "replace": "Original::Ended => if position <= first_claim {"
+        },
+        "session_key_surviving_fragment_releases": {
+          "function": "rtdb_session::key_births::settle_step::settled",
+          "file": "rust/crates/session/src/key_births/settle_step.rs",
+          "find": "Lookup::Missed(History::Survived) => Key::HistoryLost",
+          "replace": "Lookup::Missed(History::Survived) => Key::Released"
         },
         "session_lease_counts_time_backwards": {
           "function": "rtdb_session::node_runtime::registry::lease_step::expires",

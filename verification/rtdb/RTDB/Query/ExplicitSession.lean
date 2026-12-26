@@ -328,6 +328,35 @@ def judgedAt : Bool → Resolution → Judgment
 
 def mayResolveAgain (shown : Bool) : Bool := !shown
 
+inductive OriginalBirth where
+  | live
+  | ended
+  | lost
+
+inductive ReceiptHistory where
+  | soFar
+  | whole
+  | survived
+
+inductive ReboundKey where
+  | released
+  | pending
+  | historyLost
+  | unknown
+
+/-- A successor can report only the surviving history, even if it has passed the first claim. -/
+def historyAt (original : OriginalBirth) (position firstClaim : Nat) : Option ReceiptHistory :=
+  match original with
+  | .live => if firstClaim ≤ position then some .soFar else none
+  | .ended => if firstClaim ≤ position then some .whole else none
+  | .lost => some .survived
+
+def keyAfterMiss : Option ReceiptHistory → ReboundKey
+  | some .whole => .released
+  | some .soFar => .pending
+  | some .survived => .historyLost
+  | none => .unknown
+
 /-- `keyed` says whether a writing transaction was declared with a retry key. No other phase has one. -/
 def standing (keyed : Bool) : Phase Basis Op → Bool → Stands
   | _, true => .failed
@@ -471,6 +500,14 @@ theorem draws_and_returning_keep_the_first_resolution (other shown : Bool) (resu
     judgedAt (basisSettled (opensConfirmed other true) shown) result = .kept := by
   cases other <;> cases shown <;> cases result <;> exact ⟨rfl, rfl⟩
 
+/-- A directory short of the claim, an incomplete history and a failed lookup all keep the key. -/
+theorem a_rebound_key_needs_a_complete_miss (original : OriginalBirth) (position firstClaim : Nat)
+    (read : Bool) :
+    keyAfterMiss (if read then historyAt original position firstClaim else none) = .released ↔
+      read = true ∧ original = .ended ∧ firstClaim ≤ position := by
+  cases original <;> cases read <;> by_cases covers : firstClaim ≤ position <;>
+    simp [historyAt, keyAfterMiss, covers]
+
 theorem an_optimistic_resolution_rechecks_only_empty_or_failed (result : Resolution) :
     judgedAt (basisSettled (opensConfirmed false false) false) result = .fresh ↔
       result = .empty ∨ result = .failed := by
@@ -523,6 +560,7 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms a_shown_write_cannot_move_on_resolution_or_conflict
 #print axioms returning_keeps_every_observation
 #print axioms draws_and_returning_keep_the_first_resolution
+#print axioms a_rebound_key_needs_a_complete_miss
 #print axioms an_optimistic_resolution_rechecks_only_empty_or_failed
 #print axioms a_lost_snapshot_is_told_before_even_inspection
 #print axioms a_failed_transaction_can_end_but_cannot_submit

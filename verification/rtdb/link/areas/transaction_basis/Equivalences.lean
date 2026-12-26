@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
-/-! The contracts in `session/src/txn/basis.rs` and `session/src/connection/placed_write/found_step.rs` describe the read, staged write and commit decisions of
-`RTDB.Query.ExplicitSession`, including which basis a retry may change. -/
+/-! The contracts in `session/src/txn/basis.rs`, `session/src/connection/placed_write/found_step.rs` and
+`session/src/key_births/settle_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
 
 namespace RTDB.Link.transaction_basis
 
@@ -89,6 +89,26 @@ def modeOf : ExplicitSession.ReadMode → WriteReadMode
   | .optimistic => .Optimistic
   | .linearizable => .Linearizable
 
+def originalOf : ExplicitSession.OriginalBirth → Original
+  | .live => .Live
+  | .ended => .Ended
+  | .lost => .Lost
+
+def historyOf : ExplicitSession.ReceiptHistory → History
+  | .soFar => .SoFar
+  | .whole => .Whole
+  | .survived => .Survived
+
+def lookupOf : Option ExplicitSession.ReceiptHistory → Lookup
+  | none => .Unread
+  | some history => .Missed (historyOf history)
+
+def keyOf : ExplicitSession.ReboundKey → Key
+  | .released => .Released
+  | .pending => .Open
+  | .historyLost => .HistoryLost
+  | .unknown => .Unknown
+
 theorem link_reads_at (stands : ExplicitSession.Stands) (autoCommit : Bool) :
     reads_at (standsOf stands) autoCommit = readAtOf (ExplicitSession.readsAt stands autoCommit) := by
   cases stands <;> cases autoCommit <;> simp [reads_at, standsOf, readAtOf, ExplicitSession.readsAt]
@@ -146,6 +166,19 @@ theorem link_mode_of (origin : ExplicitSession.AttemptOrigin) :
   rcases origin with _ | ⟨_ | _⟩ <;>
     simp [mode_of, startOf, modeOf, ExplicitSession.freshMode, ExplicitSession.opensConfirmed]
 
+theorem link_history_at (original : ExplicitSession.OriginalBirth) (position firstClaim : Nat) :
+    history_at (originalOf original) position firstClaim =
+      (ExplicitSession.historyAt original position firstClaim).map historyOf := by
+  by_cases covers : firstClaim ≤ position
+  · cases original <;>
+      simp [history_at, ExplicitSession.historyAt, originalOf, historyOf, covers, Nat.not_lt.mpr covers]
+  · cases original <;>
+      simp [history_at, ExplicitSession.historyAt, originalOf, historyOf, covers, Nat.not_le.mp covers]
+
+theorem link_key_after_miss (history : Option ExplicitSession.ReceiptHistory) :
+    key_after_miss (lookupOf history) = keyOf (ExplicitSession.keyAfterMiss history) := by
+  rcases history with _ | ⟨_ | _ | _⟩ <;> rfl
+
 #print axioms link_reads_at
 #print axioms link_confirms
 #print axioms link_stages
@@ -159,5 +192,7 @@ theorem link_mode_of (origin : ExplicitSession.AttemptOrigin) :
 #print axioms link_zone_moved
 #print axioms link_rows_of
 #print axioms link_mode_of
+#print axioms link_history_at
+#print axioms link_key_after_miss
 
 end RTDB.Link.transaction_basis

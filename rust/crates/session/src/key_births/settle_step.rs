@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub enum Original {
     /// Its log can still take the first send, which can be on its way or wait at the writer.
     Live,
@@ -24,6 +25,7 @@ pub enum Original {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub enum History {
     /// All of it so far, to a position at or above the first use of the key. More can follow.
     SoFar,
@@ -37,6 +39,7 @@ pub enum History {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Lookup {
     Missed(History),
     /// It failed, so it says nothing of the key.
@@ -47,6 +50,7 @@ pub(crate) enum Lookup {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: transaction_basis
 pub(crate) enum Key {
     /// Nothing was decided under it.
     Released,
@@ -57,9 +61,35 @@ pub(crate) enum Key {
     Unknown,
 }
 
-/// The history that a directory at `position` shows of a key first used at `first_claim`. `None` where the directory is
-/// older than the first use of the key.
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.historyAt
+pub(crate) open spec fn history_at(original: Original, position: u64, first_claim: u64) -> Option<History> {
+    if original is Lost { Some(History::Survived) }
+    else if position < first_claim { None }
+    else if original is Live { Some(History::SoFar) }
+    else { Some(History::Whole) }
+}
+
+// lean-link: transaction_basis = RTDB.Query.ExplicitSession.keyAfterMiss
+pub(crate) open spec fn key_after_miss(lookup: Lookup) -> Key {
+    match lookup {
+        Lookup::Missed(history) => match history {
+            History::Whole => Key::Released,
+            History::SoFar => Key::Open,
+            History::Survived => Key::HistoryLost,
+        },
+        Lookup::Unread => Key::Unknown
+    }
+}
+
+}
+
+/// A lost birth shows only what survived, regardless of the successor's position.
+/// Otherwise the directory must reach the first claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == history_at(original, position, first_claim),
     out == Some(History::SoFar) <==> original is Live && first_claim <= position,
     out == Some(History::Whole) <==> original is Ended && first_claim <= position,
     out == Some(History::Survived) <==> original is Lost,
@@ -75,9 +105,11 @@ pub fn history_read(original: Original, position: u64, first_claim: u64) -> Opti
 /// A key is released only by a miss in a history that can no longer grow. The horizon of the key does not release it: the
 /// writer refuses a send past it, but the receipt of an earlier one can be deleted from then on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == key_after_miss(lookup),
     out is Released <==> lookup == Lookup::Missed(History::Whole),
     out is Open <==> lookup == Lookup::Missed(History::SoFar),
     out is HistoryLost <==> lookup == Lookup::Missed(History::Survived),
+    out is Unknown <==> lookup is Unread,
 ))]
 pub(crate) fn settled(lookup: Lookup) -> Key {
     match lookup {
@@ -88,6 +120,30 @@ pub(crate) fn settled(lookup: Lookup) -> Key {
     }
 }
 
+/// Without a binding from Control, an inherited receipt cannot answer for the named birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if recorded == named { Some(receipt) } else { None },
+))]
+pub(super) fn local_receipt<T>(recorded: [u8; 16], named: [u8; 16], receipt: T) -> Option<T> {
+    if recorded == named {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(recorded =~= named); }
+        Some(receipt)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_inherited_receipt_cannot_answer_without_a_binding() {
+    let named = [1; 16];
+    let mut other = named;
+    other[15] = 2;
+    assert_eq!(local_receipt(named, named, 17), Some(17));
+    assert_eq!(local_receipt(other, named, 17), None);
+}
+
 #[cfg(test)]
 #[test]
 fn only_a_miss_at_a_database_that_has_ended_releases_a_key() {
@@ -96,6 +152,7 @@ fn only_a_miss_at_a_database_that_has_ended_releases_a_key() {
     assert_eq!(history_read(Original::Live, 6, 7), None);
     assert_eq!(history_read(Original::Ended, 6, 7), None);
     assert_eq!(history_read(Original::Lost, 9, 7), Some(History::Survived));
+    assert_eq!(history_read(Original::Lost, 0, u64::MAX), Some(History::Survived));
     assert_eq!(settled(Lookup::Missed(History::Whole)), Key::Released);
     assert_eq!(settled(Lookup::Missed(History::SoFar)), Key::Open);
     assert_eq!(settled(Lookup::Missed(History::Survived)), Key::HistoryLost);
