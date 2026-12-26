@@ -25146,12 +25146,12 @@ rust/crates/reclaim-ledger/src/held_answers.rs	collect_retired	shell	refuses a r
 rust/crates/reclaim-ledger/src/held_answers.rs	confirm	shell	passes the call to the custody; open callees: database (reclaim-ledger/src/collection.rs)
 rust/crates/reclaim-ledger/src/held_answers.rs	directory	shell	converts the scoped prefix for this home database to an object key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	floor	shell	takes the floor of the fence; open callees: database (reclaim-ledger/src/collection.rs)
-rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the fence and passes it to redeem_since, which decides; open callees: database (reclaim-ledger/src/collection.rs), redeem_since (this file)
+rust/crates/reclaim-ledger/src/held_answers.rs	get	shell	reads the initial fence for this home database and forwards it with the requested handle to redeem_since
 rust/crates/reclaim-ledger/src/held_answers.rs	hold	shell	passes the body length and witness lease verdict to may_hold before filling the reservation in custody
 rust/crates/reclaim-ledger/src/held_answers.rs	key	shell	delegates the handle unchanged to AnswerHome::key and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	prefix	shell	delegates the database unchanged to AnswerHome::directory and propagates errors
 rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	passes both mount observations to authorize_purge, writes the fence and forwards the fresh floor and authorized predicate to retire, whose listing remains open
-rust/crates/reclaim-ledger/src/held_answers.rs	purge_matching	shell	refuses another provider or custody, raises the durable fence and passes the floor to retire
+rust/crates/reclaim-ledger/src/held_answers.rs	redeem_since	shell	checks ended_at before the fresh read, passes only authenticated bytes and their handle comparison to addressed, and maps redeem after the second fence and lease observation
 rust/crates/reclaim-ledger/src/held_answers.rs	remove	shell	reads the listed size and asks the matcher only about a body that opens under its own name
 rust/crates/reclaim-ledger/src/held_answers.rs	reserve	shell	passes the call to the custody
 rust/crates/reclaim-ledger/src/held_answers.rs	witness_usable	shell	ended::lease_times gives the times; the Logkeeper lease judges them

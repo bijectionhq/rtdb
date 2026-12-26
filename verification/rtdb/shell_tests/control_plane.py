@@ -6437,8 +6437,11 @@ class ControlPlaneShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "Ok(stored) => self.home.open(&key, &stored).filter(|body| AnswerHandle::from_body(handle.position, body) == handle),",
-            ("Ok(stored) => Some(stored),", "Ok(stored) => self.home.open(&key, &stored),"),
+            "Ok(stored) => self.home.open(&key, &stored).and_then(|body| {\n"
+            "                ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body)\n"
+            "            }),",
+            ("Ok(stored) => Some(stored),", "Ok(stored) => self.home.open(&key, &stored),",
+             "Ok(stored) => self.home.open(&key, &stored).and_then(|body| ended::addressed(true, body)),"),
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",

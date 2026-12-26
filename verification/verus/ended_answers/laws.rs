@@ -1,6 +1,6 @@
 //! No answer that a reader may still redeem is deleted by the floor.
 
-use super::ended::{Fate, Redemption, ended_at, fate, redeem};
+use super::ended::{Addressed, Fate, Redemption, addressed, ended_at, fate, redeem};
 use vstd::prelude::*;
 
 verus! {
@@ -31,7 +31,7 @@ fn a_purge_reads_what_stands<T>(cut: Option<u64>, floor: u64, judge: T) -> (out:
 }
 
 /// A floor pass and a redemption at a later, nondecreasing floor cannot both succeed for the same cut.
-fn retired_answers_cannot_return<T>(cut: u64, collected: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>)
+fn retired_answers_cannot_return<T>(cut: u64, collected: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<Addressed<T>>)
     -> (returned: bool)
     requires collected <= floor,
     ensures !returned,
@@ -40,13 +40,25 @@ fn retired_answers_cannot_return<T>(cut: u64, collected: u64, floor: u64, before
         && matches!(redeem(cut, floor, before, after, usable, body), Redemption::Return(_))
 }
 
+/// Even a usable lease at an unchanged generation cannot redeem a body at another address.
+fn only_the_requested_body_can_return<T>(
+    cut: u64, floor: u64, before: u64, after: u64, usable: bool, same_handle: bool, opened: T,
+) -> (out: Redemption<T>)
+    ensures
+        out is Return <==> floor <= cut && before == after && usable && same_handle,
+        out matches Redemption::Return(bytes) ==> bytes == opened,
+        floor > cut ==> out == Redemption::Ended(floor),
+{
+    redeem(cut, floor, before, after, usable, addressed(same_handle, opened))
+}
+
 /// A successful read passes both fences and returns exactly the body supplied by authentication.
 fn both_fences_preserve_the_authenticated_body<T>(
-    cut: u64, initial: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>,
+    cut: u64, initial: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<Addressed<T>>,
 ) -> (out: Redemption<T>)
     ensures
         out is Return <==> initial <= cut && floor <= cut && before == after && usable && body is Some,
-        out matches Redemption::Return(bytes) ==> body == Some(bytes),
+        out matches Redemption::Return(bytes) ==> (body matches Some(checked) && checked.bytes() == bytes),
         initial > cut ==> out == Redemption::Ended(initial),
         initial <= cut && floor > cut ==> out == Redemption::Ended(floor),
 {

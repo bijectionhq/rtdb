@@ -11,6 +11,8 @@
     "rust/crates/reclaim-ledger/src/held_answers.rs"
   ],
   "required_functions": {
+    "proof::ended::addressed": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+    "proof::laws::only_the_requested_body_can_return": "verification/verus/ended_answers/laws.rs",
     "proof::ended::authorize_purge": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::lease_times": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
     "proof::ended::fate": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
@@ -25,6 +27,23 @@
     "proof::laws::both_fences_preserve_the_authenticated_body": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
+    "another_handle_gets_the_body": {
+      "defect": "A valid seal at the wrong digest is enough to authorize the opened bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "if same_handle { Some(Addressed(body)) } else { None }",
+          "replace": "Some(Addressed(body))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "function": "addressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_purge_crosses_mounts": {
       "defect": "A purge checks only whether its fencing store shares the provider, skipping retirement authority.",
       "mutate": [

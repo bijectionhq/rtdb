@@ -119,7 +119,9 @@ impl HeldAnswers {
             Err(error) => return Err(error.into()),
         };
         let body = match self.custody.read_exact(&key, size).await {
-            Ok(stored) => self.home.open(&key, &stored).filter(|body| AnswerHandle::from_body(handle.position, body) == handle),
+            Ok(stored) => self.home.open(&key, &stored).and_then(|body| {
+                ended::addressed(AnswerHandle::from_body(handle.position, &body) == handle, body)
+            }),
             Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => None,
             Err(error) => return Err(error.into()),
         };
@@ -223,10 +225,11 @@ mod tests {
 
     #[test]
     fn a_positive_lease_verdict_alone_cannot_return_an_answer() {
-        assert!(matches!(ended::redeem(7, 7, 2, 2, true, None::<Vec<u8>>), Redemption::Invalid));
-        assert!(matches!(ended::redeem(7, 7, 2, 2, true, Some(vec![3, 5])), Redemption::Return(body) if body == [3, 5]));
-        assert!(matches!(ended::redeem(7, 7, 2, 3, true, Some(vec![3, 5])), Redemption::Invalid));
-        assert!(matches!(ended::redeem(7, 9, 2, 3, false, None::<Vec<u8>>), Redemption::Ended(9)));
+        assert!(matches!(ended::redeem(7, 7, 2, 2, true, None::<ended::Addressed<Vec<u8>>>), Redemption::Invalid));
+        assert!(matches!(ended::redeem(7, 7, 2, 2, true, ended::addressed(false, vec![3, 5])), Redemption::Invalid));
+        assert!(matches!(ended::redeem(7, 7, 2, 2, true, ended::addressed(true, vec![3, 5])), Redemption::Return(body) if body == [3, 5]));
+        assert!(matches!(ended::redeem(7, 7, 2, 3, true, ended::addressed(true, vec![3, 5])), Redemption::Invalid));
+        assert!(matches!(ended::redeem(7, 9, 2, 3, false, None::<ended::Addressed<Vec<u8>>>), Redemption::Ended(9)));
     }
 
     #[test]

@@ -73,6 +73,25 @@ pub(super) fn ended_at(position: u64, floor: u64) -> Option<u64> {
     if position < floor { Some(floor) } else { None }
 }
 
+/// Only the address check can hand an opened body to the redemption step.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Addressed<T>(T);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<T> Addressed<T> {
+    pub(super) closed spec fn bytes(self) -> T { self.0 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> same_handle,
+    out matches Some(checked) ==> checked.bytes() == body,
+))]
+pub(super) fn addressed<T>(same_handle: bool, body: T) -> Option<Addressed<T>> {
+    if same_handle { Some(Addressed(body)) } else { None }
+}
+
 /// A successful redemption owns the body opened at the requested address.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Redemption<T> {
@@ -86,16 +105,16 @@ pub(super) enum Redemption<T> {
     (out == Redemption::Ended(floor)) <==> (position < floor),
     out is Invalid <==> (position >= floor && (before != after || !usable || body is None)),
     out is Return <==> (position >= floor && before == after && usable && body is Some),
-    out matches Redemption::Return(bytes) ==> body == Some(bytes),
+    out matches Redemption::Return(bytes) ==> (body matches Some(checked) && checked.bytes() == bytes),
 ))]
-pub(super) fn redeem<T>(position: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<T>) -> Redemption<T> {
+pub(super) fn redeem<T>(position: u64, floor: u64, before: u64, after: u64, usable: bool, body: Option<Addressed<T>>) -> Redemption<T> {
     if let Some(ended) = ended_at(position, floor) {
         Redemption::Ended(ended)
     } else if before != after || !usable {
         Redemption::Invalid
     } else {
         match body {
-            Some(bytes) => Redemption::Return(bytes),
+            Some(Addressed(bytes)) => Redemption::Return(bytes),
             None => Redemption::Invalid,
         }
     }
