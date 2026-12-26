@@ -1,5 +1,6 @@
 use vstd::prelude::*;
 
+use crate::{call_step::PageWitness, globals_step as globals};
 use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parked, sweeps_on, Carried, Leaves, ReplyKind, Sweep, Values};
 
 verus! {
@@ -91,6 +92,29 @@ pub(crate) fn another_pool_enters_by_scope_alone() {
 pub(crate) fn a_relayed_page_has_a_witness(routed: bool) {
     let out = page_witness(true, false, routed);
     assert(out is Missing);
+}
+
+/// A peer page must be judged with the received witness. Only the next hop sees that same witness.
+pub(crate) fn a_peer_page_cannot_substitute_a_witness<W>(arrived: Option<W>, routed: bool) {
+    let sends = page_witness(true, arrived.is_some(), routed);
+    let judged = globals::judging_witness(arrived, matches!(sends, PageWitness::Missing));
+    assert(!(sends is Fresh));
+    match judged {
+        None => { assert(arrived is None && sends is Missing); },
+        Some(witness) => {
+            assert(arrived == Some(witness));
+            let sent = globals::sent_witness(witness, matches!(sends, PageWitness::Arrived));
+            assert(routed ==> sent == arrived);
+            assert(!routed ==> sent is None);
+        },
+    }
+}
+
+/// Deduplication cannot bring an oversized request within the page limit.
+pub(crate) fn subscription_checks_the_named_keys(named: usize, kept: usize, limit: usize) {
+    let fits = crate::call_step::page_fits(named, limit);
+    let distinct = globals::keys_are_distinct(named, kept);
+    assert(fits && distinct <==> 0 < named <= limit && named == kept);
 }
 
 /// A cursor of an earlier writer epoch starts the sweep anew.

@@ -223,7 +223,8 @@ rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step
 rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs	rust/crates/adapter-server	kernel+test	28	20	0	0	0	0	0	0	2	6	20	0	family_member;w22_c16_steps
 rust/crates/adapter-server/src/data/service/fences.rs	rust/crates/adapter-server	kernel+test	11	0	0	0	0	0	0	8	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/fences_step.rs	rust/crates/adapter-server	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c12_steps
-rust/crates/adapter-server/src/data/service/globals.rs	rust/crates/adapter-server	kernel	8	0	0	0	0	6	0	2	0	0	0	0	-
+rust/crates/adapter-server/src/data/service/globals.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	0	0	11	0	0	0	0	-
+rust/crates/adapter-server/src/data/service/globals_step.rs	rust/crates/adapter-server	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	data_call_step;w23_c03_steps
 rust/crates/adapter-server/src/data/service/index_coverage.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/index_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	peer_read_index
 rust/crates/adapter-server/src/data/service/owner_counters.rs	rust/crates/adapter-server	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-

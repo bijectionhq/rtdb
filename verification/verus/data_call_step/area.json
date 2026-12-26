@@ -17,6 +17,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::globals_step::keys_are_distinct": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::page_leaves": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::judging_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::sent_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::laws::a_peer_page_cannot_substitute_a_witness": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::subscription_checks_the_named_keys": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::a_continuation_does_not_discount_the_query": "verification/verus/data_call_step/laws.rs",
@@ -55,6 +61,21 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "peer_page_leaks_the_witness": {
+      "defect": "A terminal reader receives the keeper witness meant for a relay.",
+      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"globals::sent_witness(witness, matches!(sends, PageWitness::Arrived))","replace":"globals::sent_witness(witness, true)"}],
+      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"a_peer_page_cannot_substitute_a_witness","category":"assertion failed"}]
+    },
+    "peer_page_is_judged_as_local": {
+      "defect": "The relay tries to issue its own fresh witness on a peer page.",
+      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"page_witness(true, arrived.is_some(), routed)","replace":"page_witness(false, arrived.is_some(), routed)"}],
+      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"a_peer_page_cannot_substitute_a_witness","category":"assertion failed"}]
+    },
+    "subscription_counts_only_deduplicated_keys": {
+      "defect": "The subscription compares the retained count with itself and accepts repeated keys.",
+      "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"globals::keys_are_distinct(named, kept)","replace":"globals::keys_are_distinct(kept, kept)"}],
+      "expect": [{"file":"verification/verus/data_call_step/laws.rs","function":"subscription_checks_the_named_keys","category":"assertion failed"}]
+    },
     "charge_queries_as_cursors": {
       "defect": "The caller reserves only the continuation rate for the expanded query.",
       "mutate": [{
