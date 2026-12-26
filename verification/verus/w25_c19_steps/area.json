@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::compared_object": "verification/verus/w25_c19_steps/laws.rs",
     "proof::act_sends_step::fresh": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::delivery": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::after": "rust/crates/cell/src/control/act_sends_step.rs",
@@ -69,6 +70,11 @@
     "proof::stages_step::release": "rust/crates/writer/src/pipeline/writer/stages_step.rs"
   },
   "controls": {
+    "judged_head_loses_the_comparison": {
+      "defect": "A judged replacement creates an absent head instead of comparing the object that was read.",
+      "mutate": [{"file":"verification/verus/w25_c19_steps/laws.rs", "find":"replaced_step::Over::<K, _>::Judged(object)", "replace":"replaced_step::Over::<K, (K, B, T)>::Nothing(key)"}],
+      "expect": [{"file":"verification/verus/w25_c19_steps/laws.rs", "function":"compared_object", "category":"assertion failed"}]
+    },
     "w25_c19_act_sends_fresh": {
       "defect": "Starts with an unaccounted send.",
       "mutate": [

@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both replacement modes keep the complete comparison object from the one read.
+fn compared_object<K: Copy, B: Copy, T: Copy>(key: K, bytes: B, tag: T) {
+    let read = replaced_step::bind(key, Some((bytes, tag)));
+    if let Some(object) = read {
+        let plain = replaced_step::unsealed::<K, _>(object);
+        let unsealed = replaced_step::object(plain);
+        let sealed = replaced_step::object(replaced_step::Over::<K, _>::Judged(object));
+        assert(unsealed == Some((key, bytes, tag)) && sealed == unsealed);
+    } else {
+        assert(false);
+    }
+}
+
 proof fn uncertainty_survives_the_next_refusal(prior: bool, unknown: bool, marked: bool)
     requires prior || unknown,
     ensures

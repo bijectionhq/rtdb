@@ -20993,10 +20993,8 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the 
 rust/crates/log/src/scoped_head/installed_keepers.rs	update_installed_keepers	shell	reads, updates and conditionally puts the record a bounded number of times, as draft_step::swapped says
 rust/crates/log/src/scoped_head/replaced.rs	commit_head	shell	Checks segments and tenure, stamps the next revision and issues the exact conditional write
 rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
-rust/crates/log/src/scoped_head/replaced.rs	key	shell	Returns the creation key or the key of the held object
 rust/crates/log/src/scoped_head/replaced.rs	key	shell	projects the create key or the key of the exact head object that supplies the comparison tag
 rust/crates/log/src/scoped_head/replaced.rs	leaves_tenure	shell	projects the public database, head, epoch, seal and restore state of both objects into ownership::unsealed
-rust/crates/log/src/scoped_head/replaced.rs	object	shell	projects the wrapped object for both replacement modes and none for creation
 rust/crates/log/src/scoped_head/replaced.rs	public	shell	selects the public restore view and returns the decoded head, writer epoch, last seal and restore presence
 rust/crates/log/src/seal_pack.rs	decode	shell	dispatches a typed frame range to its decoder or maps Header::matched refusal to malformed
 rust/crates/log/src/seal_pack.rs	encode	shell	checks and writes a pack; seal_pack_step::pack_admitted decides; open callees: verify_batches, write_pack (this file)
