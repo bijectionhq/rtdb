@@ -102,7 +102,7 @@ inductive ForkReservation where
 def ForkReservation.completed : ForkReservation → Bool
   | .missing => false
   | .attached => true
-  | .hidden retryMatches settled unexpired => retryMatches && settled && unexpired
+  | .hidden _ _ _ => false
 
 structure FilteredBirth where
   parent : Nat
@@ -110,6 +110,22 @@ structure FilteredBirth where
   position : Nat
   time : Int
   filterDigest : Option (Terminal.Bytes 32)
+
+/-- The manifest may use the parked root's frontier. A whole successor
+also needs its own signed branch at the exact closing version and time. -/
+def wholeSuccessor (parent child : Nat) (manifest : ChildBirth) (frontier closing : Cut)
+    (reservation : ForkReservation) (live : Bool) (signed : FilteredBirth) : Prop :=
+  successor manifest frontier = .atCut ∧ reservation.completed = true ∧ live = true ∧
+  signed.parent = parent ∧ signed.child = child ∧ signed.position = closing.position ∧
+  some signed.time = closing.time ∧ signed.filterDigest = none
+
+theorem a_filtered_branch_cannot_succeed_the_whole_parent
+    (parent child : Nat) (manifest : ChildBirth) (frontier closing : Cut)
+    (reservation : ForkReservation) (live : Bool) (signed : FilteredBirth)
+    (filtered : signed.filterDigest ≠ none) :
+    ¬ wholeSuccessor parent child manifest frontier closing reservation live signed := by
+  rintro ⟨_, _, _, _, _, _, _, whole⟩
+  exact filtered whole
 
 def splitChild (parent child : Nat) (filterDigest : Terminal.Bytes 32) (closing : Cut)
     (reservation : ForkReservation) (childEligible listed : Bool)
@@ -120,6 +136,14 @@ def splitChild (parent child : Nat) (filterDigest : Terminal.Bytes 32) (closing 
         (birth.parent = parent ∧ birth.child = child ∧ birth.position = closing.position ∧
           some birth.time = closing.time ∧ birth.filterDigest = some filterDigest)
     | _, _ => false
+
+theorem hidden_preparations_never_qualify_for_a_split
+    (parent child : Nat) (digest : Terminal.Bytes 32) (closing : Cut)
+    (retryMatches settled unexpired live listed : Bool)
+    (lineage : Option Birth) (filtered : Option FilteredBirth) :
+    splitChild parent child digest closing (.hidden retryMatches settled unexpired)
+      live listed lineage filtered = false := by
+  simp [splitChild, ForkReservation.completed]
 
 theorem a_split_child_matches_the_completed_filtered_fork_at_the_exact_cut
     (parent child : Nat) (filterDigest : Terminal.Bytes 32) (closing : Cut)

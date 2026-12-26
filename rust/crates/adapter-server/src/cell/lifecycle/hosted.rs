@@ -19,7 +19,7 @@ use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, Pool, ScopeRef,
-    ServingScope, TerminalSealEvidenceRecord,
+    ServingScope, SplitChildRefusal, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
 use bijection_effects::WallClock;
@@ -88,6 +88,17 @@ fn desk_refusal(refused: &OrderRefused) -> Refused { Refused::of(refusal(refused
 /// The refusal of a terminal seal at `asked` by the desk. A cut that the database inherited is told with the version that it was
 /// born at. No order can end the database at such a cut, and one at the head that stands can.
 fn seal_refusal(db: Db, asked: TerminalCut, refused: &OrderRefused) -> Refused {
+    if let Some(rejection) = SplitChildRefusal::from_anomaly(refused) {
+        use proto::refusal::{SplitChildRejected, split_child_rejected::Cause};
+        let (child, cause) = match rejection {
+            SplitChildRefusal::NotReserved(child) => (child, Cause::NotReserved),
+            SplitChildRefusal::WrongCut(child) => (child, Cause::WrongCut),
+            SplitChildRefusal::WrongFilter(child) => (child, Cause::WrongFilter),
+        };
+        return Refused::of(Reason::SplitChildRejected(SplitChildRejected {
+            child_database_id: wire(child), cause: cause.into(),
+        }), refused);
+    }
     let inherited = refused.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|through| through.as_u64());
     let is_unsealable = refused.is(&Kind::NotFound(NotFoundKind::CutUnsealable));
     if hosted_step::seal_refusal_is_inherited(inherited.is_some(), is_unsealable) && let Some(through) = inherited {
@@ -1343,6 +1354,25 @@ mod tests {
         assert_eq!(follow(8, 14, &serving(14)).1, Err(unavailable()), "a writer is not seated yet");
         let (steps, answer) = follow(8, 14, &Standing::Ended(TerminalDecision::Dropped { end_position: 9 }));
         assert!(steps == [8] && matches!(answer, Err(Reason::Gone(told)) if told.cause == i32::from(GoneCause::Dropped)));
+    }
+
+    #[test]
+    fn split_refusals_keep_the_child_and_cause_across_pool_dispatch() {
+        use proto::refusal::{SplitChildRejected, split_child_rejected::Cause};
+        let db = Db(uuid::Uuid::from_u128(1));
+        let child = Db(uuid::Uuid::from_u128(2));
+        let asked = TerminalCut { position: 12, time_micros: Some(120) };
+        for (rejection, cause) in [
+            (SplitChildRefusal::NotReserved(child), Cause::NotReserved),
+            (SplitChildRefusal::WrongCut(child), Cause::WrongCut),
+            (SplitChildRefusal::WrongFilter(child), Cause::WrongFilter),
+        ] {
+            let carried = serde_json::to_vec(&rejection.refusal()).unwrap();
+            let refused = OrderRefused::from(serde_json::from_slice::<Anomaly>(&carried).unwrap());
+            assert_eq!(seal_refusal(db, asked, &refused).reason(), &Reason::SplitChildRejected(SplitChildRejected {
+                child_database_id: wire(child), cause: cause.into(),
+            }));
+        }
     }
 
     #[test]

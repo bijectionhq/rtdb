@@ -1974,6 +1974,9 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
     -- An ordered Drop is refused the same way only if the counters were read and one is owed, or if the read failed in a way that does not say that the history is lost or damaged. The order can give them up (DropRecord.counters.abandoned), and a suspension that carries the mark, a head that no writer can open and a history that nobody can read refuse nothing. The answer tells how many were lost where somebody could count them.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
+    -- Every selected child must have a published binding, route and live bound head. Pending reservations can expire or be discarded even when their signed birth exists.
+    -- The signed direct branch of a sole successor must carry the whole predecessor at the closing cut. This native check grants no hosted authority to order single succession.
+    -- A split checks each signed branch against its source and filter in request order. SplitChildRejected carries the first failing child and cause (NotReserved, WrongCut or WrongFilter) across pool dispatch.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.
     -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.

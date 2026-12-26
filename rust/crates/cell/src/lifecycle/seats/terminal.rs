@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, MovedHead, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
-use rtdb_cell_records::records::TerminalSealEvidenceRecord;
+use rtdb_cell_records::records::{SplitChildRefusal, TerminalSealEvidenceRecord};
 
 fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected: Version) -> Option<RecordedCut> {
     let translated = line.version(observed.head.value.recorded()).ok().map(|version| version.0);
@@ -72,6 +72,39 @@ impl Seats {
                 "Terminal sealing requires a parked head whose full history is held by Home"));
         }
         Ok(())
+    }
+
+    /// Birth alone is insufficient. A preparation may already have a
+    /// signed birth and a lineage entry while it can still expire. Follow
+    /// the published route (which can change pools), then check the live
+    /// binding and the branch under that same head.
+    async fn published_branch(
+        &self, parent: Db, child: Db, pools: &dyn crate::PoolLogs,
+    ) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
+        let Some(named) = self.records.binding(&self.cell, child).await? else { return Ok(None) };
+        if named.access.is_hidden() { return Ok(None); }
+        let Some(route) = self.records.read_route(&self.cell, child).await? else { return Ok(None) };
+        if route.value.database != child { return Ok(None); }
+        let log = pools.of(&route.value.pool).await?.database(child.0);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
+        };
+        rtdb_log::checked_head(&log, &head.value)?;
+        if matches!(&head.value, Head::End { .. }) || head.pool != log.db.pool { return Ok(None); }
+        if rtdb_cell_records::standing::Standing::read_live(&log, &head).await?.is_unbound() {
+            return Ok(None);
+        }
+        let birth = log.fork_birth_evidence(&head.value).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The published child's signed birth is unavailable")
+        })?;
+        let birth = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
+        let Some(point) = birth.branch() else { return Ok(None) };
+        if point.cut.basis.database.0 != parent.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
+            return Ok(None);
+        }
+        Ok(Some(point))
     }
 
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
@@ -145,11 +178,18 @@ impl Seats {
                 successor.0,
             )
             .await?;
-            return match birth {
-                ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => Ok(()),
-                ChildBirth::Forked { .. } | ChildBirth::NotForked => Err(Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
-                ChildBirth::Unrecorded => Err(decide::successor_unrecorded(successor)),
-            };
+            let wrong = || Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT,
+                format!("{successor} is not a live published whole fork of {db} at version {}", evidence.cut_version.0));
+            match birth {
+                ChildBirth::Forked { at, as_of } if forks_at(at, as_of, version.0, evidence.cut_time_micros) => {}
+                ChildBirth::Forked { .. } | ChildBirth::NotForked => return Err(wrong()),
+                ChildBirth::Unrecorded => return Err(decide::successor_unrecorded(successor)),
+            }
+            let point = self.published_branch(db, successor, pools).await?.ok_or_else(wrong)?;
+            if point.filter.is_some() || point.cut.basis.version != evidence.cut_version || point.time_micros() != evidence.cut_time_micros {
+                return Err(wrong());
+            }
+            return Ok(());
         }
 
         evidence.validate_split()?;
@@ -160,50 +200,19 @@ impl Seats {
         let buffers = self.databases.opener().buffers();
 
         for (child, filter_digest) in &evidence.split_children {
-            let not_reserved = || {
-                Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_NOT_RESERVED, format!("Split child {child} is not a live reserved fork of {source_db}"))
-            };
-            let Some(named) = self.records.binding(&self.cell, *child).await? else {
-                return Err(not_reserved());
-            };
-            let child_pool = named
-                .birth.fork_reservation_pool.clone()
-                .or_else(|| named.birth.provisioned.as_ref().map(|reservation| reservation.pool.clone()))
-                .unwrap_or_else(|| self.pool.clone());
-            let child_log = pools.of(&child_pool).await?.database(child.0);
-            let head = match child_log.head().await {
-                Ok(head) => {
-                    rtdb_log::checked_head(&child_log, &head.value)?;
-                    if matches!(&head.value, Head::End { .. }) {
-                        return Err(not_reserved());
-                    }
-                    head
-                }
-                Err(Refusal::NotFound) => return Err(not_reserved()),
-                Err(error) => return Err(log_error(error)),
-            };
+            let not_reserved = || SplitChildRefusal::NotReserved(*child).refusal();
             if !matches!(
                 rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), source_db.0, child.0).await?,
                 ChildBirth::Forked { .. }
             ) {
                 return Err(not_reserved());
             }
-            let birth = child_log
-                .fork_birth_evidence(&head.value)
-                .await?
-                .ok_or_else(|| {
-                    Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The reserved split child's signed birth is unavailable")
-                })?;
-            let birth = birth.forked(child_log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-            let point = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
-            if point.cut.basis.database.0 != source_db.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
-                return Err(not_reserved());
-            }
+            let point = self.published_branch(source_db, *child, pools).await?.ok_or_else(not_reserved)?;
             if point.cut.basis.version != source_version || point.time_micros() != source_time {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source version {}", source_version.0)));
+                return Err(SplitChildRefusal::WrongCut(*child).refusal());
             }
             if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_FILTER, format!("Split child {child}'s signed filter digest does not match the split decision")));
+                return Err(SplitChildRefusal::WrongFilter(*child).refusal());
             }
         }
         Ok(())

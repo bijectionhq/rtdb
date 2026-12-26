@@ -638,6 +638,36 @@ pub fn terminal_predecessor(end_version: u64) -> Result<u64> {
     })
 }
 
+/// The structured reason a split child was refused. Desk
+/// dispatch carries the anomaly kind and context across the pool boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum SplitChildRefusal {
+    NotReserved(Db),
+    WrongCut(Db),
+    WrongFilter(Db),
+}
+
+impl SplitChildRefusal {
+    const KEY: &'static str = "split-child";
+
+    pub fn refusal(self) -> Anomaly {
+        let code = match self {
+            Self::NotReserved(_) => crate::errors::SPLIT_CHILD_NOT_RESERVED,
+            Self::WrongCut(_) => crate::errors::SPLIT_CHILD_WRONG_CUT,
+            Self::WrongFilter(_) => crate::errors::SPLIT_CHILD_WRONG_FILTER,
+        };
+        Anomaly::from_code(code, format!("Split child refused: {self:?}"))
+            .with_context(Self::KEY, serde_json::to_value(self).expect("fixed split child fields"))
+    }
+
+    pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
+        use rtdb_value::error::{ConflictKind, Kind};
+        if !error.is(&Kind::Conflict(ConflictKind::Conflict)) { return None; }
+        serde_json::from_value(error.context.get(Self::KEY)?.clone()).ok()
+    }
+}
+
 /// Create-only terminal-seal evidence written before the `End{Terminal}` or `End{Split}` seal
 /// (`ControlFamily::TerminalSealEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

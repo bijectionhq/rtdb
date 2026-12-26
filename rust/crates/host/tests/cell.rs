@@ -4447,8 +4447,31 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let source = rtdb_cell_records::records::ForkSource {
         parent, cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
     };
+    // A prepared child already has a signed, archived birth. Its pending
+    // reservation must not be sufficient for either form of terminal seal.
+    let split = TerminalSealEvidenceRecord {
+        database: parent, successor: uuid::Uuid::nil(),
+        cut_version: rtdb_value::coord::Version(source.cut.position), cut_time_micros: source.cut.time_micros,
+        capture_digest: [5; 32], sealed_batch: None, split_source: None, retain_for: 60, retain_until_micros: None,
+        split_children: vec![(child, header.birth().unwrap().filter_digest().unwrap().0), (Db(uuid::Uuid::new_v4()), [1; 32])],
+    };
+    use rtdb_cell_records::records::SplitChildRefusal;
+    let pending = node.acts().seal_terminal(parent, split.clone()).await.unwrap_err();
+    assert_eq!(SplitChildRefusal::from_anomaly(&pending), Some(SplitChildRefusal::NotReserved(child)));
+    assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
+        rtdb_cell_records::errors::NOT_FORKED_AT);
+    assert!(!matches!(head(&node, parent).await, Head::End { .. }));
+
     let attached = desk.attach(child, "child", reservation, source, b"filtered-fork").await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
+    // Attachment removes the pending refusal. This child now passes its
+    // split check, but its projection still cannot succeed the entire parent.
+    let other = split.split_children[1].0;
+    let missing = node.acts().seal_terminal(parent, split).await.unwrap_err();
+    assert_eq!(SplitChildRefusal::from_anomaly(&missing), Some(SplitChildRefusal::NotReserved(other)));
+    assert_eq!(seal_terminal(&node, parent, child, source.cut, 0).await.unwrap_err().code,
+        rtdb_cell_records::errors::NOT_FORKED_AT);
+    assert!(!matches!(head(&node, parent).await, Head::End { .. }));
     node.put_fork_docs(child, &[(b"patient", b"id-start", "changed"), (b"patient", b"z", "child only")], false).await.unwrap();
     let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
     let to = TerminalCut { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
