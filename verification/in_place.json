@@ -36171,10 +36171,10 @@
           "find": "    let clamped_page = if page_limit < 1 {\n        1",
           "replace": "    let clamped_page = if page_limit < 1 {\n        0"
         },
-        "scoped_head_annex_step_birth_admits_nonzero_length": {
+        "scoped_head_annex_step_birth_admits_oversized_annex": {
           "function": "rtdb_log::scoped_head::annex_step::birth",
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    version == 1 && cold && length == 0\n}",
+          "find": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n}",
           "replace": "pub(super) fn birth(version: u64, cold: bool, length: usize) -> bool {\n    let _ = length;\n    version == 1 && cold\n}"
         },
         "scoped_head_cut_parked_drops_frame_digest": {

@@ -2824,8 +2824,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length == 0\n",
-          "replace": "    version == 1 && length == 0\n"
+          "find": "    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n",
+          "replace": "    version == 1 && length <= logkeeper_contract::MAX_HEAD_ANNEX\n"
         }
       ],
       "expect": [
@@ -2837,16 +2837,16 @@
       ]
     },
     "birth_opaque": {
-      "defect": "Open arbitrary annex data at birth by removing the empty input requirement from the gate and its contract.",
+      "defect": "Admit an oversized birth by dropping the annex bound from the gate and its contract.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length == 0\n",
+          "find": "    version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX\n",
           "replace": "    version == 1 && cold\n"
         },
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "(version == 1 && cold && length == 0)",
+          "find": "(version == 1 && cold && length <= logkeeper_contract::MAX_HEAD_ANNEX)",
           "replace": "(version == 1 && cold)"
         }
       ],
