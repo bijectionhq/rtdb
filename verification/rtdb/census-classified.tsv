@@ -10988,6 +10988,7 @@ rust/crates/erasure/src/progress.rs	record_key	shell	thin erasure-progress wrapp
 rust/crates/erasure/src/progress.rs	record_physical_review	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	recovery_settled	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	retired_routers	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
+rust/crates/erasure/src/progress.rs	settle_keyrings	shell	Closes every ordered ring and generation, waits on closure_barrier before confirming those receipts and folds each confirmation through closing_step::with
 rust/crates/erasure/src/progress.rs	swap_floors	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	to_answer	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	unfinished_rewrites	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step

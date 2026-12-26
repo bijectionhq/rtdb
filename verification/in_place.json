@@ -32249,6 +32249,7 @@
         "rtdb_erasure::pending_retirements::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::stands": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::youngest": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "rtdb_erasure::progress::closing_step::closure_barrier": "rust/crates/erasure/src/progress/closing_step.rs",
         "rtdb_erasure::progress::closing_step::with": "rust/crates/erasure/src/progress/closing_step.rs",
         "rtdb_erasure::progress::progress_step::audited_under_flag": "rust/crates/erasure/src/progress/progress_step.rs",
         "rtdb_erasure::progress::progress_step::database_owes_root_flag": "rust/crates/erasure/src/progress/progress_step.rs",
@@ -32622,6 +32623,18 @@
           "file": "rust/crates/erasure/src/receipt/window.rs",
           "find": "    if !member.retired && member.claimed {",
           "replace": "    if member.claimed {"
+        },
+        "confirm_before_every_receipt": {
+          "function": "rtdb_erasure::progress::closing_step::closure_barrier",
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "find": "None => Ok(required == received),",
+          "replace": "None => Ok(received <= required),"
+        },
+        "confirm_after_failed_closing": {
+          "function": "rtdb_erasure::progress::closing_step::closure_barrier",
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "find": "Some(first) => Err(first),",
+          "replace": "Some(_) => Ok(true),"
         },
         "closing_step_accepts_one_open": {
           "function": "rtdb_erasure::progress::closing_step::with",

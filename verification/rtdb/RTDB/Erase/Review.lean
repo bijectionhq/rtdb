@@ -525,6 +525,24 @@ theorem a_disposal_credits_only_the_cleared_member {Db : Type} {database : Db} {
 #print axioms a_missing_image_without_disposal_stops_the_claim
 #print axioms a_disposal_credits_only_the_cleared_member
 
+/-- Confirm the cohort only after all closures arrive without a failed read. -/
+def closureBarrier {E : Type} (required received : Nat) (failure : Option E) : Except E Bool :=
+  match failure with
+  | some error => .error error
+  | none => if received = required then .ok true else .ok false
+
+theorem confirmation_requires_every_receipt {E : Type} {required received : Nat} {failure : Option E}
+    (ready : closureBarrier required received failure = .ok true) :
+    received = required ∧ failure = none := by
+  cases failure with
+  | some error => simp [closureBarrier] at ready
+  | none =>
+    by_cases h : received = required
+    · exact ⟨h, rfl⟩
+    · simp [closureBarrier, h] at ready
+
+#print axioms confirmation_requires_every_receipt
+
 /-- Another position can settle this erase only by covering all its named units. -/
 def Attributed (erase source : Nat) (named covers : Bool) : Prop :=
   source = erase ∨ (erase < source ∧ named = true ∧ covers = true)

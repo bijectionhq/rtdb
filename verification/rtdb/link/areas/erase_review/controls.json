@@ -385,6 +385,13 @@
     "theorem": "link_leave_open_spec"
   },
   {
+    "name": "a_partial_cohort_starts_confirmation",
+    "file": "rust/crates/erasure/src/progress/closing_step.rs",
+    "find": "None => if received == required { Ok(true) } else { Ok(false) },",
+    "replace": "None => if received <= required { Ok(true) } else { Ok(false) },",
+    "theorem": "link_closure_barrier_spec"
+  },
+  {
     "name": "an_empty_erase_borrows_a_claim",
     "file": "rust/crates/erasure/src/receipt/window.rs",
     "find": "source == erase || (erase < source && named && covers)",

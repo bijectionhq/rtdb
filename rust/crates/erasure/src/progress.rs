@@ -431,16 +431,13 @@ impl EraseEvidence {
                 }
             }
         }
-        if let Some(error) = failure { return Err(error.into()); }
-        if receipts.len() != floors.len() { return Ok(false); }
-        let mut confirmed = true;
+        if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }
+        let mut confirmed = Ok(true);
         for (ring, generation, closure) in receipts {
-            match store.keys().confirm_swaps(ring, generation, &closure).await {
-                Ok(current) => confirmed &= current,
-                Err(error) => { failure.get_or_insert(error); }
-            }
+            let current = store.keys().confirm_swaps(ring, generation, &closure).await;
+            confirmed = closing_step::with(confirmed, current);
         }
-        failure.map_or(Ok(confirmed), |error| Err(error.into()))
+        Ok(confirmed?)
     }
 
     /// Whether some pass recorded what it was about to puncture and never what it did: it stopped, or it runs now.

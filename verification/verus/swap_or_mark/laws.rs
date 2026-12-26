@@ -157,6 +157,14 @@ pub(crate) open spec fn closed_so_far(said: Result<bool, ()>, visited: Set<int>,
     closing_step::all_closed(said) ==> forall|i: int| #[trigger] visited.contains(i) ==> refuses(i)
 }
 
+fn confirmation_requires_every_receipt(required: usize, received: usize, failure: Option<u64>) {
+    let ready = closing_step::closure_barrier(required, received, failure);
+    assert(closing_step::all_closed(ready) <==> (failure is None && received == required));
+    if let Some(first) = failure {
+        assert(ready == Err(first));
+    }
+}
+
 /// **One more closing keeps what is called closed closed.** A pass begins with `Ok(true)` and has visited nothing.
 fn one_more_closing_keeps_it(
     so_far: Result<bool, ()>, next: Result<bool, ()>, Ghost(visited): Ghost<Set<int>>, Ghost(ring): Ghost<int>,

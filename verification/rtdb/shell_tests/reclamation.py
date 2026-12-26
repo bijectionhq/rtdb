@@ -1455,11 +1455,14 @@ class ReclamationShellTests(ShellCase):
             ("prioritize_review(&mut floors, turn);", ""),
             ("bijection_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
             ("Ok(Some(closure)) => receipts.push((ring, generation, closure)),", "Ok(Some(_)) => (),"),
-            ("if receipts.len() != floors.len() { return Ok(false); }", ""),
+            ("if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }", ""),
+            ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), floors.len(), failure)?"),
+            ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), receipts.len(), None)?"),
             ("Ok(None) => {}", "Ok(None) => return Ok(false),"),
             ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
             ("store.keys().confirm_swaps(ring, generation, &closure).await", "Ok(true)"),
-            ("confirmed &= current", "confirmed = current"),
+            ("confirmed = closing_step::with(confirmed, current);", "confirmed = current;"),
+            ("confirmed = closing_step::with(confirmed, current);", "confirmed = closing_step::with(current, confirmed);"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
         law = "only successful confirmation counts and missing keyrings refuse"

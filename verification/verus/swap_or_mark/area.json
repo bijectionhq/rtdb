@@ -33,6 +33,8 @@
   "proof::laws::an_erase_that_retires_keeps_it": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::a_reader_that_leaves_keeps_it": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::a_reader_keeps_the_swap_possible": "verification/verus/swap_or_mark/laws.rs",
+  "proof::closing_step::closure_barrier": "rust/crates/erasure/src/progress/closing_step.rs",
+  "proof::laws::confirmation_requires_every_receipt": "verification/verus/swap_or_mark/laws.rs",
   "proof::closing_step::with": "rust/crates/erasure/src/progress/closing_step.rs",
   "proof::laws::what_is_called_closed_is_closed": "verification/verus/swap_or_mark/laws.rs",
   "proof::laws::one_more_closing_keeps_it": "verification/verus/swap_or_mark/laws.rs"
@@ -197,6 +199,19 @@
      "category": "assertion failed"
     }
    ]
+  },
+  "confirm_before_every_receipt": {
+   "defect": "A confirmation pass starts with a missing receipt.",
+   "mutate": [{
+    "file": "rust/crates/erasure/src/progress/closing_step.rs",
+    "find": "None => Ok(required == received),",
+    "replace": "None => Ok(received <= required),"
+   }],
+   "expect": [{
+    "file": "rust/crates/erasure/src/progress/closing_step.rs",
+    "function": "closure_barrier",
+    "category": "postcondition not satisfied"
+   }]
   },
   "an_open_swap_is_called_closed": {
    "defect": "A keyring that did not close is forgotten when the next one did.",

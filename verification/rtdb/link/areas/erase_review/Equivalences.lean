@@ -400,6 +400,17 @@ theorem link_passed_spec (files held replaced sketches sections records unnamed 
       Review.AuditPassed files held replaced sketches sections records unnamed unfinished := by
   cases unfinished <;> simp [passed_spec, Review.AuditPassed, and_assoc]
 
+theorem link_closure_barrier_spec {E : Type} [Nonempty E]
+    (required received : Nat) (failure : Option E) :
+    closure_barrier_spec required received failure = Review.closureBarrier required received failure := by
+  cases failure with
+  | some error => rfl
+  | none =>
+    by_cases h : received = required <;>
+      simp [closure_barrier_spec, Review.closureBarrier, h]
+
+#print axioms link_closure_barrier_spec
+
 theorem link_attributed_spec (erase source : Nat) (named covers : Bool) :
     attributed_spec erase source named covers ↔ Review.Attributed erase source named covers := by
   simp [attributed_spec, Review.Attributed, and_assoc]
