@@ -15196,6 +15196,13 @@ rust/crates/format/src/ipc/decoded_schema.rs	rebased_slices	shell	replaces only 
 rust/crates/format/src/ipc/decoded_schema.rs	retype	shell	rebuilds matching child arity under the target storage type
 rust/crates/format/src/ipc/decoded_schema.rs	stream_offsets	shell	converts each checked offset to its Arrow width
 rust/crates/format/src/ipc/decoded_schema.rs	with_schema	shell	retypes changed arrays and preserves the batch length
+rust/crates/format/src/ipc/event_projection.rs	decode	shell	passes the prepared file plan the source_positions of the retained schema and its reserved descriptors
+rust/crates/format/src/ipc/event_projection.rs	new	shell	joins event_step and projected_operations by source position and builds Arrow schemas only for changed projections
+rust/crates/format/src/ipc/event_projection.rs	output_schema	shell	projects the Arrow schema at asked positions and keeps the same positions for decoded arrays
+rust/crates/format/src/ipc/event_projection.rs	projected_leg	shell	constructs put struct fields and selections from the same event_field steps and keeps non-put legs whole
+rust/crates/format/src/ipc/event_projection.rs	projected_operations	shell	rebuilds the dense union with original leg ids and delegates each leg to projected_leg
+rust/crates/format/src/ipc/event_projection.rs	select_decoded	shell	projects decoded columns in the repeated order from asked while preserving the original row count
+rust/crates/format/src/ipc/event_projection.rs	selected_column	shell	rebuilds selected Arrow children with original nulls, union tags and offsets
 rust/crates/format/src/ipc/flight.rs	add	shell	hands two sizes to checked_allocation_add
 rust/crates/format/src/ipc/flight.rs	admit	shell	adds buffer_charge of one buffer to the bound
 rust/crates/format/src/ipc/flight.rs	admit_codec	shell	reserves the workspace of a codec and checks LZ4 lengths

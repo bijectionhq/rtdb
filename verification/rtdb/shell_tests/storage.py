@@ -977,6 +977,21 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_projected_event_layout_mutants(self):
+        for law, original, mutant in (
+            ("the put schema and selection follow the same identity and name choices",
+             'event_field(child.name(), columns)', 'event_field(child.name(), &[])'),
+            ("the repeated output schema and positions use the same requested order",
+             'schema.project(&output)', 'schema.project(columns)'),
+            ("the full decoder keeps repeated positions and the original row count",
+             'columns.get(index).cloned()', 'columns.first().cloned()'),
+            ("the prepared reader takes the kept positions at the source width",
+             'source_positions(&self.indices, source.fields().len())', 'source_positions(&self.indices, self.indices.len())'),
+            ("the rebuilt dense union preserves source tags and offsets",
+             'source.offsets().cloned()', 'None'),
+        ):
+            self.check_rejected_replacements("arrow-buffer-layout", law, original, (mutant,))
+
     def test_arrow_buffer_layout_mutants(self):
         for law, original, mutant in (
             ("a buffer is cut from its body only at the judged place, and decodes to the judged length",

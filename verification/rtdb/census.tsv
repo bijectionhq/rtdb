@@ -2118,7 +2118,7 @@ rust/crates/format/src/ipc/copy_input_step.rs	rust/crates/format	kernel+test	5	2
 rust/crates/format/src/ipc/copy_stream.rs	rust/crates/format	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/format/src/ipc/decoded_schema.rs	rust/crates/format	kernel+test	26	0	0	0	0	0	0	22	3	1	0	0	-
 rust/crates/format/src/ipc/decoded_schema_step.rs	rust/crates/format	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w19_c12_steps
-rust/crates/format/src/ipc/event_projection.rs	rust/crates/format	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
+rust/crates/format/src/ipc/event_projection.rs	rust/crates/format	kernel+test	9	0	0	0	0	0	0	7	2	0	0	0	-
 rust/crates/format/src/ipc/flight.rs	rust/crates/format	kernel	33	0	0	2	0	0	0	30	0	1	0	0	-
 rust/crates/format/src/ipc/flight/dictionary.rs	rust/crates/format	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/format/src/ipc/flight_step.rs	rust/crates/format	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w20_c07_steps
@@ -2132,7 +2132,7 @@ rust/crates/format/src/ipc/pages_step.rs	rust/crates/format	kernel	8	8	0	0	0	0	0
 rust/crates/format/src/ipc/patch_room.rs	rust/crates/format	kernel	1	1	0	0	0	0	0	0	0	0	1	0	patch_room
 rust/crates/format/src/ipc/projection.rs	rust/crates/format	kernel+test	49	0	0	2	0	0	1	37	6	3	0	0	-
 rust/crates/format/src/ipc/projection/layout_step.rs	rust/crates/format	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c03_steps
-rust/crates/format/src/ipc/projection_step.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	projection_step
+rust/crates/format/src/ipc/projection_step.rs	rust/crates/format	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	projection_step
 rust/crates/format/src/ipc/read.rs	rust/crates/format	kernel+test	144	0	0	8	0	0	0	125	5	6	0	0	-
 rust/crates/format/src/ipc/read_step.rs	rust/crates/format	kernel	26	22	0	0	0	0	0	0	0	4	22	0	format_col_engine_steps
 rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	20	0	0	0	0	2	0	12	6	0	0	0	-

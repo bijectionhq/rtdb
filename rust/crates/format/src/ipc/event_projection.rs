@@ -2,18 +2,24 @@ use std::sync::{Arc, Mutex};
 
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, StructArray, UnionArray};
 use arrow_buffer::Buffer;
-use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
+use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
 
 use rtdb_value::error::Result;
 
-use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}, projection_step::{Step, asked, child_step, event_step, kept}};
+use super::{
+    invalid,
+    projection::{self, ConfiguredField, Descriptors, Preparation},
+    projection_step::{Step, asked, child_step, event_field, event_step, kept, source_positions},
+};
 use crate::batch::column_named;
+
+type RepeatedColumns = (SchemaRef, Vec<usize>);
 
 pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
     fields: Vec<ConfiguredField>,
     indices: Vec<usize>,
-    repeated_columns: Option<(SchemaRef, Vec<usize>)>,
+    repeated_columns: Option<RepeatedColumns>,
     // Reuse only the fixed capacity covered by the file-opening reservation.
     descriptors: Mutex<Descriptors>,
 }
@@ -26,29 +32,10 @@ impl EventProjection {
         let mut selections: Vec<_> = steps.iter().map(|&step| ConfiguredField::Whole(step)).collect();
         for (field, selection) in fields.iter_mut().zip(selections.iter_mut().filter(|selection| !selection.skips())) {
             if !matches!(selection, ConfiguredField::Whole(Step::Operations)) { continue; }
-            let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return None; };
-            let mut projected = Vec::new();
-            let mut select_legs = Vec::new();
-            for (id, leg) in legs.iter() {
-                if leg.name() != "put" {
-                    projected.push((id, Arc::clone(leg)));
-                    select_legs.push(ConfiguredField::Whole(child_step(Step::Operations, false, false)));
-                    continue;
-                }
-                let DataType::Struct(children) = leg.data_type() else { return None; };
-                rtdb_columnar::from_field(leg).ok()?;
-                let put = child_step(Step::Operations, true, false);
-                let steps: Vec<_> = children.iter()
-                    .map(|child| child_step(put, false, child.name() == "_id" || columns.contains(child.name()))).collect();
-                changed |= steps.contains(&Step::Skip);
-                let retained = projection::kept_fields(children, &steps);
-                projected.push((id, Arc::new(leg.as_ref().clone().with_data_type(DataType::Struct(retained.into())))));
-                select_legs.push(ConfiguredField::Children(steps.into_iter().map(ConfiguredField::Whole).collect()));
-            }
-            let legs = UnionFields::try_new(projected.iter().map(|(id, _)| *id),
-                projected.iter().map(|(_, field)| Arc::clone(field))).ok()?;
-            *field = Arc::new(field.as_ref().clone().with_data_type(DataType::Union(legs, UnionMode::Dense)));
-            *selection = ConfiguredField::Children(select_legs);
+            let (projected, children, skipped) = projected_operations(field, columns)?;
+            *field = projected;
+            *selection = children;
+            changed |= skipped;
         }
         if !changed { return None; }
         let steps = ConfiguredField::steps(&selections);
@@ -56,8 +43,8 @@ impl EventProjection {
         let schema = Arc::new(Schema::new_with_metadata(fields, source.metadata().clone()));
         let (schema, repeated_columns) = match output_columns {
             Some(output_columns) => {
-                let output = asked(&steps, output_columns)?;
-                (Arc::new(schema.project(&output).ok()?), Some((schema, output)))
+                let (projected, repeat) = output_schema(schema, &steps, output_columns)?;
+                (projected, Some(repeat))
             }
             None => (schema, None),
         };
@@ -68,24 +55,7 @@ impl EventProjection {
         let selected = self.repeated_columns.as_ref().map_or(&self.schema, |(schema, _)| schema);
         let columns = selected.fields().iter().zip(batch.columns().iter().zip(&self.fields)
             .filter(|(_, selection)| !selection.skips())).map(|(field, (array, selection))| {
-            let ConfiguredField::Children(legs) = selection else { return Ok(Arc::clone(array)); };
-            let (Some(source), DataType::Union(fields, _)) = (array.as_any().downcast_ref::<UnionArray>(), field.data_type()) else {
-                return Err(invalid("Projected event operations are not a union"));
-            };
-            let children = fields.iter().zip(legs).map(|((id, field), selection)| {
-                let child = source.child(id);
-                let ConfiguredField::Children(children) = selection else { return Ok(Arc::clone(child)); };
-                let (Some(source), DataType::Struct(fields)) = (child.as_any().downcast_ref::<StructArray>(), field.data_type()) else {
-                    return Err(invalid("Projected put documents are not structs"));
-                };
-                let arrays = source.columns().iter().zip(children)
-                    .filter(|(_, selection)| !selection.skips())
-                    .map(|(array, _)| Arc::clone(array)).collect();
-                StructArray::try_new_with_length(fields.clone(), arrays, source.nulls().cloned(), source.len())
-                    .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
-            }).collect::<Result<Vec<_>>>()?;
-            UnionArray::try_new(fields.clone(), source.type_ids().clone(), source.offsets().cloned(), children)
-                .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
+            selected_column(field, array, selection)
         }).collect::<Result<Vec<_>>>()?;
         let columns = match &self.repeated_columns {
             Some((_, positions)) => positions.iter().map(|&index| columns.get(index).cloned()).collect::<Option<Vec<_>>>()
@@ -105,9 +75,66 @@ impl EventProjection {
         let Some(plan) = projection::prepare(body, batch, source, version,
             |index, _| self.fields.get(index).map_or(projection::Selection::KEEP, ConfiguredField::selection), Preparation::ReadPreparedFile, |_| Ok(()))?
             .filter(|plan| !plan.declines(native)) else { return Ok(None) };
-        let indices = (self.indices.len() != source.fields().len()).then_some(self.indices.as_slice());
+        let indices = source_positions(&self.indices, source.fields().len());
         plan.decode(native, source, indices, |_| Ok(Arc::clone(&self.schema)), Some(&self.descriptors)).map(Some)
     }
+}
+
+fn output_schema(schema: SchemaRef, steps: &[Step], columns: &[usize]) -> Option<(SchemaRef, RepeatedColumns)> {
+    let output = asked(steps, columns)?;
+    Some((Arc::new(schema.project(&output).ok()?), (schema, output)))
+}
+
+fn projected_leg(leg: &FieldRef, columns: &[String]) -> Option<(FieldRef, ConfiguredField, bool)> {
+    if leg.name() != "put" {
+        return Some((Arc::clone(leg), ConfiguredField::Whole(child_step(Step::Operations, false, false)), false));
+    }
+    let DataType::Struct(children) = leg.data_type() else { return None; };
+    rtdb_columnar::from_field(leg).ok()?;
+    let steps: Vec<_> = children.iter().map(|child| event_field(child.name(), columns)).collect();
+    let changed = steps.contains(&Step::Skip);
+    let retained = projection::kept_fields(children, &steps);
+    let leg = Arc::new(leg.as_ref().clone().with_data_type(DataType::Struct(retained.into())));
+    let selection = ConfiguredField::Children(steps.into_iter().map(ConfiguredField::Whole).collect());
+    Some((leg, selection, changed))
+}
+
+fn projected_operations(field: &FieldRef, columns: &[String]) -> Option<(FieldRef, ConfiguredField, bool)> {
+    let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return None; };
+    let mut projected = Vec::new();
+    let mut select_legs = Vec::new();
+    let mut changed = false;
+    for (id, leg) in legs.iter() {
+        let (leg, selection, skipped) = projected_leg(leg, columns)?;
+        projected.push((id, leg));
+        select_legs.push(selection);
+        changed |= skipped;
+    }
+    let legs = UnionFields::try_new(projected.iter().map(|(id, _)| *id),
+        projected.iter().map(|(_, field)| Arc::clone(field))).ok()?;
+    let field = Arc::new(field.as_ref().clone().with_data_type(DataType::Union(legs, UnionMode::Dense)));
+    Some((field, ConfiguredField::Children(select_legs), changed))
+}
+
+fn selected_column(field: &FieldRef, array: &ArrayRef, selection: &ConfiguredField) -> Result<ArrayRef> {
+    let ConfiguredField::Children(legs) = selection else { return Ok(Arc::clone(array)); };
+    let (Some(source), DataType::Union(fields, _)) = (array.as_any().downcast_ref::<UnionArray>(), field.data_type()) else {
+        return Err(invalid("Projected event operations are not a union"));
+    };
+    let children = fields.iter().zip(legs).map(|((id, field), selection)| {
+        let child = source.child(id);
+        let ConfiguredField::Children(children) = selection else { return Ok(Arc::clone(child)); };
+        let (Some(source), DataType::Struct(fields)) = (child.as_any().downcast_ref::<StructArray>(), field.data_type()) else {
+            return Err(invalid("Projected put documents are not structs"));
+        };
+        let arrays = source.columns().iter().zip(children)
+            .filter(|(_, selection)| !selection.skips())
+            .map(|(array, _)| Arc::clone(array)).collect();
+        StructArray::try_new_with_length(fields.clone(), arrays, source.nulls().cloned(), source.len())
+            .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
+    }).collect::<Result<Vec<_>>>()?;
+    UnionArray::try_new(fields.clone(), source.type_ids().clone(), source.offsets().cloned(), children)
+        .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
 }
 
 #[cfg(test)]

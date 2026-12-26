@@ -104,4 +104,49 @@ pub proof fn a_field_of_a_put_is_read_where_it_is_named(named: bool, path: Seq<(
     nothing_comes_back(below(below(Step::Operations, true, false), false, named), path);
 }
 
+/// A put's identity and the exact names requested by the event reader keep their entire subtree.
+fn event_subtree(name: &str, columns: &[String], path: Ghost<Seq<(bool, bool)>>) {
+    let choice = event_field(name, columns);
+    proof {
+        nothing_comes_back(choice, path@);
+        assert(reached(choice, path@) == if name@ == "_id"@ ||
+            (exists|i: int| 0 <= i < columns@.len() && (#[trigger] columns@[i])@ == name@)
+            { Step::Keep } else { Step::Skip });
+    }
+}
+
+/// A missing position list is safe exactly when every root field survived.
+proof fn full_width(steps: Seq<Step>, count: int)
+    requires 0 <= count <= steps.len(), steps.len() <= usize::MAX,
+    ensures
+        kept_of(steps, count).len() <= count,
+        kept_of(steps, count).len() == count <==> (forall|i: int| 0 <= i < count ==> !(#[trigger] steps[i] is Skip)),
+    decreases count,
+{
+    if count > 0 {
+        full_width(steps, count - 1);
+        assert forall|i: int| 0 <= i < count && kept_of(steps, count).len() == count
+            implies !(#[trigger] steps[i] is Skip) by {
+            if i == count - 1 { assert(!(steps[count - 1] is Skip)); }
+        }
+        if kept_of(steps, count).len() < count {
+            if !(steps[count - 1] is Skip) {
+                assert(kept_of(steps, count - 1).len() < count - 1);
+                let i = choose|i: int| 0 <= i < count - 1 && (#[trigger] steps[i] is Skip);
+                assert(0 <= i < count && steps[i] is Skip);
+            }
+        }
+    }
+}
+
+fn root_positions(steps: &[Step]) {
+    let page = kept(steps);
+    let indices = source_positions(&page, steps.len());
+    proof {
+        full_width(steps@, steps@.len() as int);
+        assert(indices is None <==> (forall|i: int| 0 <= i < steps@.len() ==> !(#[trigger] steps@[i] is Skip)));
+        assert(indices matches Some(found) ==> found@ == kept_of(steps@, steps@.len() as int));
+    }
+}
+
 }

@@ -42487,6 +42487,8 @@
         "rtdb_format::ipc::projection_step::a_kept_column_is_found": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::asked": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::child_step": "rust/crates/format/src/ipc/projection_step.rs",
+        "rtdb_format::ipc::projection_step::event_field": "rust/crates/format/src/ipc/projection_step.rs",
+        "rtdb_format::ipc::projection_step::source_positions": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::event_step": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::kept": "rust/crates/format/src/ipc/projection_step.rs",
         "rtdb_format::ipc::projection_step::root_step": "rust/crates/format/src/ipc/projection_step.rs",
@@ -44038,6 +44040,18 @@
           "file": "rust/crates/format/src/ipc/record_spans_step.rs",
           "find": "if boolean { bitmap_bytes(rows) } else { 0 }",
           "replace": "0"
+        },
+        "event_field_drops_requested_payload": {
+          "function": "rtdb_format::ipc::projection_step::event_field",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "            return child_step(put, false, true);",
+          "replace": "            return Step::Skip;"
+        },
+        "event_projection_forgets_positions": {
+          "function": "rtdb_format::ipc::projection_step::source_positions",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "if positions.len() == width { None } else { Some(positions) }",
+          "replace": "if positions.len() != width { None } else { Some(positions) }"
         },
         "ordered_atom_accepts_narrow_integer": {
           "function": "rtdb_format::ordered_index_key::atom::read_shared",

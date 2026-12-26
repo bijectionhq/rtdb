@@ -2,6 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/format/src/ipc/event_projection.rs"
+      ],
+      "require": {
+        "the put schema and selection follow the same identity and name choices": "let steps: Vec<_> = children\\.iter\\(\\)\\.map\\(\\|child\\| event_field\\(child\\.name\\(\\), columns\\)\\)\\.collect\\(\\);\\s*let changed = steps\\.contains\\(&Step::Skip\\);\\s*let retained = projection::kept_fields\\(children, &steps\\);\\s*let leg = Arc::new\\(leg\\.as_ref\\(\\)\\.clone\\(\\)\\.with_data_type\\(DataType::Struct\\(retained\\.into\\(\\)\\)\\)\\);\\s*let selection = ConfiguredField::Children\\(steps\\.into_iter\\(\\)\\.map\\(ConfiguredField::Whole\\)\\.collect\\(\\)\\);",
+        "the repeated output schema and positions use the same requested order": "let output = asked\\(steps, columns\\)\\?;\\s*Some\\(\\(Arc::new\\(schema\\.project\\(&output\\)\\.ok\\(\\)\\?\\), \\(schema, output\\)\\)\\)",
+        "the full decoder keeps repeated positions and the original row count": "positions\\.iter\\(\\)\\.map\\(\\|&index\\| columns\\.get\\(index\\)\\.cloned\\(\\)\\)\\.collect::<Option<Vec<_>>>\\(\\)[\\s\\S]*?with_row_count\\(Some\\(batch\\.num_rows\\(\\)\\)\\)",
+        "the prepared reader takes the kept positions at the source width": "let indices = source_positions\\(&self\\.indices, source\\.fields\\(\\)\\.len\\(\\)\\);\\s*plan\\.decode\\(native, source, indices, \\|_\\| Ok\\(Arc::clone\\(&self\\.schema\\)\\), Some\\(&self\\.descriptors\\)\\)\\.map\\(Some\\)",
+        "the rebuilt dense union preserves source tags and offsets": "UnionArray::try_new\\(fields\\.clone\\(\\), source\\.type_ids\\(\\)\\.clone\\(\\), source\\.offsets\\(\\)\\.cloned\\(\\), children\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/format/src/ipc/admission.rs"
       ],
       "require": {

@@ -12,6 +12,11 @@
     "proof::projection_step::root_step": "rust/crates/format/src/ipc/projection_step.rs",
     "proof::projection_step::event_step": "rust/crates/format/src/ipc/projection_step.rs",
     "proof::projection_step::child_step": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::event_field": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::source_positions": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::laws::event_subtree": "verification/verus/projection_step/laws.rs",
+    "proof::laws::full_width": "verification/verus/projection_step/laws.rs",
+    "proof::laws::root_positions": "verification/verus/projection_step/laws.rs",
     "proof::projection_step::kept": "rust/crates/format/src/ipc/projection_step.rs",
     "proof::projection_step::asked": "rust/crates/format/src/ipc/projection_step.rs",
     "proof::laws::a_page_holds_what_is_read": "verification/verus/projection_step/laws.rs",
@@ -21,6 +26,31 @@
     "proof::laws::a_field_of_a_put_is_read_where_it_is_named": "verification/verus/projection_step/laws.rs"
   },
   "controls": {
+    "an_unnamed_identity_is_lost": {
+      "defect": "A put loses its identity when the projection does not name it.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/projection_step.rs","find":"if name == \"_id\" { return child_step(put, false, true); }","replace":"if name == \"_id\" { return Step::Skip; }"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/projection_step.rs","function":"event_field","category":"postcondition not satisfied"}]
+    },
+    "a_partial_projection_omits_its_positions": {
+      "defect": "A partial projection asks Arrow to read every root.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/projection_step.rs","find":"if positions.len() == width","replace":"if positions.len() <= width"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/projection_step.rs","function":"source_positions","category":"postcondition not satisfied"}]
+    },
+    "a_skipped_subtree_returns": {
+      "defect": "An unrequested field is read in full.",
+      "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let choice = event_field(name, columns);","replace":"let choice = Step::Keep;"}],
+      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"event_subtree","category":"assertion failed"}]
+    },
+    "a_skipped_root_is_still_full_width": {
+      "defect": "The kept prefix is said to have the original width despite skipped fields.",
+      "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"kept_of(steps, count).len() <= count,","replace":"kept_of(steps, count).len() == count,"}],
+      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"full_width","category":"postcondition not satisfied"}]
+    },
+    "the_decoder_uses_the_projected_width": {
+      "defect": "The decoder compares positions with the projected width instead of the source width.",
+      "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let indices = source_positions(&page, steps.len());","replace":"let indices = source_positions(&page, page.len());"}],
+      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"root_positions","category":"assertion failed"}]
+    },
     "a_projection_to_ids_takes_the_rest": {
       "defect": "A projection to ids reads the other columns as well.",
       "mutate": [

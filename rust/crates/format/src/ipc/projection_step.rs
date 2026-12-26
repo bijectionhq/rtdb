@@ -108,6 +108,43 @@ pub fn child_step(parent: Step, put_struct: bool, named: bool) -> Step {
     }
 }
 
+/// A projected event always carries its identity, even when no payload field was requested.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "_id"@ || (exists|i: int| 0 <= i < columns@.len() && (#[trigger] columns@[i])@ == name@)
+        { Step::Keep } else { Step::Skip },
+))]
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the column index.")]
+pub(super) fn event_field(name: &str, columns: &[String]) -> Step {
+    let put = child_step(Step::Operations, true, false);
+    if name == "_id" { return child_step(put, false, true); }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            put is PutFields,
+            name@ != "_id"@,
+            at <= columns@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] columns@[i])@ != name@,
+        decreases columns@.len() - at,
+    ))]
+    while at < columns.len() {
+        if columns[at].as_str() == name {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(columns@[at as int]@ == name@); }
+            return child_step(put, false, true);
+        }
+        at += 1;
+    }
+    child_step(put, false, false)
+}
+
+/// Only a projection of every root column can omit the file positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if positions@.len() == width { None } else { Some(positions) },
+))]
+pub(super) fn source_positions(positions: &[usize], width: usize) -> Option<&[usize]> {
+    if positions.len() == width { None } else { Some(positions) }
+}
+
 /// The places of the columns that are read, in the order of the file.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == kept_of(steps@, steps@.len() as int)))]
 pub fn kept(steps: &[Step]) -> Vec<usize> {
@@ -184,6 +221,18 @@ pub fn asked(steps: &[Step], wanted: &[usize]) -> Option<Vec<usize>> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_fields_keep_the_identity_and_only_exact_names() {
+        let columns = ["body".to_owned(), "tail".to_owned(), "body".to_owned()];
+        assert_eq!(event_field("_id", &[]), Step::Keep);
+        assert_eq!(event_field("_id2", &columns), Step::Skip);
+        assert_eq!(event_field("bod", &columns), Step::Skip);
+        assert_eq!(event_field("tail", &columns), Step::Keep);
+        assert_eq!(source_positions(&[0, 1], 2), None);
+        assert_eq!(source_positions(&[0, 2], 3), Some([0, 2].as_slice()));
+        assert_eq!(source_positions(&[], 3), Some([].as_slice()));
+    }
 
     #[test]
     fn wanted_columns_keep_the_order_in_which_they_were_asked_for() {
