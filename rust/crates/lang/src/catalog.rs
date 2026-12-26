@@ -26,6 +26,7 @@ use crate::overload_choice::{Fit, choose};
 use crate::types::{is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
 use crate::volatility::Volatility;
 
+pub use crate::call_id::{AggregateId, Resolved, TableFnId, WindowId};
 pub use crate::scalar_id::{ExtensionFnId, ScalarId};
 
 /// Built-in effect kind awaited by operators through pass G's effect port (Pass I M12a).
@@ -124,55 +125,6 @@ const SCALAR_CANONICAL_NAMES: &[(ScalarId, &str)] = &[
     (ScalarId::StAsText, "st_astext"), (ScalarId::StGeomFromText, "st_geomfromtext"),
     (ScalarId::Random, "random"), (ScalarId::GenRandomUuid, "gen_random_uuid"), (ScalarId::Sleep, "sleep"),
 ];
-
-/// Closed identity for every aggregate function (aliases resolve to these canonical ids).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum AggregateId {
-    Count,
-    CountStar,
-    Sum,
-    Avg,
-    Min,
-    Max,
-    BoolAnd,
-    BoolOr,
-    ArrayAgg,
-    StringAgg,
-    VarPop,
-    VarSamp,
-    StddevPop,
-    StddevSamp,
-    PercentileCont,
-    PercentileDisc,
-    VecAgg,
-    Extension(ExtensionFnId),
-}
-
-/// Closed identity for every window-only function (a window node holds `WindowId` or `AggregateId`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum WindowId {
-    RowNumber,
-    Rank,
-    DenseRank,
-    PercentRank,
-    CumeDist,
-    Ntile,
-    Lag,
-    Lead,
-    FirstValue,
-    LastValue,
-    NthValue,
-    Extension(ExtensionFnId),
-}
-
-/// Closed identity for every table-valued function (`range`/`generate_series` are table functions, M8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum TableFnId {
-    Range,
-    GenerateSeries,
-    Unnest,
-    Extension(ExtensionFnId),
-}
 
 /// Non-empty callable name list or syntax-only marker (Pass I §3.2, M6).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -510,15 +462,6 @@ pub struct TableFnDef {
     pub id: TableFnId,
     pub names: Nameable,
     pub params: Params,
-}
-
-/// Surface-free resolution result from [`FunctionCatalog::resolve`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Resolved {
-    Scalar(ScalarId),
-    Aggregate(AggregateId),
-    Window(WindowId),
-    Table(TableFnId),
 }
 
 /// Plan-stored handle identifying a selected compute overload (no spelling stored, Pass I M9).

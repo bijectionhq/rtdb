@@ -30,6 +30,8 @@ mod arithmetic_step;
 mod bits;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod calendar_fields;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod call_id;
 pub mod cast;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cast_step;
