@@ -4,6 +4,8 @@
 mod guard_order;
 #[path = "../../../rust/crates/typed/src/submit/order.rs"]
 mod order;
+#[path = "../../../rust/crates/typed/src/submit/page.rs"]
+mod page;
 mod laws;
 
 fn main() {}

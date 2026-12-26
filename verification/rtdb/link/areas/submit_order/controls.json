@@ -1,0 +1,23 @@
+[
+  {
+    "name": "another_operation_on_the_page",
+    "file": "rust/crates/typed/src/submit/page.rs",
+    "find": "out == (operations == 1 && guards == 0",
+    "replace": "out == (operations >= 1 && guards == 0",
+    "theorem": "link_is_alone"
+  },
+  {
+    "name": "missing_first_entry",
+    "file": "rust/crates/typed/src/submit/page.rs",
+    "find": "out == (0 < entries && entries <= most)",
+    "replace": "out == (entries <= most)",
+    "theorem": "link_is_filled"
+  },
+  {
+    "name": "cancelled_row_escapes",
+    "file": "rust/crates/typed/src/submit/page.rs",
+    "find": "out == (guards == 0 && !alternative && cancelled == 0 && only_erases)",
+    "replace": "out == (guards == 0 && !alternative && only_erases)",
+    "theorem": "link_tells_only_its_cut"
+  }
+]

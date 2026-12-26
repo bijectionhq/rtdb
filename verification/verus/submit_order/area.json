@@ -8,6 +8,11 @@
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::page::is_alone": "rust/crates/typed/src/submit/page.rs",
+    "proof::page::is_filled": "rust/crates/typed/src/submit/page.rs",
+    "proof::page::ascends": "rust/crates/typed/src/submit/page.rs",
+    "proof::page::lies_between": "rust/crates/typed/src/submit/page.rs",
+    "proof::page::tells_only_its_cut": "rust/crates/typed/src/submit/page.rs",
     "proof::guard_order::part_of": "rust/crates/typed/src/submit/guard_order.rs",
     "proof::guard_order::start": "rust/crates/typed/src/submit/guard_order.rs",
     "proof::laws::guard_position": "verification/verus/submit_order/laws.rs",
@@ -21,6 +26,31 @@
     "proof::laws::partition": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
+    "timed_maintenance": {
+      "defect": "A maintenance page carries a client time window.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "    operations == 1 && guards == 0 && !alternative && !within\n", "replace": "    operations == 1 && guards == 0 && !alternative\n"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "is_alone", "category": "postcondition not satisfied"}]
+    },
+    "reject_full_page": {
+      "defect": "The last allowed entry exceeds the effective page cap.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "entries != 0 && entries <= most", "replace": "entries != 0 && entries < most"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "is_filled", "category": "postcondition not satisfied"}]
+    },
+    "accept_inversion": {
+      "defect": "An out-of-order pair ends a successful scan.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "if !ordered { return false; }", "replace": "if !ordered { return true; }"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "ascends", "category": "postcondition not satisfied"}]
+    },
+    "repeated_boundary": {
+      "defect": "A seed page may begin at the previous cursor.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "if !keys.is_empty() && !before(after, &keys[0]) { return false; }", "replace": ""}],
+      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "lies_between", "category": "postcondition not satisfied"}]
+    },
+    "disclose_alternative": {
+      "defect": "A receipt whose fingerprint also covers another arm is treated as disclosing only its cut.",
+      "mutate": [{"file": "rust/crates/typed/src/submit/page.rs", "find": "    guards == 0 && !alternative && cancelled == 0 && only_erases\n", "replace": "    guards == 0 && cancelled == 0 && only_erases\n"}],
+      "expect": [{"file": "rust/crates/typed/src/submit/page.rs", "function": "tells_only_its_cut", "category": "postcondition not satisfied"}]
+    },
     "primary_ends_one_guard_late": {
       "defect": "The first alternative observation is charged to the primary arm.",
       "mutate": [{

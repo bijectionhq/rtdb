@@ -22,12 +22,14 @@ pub(super) open spec fn asked<T, F: Fn(&T, &T) -> bool>(before: F) -> bool {
 
 /// Whether a submission holds one operation and nothing that guards it, chooses between arms or limits its time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (operations == 1 && guards == 0 && !alternative && !within)))]
+// lean-link: submit_order = RTDB.Transaction.Submission.isolated
 pub(super) fn is_alone(operations: usize, guards: usize, alternative: bool, within: bool) -> bool {
     operations == 1 && guards == 0 && !alternative && !within
 }
 
 /// Whether a page holds something and no more than `most`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < entries <= most)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < entries && entries <= most)))]
+// lean-link: submit_order = RTDB.Transaction.Submission.filled
 pub(super) fn is_filled(entries: usize, most: usize) -> bool { entries != 0 && entries <= most }
 
 /// Whether each row comes `before` the next one, so that none repeats.
@@ -91,6 +93,7 @@ pub(super) fn lies_between<K, F: Fn(&K, &K) -> bool>(after: Option<&K>, keys: &[
 /// Whether a kept receipt tells its reader nothing but where it was applied: the request is erases and nothing else, and no
 /// deadline that it cancelled names a row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (guards == 0 && !alternative && cancelled == 0 && only_erases)))]
+// lean-link: submit_order = RTDB.Transaction.Submission.cutOnly
 pub(super) fn tells_only_its_cut(guards: usize, alternative: bool, cancelled: usize, only_erases: bool) -> bool {
     guards == 0 && !alternative && cancelled == 0 && only_erases
 }
@@ -116,5 +119,14 @@ mod tests {
         assert!(lies_between(Some(&1), &[2, 5], Some(&5), &below) && lies_between(None, &[], None, &below));
         assert!(!lies_between(Some(&2), &[2, 5], None, &below) && !lies_between(None, &[2, 5], Some(&4), &below));
         assert!(!lies_between(Some(&5), &[], Some(&5), &below));
+    }
+
+    #[test]
+    fn a_cancelled_deadline_discloses_a_row_even_on_an_erase_only_arm() {
+        assert!(tells_only_its_cut(0, false, 0, true));
+        assert!(!tells_only_its_cut(0, false, 1, true));
+        assert!(!tells_only_its_cut(0, true, 0, true));
+        assert!(!tells_only_its_cut(1, false, 0, true));
+        assert!(!tells_only_its_cut(0, false, 0, false));
     }
 }
