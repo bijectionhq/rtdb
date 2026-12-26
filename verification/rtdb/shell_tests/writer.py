@@ -746,7 +746,11 @@ class WriterShellTests(ShellCase):
              "submit.names_bound_seed().is_some()", "false"),
             # The keys before this law: digests of the page that never ended.
             ("the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page",
-             "RetryIdentity::bounded(horizon, nonce)", "RetryIdentity::perpetual(nonce)"),
+             "maintenance_key(Timestamp(lower.0), history, nonce)", "maintenance_key(Timestamp(i64::MAX), history, nonce)"),
+            ("maintenance identities expire within history and at most one minute after the lower bound",
+             "RetryIdentity::bounded(Timestamp(lower.0.saturating_add(span)), nonce)", "RetryIdentity::perpetual(nonce)"),
+            ("maintenance identities expire within history and at most one minute after the lower bound",
+             "history.min(std::time::Duration::from_secs(60))", "history"),
             ("the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page",
              "        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;\n", ""),
             ("every page of rows is ordered under such a key",
@@ -1691,6 +1695,7 @@ class WriterShellTests(ShellCase):
     def test_ordered_append_frontiers(self):
         drive = "ordered frontier samples preserve the FIFO tail across landing and distinguish confirmation from publication"
         coordinates = "frontiers use the serving epoch and map the speculative version into the acknowledged log coordinates"
+        positions = "both frontier markers belong to the epoch and preserve log order"
         for law, original, mutant in (
             (drive, "flight.back().map(|batch| (batch.writer_epoch.epoch, batch.through))",
              "flight.front().map(|batch| (batch.writer_epoch.epoch, batch.through))"),
@@ -1700,10 +1705,15 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "FrontierEvent::Unknown.report(database, claimed);", "FrontierEvent::Rewound.report(database, None);"),
             (coordinates, "let decided = stream.lsn(decided)?;", "let decided = Lsn(decided.0);"),
-            (coordinates, "Some((owner, through)) if owner == epoch => through,", "Some((_, through)) => through,"),
-            (coordinates, "Self::QuorumConfirmed(owner, through) if owner == epoch => through,",
-             "Self::QuorumConfirmed(_, _) => submitted,"),
-            (coordinates, "Self::Rewound | Self::Unknown => applied,", "Self::Rewound | Self::Unknown => submitted,"),
+            (coordinates, "tail.map(|(owner, through)| (owner.0, through.0)), landing,", "None, landing,"),
+            (coordinates, "Self::QuorumConfirmed(owner, through) => Some((owner.0, through.0)),",
+             "Self::QuorumConfirmed(_, _) => None,"),
+            (coordinates, "Self::Rewound | Self::Unknown => None,", "Self::Rewound | Self::Unknown => Some((epoch.0, decided.0)),"),
+            (positions, "let sent = match tail {\n        Some((owner, at)) if owner == epoch => at,",
+             "let sent = match tail {\n        Some((_, at)) => at,"),
+            (positions, "let confirmed = match landing {\n        Some((owner, at)) if owner == epoch => at,",
+             "let confirmed = match landing {\n        Some((_, at)) => at,"),
+            (positions, "if applied <= confirmed && confirmed <= sent && sent <= decided {", "if applied <= decided {"),
             ("the frontier trace distinguishes the submitted, confirmed and applied prefixes",
              "applied_lsn = sample.applied.0", "applied_lsn = sample.quorum_confirmed.0"),
         ):

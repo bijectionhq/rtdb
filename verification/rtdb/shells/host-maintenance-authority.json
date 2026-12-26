@@ -1,12 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/submit.rs"],
+      "require": {
+        "maintenance identities expire within history and at most one minute after the lower bound": "pub fn maintenance_key\\(\\s*lower: Timestamp, history: std::time::Duration, nonce: impl AsRef<\\[u8\\]>,\\s*\\) -> AnomalyResult<RetryIdentity> \\{\\s*let span = history\\.min\\(std::time::Duration::from_secs\\(60\\)\\)\\.as_micros\\(\\) as i64;\\s*RetryIdentity::bounded\\(Timestamp\\(lower\\.0\\.saturating_add\\(span\\)\\), nonce\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/pipeline/writer/maintenance_authority.rs"],
       "require": {
         "maintenance is exact to the nominated database and request": "if !plan_step::permit_target_matches\\(self\\.database == writer\\.database_id\\(\\), std::ptr::eq\\(&self\\.request, request\\)\\) \\{\\s*return Err\\(maintenance_required\\(\\)\\);\\s*\\}",
         "the permit checks the current writer epoch and append authority": "require_adapter_epoch\\(self\\.epoch\\)\\?;\\s*if !plan_step::epoch_matches\\(writer\\.authority\\(\\)\\?\\.epoch\\.0, self\\.epoch\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}",
         "the host consumes the permit on its nominated write": "async fn execute\\(self, writer: &mut WriterCore\\)[\\s\\S]+?apply_serial_transaction\\(&self\\.request, TransactionOrder::Maintenance\\(&self\\), rtdb_tx::adapter::FreshPremises::NONE\\)",
-        "the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page": "async fn page_key\\(&self\\) -> Result<RetryIdentity> \\{\\s*let window = PAGE_RETRY_WINDOW\\.min\\(self\\.history_window\\(\\)\\?\\);[^}]*keeper_time\\(\\)\\.await\\?\\.lower\\(\\)\\.0\\.saturating_add\\(window\\)\\);\\s*let mut nonce = \\[0; 32\\];[^}]*entropy\\(\\)\\.fill_bytes\\(&mut nonce\\)\\.map_err\\(rtdb_effects::entropy_failed\\)\\?;\\s*RetryIdentity::bounded\\(horizon, nonce\\)\\s*\\}",
+        "the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page": "async fn page_key\\(&self\\) -> Result<RetryIdentity> \\{\\s*let history = self\\.history_window\\(\\)\\?;\\s*let lower = self\\.keeper_time\\(\\)\\.await\\?\\.lower\\(\\);\\s*let mut nonce = \\[0; 32\\];\\s*self\\.buffers\\.object_store\\(\\)\\.keys\\(\\)\\.entropy\\(\\)\\.fill_bytes\\(&mut nonce\\)\\.map_err\\(rtdb_effects::entropy_failed\\)\\?;\\s*rtdb_typed::submit::maintenance_key\\(Timestamp\\(lower\\.0\\), history, nonce\\)\\s*\\}",
         "every page of rows is ordered under such a key": "let key = self\\.page_key\\(\\)\\.await\\?;[^;]*Submit::sweep\\(log, key, entries\\)\\);[\\s\\S]*?let key = self\\.page_key\\(\\)\\.await\\?;[^;]*Submit::reclaim_bounds\\(log, key, rows\\)\\);[\\s\\S]*?let key = self\\.page_key\\(\\)\\.await\\?;[^;]*Submit::seed_bound\\(log, key, page\\)\\);",
         "the public command rejects expiry in either branch": "if !plan_step::public_submit_allowed\\(\\s*submit\\.names_sweep\\(\\)\\.is_some\\(\\), submit\\.names_index_expiry\\(\\)\\.is_some\\(\\),\\s*submit\\.names_bound_reclaim\\(\\)\\.is_some\\(\\), submit\\.names_bound_seed\\(\\)\\.is_some\\(\\),\\s*\\) \\{\\s*return Err\\(maintenance_required\\(\\)\\);\\s*\\}"
       },

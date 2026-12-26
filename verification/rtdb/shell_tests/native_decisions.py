@@ -179,14 +179,17 @@ class NativeDecisions(ShellCase):
             "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
         label = "the cut replay action controls both the opening and pending state"
         self.check_rejected_replacements(
-            "boundary-basis", label, "segment.replay(&cut, physical, frame_version,",
-            ("segment.replay(&cut, physical, Version(physical.0),",))
+            "boundary-basis", label, "&cut, physical, frame_version, self.rooted_through(),",
+            ("&cut, physical, Version(physical.0), self.rooted_through(),",))
         self.check_rejected_replacements(
-            "boundary-basis", label, "self.opened_before_publish = matches!(action, CutReplay::Opening);",
+            "boundary-basis", label, "self.opened_before_publish || self.rooted_catalog(lsn),",
+            ("self.opened_before_publish,",))
+        self.check_rejected_replacements(
+            "boundary-basis", label, "self.opened_before_publish = !rooted && self.opened_before_publish && matches!(action, CutReplay::Opening);",
             ("self.opened_before_publish = true;",))
         self.check_rejected_replacements(
-            "boundary-basis", label, "if matches!(action, CutReplay::Pending) {",
-            ("if !matches!(action, CutReplay::Covered) {",))
+            "boundary-basis", label, "if !rooted && matches!(action, CutReplay::Pending) {",
+            ("if matches!(action, CutReplay::Pending) {", "if !rooted {"))
 
     def test_native_callers(self):
         cases = (
