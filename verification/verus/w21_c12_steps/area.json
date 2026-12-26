@@ -23,6 +23,8 @@
     "proof::top_k_step::page": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::worker_keeps": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::retained": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::laws::first_difference_decides": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::full_tie_keeps_the_earlier_occurrence": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::retention_stays_below_arrival": "verification/verus/w21_c12_steps/laws.rs",
     "proof::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::next_arrival": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -102,6 +104,16 @@
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs"
   },
   "controls": {
+    "top_k_skips_first_cell_on_a_prefix_tie": {
+      "defect": "The caller treats a tied prefix as a complete key, skipping the suffix that decides the order.",
+      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "compare_row(Ordering::Equal, complete, keys, left, right, cell)", "replace": "compare_row(Ordering::Equal, true, keys, left, right, cell)"}],
+      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "first_difference_decides", "category": "assertion failed"}]
+    },
+    "top_k_exchanges_cutoff_and_candidate": {
+      "defect": "The worker passes the later arrival first when every key ties.",
+      "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "compare_row(Ordering::Equal, complete, keys, first, last, equal)", "replace": "compare_row(Ordering::Equal, complete, keys, last, first, equal)"}],
+      "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "full_tie_keeps_the_earlier_occurrence", "category": "assertion failed"}]
+    },
     "top_k_inverts_arrival": {
       "defect": "A later row wins a tie on all sort keys.",
       "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if left < right { Ordering::Less } else if left > right", "replace": "if left < right { Ordering::Greater } else if left > right"}],

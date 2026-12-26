@@ -2,6 +2,7 @@
 
 use crate::contributions::{Contributions, components_fit};
 use crate::{erasure_step, format_step, restoration_step, source_step, top_k_step, union_step};
+use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +22,45 @@ fn worker_order_is_arrival_order(base: u64, rows: u64, first: u32, second: u32)
         let left = top_k_step::occurrence(base, first);
         let right = top_k_step::occurrence(base, second);
         assert(base <= left < right < end);
+    }
+}
+
+/// A differing cell wins over any later key and either arrival order.
+/// At zero this covers unequal suffixes beneath the same first word.
+fn first_difference_decides(
+    keys: usize, complete: bool, at: usize, difference: Ordering, later: Ordering, left: u64, right: u64,
+)
+    requires at < keys, at > 0 || !complete, difference != Ordering::Equal,
+{
+    let cell = |i: usize| -> (answer: Ordering)
+        ensures answer == (if i < at { Ordering::Equal } else if i == at { difference } else { later })
+    {
+        if i < at { Ordering::Equal } else if i == at { difference } else { later }
+    };
+    let chosen = top_k_step::compare_row(Ordering::Equal, complete, keys, left, right, cell);
+    assert forall|end: usize| #[trigger] top_k_step::tied_prefix(cell, complete, end) implies end <= at by {
+        if at < end {
+            assert(call_ensures(cell, (at,), Ordering::Equal));
+        }
+    }
+    assert forall|i: usize| i <= at && #[trigger] call_ensures(cell, (i,), chosen)
+        && chosen != Ordering::Equal implies chosen == difference by {}
+    assert(chosen == difference);
+}
+
+/// A worker comparing an earlier cutoff to a later equal key must discard the later row.
+fn full_tie_keeps_the_earlier_occurrence(
+    keys: usize, complete: bool, base: u64, rows: u64, early: u32, late: u32,
+)
+    requires keys > 0, early < late < rows,
+{
+    if let Some(_end) = top_k_step::next_arrival(base, rows) {
+        let first = top_k_step::occurrence(base, early);
+        let last = top_k_step::occurrence(base, late);
+        let equal = |_i: usize| -> (answer: Ordering) ensures answer == Ordering::Equal { Ordering::Equal };
+        let order = top_k_step::compare_row(Ordering::Equal, complete, keys, first, last, equal);
+        let keep = top_k_step::worker_keeps(Some(order));
+        assert(order == Ordering::Less && !keep);
     }
 }
 
