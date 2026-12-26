@@ -52547,9 +52547,13 @@
         "rtdb_lang::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::empty_suffix": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::exhausted": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::extend_percent": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::later_match": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::like_transition": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::percent": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::search_agrees": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_step::unmatched_start": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
@@ -52853,6 +52857,12 @@
           "file": "rust/crates/lang/src/arithmetic_step.rs",
           "find": "    result_is_zero && all_args_finite && !zero_base\n}",
           "replace": "    result_is_zero && all_args_finite\n}"
+        },
+        "binary_like_discards_checkpoint": {
+          "function": "rtdb_lang::regex_step::bytes_like",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "Some(cursor) => cursor,",
+          "replace": "Some(_) => return false,"
         },
         "binary_like_refuses_empty_tail": {
           "function": "rtdb_lang::regex_step::empty_suffix",

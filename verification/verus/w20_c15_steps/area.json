@@ -58,6 +58,10 @@
     "proof::authentication_step::held_right": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::installation_enabled": "rust/crates/host/src/config/authentication_step.rs",
     "proof::regex_step::bytes_like": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::split_starts": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::exhausted": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::later_match": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_step::search_agrees": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::empty_suffix": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::percent": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
@@ -118,6 +122,19 @@
       "defect": "Only three of the four bytes of a parameter have to be present.",
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
       "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "binary_like_discards_checkpoint": {
+      "defect": "The first failed suffix ends the search even when the last percent can take another byte.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "Some(cursor) => cursor,",
+        "replace": "Some(_) => return false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "bytes_like",
+        "category": "postcondition not satisfied"
+      }]
     },
     "binary_like_retry_without_percent": {
       "defect": "A literal mismatch succeeds when no percent has been seen.",

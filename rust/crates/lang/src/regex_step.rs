@@ -46,6 +46,84 @@ pub open spec fn in_bounds(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: us
     &&& (open matches Some(saved) ==> saved.1 <= next)
 }
 
+/// A percent owns an arbitrary prefix, possibly empty. Each other token owns exactly one byte.
+/// This definition recurses only on the pattern, independently of the checkpoint search.
+pub open spec fn matches_from(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int) -> bool
+    decreases pattern.len() - next,
+{
+    if next >= pattern.len() {
+        at == input.len()
+    } else if percent_spec(pattern[next]) {
+        exists|end: int| at <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next + 1)
+    } else {
+        at < input.len() && consumes_spec(pattern[next], input[at]) && matches_from(input, pattern, at + 1, next + 1)
+    }
+}
+
+spec fn starts_from(input: Seq<u8>, pattern: Seq<u8>, start: int, next: int) -> bool {
+    exists|end: int| start <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next)
+}
+
+spec fn remaining(input: Seq<u8>, pattern: Seq<u8>, open: Checkpoint) -> bool {
+    match open {
+        None => false,
+        Some((end, after)) => starts_from(input, pattern, end + 1, after as int),
+    }
+}
+
+/// Every possible start is either the very next attempt or belongs to the remaining retries.
+proof fn split_starts(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
+    requires 0 <= at <= input.len(), 0 <= next <= pattern.len(),
+    ensures starts_from(input, pattern, at, next) ==
+        (matches_from(input, pattern, at, next) || starts_from(input, pattern, at + 1, next)),
+{
+    if starts_from(input, pattern, at, next) {
+        let end = choose|end: int| at <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next);
+        if end > at {
+            assert(at + 1 <= end && matches_from(input, pattern, end, next));
+        }
+    }
+    if starts_from(input, pattern, at + 1, next) {
+        let end = choose|end: int| at + 1 <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next);
+        assert(at <= end && matches_from(input, pattern, end, next));
+    }
+}
+
+proof fn exhausted(input: Seq<u8>, pattern: Seq<u8>, next: int)
+    requires 0 <= next <= pattern.len(),
+    ensures matches_from(input, pattern, input.len() as int, next) ==
+        (forall|i: int| next <= i < pattern.len() ==> percent_spec(#[trigger] pattern[i])),
+    decreases pattern.len() - next,
+{
+    if next < pattern.len() && percent_spec(pattern[next]) {
+        exhausted(input, pattern, next + 1);
+        split_starts(input, pattern, input.len() as int, next + 1);
+        assert(matches_from(input, pattern, input.len() as int, next) ==
+            starts_from(input, pattern, input.len() as int, next + 1));
+    }
+}
+
+/// A later match through a fixed-width token also starts later after the token.
+/// At a percent the current attempt subsumes every such match by taking a longer prefix.
+proof fn later_match(input: Seq<u8>, pattern: Seq<u8>, at: int, next: int)
+    requires
+        0 <= at < input.len(), 0 <= next < pattern.len(),
+        starts_from(input, pattern, at + 1, next),
+    ensures
+        percent_spec(pattern[next]) ==> matches_from(input, pattern, at, next),
+        !percent_spec(pattern[next]) ==> starts_from(input, pattern, at + 2, next + 1),
+{
+    let later = choose|end: int| at + 1 <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next);
+    if percent_spec(pattern[next]) {
+        assert(starts_from(input, pattern, later, next + 1));
+        let end = choose|end: int| later <= end <= input.len() && #[trigger] matches_from(input, pattern, end, next + 1);
+        assert(at <= end && matches_from(input, pattern, end, next + 1));
+    } else {
+        assert(later < input.len() && matches_from(input, pattern, later + 1, next + 1));
+        assert(at + 2 <= later + 1 <= input.len());
+    }
+}
+
 /// The shortest expansion of the most recent percent is tried first.
 /// A retry increases its end. Between retries the pattern advances.
 pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize, open: Checkpoint) -> bool
@@ -67,6 +145,43 @@ pub open spec fn accepts(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usiz
                 let later = (end + 1) as usize;
                 accepts(input, pattern, later, after, Some((later, after)))
             }
+        }
+    }
+}
+
+/// A successful retry must match the current suffix strictly later in the input.
+/// This is initially vacuous and survives each single-byte step until the next percent.
+proof fn search_agrees(input: Seq<u8>, pattern: Seq<u8>, at: usize, next: usize, open: Checkpoint)
+    requires
+        in_bounds(input, pattern, at, next, open),
+        remaining(input, pattern, open) ==> starts_from(input, pattern, at + 1, next as int),
+    ensures
+        accepts(input, pattern, at, next, open) ==
+            (matches_from(input, pattern, at as int, next as int) || remaining(input, pattern, open)),
+    decreases usize::MAX - reached(open), usize::MAX - next,
+{
+    if at == input.len() {
+        assert(!starts_from(input, pattern, at + 1, next as int));
+        exhausted(input, pattern, next as int);
+    } else if next < pattern.len() && percent_spec(pattern[next as int]) {
+        if remaining(input, pattern, open) {
+            later_match(input, pattern, at as int, next as int);
+        }
+        let after = (next + 1) as usize;
+        assert(matches_from(input, pattern, at as int, next as int) == starts_from(input, pattern, at as int, after as int));
+        split_starts(input, pattern, at as int, after as int);
+        search_agrees(input, pattern, at, after, Some((at, after)));
+    } else if next < pattern.len() && consumes_spec(pattern[next as int], input[at as int]) {
+        if remaining(input, pattern, open) {
+            later_match(input, pattern, at as int, next as int);
+        }
+        search_agrees(input, pattern, (at + 1) as usize, (next + 1) as usize, open);
+    } else {
+        assert(!matches_from(input, pattern, at as int, next as int));
+        if let Some((end, after)) = open {
+            let later = (end + 1) as usize;
+            split_starts(input, pattern, later as int, after as int);
+            search_agrees(input, pattern, later, after, Some((later, after)));
         }
     }
 }
@@ -128,8 +243,11 @@ fn empty_suffix(pattern: &[u8], start: usize) -> bool {
 #[allow(clippy::indexing_slicing, reason = "The loop and token guards bound the two byte indices.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == accepts(input@, pattern@, 0, 0, None),
+    out == matches_from(input@, pattern@, 0, 0),
 ))]
 pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { search_agrees(input@, pattern@, 0, 0, None); }
     let (mut at, mut next) = (0usize, 0usize);
     let mut open: Checkpoint = None;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -179,6 +297,8 @@ mod tests {
     fn retries_can_rewind_both_offsets_but_always_extend_the_last_percent() {
         assert!(bytes_like(b"aabaaab", b"%aaab"));
         assert!(bytes_like(b"xxa\0\xffb", b"%a%_b%%"));
+        assert!(bytes_like(b"xaab\xffab\0", b"%a%b_"));
+        assert!(!bytes_like(b"xaab\xffab", b"%a%b_"));
         assert!(!bytes_like(b"ab", b"%ab_"));
         assert!(!bytes_like(b"x", b""));
         assert!(bytes_like(b"", b"%%%"));
