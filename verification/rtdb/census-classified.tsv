@@ -16346,7 +16346,6 @@ rust/crates/log/src/database_scope.rs	ask_read_end_or_missing	shell	history_step
 rust/crates/log/src/database_scope.rs	assemble	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	barrier_purged	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	begin_resume	shell	end_step::takes decides; thin async I/O shell over log ports
-rust/crates/log/src/database_scope.rs	bind_birth_annex	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	birth_feed_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	bounded_append	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	cancel_empty	shell	thin async I/O shell delegating to head, segment, or keeper ports
