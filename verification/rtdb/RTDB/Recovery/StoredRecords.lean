@@ -420,6 +420,22 @@ theorem spatialDeclaration_iff (bytes name : List Byte) :
       name.length < 256 ∧ [1] ++ (bigEndian 1 name.length ++ name) = bytes :=
   spatialDeclaration.decode_iff bytes name
 
+def spatialWidth (columns : Nat) : Prop := columns < 17
+
+def spatialColumn (bytes : Nat) (reserved fresh : Bool) : Prop :=
+  bytes ≠ 0 ∧ reserved = false ∧ fresh = true
+
+/-- Insertion into the set of preceding names must witness a new stored column. -/
+theorem spatial_extension (prior : List String) (distinct : prior.Nodup) (name : String)
+    (reserved : Bool) :
+    spatialWidth (prior.length + 1) ∧
+      spatialColumn name.utf8ByteSize reserved (decide (name ∉ prior)) ↔
+    prior.length < 16 ∧ name.utf8ByteSize ≠ 0 ∧ reserved = false ∧ (name :: prior).Nodup := by
+  have room : spatialWidth (prior.length + 1) ↔ prior.length < 16 := by
+    unfold spatialWidth
+    omega
+  simp [room, spatialColumn, List.nodup_cons, distinct]
+
 inductive Method where
   | ivf
 

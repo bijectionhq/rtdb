@@ -44463,6 +44463,8 @@
         "rtdb_format::series_pack::stream::read_envelope": "rust/crates/format/src/series_pack/stream.rs",
         "rtdb_format::series_pack::stream::read_pages": "rust/crates/format/src/series_pack/stream.rs",
         "rtdb_format::series_pack::stream::write_pages": "rust/crates/format/src/series_pack/stream.rs",
+        "rtdb_format::spatial_index_spec::frame::partition_column": "rust/crates/format/src/spatial_index_spec/frame.rs",
+        "rtdb_format::spatial_index_spec::frame::partition_width": "rust/crates/format/src/spatial_index_spec/frame.rs",
         "rtdb_format::spatial_index_spec::frame::read": "rust/crates/format/src/spatial_index_spec/frame.rs",
         "rtdb_format::spatial_index_spec::frame::write": "rust/crates/format/src/spatial_index_spec/frame.rs",
         "rtdb_format::statistics::statistics_step::absolute_row": "rust/crates/format/src/statistics/statistics_step.rs",
@@ -44842,6 +44844,30 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "seventeenth_partition_column": {
+          "function": "rtdb_format::spatial_index_spec::frame::partition_width",
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "    columns <= 16\n",
+          "replace": "    columns <= 17\n"
+        },
+        "repeated_partition_column": {
+          "function": "rtdb_format::spatial_index_spec::frame::partition_column",
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "fresh && bytes != 0 && !reserved",
+          "replace": "bytes != 0 && !reserved"
+        },
+        "empty_partition_column": {
+          "function": "rtdb_format::spatial_index_spec::frame::partition_column",
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "fresh && bytes != 0 && !reserved",
+          "replace": "fresh && !reserved"
+        },
+        "reserved_partition_column": {
+          "function": "rtdb_format::spatial_index_spec::frame::partition_column",
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "fresh && bytes != 0 && !reserved",
+          "replace": "fresh && bytes != 0"
+        },
         "catalog_sketch_misalignment_is_told_as_a_rank_error": {
           "function": "rtdb_format::hll::registers::union_of",
           "file": "rust/crates/format/src/hll/registers.rs",

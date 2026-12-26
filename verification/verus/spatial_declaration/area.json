@@ -1,5 +1,5 @@
 {
-  "summary": "The declaration of a spatial index reads back the name of its encoding, two names have different bytes, and every other byte string is refused.",
+  "summary": "The spatial encoding name reads back uniquely with no suffix. A partition admits up to sixteen distinct nonempty stored columns.",
   "caller_sources": [
     "rust/crates/format/src/spatial_index_spec.rs"
   ],
@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::frame::partition_width": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::frame::partition_column": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::laws::extending_a_partition_needs_a_slot_and_a_new_stored_name": "verification/verus/spatial_declaration/laws.rs",
     "proof::frame::write": "rust/crates/format/src/spatial_index_spec/frame.rs",
     "proof::frame::read": "rust/crates/format/src/spatial_index_spec/frame.rs",
     "proof::laws::bytes_name_one_encoding": "verification/verus/spatial_declaration/laws.rs",
@@ -15,6 +18,26 @@
     "proof::laws::a_suffix_is_refused": "verification/verus/spatial_declaration/laws.rs"
   },
   "controls": {
+    "seventeenth_partition_column": {
+      "defect": "A seventeenth partition key is admitted.",
+      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"    columns <= 16\n","replace":"    columns <= 17\n"}],
+      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_width","category":"postcondition not satisfied"}]
+    },
+    "repeated_partition_column": {
+      "defect": "A second occurrence of a stored name is accepted.",
+      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"bytes != 0 && !reserved"}],
+      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+    },
+    "empty_partition_column": {
+      "defect": "A fresh but empty name is accepted.",
+      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && !reserved"}],
+      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+    },
+    "reserved_partition_column": {
+      "defect": "A system or period name is accepted.",
+      "mutate": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","find":"fresh && bytes != 0 && !reserved","replace":"fresh && bytes != 0"}],
+      "expect": [{"file":"rust/crates/format/src/spatial_index_spec/frame.rs","function":"partition_column","category":"postcondition not satisfied"}]
+    },
     "wrong_version_is_accepted": {
       "defect": "The reader accepts a second version tag for the same spatial encoding.",
       "mutate": [

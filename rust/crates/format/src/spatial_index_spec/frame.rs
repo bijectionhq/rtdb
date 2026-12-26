@@ -6,6 +6,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An unpartitioned index and the full sixteen-column partition are both legal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (columns <= 16)))]
+// lean-link: spatial_declaration = RTDB.Recovery.StoredRecords.spatialWidth
+pub(super) fn partition_width(columns: usize) -> bool {
+    columns <= 16
+}
+
+/// The caller inserts each name once and reports whether it was new.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes > 0 && !reserved && fresh)))]
+// lean-link: spatial_declaration = RTDB.Recovery.StoredRecords.spatialColumn
+pub(super) fn partition_column(bytes: usize, reserved: bool, fresh: bool) -> bool {
+    fresh && bytes != 0 && !reserved
+}
+
 /// Why bytes are no declaration.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

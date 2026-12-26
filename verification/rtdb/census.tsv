@@ -2224,8 +2224,8 @@ rust/crates/format/src/series_pack/code_frame.rs	rust/crates/format	kernel+test	
 rust/crates/format/src/series_pack/float_frame.rs	rust/crates/format	kernel+test	11	6	0	0	0	0	0	0	3	2	6	0	page_codes
 rust/crates/format/src/series_pack/page_codes.rs	rust/crates/format	kernel+test	12	8	0	0	0	0	0	0	4	0	8	0	page_codes;stamp_page
 rust/crates/format/src/series_pack/stream.rs	rust/crates/format	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	page_codes
-rust/crates/format/src/spatial_index_spec.rs	rust/crates/format	kernel+test	5	0	0	0	0	1	0	2	2	0	0	0	-
-rust/crates/format/src/spatial_index_spec/frame.rs	rust/crates/format	kernel	4	2	0	1	0	0	0	0	0	1	2	0	spatial_declaration
+rust/crates/format/src/spatial_index_spec.rs	rust/crates/format	kernel+test	6	0	0	0	0	0	0	3	3	0	0	0	-
+rust/crates/format/src/spatial_index_spec/frame.rs	rust/crates/format	kernel	6	2	2	1	0	0	0	0	0	1	4	0	spatial_declaration
 rust/crates/format/src/statistics.rs	rust/crates/format	kernel+test	50	0	0	0	0	3	0	32	13	2	0	0	-
 rust/crates/format/src/statistics/statistics_step.rs	rust/crates/format	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c05_steps
 rust/crates/format/src/system_column.rs	rust/crates/format	kernel+test	16	0	0	8	0	0	0	5	3	0	0	0	-

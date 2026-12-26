@@ -22,9 +22,11 @@ pub struct SpatialSpec {
 
 impl SpatialSpec {
     pub fn validate_partition_columns(columns: &[String]) -> Result<()> {
-        if columns.len() > 16
-            || columns.iter().any(|column| column.is_empty() || crate::SystemColumn::is_reserved_name(column))
-            || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
+        let mut seen = BTreeSet::new();
+        if !frame::partition_width(columns.len())
+            || !columns.iter().all(|column| frame::partition_column(
+                column.len(), crate::SystemColumn::is_reserved_name(column), seen.insert(column),
+            ))
         {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPATIAL_PARTITION, "A spatial index supports up to 16 distinct stored partition columns"));
         }
@@ -48,6 +50,19 @@ impl SpatialSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spatial_partition_has_at_most_sixteen_distinct_stored_names() {
+        let validate = SpatialSpec::validate_partition_columns;
+        assert!(validate(&[]).is_ok());
+        let mut columns: Vec<_> = (0..16).map(|i| format!("column_{i}")).collect();
+        assert!(validate(&columns).is_ok());
+        columns.push("column_16".to_owned());
+        assert!(validate(&columns).is_err());
+        for invalid in ["", "_id", "_valid_time", "place"] {
+            assert!(validate(&["place".to_owned(), "region".to_owned(), invalid.to_owned()]).is_err());
+        }
+    }
 
     #[test]
     fn the_spatial_length_byte_counts_utf8_bytes_and_excludes_any_suffix() {

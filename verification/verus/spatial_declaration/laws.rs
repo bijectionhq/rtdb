@@ -1,9 +1,19 @@
 // What the catalog relies on when it stores the declaration of a spatial index.
 
-use crate::frame::{laid, read, write};
+use crate::frame::{laid, partition_column, partition_width, read, write};
 use vstd::prelude::*;
 
 verus! {
+
+fn extending_a_partition_needs_a_slot_and_a_new_stored_name(
+    prior: usize, bytes: usize, reserved: bool, fresh: bool,
+)
+    requires prior < usize::MAX,
+{
+    let fits = partition_width(prior + 1);
+    let stored = partition_column(bytes, reserved, fresh);
+    assert((fits && stored) <==> (prior < 16 && bytes != 0 && !reserved && fresh));
+}
 
 /// Two names have different declarations.
 proof fn bytes_name_one_encoding(a: Seq<u8>, b: Seq<u8>)

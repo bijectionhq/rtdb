@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_full_partition_is_refused",
+    "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "find": "out == (columns <= 16)",
+    "replace": "out == (columns < 16)",
+    "theorem": "link_partition_width"
+  },
+  {
+    "name": "a_previous_name_can_recur",
+    "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "find": "out == (bytes > 0 && !reserved && fresh)",
+    "replace": "out == (bytes > 0 && !reserved)",
+    "theorem": "link_partition_column"
+  }
+]
