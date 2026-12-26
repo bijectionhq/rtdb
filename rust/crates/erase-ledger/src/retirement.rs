@@ -222,10 +222,10 @@ async fn stored_record(store: &UnitStore, domain: &str, issuer: Uuid, position: 
 
 /// Reads the retirement record for this exact position, even while physical removal is pending.
 pub async fn at(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Retirement>> {
-    match frontier(store, domain, issuer).await? {
-        Some(head) if head.through == position => Ok(Some(head)),
-        Some(head) if head.through > position => stored_record(store, domain, issuer, position).await,
-        _ => Ok(None),
+    match head_step::locate(frontier(store, domain, issuer).await?, position) {
+        head_step::Lookup::Head(record) => Ok(Some(record)),
+        head_step::Lookup::Earlier(at) => stored_record(store, domain, issuer, at).await,
+        head_step::Lookup::Outside => Ok(None),
     }
 }
 
@@ -272,7 +272,7 @@ pub async fn require_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
 
 /// A basis for work requiring ledger history must be above the retired prefix.
 pub async fn require_basis(store: &UnitStore, domain: &str, issuer: Uuid, basis: u64) -> Result<()> {
-    if frontier(store, domain, issuer).await?.is_some_and(|record| basis <= record.through) {
+    if head_step::reached(frontier(store, domain, issuer).await?, basis) {
         return Err(erase_retired());
     }
     Ok(())

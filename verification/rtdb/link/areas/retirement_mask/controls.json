@@ -1,5 +1,19 @@
 [
   {
+    "name": "the_endpoint_reopens_for_a_historical_read",
+    "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "find": "Some(last) => position <= last",
+    "replace": "Some(last) => position < last",
+    "theorem": "link_reached_spec"
+  },
+  {
+    "name": "read_the_previous_record_at_the_head",
+    "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "find": "Some(last) => position < last",
+    "replace": "Some(last) => position <= last",
+    "theorem": "link_needs_journal"
+  },
+  {
     "name": "missing_line_is_zero_work",
     "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "find": "(!has_models && !has_line) || (has_models && has_line && line_matches)",

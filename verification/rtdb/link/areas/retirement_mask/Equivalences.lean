@@ -5,6 +5,17 @@ namespace RTDB.Link.retirement_mask
 
 open RTDB.Erase
 
+theorem link_reached_spec (frontier : Option Nat) (position : Nat) :
+    reached_spec frontier position ↔ RetirementMask.retired frontier position := by
+  cases frontier <;> simp [reached_spec, RetirementMask.retired]
+
+theorem link_needs_journal (frontier : Option Nat) (position : Nat) :
+    needs_journal frontier position ↔ RetirementMask.needsJournal frontier position := by
+  cases frontier <;> simp [needs_journal, RetirementMask.needsJournal, RetirementMask.retired] <;> omega
+
+#print axioms link_reached_spec
+#print axioms link_needs_journal
+
 theorem link_router_evidence_matches_spec (models line matchesLine : Bool) :
     router_evidence_matches_spec models line matchesLine ↔ RetirementMask.routerEvidence models line matchesLine := by
   cases models <;> cases line <;> cases matchesLine <;>

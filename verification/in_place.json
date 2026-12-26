@@ -27886,6 +27886,7 @@
         "rtdb_erase_ledger::purge_archive::receipt_step::publishing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
         "rtdb_erase_ledger::purge_archive::receipt_step::withdrawing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
         "rtdb_erase_ledger::retirement::head_step::advances": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+        "rtdb_erase_ledger::retirement::head_step::locate": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::record_floor_valid": "rust/crates/erase-ledger/src/retirement/head_step.rs",
         "rtdb_erase_ledger::retirement::head_step::router_evidence_matches": "rust/crates/erase-ledger/src/retirement/head_step.rs",
@@ -28000,6 +28001,12 @@
           "file": "rust/crates/erase-ledger/src/finished.rs",
           "find": "    if below < asked { below } else { asked }",
           "replace": "    if below < asked { 0 } else { asked }"
+        },
+        "head_step_forgoes_an_earlier_record": {
+          "function": "rtdb_erase_ledger::retirement::head_step::locate",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "else { Lookup::Earlier(position) }",
+          "replace": "else { Lookup::Outside }"
         },
         "head_step_equal_floor_valid": {
           "function": "rtdb_erase_ledger::retirement::head_step::record_floor_valid",

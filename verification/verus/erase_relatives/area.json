@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::head_step::locate": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::laws::a_new_head_cannot_answer_for_an_older_record": "verification/verus/erase_relatives/laws.rs",
     "proof::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::advances": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::router_evidence_matches": "rust/crates/erase-ledger/src/retirement/head_step.rs",
@@ -28,6 +30,16 @@
     "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
   },
   "controls": {
+    "use_the_frontier_as_an_older_receipt": {
+      "defect": "An older erase takes the digest and count of the newest retirement.",
+      "mutate": [{"file":"rust/crates/erase-ledger/src/retirement/head_step.rs","find":"if position == record.through { Lookup::Head(record) }","replace":"if position <= record.through { Lookup::Head(record) }"}],
+      "expect": [{"file":"rust/crates/erase-ledger/src/retirement/head_step.rs","function":"locate","category":"postcondition not satisfied"}]
+    },
+    "request_the_wrong_journal_entry": {
+      "defect": "The historical read uses the endpoint in place of its requested position.",
+      "mutate": [{"file":"rust/crates/erase-ledger/src/retirement/head_step.rs","find":"else { Lookup::Earlier(position) }","replace":"else { Lookup::Earlier(record.through) }"}],
+      "expect": [{"file":"rust/crates/erase-ledger/src/retirement/head_step.rs","function":"locate","category":"postcondition not satisfied"}]
+    },
     "a_retired_erase_is_open_again": {
       "defect": "The head of the journal moves back, so an erase that was retired swaps again.",
       "mutate": [

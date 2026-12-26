@@ -9792,7 +9792,7 @@ rust/crates/erase-ledger/src/purge_archive.rs	reopen	shell	expands database list
 rust/crates/erase-ledger/src/purge_archive.rs	routers_match	shell	compares IndexRouters surface presence with router_models_table entry presence
 rust/crates/erase-ledger/src/purge_archive.rs	withdraw	shell	exchanges register via verified receipt_step::{beside_debts,withdrawing}
 rust/crates/erase-ledger/src/retirement.rs	admission_frontier	shell	one read of the head through observed_head; open callees: observed_head (this file)
-rust/crates/erase-ledger/src/retirement.rs	at	shell	reads retirement frontier and fetches historical record if position lies below head
+rust/crates/erase-ledger/src/retirement.rs	at	shell	Dispatches locate to the exact head or the requested journal slot and propagates the read failure
 rust/crates/erase-ledger/src/retirement.rs	authorize	shell	checks declared producers and OPEN_CONDITIONS gate per retirement-gate shell law
 rust/crates/erase-ledger/src/retirement.rs	close_retired_unit	shell	probes unit, confirms retirement after probe, and closes via verified decide_retired_erase
 rust/crates/erase-ledger/src/retirement.rs	decode	shell	decodes tagged CBOR Retirement and validates floor via verified head_step::record_floor_valid
@@ -9814,7 +9814,7 @@ rust/crates/erase-ledger/src/retirement.rs	publish	shell	stages record, verifies
 rust/crates/erase-ledger/src/retirement.rs	record_key	shell	formats hex position segment under record_prefix
 rust/crates/erase-ledger/src/retirement.rs	record_prefix	shell	validates domain component and formats retirement object prefix
 rust/crates/erase-ledger/src/retirement.rs	remove	shell	confirms retirement record then closes and retires entry and all page objects
-rust/crates/erase-ledger/src/retirement.rs	require_basis	shell	reads frontier and refuses if basis is at or below retired through
+rust/crates/erase-ledger/src/retirement.rs	require_basis	shell	Maps reached at the requested basis to the typed retirement refusal
 rust/crates/erase-ledger/src/retirement.rs	require_entry	shell	refuses with erase_retired if position has a retirement record
 rust/crates/erase-ledger/src/retirement.rs	require_lineage_basis	shell	checks require_basis across database and inherited ancestry
 rust/crates/erase-ledger/src/retirement.rs	retire_for_test	shell	test-support helper publishing a synthetic retirement record

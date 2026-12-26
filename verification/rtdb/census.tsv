@@ -1332,7 +1332,7 @@ rust/crates/erase-ledger/src/purge_archive.rs	rust/crates/erase-ledger	kernel+te
 rust/crates/erase-ledger/src/purge_archive/log_census.rs	rust/crates/erase-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	receipt_published
 rust/crates/erase-ledger/src/purge_archive/receipt_step.rs	rust/crates/erase-ledger	kernel	11	8	0	0	0	0	0	0	0	3	8	0	erase_last_word;purge_proposal;receipt_published
 rust/crates/erase-ledger/src/retirement.rs	rust/crates/erase-ledger	kernel+test	62	0	0	3	0	0	0	34	25	0	0	0	-
-rust/crates/erase-ledger/src/retirement/head_step.rs	rust/crates/erase-ledger	kernel	5	2	3	0	0	0	0	0	0	0	5	0	erase_relatives
+rust/crates/erase-ledger/src/retirement/head_step.rs	rust/crates/erase-ledger	kernel+test	8	1	5	0	0	0	0	0	1	1	6	0	erase_relatives
 rust/crates/erase-ledger/src/retirement/record.rs	rust/crates/erase-ledger	kernel	2	2	0	0	0	0	0	0	0	0	2	0	erase_relatives;ledger_marks
 rust/crates/erase-ledger/src/retirement/window.rs	rust/crates/erase-ledger	kernel	4	4	0	0	0	0	0	0	0	0	4	0	erase_relatives;retirement_window;settled_erases
 rust/crates/erase-ledger/src/settled.rs	rust/crates/erase-ledger	kernel+test	22	0	0	3	0	0	0	8	11	0	0	0	-

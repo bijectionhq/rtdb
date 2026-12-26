@@ -18,7 +18,7 @@
 
 use crate::beside_loss::has_other_reader;
 use crate::fork_admission::{ParentAnswer, ParentHead, parent_answer};
-use crate::head_step::{advances, is_retired, reached, router_evidence_matches, settled_mask_admitted};
+use crate::head_step::{Lookup, advances, is_retired, locate, reached, router_evidence_matches, settled_mask_admitted};
 use crate::membership::{Bearing, Fate, Membership, refused};
 use crate::record::Retirement;
 use crate::window::following;
@@ -37,6 +37,17 @@ fn retirement_preserves_router_evidence(
         assert(models == line);
         assert(models ==> exact);
         assert(issuer && position && settled && covers && digest);
+    }
+}
+
+/// A retired basis stays refused when its exact evidence moves off the head.
+fn a_new_head_cannot_answer_for_an_older_record(old: Retirement, next: Retirement) {
+    let first = locate(Some(old), old.through);
+    assert(first == Lookup::Head(old));
+    if advances(Some(old), next) {
+        let blocked = reached(Some(next), old.through);
+        let source = locate(Some(next), old.through);
+        assert(blocked && source == Lookup::Earlier(old.through));
     }
 }
 
