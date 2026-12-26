@@ -67,6 +67,9 @@
     "proof::router_step::taint_time": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::erase_shape": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::older": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::taint_batch": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::router_step::taint_follows": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "proof::laws::a_standalone_erase_has_a_pair_and_no_unordered_successor": "verification/verus/w19_c11_steps/laws.rs",
     "proof::router_step::plan_current": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::backfilled": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::measurement_retained": "rust/crates/tx/src/transact/decide/router/router_step.rs",
@@ -900,6 +903,40 @@
         {
           "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
           "function": "lifecycle_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_taint_batch": {
+      "defect": "Admits an empty standalone erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    pairs != 0 && remainder == 0\n}",
+          "replace": "    remainder == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "taint_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_router_step_taint_follows": {
+      "defect": "Accepts a repeated or decreasing generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    !matches!(previous, Some(false))\n}",
+          "replace": "    !matches!(previous, Some(true))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "function": "taint_follows",
           "category": "postcondition not satisfied"
         }
       ]

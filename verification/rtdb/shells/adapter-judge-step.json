@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/decide/router.rs"],
+      "require": {
+        "a standalone erase checks each whole pair at the receipt position in strictly increasing order": "let \\(pairs, tail\\) = effects\\.as_chunks::<2>\\(\\);\\s*if !router_step::taint_batch\\(pairs\\.len\\(\\), tail\\.len\\(\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*let mut last = None;\\s*for pair in pairs \\{\\s*let \\[lifecycle, model\\] = pair;\\s*let generation = check_pair\\(lifecycle, model, written, None\\)\\?;\\s*if !router_step::taint_follows\\(last\\.as_ref\\(\\)\\.map\\(\\|prior\\| prior < generation\\.id\\(\\)\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*last = Some\\(generation\\.id\\(\\)\\.clone\\(\\)\\);",
+        "embedded erasures require a model and resolve its lineage for each lifecycle": "while let Some\\(lifecycle\\) = effects\\.next\\(\\) \\{\\s*let model = effects\\.next\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*check_pair\\(lifecycle, model, at, Some\\(&iid\\)\\)\\?;\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/lowering.rs"
       ],

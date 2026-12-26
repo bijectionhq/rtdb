@@ -77837,6 +77837,8 @@
         "rtdb_tx::transact::decide::router::router_step::skip_taint": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::transact::decide::router::router_step::stage_pair": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::transact::decide::router::router_step::standing_table": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+        "rtdb_tx::transact::decide::router::router_step::taint_batch": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+        "rtdb_tx::transact::decide::router::router_step::taint_follows": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::transact::decide::router::router_step::taint_time": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::transact::decide::router::router_step::unknown_place": "rust/crates/tx/src/transact/decide/router/router_step.rs",
         "rtdb_tx::transact::entry::entry_step::custody_edep_applicable": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -80539,6 +80541,18 @@
           "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
           "find": "    !dropped && same_generation\n}",
           "replace": "    same_generation\n}"
+        },
+        "w19_c11_router_step_taint_batch": {
+          "function": "rtdb_tx::transact::decide::router::router_step::taint_batch",
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    pairs != 0 && remainder == 0\n}",
+          "replace": "    remainder == 0\n}"
+        },
+        "w19_c11_router_step_taint_follows": {
+          "function": "rtdb_tx::transact::decide::router::router_step::taint_follows",
+          "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+          "find": "    !matches!(previous, Some(false))\n}",
+          "replace": "    !matches!(previous, Some(true))\n}"
         },
         "w19_c11_router_step_taint_time": {
           "function": "rtdb_tx::transact::decide::router::router_step::taint_time",

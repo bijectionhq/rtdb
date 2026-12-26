@@ -7,6 +7,19 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_router_erasure_pairs_use_the_record_and_lineage(self):
+        standalone = "a standalone erase checks each whole pair at the receipt position in strictly increasing order"
+        embedded = "embedded erasures require a model and resolve its lineage for each lifecycle"
+        for law, original, mutant in (
+            (standalone, "taint_batch(pairs.len(), tail.len())", "taint_batch(pairs.len(), 0)"),
+            (standalone, "check_pair(lifecycle, model, written, None)?", "check_pair(lifecycle, model, Version(0), None)?"),
+            (standalone, "prior < generation.id()", "prior <= generation.id()"),
+            (standalone, "last = Some(generation.id().clone());", "last = None;"),
+            (embedded, "check_pair(lifecycle, model, at, Some(&iid))?", "check_pair(lifecycle, model, at, None)?"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
     def test_place_hint_keeps_both_key_bounds_and_the_captured_catalog(self):
         law = "the hint refuses malformed keys and checks table membership at the captured head"
         for original, mutant in (

@@ -30,6 +30,21 @@ def eraseValid (count : Nat) (ends kept : Bool) : Prop :=
 def earlier (position commit : Nat) : Prop :=
   position < commit
 
+def batch (count tail : Nat) : Prop :=
+  0 < count ∧ tail = 0
+
+def follows (order : Option Bool) : Prop :=
+  order ≠ some false
+
+/-- A standalone erase contains at least one pair, ends on a pair boundary and cannot repeat
+or reverse the generation at any step where a predecessor exists. -/
+theorem standalone_erase {count tail : Nat} {increasing : Bool}
+    (shape : batch count tail) (step : follows (some increasing)) :
+    2 ≤ 2 * count + tail ∧ 2 * count + tail = 2 * count ∧ increasing = true := by
+  have more := shape.1
+  have whole := shape.2
+  exact ⟨by omega, by omega, by simpa [follows] using step⟩
+
 def lifecycle (generation whole : Bool) : Prop :=
   generation = true ∧ whole = true
 

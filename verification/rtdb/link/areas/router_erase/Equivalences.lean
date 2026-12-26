@@ -29,6 +29,16 @@ theorem link_older_spec (position commit : Nat) :
     older_spec position commit ↔ Router.earlier position commit := by
   simp [older_spec, Router.earlier]
 
+theorem link_taint_batch_spec (count tail : Nat) :
+    taint_batch_spec count tail ↔ Router.batch count tail := by
+  simp [taint_batch_spec, Router.batch, and_comm]
+
+theorem link_taint_follows_spec (order : Option Bool) :
+    taint_follows_spec order ↔ Router.follows order := by
+  cases order with
+  | none => simp [taint_follows_spec, Router.follows]
+  | some increasing => cases increasing <;> simp [taint_follows_spec, Router.follows]
+
 theorem link_lifecycle_row_spec (generation whole : Bool) :
     lifecycle_row_spec generation whole ↔ Router.lifecycle generation whole := by
   simp [lifecycle_row_spec, Router.lifecycle, and_comm]
@@ -47,6 +57,8 @@ theorem link_bounded (now legal : Int) (waiting : Option Int) :
 #print axioms link_taint_time_spec
 #print axioms link_erase_shape_spec
 #print axioms link_older_spec
+#print axioms link_taint_batch_spec
+#print axioms link_taint_follows_spec
 #print axioms link_lifecycle_row_spec
 #print axioms link_standing_table_spec
 #print axioms link_bounded

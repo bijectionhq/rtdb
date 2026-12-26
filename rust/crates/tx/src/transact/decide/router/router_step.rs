@@ -38,6 +38,16 @@ pub open spec fn older_spec(position: u64, commit: u64) -> bool {
     position < commit
 }
 
+// lean-link: router_erase = RTDB.Erase.Router.batch
+pub open spec fn taint_batch_spec(count: usize, tail: usize) -> bool {
+    tail == 0 && count > 0
+}
+
+// lean-link: router_erase = RTDB.Erase.Router.follows
+pub open spec fn taint_follows_spec(order: Option<bool>) -> bool {
+    match order { None => true, Some(increasing) => increasing }
+}
+
 // lean-link: router_commit = RTDB.Writer.RouterCommit.stage
 pub open spec fn stage_pair_spec(staged: u64, commit: u64, model: bool, whole: bool, same: bool, binary: bool) -> bool {
     model && same && binary && whole && staged == commit
@@ -144,6 +154,20 @@ pub(crate) fn erase_shape(versions: usize, ends: bool, kept: bool) -> bool {
 ))]
 pub(crate) fn older(version: u64, written: u64) -> bool {
     version < written
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == taint_batch_spec(pairs, remainder),
+))]
+pub(crate) fn taint_batch(pairs: usize, remainder: usize) -> bool {
+    pairs != 0 && remainder == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == taint_follows_spec(previous),
+))]
+pub(crate) fn taint_follows(previous: Option<bool>) -> bool {
+    !matches!(previous, Some(false))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

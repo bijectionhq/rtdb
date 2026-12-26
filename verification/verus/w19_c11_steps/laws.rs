@@ -62,6 +62,12 @@ proof fn an_earlier_waiting_erase_respects_the_valid_time_cap(now: i64, legal: i
 {
 }
 
+proof fn a_standalone_erase_has_a_pair_and_no_unordered_successor(pairs: usize, tail: usize, increasing: bool)
+    requires router_step::taint_batch_spec(pairs, tail), router_step::taint_follows_spec(Some(increasing)),
+    ensures 2 * pairs + tail >= 2, tail == 0, increasing, router_step::taint_follows_spec(None),
+{
+}
+
 proof fn a_recorded_calibration_follows_a_retained_activation(staged: u64, active: u64, written: u64)
     requires router_step::measured(staged, active, written),
     ensures

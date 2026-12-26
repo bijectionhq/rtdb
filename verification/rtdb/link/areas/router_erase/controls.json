@@ -42,6 +42,20 @@
     "theorem": "link_older_spec"
   },
   {
+    "name": "ignore_an_unpaired_taint",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "tail == 0 && count > 0",
+    "replace": "count > 0",
+    "theorem": "link_taint_batch_spec"
+  },
+  {
+    "name": "forbid_the_first_generation",
+    "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
+    "find": "match order { None => true, Some(increasing) => increasing }",
+    "replace": "match order { None => false, Some(increasing) => increasing }",
+    "theorem": "link_taint_follows_spec"
+  },
+  {
     "name": "accept_partial_lifecycle_row",
     "file": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "find": "whole && generation",

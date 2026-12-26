@@ -83,15 +83,15 @@ fn check_training(model: &StructFields<Value>) -> Result<()> {
 /// Checks the record at `written` that erases models: the taint of each lifecycle row and then its model by its versions, each
 /// generation once and in order.
 fn check_taints(effects: &[Effect], written: Version) -> Result<()> {
-    let (pairs, []) = effects.as_chunks::<2>() else { return Err(invalid_record()); };
+    let (pairs, tail) = effects.as_chunks::<2>();
+    if !router_step::taint_batch(pairs.len(), tail.len()) { return Err(invalid_record()); }
     let mut last = None;
     for pair in pairs {
         let [lifecycle, model] = pair;
         let generation = check_pair(lifecycle, model, written, None)?;
-        if last.as_ref().is_some_and(|last| last >= generation.id()) { return Err(invalid_record()); }
+        if !router_step::taint_follows(last.as_ref().map(|prior| prior < generation.id())) { return Err(invalid_record()); }
         last = Some(generation.id().clone());
     }
-    if last.is_none() { return Err(invalid_record()); }
     Ok(())
 }
 
@@ -512,6 +512,14 @@ mod tests {
         };
         let check = |effects: &[Effect]| check_erased_models(effects.iter(), Version(9), |_| Iid([3; 16]));
         let [taint, model] = pair(4, 9)?;
+        let strict = |effects: &[Effect]| check_taints(effects, Version(9));
+        strict(&[pair(2, 9)?, pair(4, 9)?].concat())?;
+        assert!(strict(&[]).is_err());
+        assert!(strict(&[taint.clone(), model.clone(), taint.clone()]).is_err());
+        assert!(strict(&[pair(4, 9)?, pair(4, 9)?].concat()).is_err());
+        assert!(strict(&[pair(4, 9)?, pair(2, 9)?].concat()).is_err());
+        assert!(strict(&pair(4, 8)?).is_err());
+        check(&pair(4, 8)?)?;
         check(&[])?;
         check(&[taint.clone(), model.clone()])?;
         check(&[pair(2, 9)?, pair(4, 9)?].concat())?;
