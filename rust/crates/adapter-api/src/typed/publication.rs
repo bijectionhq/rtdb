@@ -239,13 +239,15 @@ fn placed_tables(submit: &Submit, described: &BTreeMap<TableName, bool>) -> Resu
 
 /// What Home and Span each say of the choice.
 fn choice<'a>(condition: Option<&'a Condition>, placed: &BTreeSet<TableName>) -> (Contribution<'a>, Contribution<'a>) {
-    let empty = Contribution::NamedCondition(None);
-    let named = Contribution::NamedCondition(condition);
-    match condition {
-        Some(Condition::Guards(group)) => (Contribution::ConditionGuards(group.guards()), empty),
-        Some(Condition::AdmittedBoundFit(fit)) if fit.groups().all(|g| placed.contains(&g.table)) => (empty, named),
-        _ => (named, empty),
-    }
+    let (piece, all_placed) = match condition {
+        Some(Condition::Guards(group)) => (Contribution::ConditionGuards(group.guards()), None),
+        Some(Condition::AdmittedBoundFit(fit)) => (
+            Contribution::NamedCondition(condition), Some(fit.groups().all(|g| placed.contains(&g.table))),
+        ),
+        Some(Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) | Condition::RequireUnique(_) | Condition::Adds(_))
+        | None => (Contribution::NamedCondition(condition), None),
+    };
+    publication_step::choice_cells(all_placed, piece, Contribution::NamedCondition(None))
 }
 
 type Draft<'c> = stage::Plan<proto::AdmitPublicationPartRequest, &'c proto::FenceClaim>;
@@ -285,19 +287,16 @@ pub fn plan<E: From<Status> + From<TryFromIntError>>(
     let (Some(primary), Some(fallback)) = (route(&submit.ops, &placed)?, route(fallback(submit), &placed)?) else {
         return Ok(Err(Refusal::SchemaAfterWrite));
     };
-    let (home, span) = choice(submit.alternative.as_ref().map(|branch| &branch.condition), &placed);
+    let choices = choice(submit.alternative.as_ref().map(|branch| &branch.condition), &placed);
     let mut draft = stage::plan(claim);
     let home_cell = Location::Home(proto::Empty {});
     let span_cell = Location::Span(Span { start: Some(0), end: None });
-    for (cell, section) in [
-        (&home_cell, shared_guards(&submit.guards)),
-        (&home_cell, Contribution::Primary(&primary.home)),
-        (&home_cell, home),
-        (&home_cell, Contribution::Fallback(&fallback.home)),
-        (&span_cell, Contribution::Primary(&primary.span)),
-        (&span_cell, span),
-        (&span_cell, Contribution::Fallback(&fallback.span)),
-    ] {
+    for (cell, section) in publication_step::sections(
+        &home_cell, &span_cell, shared_guards(&submit.guards),
+        (Contribution::Primary(&primary.home), Contribution::Primary(&primary.span)),
+        choices,
+        (Contribution::Fallback(&fallback.home), Contribution::Fallback(&fallback.span)),
+    ) {
         if !stage_section(&mut draft, target, cell, &section, &fits)? { return Ok(Err(Refusal::EnvelopeExceeded)); }
     }
     if !stage_claim(&mut draft, target, &home_cell, &fits)? { return Ok(Err(Refusal::EnvelopeExceeded)); }
@@ -373,6 +372,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_choice_moves_to_span_only_when_every_group_is_placed() {
+        use rtdb_typed::submit::{AdmittedBoundFit, BoundGroup};
+        let a = TableName::new("app", "a").unwrap();
+        let b = TableName::new("app", "b").unwrap();
+        let group = |table| BoundGroup { table, index: "total".into(), scope: Vec::new() };
+        let fit = AdmittedBoundFit::new(vec![group(a.clone()), group(b.clone())]).unwrap();
+        let condition = Condition::AdmittedBoundFit(fit);
+        let mut placed = BTreeSet::from([a]);
+        let (home, span) = choice(Some(&condition), &placed);
+        assert!(matches!(home, Contribution::NamedCondition(Some(c)) if c == &condition));
+        assert!(matches!(span, Contribution::NamedCondition(None)));
+        placed.insert(b);
+        let (home, span) = choice(Some(&condition), &placed);
+        assert!(matches!(home, Contribution::NamedCondition(None)));
+        assert!(matches!(span, Contribution::NamedCondition(Some(c)) if c == &condition));
+    }
+
+    #[test]
     fn splits_keep_ordinal_maps_and_attach_the_claim_once() {
         let (submit, target, described) = fixture();
         let claim = proto::FenceClaim::default();
@@ -385,6 +402,9 @@ mod tests {
         assert_eq!(plan.ordinals.alternative, [1, 2, 0]);
         assert_eq!(plan.parts.len(), 8);
         for (i, request) in plan.parts.iter().enumerate() {
+            let cell = request.cell.as_ref().unwrap().location.as_ref().unwrap();
+            assert_eq!(matches!(cell, Location::Home(_)), i < 5);
+            assert_eq!(matches!(cell, Location::Span(_)), i >= 5);
             assert_eq!(request.part_name.as_ref(), &(i as u64).to_be_bytes());
             assert_eq!(request.part.as_ref().unwrap().fence_claims.len(), usize::from(i == 0));
         }

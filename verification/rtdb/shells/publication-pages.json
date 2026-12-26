@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/publication.rs"
+      ],
+      "require": {
+        "the choice checks every bound table and keeps guard groups intact": "(?s)Some\\(Condition::Guards\\(group\\)\\) => \\(Contribution::ConditionGuards\\(group\\.guards\\(\\)\\), None\\),\\s*Some\\(Condition::AdmittedBoundFit\\(fit\\)\\) => \\(\\s*Contribution::NamedCondition\\(condition\\), Some\\(fit\\.groups\\(\\)\\.all\\(\\|g\\| placed\\.contains\\(&g\\.table\\)\\)\\),.*?publication_step::choice_cells\\(all_placed, piece, Contribution::NamedCondition\\(None\\)\\)",
+        "the section order receives the two cells and both arms without terminal edits": "for \\(cell, section\\) in publication_step::sections\\(\\s*&home_cell, &span_cell, shared_guards\\(&submit\\.guards\\),\\s*\\(Contribution::Primary\\(&primary\\.home\\), Contribution::Primary\\(&primary\\.span\\)\\),\\s*choices,\\s*\\(Contribution::Fallback\\(&fallback\\.home\\), Contribution::Fallback\\(&fallback\\.span\\)\\),\\s*\\) \\{\\s*if !stage_section\\(&mut draft, target, cell, &section, &fits\\)\\?"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {

@@ -57,3 +57,40 @@ pub(super) fn has_no_terminal(primary: usize, second: usize) -> bool {
 pub(super) fn part_number(ordinal: usize) -> u64 {
     ordinal as u64
 }
+
+/// Only a bound check with every group placed travels with the span edits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if all_placed == Some(true) { (empty, piece) } else { (piece, empty) },
+))]
+pub(super) fn choice_cells<T>(all_placed: Option<bool>, piece: T, empty: T) -> (T, T) {
+    match all_placed {
+        Some(true) => (empty, piece),
+        Some(false) | None => (piece, empty),
+    }
+}
+
+/// The two cells each stage the choice between the two mutation arms.
+/// Shared guards precede both cells and terminal erasures are never staged here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out[0] == (home, guards),
+        out[1] == (home, primary.0),
+        out[2] == (home, choice.0),
+        out[3] == (home, fallback.0),
+        out[4] == (span, primary.1),
+        out[5] == (span, choice.1),
+        out[6] == (span, fallback.1),
+))]
+pub(super) fn sections<C: Copy, T>(
+    home: C, span: C, guards: T, primary: (T, T), choice: (T, T), fallback: (T, T),
+) -> [(C, T); 7] {
+    [
+        (home, guards),
+        (home, primary.0),
+        (home, choice.0),
+        (home, fallback.0),
+        (span, primary.1),
+        (span, choice.1),
+        (span, fallback.1),
+    ]
+}

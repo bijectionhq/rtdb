@@ -268,11 +268,13 @@
         "rtdb_adapter_api::typed::publication::contribution::append": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
         "rtdb_adapter_api::typed::publication::contribution::shared_guards": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
         "rtdb_adapter_api::typed::publication::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::choice_cells": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_no_terminal": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_second_arm": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::publication_step::sections": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
@@ -2452,6 +2454,18 @@
           "file": "rust/crates/adapter-api/src/typed/publication/stage.rs",
           "find": "        claim,\n        parts: Vec::new(),",
           "replace": "        claim: None,\n        parts: Vec::new(),"
+        },
+        "w22_c03_publication_choice_cells": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::choice_cells",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "Some(true) => (empty, piece),\n        Some(false) | None => (piece, empty),",
+          "replace": "Some(_) => (empty, piece),\n        None => (piece, empty),"
+        },
+        "w22_c03_publication_sections": {
+          "function": "rtdb_adapter_api::typed::publication::publication_step::sections",
+          "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+          "find": "        (span, primary.1),\n        (span, choice.1),",
+          "replace": "        (span, choice.1),\n        (span, primary.1),"
         },
         "w22_c03_publication_binds_target": {
           "function": "rtdb_adapter_api::typed::publication::publication_step::binds_target",

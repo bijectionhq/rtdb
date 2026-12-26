@@ -22,6 +22,8 @@
     "proof::publication_step::has_second_arm": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::publication_step::has_no_terminal": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::choice_cells": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+    "proof::publication_step::sections": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "proof::objects_step::page_bytes": "rust/crates/fold-persisted/src/history/staging/objects_step.rs",
     "proof::basis_step::is_supported": "rust/crates/format/src/basis_step.rs",
     "proof::basis_step::written_nanos": "rust/crates/format/src/basis_step.rs",
@@ -70,6 +72,32 @@
     "proof::laws::a_second_of_the_day_has_one_clock": "verification/verus/w22_c03_steps/laws.rs"
   },
   "controls": {
+    "w22_c03_publication_choice_cells": {
+      "defect": "Routes a partially placed bound check to the span.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "find": "Some(true) => (empty, piece),\n        Some(false) | None => (piece, empty),",
+        "replace": "Some(_) => (empty, piece),\n        None => (piece, empty),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "function": "choice_cells",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c03_publication_sections": {
+      "defect": "Stages the span choice before its primary edits.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "find": "        (span, primary.1),\n        (span, choice.1),",
+        "replace": "        (span, choice.1),\n        (span, primary.1),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "function": "sections",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c03_publication_binds_target": {
       "defect": "Stages a submission for a target of another key.",
       "mutate": [

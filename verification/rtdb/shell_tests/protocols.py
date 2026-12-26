@@ -598,6 +598,18 @@ class ProtocolsShellTests(ShellCase):
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
 
+    def test_publication_choice_and_arms_reach_their_cells(self):
+        bounds = "the choice checks every bound table and keeps guard groups intact"
+        arms = "the section order receives the two cells and both arms without terminal edits"
+        for law, original, mutant in (
+            (bounds, "fit.groups().all(", "fit.groups().any("),
+            (bounds, "choice_cells(all_placed,", "choice_cells(None,"),
+            (arms, "&home_cell, &span_cell,", "&span_cell, &home_cell,"),
+            (arms, "Contribution::Primary(&primary.span)", "Contribution::Primary(&primary.terminal)"),
+            (arms, "Contribution::Fallback(&fallback.home)", "Contribution::Fallback(&fallback.span)"),
+        ):
+            self.check_rejected_replacements("publication-pages", law, original, (mutant,))
+
     def test_publication_pages_share_one_authenticated_ordered_reply(self):
         shell = "publication-pages"
         for law, original, replacement in (

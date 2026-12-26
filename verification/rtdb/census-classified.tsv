@@ -635,25 +635,20 @@ rust/crates/adapter-api/src/typed/planning.rs	target_to_wire	shell	maps each kin
 rust/crates/adapter-api/src/typed/planning.rs	to_wire	shell	maps the case of a plan selector to its oneof
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_from_wire	shell	maps each wire number to its case, and refuses the others
 rust/crates/adapter-api/src/typed/planning.rs	valid_time_to_wire	shell	maps each case to its wire number
-rust/crates/adapter-api/src/typed/publication.rs	address	shell	names the lane and the table of each operation by its own case; order::route decides on the lane
-rust/crates/adapter-api/src/typed/publication.rs	apply	shell	gives each receipt its original ordinal and sorts by it; SubmittedSlots::mutation decides
-rust/crates/adapter-api/src/typed/publication.rs	choice	shell	gives a choice to Home, or to Span where every bound that it names is placed
+rust/crates/adapter-api/src/typed/publication.rs	choice	shell	Passes the condition and placement of its bound groups to publication_step::choice_cells.
 rust/crates/adapter-api/src/typed/publication.rs	deadline_table	shell	reads the table of a deadline and refuses a name that is none
 rust/crates/adapter-api/src/typed/publication.rs	descriptions	shell	gathers the tables for which publication_step::owes_description asks
 rust/crates/adapter-api/src/typed/publication.rs	encode	shell	puts guards, edits and rows on the wire; publication_step::has_second_arm decides on the second arm
 rust/crates/adapter-api/src/typed/publication.rs	erases	shell	gathers the edits of the terminal lane
 rust/crates/adapter-api/src/typed/publication.rs	fallback	shell	hands on the second arm of the choice, which is empty without one
+rust/crates/adapter-api/src/typed/publication.rs	in_lane	shell	Looks up the edits at the original ordinals selected by order::select.
 rust/crates/adapter-api/src/typed/publication.rs	note	shell	keeps what is known of a table; publication_step::known_place decides
-rust/crates/adapter-api/src/typed/publication.rs	note_choice	shell	notes the tables that a choice names and refuses a choice that no part can carry
 rust/crates/adapter-api/src/typed/publication.rs	placed_tables	shell	gathers the placed tables; publication_step::known_place decides
-rust/crates/adapter-api/src/typed/publication.rs	placement	shell	gives order::route the case of an edit and keeps the placed tables that were written
-rust/crates/adapter-api/src/typed/publication.rs	placements	shell	notes the tables of both arms in their order
-rust/crates/adapter-api/src/typed/publication.rs	plan	shell	stages the sections in their fixed order and stops at the first that does not fit
 rust/crates/adapter-api/src/typed/publication.rs	request	shell	encodes one piece by its own case; publication_step::part_number names the part
 rust/crates/adapter-api/src/typed/publication.rs	require_bound	shell	refuses a target for which publication_step::binds_target does not stand
 rust/crates/adapter-api/src/typed/publication.rs	restore	shell	puts what the caller's lookup gives in the place of each ordinal
 rust/crates/adapter-api/src/typed/publication.rs	route	shell	routes the edits in their order by order::route
-rust/crates/adapter-api/src/typed/publication.rs	stage_claim	shell	sends a claim that no part took in a part of its own
+rust/crates/adapter-api/src/typed/publication.rs	slots	shell	Passes both ordinal maps directly to SubmittedSlots::staged.
 rust/crates/adapter-api/src/typed/publication.rs	stage_section	shell	hands the encoder and the envelope to Contribution::stage, which decides
 rust/crates/adapter-api/src/typed/publication.rs	terminal	shell	encodes both arms of the terminal part; publication_step::has_no_terminal decides whether there is one
 rust/crates/adapter-api/src/typed/reply_bytes.rs	flush	shell	no buffered sink outside the vector
