@@ -2671,8 +2671,13 @@ impl Fixture {
                 applied(self.batch(2, vec![put(&def, row(HERE, 1, "start"))]), "start"),
                 Check { operation: Operation::EnrollCursor { pin: 11, at: "start" }, expected: Expected::Done },
                 applied(self.batch(3, vec![put(&def, row(HERE, 2, "second"))]), "second"),
+                Check { operation: Operation::EnrollCursor { pin: 12, at: "second" }, expected: Expected::Done },
                 applied(self.batch(4, vec![put(&def, row(HERE, 3, "third"))]), "third"),
                 Check { operation: Operation::RaiseFloor { through: "third" }, expected: Expected::FloorAtMost("start") },
+                Check {
+                    operation: Operation::PinnedChanges { pin: 12, after: "second", through: "third", selection: selection.clone() },
+                    expected: Expected::Changes(vec![(HERE.to_vec(), vec![3])]),
+                },
                 Check {
                     operation: Operation::PinnedChanges { pin: 11, after: "start", through: "third", selection },
                     expected: Expected::Changes(vec![(HERE.to_vec(), vec![2]), (HERE.to_vec(), vec![3])]),

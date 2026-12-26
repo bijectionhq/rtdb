@@ -290,6 +290,29 @@ mod tests {
     }
 
     #[test]
+    fn cursor_clamp_survives_reopen_until_the_same_enrollment_is_released() -> io::Result<()> {
+        use rtdb_history::history_pin::{FloorClamp, FloorHolder};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        let cursor = ChangeCursor::Commit(Version(1));
+        let pin = db.enroll_cursor(cursor, 3, b"reader", Timestamp(2), None)?.unwrap();
+        let enrolled = pin.enrollment();
+        let expected = Some(FloorClamp { holder: FloorHolder::Hold, at: 1 });
+        assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, expected);
+        db.checkpoint()?;
+        drop(db);
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        let replay = db.enroll_cursor(cursor, 3, b"reader", Timestamp(3), None)?.unwrap();
+        assert_eq!(replay.enrollment(), enrolled);
+        assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, expected);
+        db.release_cursor_pin(replay, Timestamp(4))?.unwrap();
+        assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, None);
+        drop(db);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn corrupt_frames_and_missing_files_are_never_reset() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(&path, ID, KEY)?;

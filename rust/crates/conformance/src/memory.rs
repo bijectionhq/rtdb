@@ -444,13 +444,9 @@ impl Runner for Memory {
         Ok(())
     }
 
-    async fn raise_floor(&mut self, through: u64) -> Result<u64> {
+    async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
         let raised = self.parent.reclaim(Version(through))?;
-        let floor = raised.floor.basis.position();
-        if raised.clamp.map(|clamp| clamp.at) != (floor < through).then_some(floor) {
-            return Err("The collector did not name the binding clamp".into());
-        }
-        Ok(floor)
+        Ok(rtdb_history::history_pin::RaisedFloor { floor: raised.floor.basis.position(), clamp: raised.clamp })
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {

@@ -627,7 +627,7 @@ pub trait Runner {
     ) -> impl Future<Output = Result<()>>;
     fn wait_until(&mut self, time: Timestamp) -> impl Future<Output = Result<()>>;
     fn fork(&mut self, at: u64) -> impl Future<Output = Result<()>>;
-    fn raise_floor(&mut self, through: u64) -> impl Future<Output = Result<u64>>;
+    fn raise_floor(&mut self, through: u64) -> impl Future<Output = Result<rtdb_history::history_pin::RaisedFloor<u64>>>;
 }
 
 #[derive(Default)]
@@ -1313,10 +1313,24 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 }
             }
             Operation::RaiseFloor { through } => {
-                let floor = runner.raise_floor(observed.position(through)).await?;
+                use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
+                let requested = observed.position(through);
+                let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
+                assert_eq!(clamp.map(|c| c.at), (floor < requested).then_some(floor), "{}", vector.name);
                 match expected {
-                    Expected::FloorPinnedAt(pinned) => assert_eq!(floor, observed.position(pinned)),
-                    Expected::FloorAtMost(pinned) => assert!(floor <= observed.position(pinned), "{}", vector.name),
+                    Expected::FloorPinnedAt(pinned) => {
+                        assert_eq!(floor, observed.position(pinned));
+                        assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
+                    }
+                    Expected::FloorAtMost(pinned) => {
+                        // A shared fixture can already hold an earlier cut. At the enrolled
+                        // position itself the binding cause has to be the live cursor.
+                        let enrolled = observed.position(pinned);
+                        assert!(floor <= enrolled, "{}", vector.name);
+                        if floor == enrolled {
+                            assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::Hold }));
+                        }
+                    }
                     _ => panic!("expected a pinned floor"),
                 }
             }
