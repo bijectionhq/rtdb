@@ -421,9 +421,9 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     }
     fn repay(&mut self, _: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> usize {
         let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let repaid = overdraft::repaid(beyond.bytes, bytes);
-        beyond.bytes -= repaid;
-        if !overdraft::keeps_turn(beyond.bytes, beyond.keeps_turn) { beyond.turn = None; }
+        let (repaid, left, keep) = overdraft::release(beyond.bytes, bytes, beyond.keeps_turn);
+        beyond.bytes = left;
+        if !keep { beyond.turn = None; }
         repaid
     }
 

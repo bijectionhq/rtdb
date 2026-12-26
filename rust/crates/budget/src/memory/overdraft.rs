@@ -27,3 +27,27 @@ pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {
         waited ==> out,
 ))]
 pub(super) fn keeps_turn(beyond: usize, waited: bool) -> bool { beyond != 0 || waited }
+
+/// Returns the excess repaid, the remaining balance and whether to retain the turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 <= bytes,
+        out.0 + out.1 == beyond,
+        bytes < beyond ==> out.0 == bytes,
+        bytes >= beyond ==> out.0 == beyond,
+        out.2 == (waited || bytes < beyond),
+))]
+pub(super) fn release(beyond: usize, bytes: usize, waited: bool) -> (usize, usize, bool) {
+    let paid = repaid(beyond, bytes);
+    let left = beyond - paid;
+    (paid, left, keeps_turn(left, waited))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn repayment_ends_an_ordinary_turn_only_at_zero() {
+    assert_eq!(release(usize::MAX, usize::MAX - 1, false), (usize::MAX - 1, 1, true));
+    assert_eq!(release(5, 5, false), (5, 0, false));
+    assert_eq!(release(5, usize::MAX, false), (5, 0, false));
+    assert_eq!(release(5, usize::MAX, true), (5, 0, true));
+}

@@ -5550,6 +5550,7 @@
         "rtdb_budget::memory::memory_step::up_is_beyond": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::up_is_prepaid": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::memory::overdraft::release": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::room::Kind::claim": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::Room::entries": "rust/crates/budget/src/memory/room.rs",
@@ -5629,6 +5630,12 @@
           "file": "rust/crates/budget/src/qos/slots.rs",
           "find": "taken: 0, all }",
           "replace": "taken: 0, all: 0 }"
+        },
+        "a_paid_overdraft_keeps_its_turn": {
+          "function": "rtdb_budget::memory::overdraft::release",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "(paid, left, keeps_turn(left, waited))",
+          "replace": "(paid, left, keeps_turn(beyond, waited))"
         },
         "a_new_pool_holds_a_byte": {
           "function": "rtdb_budget::fair::shares::MemoryShares::new",

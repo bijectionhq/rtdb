@@ -165,12 +165,12 @@
       ],
       "require": {
         "one overdraft at a time holds bytes beyond the memory of the node": "if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+beyond\\.turn\\s+=\\s+beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\s+level\\.reserve_turn\\(\\)\\);\\s+\\}\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+beyond\\.bytes\\s+\\+=\\s+bytes;\\s+true",
-        "an overdraft pays its excess before it gives room back": "let\\s+repaid\\s+=\\s+overdraft::repaid\\(beyond\\.bytes,\\s+bytes\\);\\s+beyond\\.bytes\\s+\\-=\\s+repaid;",
+        "an overdraft pays its excess before it gives room back": "let \\(repaid, left, keep\\) = overdraft::release\\(beyond\\.bytes, bytes, beyond\\.keeps_turn\\);\\s*beyond\\.bytes = left;",
         "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
         "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",
         "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
         "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn,\\ \\.\\.Beyond::default\\(\\)\\ \\}\\)",
-        "an overdraft gives its turn back with its excess": "if\\ !overdraft::keeps_turn\\(beyond\\.bytes,\\ beyond\\.keeps_turn\\)\\ \\{\\ beyond\\.turn\\ =\\ None;\\ \\}"
+        "an overdraft gives its turn back with its excess": "beyond\\.bytes = left;\\s*if !keep \\{ beyond\\.turn = None; \\}\\s*repaid\\s*\\}"
       }
     },
     {

@@ -1,4 +1,4 @@
-use crate::overdraft::{keeps_turn, repaid};
+use crate::overdraft::release;
 use vstd::prelude::*;
 
 verus! {
@@ -11,8 +11,8 @@ fn the_parent_gets_back_what_it_gave(funded: usize, beyond: usize, bytes: usize)
         out.0 <= funded, out.1 <= beyond,
         out.0 + out.1 == funded + beyond - bytes,
 {
-    let paid = repaid(beyond, bytes);
-    (funded - (bytes - paid), beyond - paid)
+    let (paid, left, _) = release(beyond, bytes, false);
+    (funded - (bytes - paid), left)
 }
 
 /// The overdraft that has the turn holds `mine` bytes beyond the budget, and `others` is what all others hold there. After it
@@ -25,8 +25,8 @@ fn one_overdraft_at_a_time_goes_beyond(mine: usize, others: usize, bytes: usize,
         bytes >= mine && !waited ==> !out.1,
         waited ==> out.1,
 {
-    let left = mine - repaid(mine, bytes);
-    (left, keeps_turn(left, waited))
+    let (_, left, keep) = release(mine, bytes, waited);
+    (left, keep)
 }
 
 }

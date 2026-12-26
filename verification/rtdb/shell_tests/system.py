@@ -54,7 +54,7 @@ class SystemShellTests(ShellCase):
             ("share admission and release forward the same quantity", "share.release(bytes)", "share.release(0)"),
             ("overdraft waits for a turn before charging the locked excess", "if beyond.turn.is_none() { return false; }", ""),
             ("repayment takes only the excess and checks the turn on the remaining balance",
-             "beyond.bytes -= repaid;", "beyond.bytes -= bytes;"),
+             "beyond.bytes = left;", "beyond.bytes -= bytes;"),
             ("lease inspection returns the open guard and updates use that guard", "opened.inspect(settle)", "opened.inspect(false)"),
             ("lease inspection returns the open guard and updates use that guard", "lease.set(bytes)", "lease.set(0)"),
             ("admission passes the database and root counts under the pool lock",
