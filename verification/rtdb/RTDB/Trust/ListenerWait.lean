@@ -2,6 +2,31 @@ import Std
 
 namespace RTDB.Trust.ListenerWait
 
+inductive Admission where
+  | serve
+  | refuse
+  | close
+  deriving DecidableEq
+
+def byOccupancy (serving refusing places : Nat) : Admission :=
+  if places ≤ serving then
+    if places ≤ refusing then .close else .refuse
+  else .serve
+
+def byAvailability (places service refusal : Nat) : Admission :=
+  if 0 < service ∧ 0 < places then .serve
+  else if 0 < refusal ∧ 0 < places then .refuse
+  else .close
+
+/-- Subtraction saturates even when a permit count exceeds the configured pool size. -/
+theorem permit_projection (places service refusal : Nat) :
+    byOccupancy (places - service) (places - refusal) places =
+      byAvailability places service refusal := by
+  unfold byOccupancy byAvailability
+  repeat' first | rfl | split | omega
+
+#print axioms permit_projection
+
 /-- Pending I/O starts one wait. Only progress clears it. -/
 def since (previous : Option Nat) (pending : Bool) (now : Nat) : Option Nat :=
   if pending then some (previous.getD now) else none

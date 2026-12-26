@@ -59,6 +59,17 @@ pub fn default_listener() {
     assert(0 < limits.initial_ms < limits.maximum_ms < limits.handshake_ms < limits.unread_ms);
 }
 
+/// Excess permits in either pool have the same effect as a completely free pool.
+pub fn excess_permits_saturate(places: u64, service: u64, refusal: u64) {
+    let raw = from_permits(places, service, refusal);
+    let capped = from_permits(
+        places,
+        if service > places { places } else { service },
+        if refusal > places { places } else { refusal },
+    );
+    assert(raw == capped);
+}
+
 /// Relate the two semaphore observations to the decision at the point of admission.
 pub fn free_permits_select_arrival(places: u64, service: u64, refusal: u64)
     requires service <= places, refusal <= places,

@@ -350,6 +350,8 @@ fn default_listener_prioritises_service_then_refusal_until_both_pools_are_full()
     assert_eq!(from_permits(places, 1, 0), Arrival::Serve);
     assert_eq!(from_permits(places, 0, 1), Arrival::Refuse);
     assert_eq!(from_permits(places, 0, 0), Arrival::Close);
+    assert_eq!(from_permits(places, u64::MAX, u64::MAX), Arrival::Serve);
+    assert_eq!(from_permits(places, 0, u64::MAX), Arrival::Refuse);
     assert_eq!(from_permits(0, u64::MAX, u64::MAX), Arrival::Close);
 }
 

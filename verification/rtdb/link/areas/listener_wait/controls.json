@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_full_service_pool_still_admits",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "if serving < places { Arrival::Serve }",
+    "replace": "if serving <= places { Arrival::Serve }",
+    "theorem": "link_arrival"
+  },
+  {
+    "name": "a_stale_permit_opens_a_zero_capacity_pool",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "if places == 0 { Arrival::Close }",
+    "replace": "if places == 0 { Arrival::Serve }",
+    "theorem": "link_permit_arrival"
+  },
+  {
     "name": "a_retry_renews_a_stalled_wait",
     "file": "rust/crates/net/src/listen/listen_step.rs",
     "find": "else if before is Some { before }",

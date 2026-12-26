@@ -12,6 +12,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: listener_wait
 pub enum Arrival {
     /// It takes a place.
     Serve,
@@ -24,8 +25,17 @@ pub enum Arrival {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.byOccupancy
 pub open spec fn arrival(serving: u64, refusing: u64, places: u64) -> Arrival {
     if serving < places { Arrival::Serve } else if refusing < places { Arrival::Refuse } else { Arrival::Close }
+}
+
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.byAvailability
+pub open spec fn permit_arrival(places: u64, service: u64, refusal: u64) -> Arrival {
+    if places == 0 { Arrival::Close }
+    else if service > 0 { Arrival::Serve }
+    else if refusal > 0 { Arrival::Refuse }
+    else { Arrival::Close }
 }
 
 /// Since when a peer lets the listener wait, after one more try at `now`.
@@ -111,6 +121,7 @@ pub(super) fn admit(serving: u64, refusing: u64, places: u64) -> Arrival {
 /// Service has priority. Even a stale excess count cannot create a place in a zero-capacity pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == permit_arrival(places, service, refusal),
         out is Serve <==> places > 0 && service > 0,
         out is Refuse <==> places > 0 && service == 0 && refusal > 0,
         out is Close <==> places == 0 || (service == 0 && refusal == 0),

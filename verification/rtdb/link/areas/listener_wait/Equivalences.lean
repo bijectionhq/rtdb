@@ -5,6 +5,29 @@ namespace RTDB.Link.listener_wait
 
 open RTDB.Trust.ListenerWait
 
+def arrivalOf : Admission → Arrival
+  | .serve => .Serve
+  | .refuse => .Refuse
+  | .close => .Close
+
+theorem link_arrival (serving refusing places : Nat) :
+    arrival serving refusing places = arrivalOf (byOccupancy serving refusing places) := by
+  unfold arrival byOccupancy
+  repeat' first | rfl | split | omega
+
+theorem link_permit_arrival (places service refusal : Nat) :
+    permit_arrival places service refusal = arrivalOf (byAvailability places service refusal) := by
+  unfold permit_arrival byAvailability
+  repeat' first | rfl | split | omega
+
+theorem saturating_permits_select_arrival (places service refusal : Nat) :
+    arrival (places - service) (places - refusal) places = permit_arrival places service refusal := by
+  rw [link_arrival, link_permit_arrival, permit_projection]
+
+#print axioms link_arrival
+#print axioms link_permit_arrival
+#print axioms saturating_permits_select_arrival
+
 theorem link_waits_since (prior : Option Nat) (pending : Bool) (now : Nat) :
     waits_since prior pending now = since prior pending now := by
   cases prior <;> cases pending <;> simp [waits_since, since]

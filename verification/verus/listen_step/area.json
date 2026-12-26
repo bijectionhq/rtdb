@@ -24,6 +24,7 @@
     "proof::laws::a_peer_that_goes_on_stays": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::free_permits_select_arrival": "verification/verus/listen_step/laws.rs",
+    "proof::laws::excess_permits_saturate": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::alarm_budget": "verification/verus/listen_step/laws.rs",
@@ -32,6 +33,11 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "drop_excess_service_permits": {
+      "defect": "A stale count above capacity makes a free pool appear full.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"if service > places { places } else { service }","replace":"if service > places { 0 } else { service }"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"excess_permits_saturate","category":"assertion failed"}]
+    },
     "rearm_after_each_pending_poll": {
       "defect": "The second poll replaces the time already spent with a fresh budget.",
       "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"after_poll(active, true, second, limit)","replace":"after_poll(None, true, second, limit)"}],
