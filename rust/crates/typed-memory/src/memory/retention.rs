@@ -49,15 +49,20 @@ impl LocalClock {
         Self::External(WitnessedLower::from_persisted_widened(lower))
     }
 
-    pub fn witness(self, ordered: Option<Timestamp>) -> Option<WitnessedLower> {
+    fn external_bound(self) -> Option<i64> {
         match self {
-            Self::External(lower) => Some(lower),
-            Self::Logical => ordered.map(WitnessedLower::from_persisted_widened),
+            Self::External(lower) => Some(lower.as_micros()),
+            Self::Logical => None,
         }
     }
 
+    pub fn witness(self, ordered: Option<Timestamp>) -> Option<WitnessedLower> {
+        retention_step::clock_witness(self.external_bound(), ordered.map(|at| at.0))
+            .map(|at| WitnessedLower::from_persisted_widened(Timestamp(at)))
+    }
+
     pub fn observation(self, ordered: Option<Timestamp>) -> Timestamp {
-        ordered.max(self.witness(ordered).map(|bound| bound.as_timestamp())).unwrap_or(Timestamp(0))
+        Timestamp(retention_step::observed_time(self.external_bound(), ordered.map(|at| at.0)))
     }
 
     /// A sibling constrains ordering only. An external clock cannot be moved
@@ -85,17 +90,20 @@ impl LocalClock {
 
     /// The first available stamp. Advancing the stamp never advances the witness.
     pub fn next_stamp(self, ordered: Option<Timestamp>) -> Option<Timestamp> {
-        let next = match ordered {
-            Some(at) => Some(Timestamp(at.0.checked_add(1)?)),
-            None => None,
-        };
-        Some(self.observation(next))
+        retention_step::next_time(self.external_bound(), ordered.map(|at| at.0)).map(Timestamp)
     }
 }
 
 #[cfg(test)]
 #[test]
 fn observed_and_assigned_time_never_authorize_physical_expiry() {
+    let before_epoch = LocalClock::external(Timestamp(-12));
+    assert_eq!(before_epoch.observation(None), Timestamp(-12));
+    assert_eq!(before_epoch.next_stamp(Some(Timestamp(-20))), Some(Timestamp(-12)));
+    assert_eq!(before_epoch.next_stamp(Some(Timestamp(-12))), Some(Timestamp(-11)));
+    assert_eq!(LocalClock::Logical.witness(None), None);
+    assert_eq!(LocalClock::Logical.next_stamp(None), Some(Timestamp(0)));
+    assert_eq!(LocalClock::Logical.next_stamp(Some(Timestamp(i64::MIN))), Some(Timestamp(i64::MIN + 1)));
     let physical = LocalClock::external(Timestamp(99));
     let head = Some(Timestamp(120));
     assert_eq!(physical.observation(head), Timestamp(120));
@@ -321,7 +329,7 @@ impl Retention {
     pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
 
     pub(super) fn witness(&mut self, time: Timestamp) {
-        self.witnessed_lo = self.witnessed_lo.max(Some(time));
+        self.witnessed_lo = Some(Timestamp(retention_step::later_time(self.witnessed_lo.map(|at| at.0), time.0)));
         self.expire();
     }
 

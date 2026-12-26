@@ -17,6 +17,20 @@ use vstd::prelude::*;
 
 verus! {
 
+fn assigned_time_cannot_advance_physical_expiry(lower: i64, ordered: i64) {
+    let seen = retention_step::observed_time(Some(lower), Some(ordered));
+    let assigned = retention_step::next_time(Some(lower), Some(ordered));
+    let witness = retention_step::clock_witness(Some(lower), assigned);
+    assert(witness == Some(lower));
+    assert(seen >= ordered && seen >= lower);
+    if let Some(at) = assigned {
+        assert(at > ordered && at >= seen);
+        assert(at as int == ordered as int + 1 || at == lower);
+    } else {
+        assert(ordered == i64::MAX);
+    }
+}
+
 /// Model validation rejects out-of-range valid-time modes, enforces non-empty bounded
 /// row keys, forbids removing a table lifetime, and forbids binding grouped kept totals.
 fn model_validation_and_evolution_invariants_hold(

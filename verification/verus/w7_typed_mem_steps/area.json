@@ -74,6 +74,11 @@
     "proof::reaction_step::lane_mutation_valid": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::reaction_step::arm_is_gated": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
     "proof::reaction_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/reaction/reaction_step.rs",
+    "proof::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "proof::laws::assigned_time_cannot_advance_physical_expiry": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::retained_floor_step": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::sealed_bounds_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::sealed_complete_cut": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -111,6 +116,26 @@
     "proof::decided_step::should_apply_reactions": "rust/crates/typed-memory/src/memory/decided_step.rs"
   },
   "controls": {
+    "logical_time_grants_expiry": {
+      "defect": "An assigned order replaces the physical witness.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"None => ordered, Some(bound) => Some(bound)","replace":"None => ordered, Some(bound) => ordered"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"clock_witness","category":"postcondition not satisfied"}]
+    },
+    "witness_regresses": {
+      "defect": "An older observation lowers the retained witness.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(at) if at > offered => at","replace":"Some(at) if at < offered => at"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"later_time","category":"postcondition not satisfied"}]
+    },
+    "observation_ignores_lower": {
+      "defect": "An older ordered time hides a newer lower bound.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(at) => later_time(lower, at)","replace":"Some(at) => at"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"observed_time","category":"postcondition not satisfied"}]
+    },
+    "duplicate_order_time": {
+      "defect": "The head timestamp can be reused by its successor.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(later_time(lower, at + 1))","replace":"Some(later_time(lower, at))"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"next_time","category":"postcondition not satisfied"}]
+    },
     "w7_model_valid_mode_i32_accepts_unknown": {
       "defect": "Decodes unknown valid-time mode tag as None variant instead of Option::None.",
       "mutate": [

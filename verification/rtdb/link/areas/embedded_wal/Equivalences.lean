@@ -5,6 +5,23 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_clock_witness (lower ordered : Option Int) :
+    clock_witness lower ordered = EmbeddedWal.clockWitness lower ordered := by
+  cases lower <;> rfl
+
+theorem link_later_time (prior : Option Int) (offered : Int) :
+    later_time prior offered = EmbeddedWal.laterTime prior offered := by
+  cases prior with
+  | none => rfl
+  | some held =>
+    simp only [later_time, EmbeddedWal.laterTime]
+    split <;> omega
+
+#print axioms link_clock_witness
+#print axioms link_later_time
+#print axioms EmbeddedWal.physical_witness_after_order
+#print axioms EmbeddedWal.logical_witness_at_empty_order
+
 theorem link_family_successor (stopped : Bool) (current next : Nat) :
     family_successor stopped current next ↔ EmbeddedWal.familySuccessor stopped current next := by
   cases stopped <;> simp [family_successor, EmbeddedWal.familySuccessor]

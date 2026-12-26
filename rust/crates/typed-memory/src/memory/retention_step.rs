@@ -13,6 +13,59 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Only a logical fixture uses ordered time to authorize expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match lower { Some(bound) => Some(bound), None => ordered }),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.clockWitness
+pub fn clock_witness(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
+    match lower { None => ordered, Some(bound) => Some(bound) }
+}
+
+/// A first witness can predate the epoch. An older witness never lowers the floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match prior { None => offered, Some(at) => if at < offered { offered } else { at } }),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.laterTime
+pub fn later_time(prior: Option<i64>, offered: i64) -> i64 {
+    match prior {
+        Some(at) if at > offered => at,
+        Some(_) | None => offered,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match ordered {
+        Some(at) => match lower { Some(bound) => if at < bound { bound } else { at }, None => at },
+        None => match lower { Some(bound) => bound, None => 0 },
+    }),
+))]
+pub fn observed_time(lower: Option<i64>, ordered: Option<i64>) -> i64 {
+    match ordered {
+        Some(at) => later_time(lower, at),
+        None => match lower { Some(bound) => bound, None => 0 },
+    }
+}
+
+/// The assigned stamp is the least representable time above the local order and at least the lower bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) == (ordered == Some(i64::MAX)),
+    out matches Some(stamp) ==> match ordered {
+        Some(at) => match lower {
+            Some(bound) => stamp == (if at < bound { bound as int } else { at as int + 1 }),
+            None => stamp == at as int + 1,
+        },
+        None => match lower { Some(bound) => stamp == bound, None => stamp == 0 },
+    },
+))]
+pub fn next_time(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
+    match ordered {
+        Some(at) if at == i64::MAX => None,
+        Some(at) => Some(later_time(lower, at + 1)),
+        None => Some(observed_time(lower, None)),
+    }
+}
+
 /// State transition for the `Retention::done` set when recording a cursor stand.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

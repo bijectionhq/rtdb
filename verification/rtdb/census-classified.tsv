@@ -30830,6 +30830,7 @@ rust/crates/typed-memory/src/memory/retention.rs	enroll_cursor	shell	thin retent
 rust/crates/typed-memory/src/memory/retention.rs	expire	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	extend_refused	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	finalize_sealed_page	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	external_bound	shell	projects an optional microsecond reading from the local clock variant
 rust/crates/typed-memory/src/memory/retention.rs	floor	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	has_settlements	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	held_changes	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -30840,6 +30841,8 @@ rust/crates/typed-memory/src/memory/retention.rs	is_request_refused	shell	thin r
 rust/crates/typed-memory/src/memory/retention.rs	keyed_lane_changes_held	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	live_feed_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	live_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	next_stamp	shell	converts Timestamp values around next_time including exhaustion at the signed limit
+rust/crates/typed-memory/src/memory/retention.rs	observation	shell	projects microseconds for observed_time and wraps the resulting timestamp
 rust/crates/typed-memory/src/memory/retention.rs	pin_feed	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	pin_register	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	pin_request_refused	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
@@ -30868,6 +30871,7 @@ rust/crates/typed-memory/src/memory/retention.rs	tells_no_more	shell	thin retent
 rust/crates/typed-memory/src/memory/retention.rs	trim_sealed_partial_page	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	try_replay_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	within_arm_fence	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
+rust/crates/typed-memory/src/memory/retention.rs	witness	shell	clock_witness selects expiry authority and later_time folds the retained bound before expiry
 rust/crates/typed-memory/src/memory/retention.rs	witness_time	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	witnessed_time	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_answers	shell	reads each held answer, asks cut_retained and refuses a repeat

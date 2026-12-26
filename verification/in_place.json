@@ -96476,10 +96476,14 @@
         "rtdb_typed_memory::memory::purge_step::single_snapshot_allowed": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::retention_step::census_scope_admitted": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_pin_ordinal_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::cursor_stand_transition": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::later_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::next_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::retention_step::observed_time": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::pin_feed_refused_check": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::reclaim_requested_valid": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::release_pin_action": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -97845,6 +97849,30 @@
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "find": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    has_all_row_access\n}",
           "replace": "pub fn census_scope_admitted(has_all_row_access: bool) -> bool {\n    true\n}"
+        },
+        "physical_witness_lost_to_order": {
+          "function": "rtdb_typed_memory::memory::retention_step::clock_witness",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "None => ordered, Some(bound) => Some(bound)",
+          "replace": "None => ordered, Some(bound) => ordered"
+        },
+        "older_observation_lowers_witness": {
+          "function": "rtdb_typed_memory::memory::retention_step::later_time",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) if at > offered => at",
+          "replace": "Some(at) if at < offered => at"
+        },
+        "observation_forgets_order": {
+          "function": "rtdb_typed_memory::memory::retention_step::observed_time",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => later_time(lower, at)",
+          "replace": "Some(at) => at"
+        },
+        "reuse_assigned_time": {
+          "function": "rtdb_typed_memory::memory::retention_step::next_time",
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(later_time(lower, at + 1))",
+          "replace": "Some(later_time(lower, at))"
         },
         "w7_retention_end_floor_ignores_tells_no_more": {
           "function": "rtdb_typed_memory::memory::retention_step::should_end_floor_commit",

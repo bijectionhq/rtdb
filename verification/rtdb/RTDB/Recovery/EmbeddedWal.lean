@@ -103,6 +103,27 @@ def advancesClock (prior : Option Int) (offered : Int) : Prop :=
   | none => True
   | some lower => lower < offered
 
+def clockWitness (lower ordered : Option Int) : Option Int :=
+  match lower with
+  | some bound => some bound
+  | none => ordered
+
+def laterTime (prior : Option Int) (offered : Int) : Int :=
+  match prior with
+  | none => offered
+  | some held => max held offered
+
+/-- Folding a physical witness preserves the greatest offered lower bound.
+Even an arbitrarily late assigned order cannot authorize expiry beyond it. -/
+theorem physical_witness_after_order (prior : Option Int) (offered : Int) (ordered : Option Int) :
+    let folded := laterTime prior offered
+    clockWitness (some folded) ordered = some folded ∧ offered ≤ folded ∧
+      ¬ advancesClock (some folded) offered ∧
+      (advancesClock prior offered ↔ prior ≠ some folded) := by
+  cases prior <;> simp [clockWitness, laterTime, advancesClock] <;> omega
+
+theorem logical_witness_at_empty_order : clockWitness none none = none := rfl
+
 /-- Replaying the same witness or an earlier one cannot retire more receipts. -/
 theorem folded_clock_refuses_older {folded offered : Int} (older : offered ≤ folded) :
     ¬ advancesClock (some folded) offered := Int.not_lt.mpr older

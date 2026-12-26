@@ -1,5 +1,19 @@
 [
   {
+    "name": "order_replaces_physical_witness",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "Some(bound) => Some(bound), None => ordered",
+    "replace": "Some(bound) => ordered, None => ordered",
+    "theorem": "link_clock_witness"
+  },
+  {
+    "name": "older_witness_lowers_time",
+    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "find": "if at < offered { offered } else { at }",
+    "replace": "if at > offered { offered } else { at }",
+    "theorem": "link_later_time"
+  },
+  {
     "name": "publish_a_fenced_family",
     "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
     "find": "!stopped && next as nat == current as nat + 1",
