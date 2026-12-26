@@ -24565,8 +24565,11 @@ rust/crates/query-operators/src/sort/top_k.rs	finish	shell	Sorts by RowOrder, re
 rust/crates/query-operators/src/sort/top_k.rs	gather_survivors	shell	Reserves gather_charge and gathers the pages and positions selected by gather_slot, reporting missing pages.
 rust/crates/query-operators/src/sort/top_k.rs	into_fallback_batch	shell	Sorts survivors by original arrival before gathering them for the stable block sort.
 rust/crates/query-operators/src/sort/top_k.rs	offer	shell	Reserves the capacity from selection_capacity before delegating the row choice to top_rows::offer
+rust/crates/query-operators/src/sort/top_k.rs	push_batch	shell	Binds the admitted page, runs worker or serial offers, applies account_offer to evictions and hands the original page to retain_source.
 rust/crates/query-operators/src/sort/top_k.rs	reserve_source_slot	shell	Extends the lease on a full source table and reserves both vectors by the increments from source_room and source_growth.
+rust/crates/query-operators/src/sort/top_k.rs	retain_source	shell	Returns or installs the source selected by batch_fate, applies the retained totals and invokes compaction when needs_compaction requests it.
 rust/crates/query-operators/src/sort/top_k.rs	try_new	shell	Checks heap_layout and heap_bytes, reserves memory and binds each SortKind before allocating first_room rows.
+rust/crates/query-operators/src/sort/top_k.rs	worker_heaps	shell	Runs parallel_selection through the scoped workers, reserves their heaps, applies worker_keeps and returns the workers or their memory fallback.
 rust/crates/query-operators/src/spill.rs	apply	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	arrow_stream_length	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step
 rust/crates/query-operators/src/spill.rs	begin_frame	shell	thin spill wrapper delegating pure framing, scratch-bound, record-header, and fragment decisions to spill_step

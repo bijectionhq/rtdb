@@ -20,6 +20,10 @@
     "proof::top_k_step::incoming_columns": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::reserve_selection": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::page": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::worker_keeps": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_k_step::retained": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::laws::retention_stays_below_arrival": "verification/verus/w21_c12_steps/laws.rs",
     "proof::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::next_arrival": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::occurrence": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -112,6 +116,21 @@
       "defect": "An item on a retained page reads the incoming columns.",
       "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if requested == slot => Some(columns)", "replace": "if requested != slot => Some(columns)"}],
       "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "incoming_columns", "category": "postcondition not satisfied"}]
+    },
+    "top_k_selects_empty_page": {
+      "defect": "An empty page enters heap selection and consumes a source slot.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "if rows == 0 { Page::Empty }", "replace": "if rows == 0 { Page::Select }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "page", "category": "postcondition not satisfied"}]
+    },
+    "top_k_worker_rejects_winner": {
+      "defect": "A worker discards the row that precedes the global cutoff.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "matches!(cutoff, None | Some(Ordering::Greater))", "replace": "matches!(cutoff, None | Some(Ordering::Less))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "worker_keeps", "category": "postcondition not satisfied"}]
+    },
+    "top_k_forgets_retained_bytes": {
+      "defect": "A new page overwrites the working set of all previously retained pages.",
+      "mutate": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "find": "(live + 1, rows + length, bytes.saturating_add(charge))", "replace": "(live + 1, rows + length, charge)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs", "function": "retained", "category": "postcondition not satisfied"}]
     },
     "top_k_short_free_list": {
       "defect": "The free list grows from the source capacity instead of its own length.",

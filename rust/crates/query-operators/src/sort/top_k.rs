@@ -30,7 +30,7 @@ use super::top_rows::{self, Eviction, HeapItem, Offer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod top_k_step;
-use top_k_step::{self as step, BatchFate};
+use top_k_step::{self as step, BatchFate, Page};
 
 /// A row that a worker keeps of the incoming batch. The slot of the batch and its first arrival are the same for all.
 #[derive(Clone, Copy)]
@@ -42,6 +42,11 @@ struct IncomingItem {
 
 // Workers move these through their heaps.
 const _: () = assert!(size_of::<IncomingItem>() == 16);
+
+struct LocalWorkerHeap {
+    items: Vec<IncomingItem>,
+    _res: Arc<MemoryReservation>,
+}
 
 /// How the rows of the retained and the incoming batch compare.
 #[derive(Clone, Copy)]
@@ -151,13 +156,12 @@ impl TopKHeap {
         plan: &SortPlan,
         config: MorselConfig,
     ) -> Result<Option<ColumnBatch>> {
-        if batch.len == 0 {
-            return Ok(None);
+        match step::page(batch.len) {
+            Page::Empty => return Ok(None),
+            Page::Fallback => return Ok(Some(batch)),
+            Page::Select => {}
         }
         let context = plan.work.as_ref();
-        if !step::numbers_rows(batch.len) {
-            return Ok(Some(batch));
-        }
         let bound: Option<Vec<SortColumn<'_>>> = self.key_columns.iter().zip(&self.keys).map(|(&column, key)| {
             SortColumn::bind(batch.columns.get(column)?, batch.len, key.kind)
         }).collect();
@@ -178,58 +182,7 @@ impl TopKHeap {
             word: step::unpack_word(item.word, item.is_null),
         };
 
-        let workers = config.effective_threads(batch.len);
-        let use_parallel = top_rows::parallel_selection(workers, self.limit, batch.len);
-        let worker_heaps = if use_parallel {
-            let limit = self.limit;
-            let order = RowOrder {
-                keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
-            };
-            let cutoff = self.heap.first().copied().filter(|_| step::is_full(self.heap.len(), limit));
-            let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
-            let memory = context.memory();
-            let local_bytes = step::charge_array(64, limit, size_of::<IncomingItem>());
-
-            struct LocalWorkerHeap {
-                items: Vec<IncomingItem>,
-                _res: Arc<MemoryReservation>,
-            }
-
-            let outcome = run_morsel_workers(
-                config,
-                &ranges,
-                || context.check_cancelled(),
-                |_| -> Result<MorselOutcome<LocalWorkerHeap>> {
-                    let Some(res) = memory.try_reserve(local_bytes) else {
-                        return Ok(MorselOutcome::Fallback);
-                    };
-                    Ok(MorselOutcome::Done(LocalWorkerHeap {
-                        items: Vec::with_capacity(step::first_room(limit)),
-                        _res: res,
-                    }))
-                },
-                |state, _, range, aborted| -> Result<MorselOutcome<()>> {
-                    let work = ScopedMorselWork::new(context, aborted);
-                    for row in range.start..range.end {
-                        work.check_cancelled_at(row)?;
-                        let item = item(row);
-                        if cutoff.is_some_and(|last| order.compare(last, item) != Ordering::Greater) { continue; }
-                        let (word, is_null) = step::pack_word(item.word);
-                        let item = IncomingItem { word, row: item.row, is_null };
-                        order.offer(&mut state.items, limit, item, whole);
-                    }
-                    Ok(MorselOutcome::Done(()))
-                },
-            )?;
-
-            match outcome {
-                MorselOutcome::Done(heaps) => Some(heaps),
-                MorselOutcome::Fallback => None,
-            }
-        } else {
-            None
-        };
-
+        let worker_heaps = self.worker_heaps(plan, config, batch.len, (incoming, &columns), item, whole)?;
         // Worker and heap iteration order are unrelated to SQL arrival. Keep the
         // reservations with their items and compare the original occurrence last.
         let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole));
@@ -250,11 +203,69 @@ impl TopKHeap {
         drop(worker_heaps);
         self.next_seq = next_seq;
 
+        self.retain_source(plan, batch, incoming, accepted_from_batch)?;
+        Ok(None)
+    }
+
+    fn worker_heaps(
+        &self, plan: &SortPlan, config: MorselConfig, rows: usize, incoming: (u32, &[SortColumn<'_>]),
+        item: impl Fn(usize) -> HeapItem + Sync, whole: impl Fn(IncomingItem) -> HeapItem + Copy + Sync,
+    ) -> Result<Option<Vec<LocalWorkerHeap>>> {
+        let limit = self.limit;
+        if !top_rows::parallel_selection(config.effective_threads(rows), limit, rows) {
+            return Ok(None);
+        }
+        let context = plan.work.as_ref();
+        let order = RowOrder {
+            keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some(incoming),
+        };
+        let cutoff = self.heap.first().copied().filter(|_| step::is_full(self.heap.len(), limit));
+        let ranges = config.balanced_morsel_ranges(rows, 2, 1);
+        let memory = context.memory();
+        let local_bytes = step::charge_array(64, limit, size_of::<IncomingItem>());
+
+        let outcome = run_morsel_workers(
+            config,
+            &ranges,
+            || context.check_cancelled(),
+            |_| -> Result<MorselOutcome<LocalWorkerHeap>> {
+                let Some(res) = memory.try_reserve(local_bytes) else {
+                    return Ok(MorselOutcome::Fallback);
+                };
+                Ok(MorselOutcome::Done(LocalWorkerHeap {
+                    items: Vec::with_capacity(step::first_room(limit)),
+                    _res: res,
+                }))
+            },
+            |state, _, range, aborted| -> Result<MorselOutcome<()>> {
+                let work = ScopedMorselWork::new(context, aborted);
+                for row in range.start..range.end {
+                    work.check_cancelled_at(row)?;
+                    let item = item(row);
+                    if !step::worker_keeps(cutoff.map(|last| order.compare(last, item))) { continue; }
+                    let (word, is_null) = step::pack_word(item.word);
+                    let item = IncomingItem { word, row: item.row, is_null };
+                    order.offer(&mut state.items, limit, item, whole);
+                }
+                Ok(MorselOutcome::Done(()))
+            },
+        )?;
+
+        Ok(match outcome {
+            MorselOutcome::Done(heaps) => Some(heaps),
+            MorselOutcome::Fallback => None,
+        })
+    }
+
+    fn retain_source(
+        &mut self, plan: &SortPlan, batch: ColumnBatch, incoming: u32, accepted_from_batch: usize,
+    ) -> Result<()> {
+        let context = plan.work.as_ref();
         match step::batch_fate(accepted_from_batch, incoming as usize, self.sources.len()) {
-            BatchFate::Discard => return Ok(None),
+            BatchFate::Discard => return Ok(()),
             BatchFate::Recycle => {
                 self.free_slots.push(incoming);
-                return Ok(None);
+                return Ok(());
             }
             BatchFate::Retain => {}
         }
@@ -267,16 +278,16 @@ impl TopKHeap {
             self.reserve_source_slot()?;
             self.sources.push(source);
         }
-        self.live_sources += 1;
-        self.source_rows += batch_rows;
-        self.retained_bytes = self.retained_bytes.saturating_add(batch_bytes);
+        (self.live_sources, self.source_rows, self.retained_bytes) = step::retained(
+            self.live_sources, self.source_rows, self.retained_bytes, batch_rows, batch_bytes,
+        );
         // Compact if retained batches hold far more rows/bytes than `limit`.
         let mem_limit = context.options().memory_bytes;
         if top_rows::needs_compaction(self.retained_bytes, mem_limit, self.live_sources, self.source_rows, self.limit)
         {
             self.compact(plan)?;
         }
-        Ok(None)
+        Ok(())
     }
 
     fn decrement_source(&mut self, idx: usize, plan: &SortPlan) -> Result<()> {

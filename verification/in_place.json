@@ -74978,9 +74978,11 @@
         "rtdb_query_operators::sort::sort_step::type_reservation": "rust/crates/query-operators/src/sort/sort_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::batch_fate": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::charge_array": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::compare_row": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::gather_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::gather_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::incoming_columns": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::incoming_slot": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::is_full": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::may_compact": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -74988,14 +74990,17 @@
         "rtdb_query_operators::sort::top_k::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::occurrence": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::pack_word": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::page": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::released": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::remaining_charge": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::reserve_selection": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::retained": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::serial_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::skipped": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::source_growth": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::source_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::unpack_word": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_k::top_k_step::worker_keeps": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_rows::account_offer": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::compact_positions": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::evict": "rust/crates/query-operators/src/sort/top_rows.rs",
@@ -75125,6 +75130,7 @@
         "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::window::top_k::top_k_step::candidate_order": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::has_room": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -75135,6 +75141,7 @@
         "rtdb_query_operators::window::top_k::top_k_step::numeric_kind": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::ordinal": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::reserved": "rust/crates/query-operators/src/window/top_k_step.rs",
+        "rtdb_query_operators::window::top_k::top_k_step::selection": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::admits_layout": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::begins_partition": "rust/crates/query-operators/src/window/window_step.rs",
@@ -76248,6 +76255,36 @@
           "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
           "find": "if limit <= 1024 { limit } else { 1024 }",
           "replace": "limit"
+        },
+        "top_k_borrows_a_different_page": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::incoming_columns",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if requested == slot => Some(columns)",
+          "replace": "if requested != slot => Some(columns)"
+        },
+        "top_k_forgets_retained_bytes": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::retained",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "(live + 1, rows + length, bytes.saturating_add(charge))",
+          "replace": "(live + 1, rows + length, charge)"
+        },
+        "top_k_inverts_arrival": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::compare_row",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if left < right { Ordering::Less } else if left > right",
+          "replace": "if left < right { Ordering::Greater } else if left > right"
+        },
+        "top_k_selects_empty_page": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::page",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if rows == 0 { Page::Empty }",
+          "replace": "if rows == 0 { Page::Select }"
+        },
+        "top_k_worker_rejects_winner": {
+          "function": "rtdb_query_operators::sort::top_k::top_k_step::worker_keeps",
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "matches!(cutoff, None | Some(Ordering::Greater))",
+          "replace": "matches!(cutoff, None | Some(Ordering::Less))"
         },
         "top_k_compacts_singleton": {
           "function": "rtdb_query_operators::sort::top_k::top_k_step::may_compact",
@@ -78987,6 +79024,18 @@
           "file": "rust/crates/query-operators/src/window/top_k_step.rs",
           "find": "if fits(total, budget) { Inventory::Cover(total) }",
           "replace": "if fits(extra, budget) { Inventory::Cover(total) }"
+        },
+        "window_top_k_ignores_missing_key": {
+          "function": "rtdb_query_operators::window::top_k::top_k_step::candidate_order",
+          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "find": "            *progress = None;",
+          "replace": "            *progress = Some(seen);"
+        },
+        "window_top_k_swallows_non_memory_error": {
+          "function": "rtdb_query_operators::window::top_k::top_k_step::selection",
+          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "find": "Err((false, error)) => Err(error),",
+          "replace": "Err((false, _)) => Ok(None),"
         },
         "window_replaces_on_tie": {
           "function": "rtdb_query_operators::window_target::takes_candidate",

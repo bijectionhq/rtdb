@@ -24,6 +24,19 @@ fn worker_order_is_arrival_order(base: u64, rows: u64, first: u32, second: u32)
     }
 }
 
+/// Retained rows are a subset of admitted rows and each live source has at least one.
+fn retention_stays_below_arrival(live: usize, rows: usize, bytes: usize, seen: u64, length: usize, charge: usize)
+    requires live <= rows <= seen, length > 0,
+{
+    if let Some(end) = top_k_step::next_arrival(seen, length as u64) {
+        if end <= usize::MAX as u64 {
+            let (sources, held, estimate) = top_k_step::retained(live, rows, bytes, length, charge);
+            assert(sources <= held <= end);
+            assert(estimate >= bytes && estimate >= charge);
+        }
+    }
+}
+
 /// Intervening pages cannot change which dense slot a second survivor refers to.
 fn gathering_a_source_twice(first: usize, later: usize)
     requires first < later,

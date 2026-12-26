@@ -100,6 +100,44 @@ pub(super) fn numbers_rows(rows: usize) -> bool {
     rows <= u32::MAX as usize
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Page { Empty, Select, Fallback }
+
+/// No slot or arrival is consumed by an empty page or an unrepresentable page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> rows == 0,
+    out is Select <==> 0 < rows <= u32::MAX,
+    out is Fallback <==> rows > u32::MAX,
+))]
+pub(super) fn page(rows: usize) -> Page {
+    if rows == 0 { Page::Empty }
+    else if numbers_rows(rows) { Page::Select }
+    else { Page::Fallback }
+}
+
+/// The comparison is from the worst row of the previous full heap to the new occurrence.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (cutoff is None || cutoff == Some(Ordering::Greater)),
+))]
+pub(super) fn worker_keeps(cutoff: Option<Ordering>) -> bool {
+    matches!(cutoff, None | Some(Ordering::Greater))
+}
+
+/// One surviving row retains its entire source page.
+/// The live source count and held rows are bounded by the admitted arrival count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires live < usize::MAX, rows + length <= usize::MAX,
+    ensures
+        out.0 == live + 1,
+        out.1 == rows + length,
+        out.2 == if bytes + charge <= usize::MAX { bytes + charge } else { usize::MAX as int },
+))]
+pub(super) fn retained(live: usize, rows: usize, bytes: usize, length: usize, charge: usize) -> (usize, usize, usize) {
+    (live + 1, rows + length, bytes.saturating_add(charge))
+}
+
 /// Every occurrence in the batch has a distinct position below the next arrival.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> base + rows <= u64::MAX,
@@ -282,6 +320,25 @@ pub(super) fn skipped(offset: usize, rows: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_pages_and_worker_cutoffs_require_a_representable_improvement() {
+        assert_eq!(page(0), Page::Empty);
+        assert_eq!(page(u32::MAX as usize), Page::Select);
+        if let Some(too_many) = (u32::MAX as usize).checked_add(1) {
+            assert_eq!(page(too_many), Page::Fallback);
+        }
+        assert!(worker_keeps(None));
+        assert!(worker_keeps(Some(Ordering::Greater)));
+        assert!(!worker_keeps(Some(Ordering::Equal)));
+        assert!(!worker_keeps(Some(Ordering::Less)));
+    }
+
+    #[test]
+    fn retention_counts_the_whole_page_and_saturates_only_the_byte_estimate() {
+        assert_eq!(retained(2, 20, 7, 30, 11), (3, 50, 18));
+        assert_eq!(retained(2, 20, 7, 30, usize::MAX), (3, 50, usize::MAX));
+    }
 
     #[test]
     fn only_a_full_tie_consults_arrival() {
