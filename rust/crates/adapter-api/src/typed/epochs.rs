@@ -4,7 +4,7 @@
 use bytes::Bytes;
 use rtdb_value::{
     coord::{Cut, TimedCut},
-    domain::{DomainBucket, DomainName},
+    domain::DomainName,
     epochs::{
         DomainExpectation, EpochExpectation, EpochMismatch, ObservedEpochs,
     },
@@ -12,7 +12,10 @@ use rtdb_value::{
 };
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::{Lack, Refused, present}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod epoch_step;
 
 /// A decoded wire [`proto::refusal::EpochMismatch`] refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,13 +35,8 @@ pub fn expectation(wire: Option<&proto::EpochExpectation>) -> Result<Option<Epoc
         .map(|entry| {
             let domain = DomainName::new(entry.domain.clone())
                 .map_err(|_| invalid_request_status("an epoch expectation names a malformed dependency domain"))?;
-            let bucket = entry
-                .bucket
-                .map(|bucket| {
-                    DomainBucket::new(bucket)
-                        .ok_or_else(|| invalid_request_status("an epoch expectation names domain buckets below 64"))
-                })
-                .transpose()?;
+            let bucket = epoch_step::read_bucket(entry.bucket)
+                .map_err(|_| invalid_request_status("an epoch expectation names domain buckets below 64"))?;
             Ok(DomainExpectation { domain, bucket, epoch: entry.epoch })
         })
         .collect::<Result<Vec<_>, Status>>()?;
@@ -57,7 +55,7 @@ pub fn expectation_to_wire(expected: &EpochExpectation) -> proto::EpochExpectati
             .iter()
             .map(|entry| proto::DomainExpectation {
                 domain: entry.domain.to_string(),
-                bucket: entry.bucket.map(|bucket| bucket.index() as u32),
+                bucket: epoch_step::write_bucket(entry.bucket),
                 epoch: entry.epoch,
             })
             .collect(),
@@ -75,7 +73,7 @@ pub fn observed_epochs_to_wire(expected: &EpochExpectation, observed: &ObservedE
             .zip(&observed.domains)
             .map(|(entry, epoch)| proto::DomainEpoch {
                 domain: entry.domain.to_string(),
-                bucket: entry.bucket.map(|bucket| bucket.index() as u32),
+                bucket: epoch_step::write_bucket(entry.bucket),
                 epoch: *epoch,
             })
             .collect(),
@@ -87,21 +85,16 @@ pub fn observed_epochs_from_wire(
     expected: &EpochExpectation,
     wire: &proto::StructuralEpochs,
 ) -> Result<ObservedEpochs, Status> {
-    if wire.domains.len() != expected.domains().len() {
+    if !epoch_step::same_count(expected.domains().len(), wire.domains.len()) {
         return Err(invalid_request_status("observed structural epochs must match the expected domain count"));
     }
     let mut domains = Vec::with_capacity(wire.domains.len());
     for (want, got) in expected.domains().iter().zip(&wire.domains) {
         let domain = DomainName::new(got.domain.clone())
             .map_err(|_| invalid_request_status("observed structural epochs name a malformed dependency domain"))?;
-        let bucket = got
-            .bucket
-            .map(|bucket| {
-                DomainBucket::new(bucket)
-                    .ok_or_else(|| invalid_request_status("observed structural epochs name domain buckets below 64"))
-            })
-            .transpose()?;
-        if domain != want.domain || bucket != want.bucket {
+        let bucket = epoch_step::read_bucket(got.bucket)
+            .map_err(|_| invalid_request_status("observed structural epochs name domain buckets below 64"))?;
+        if !epoch_step::aligned(&want.domain, want.bucket, &domain, bucket) {
             return Err(invalid_request_status("observed structural epochs must align with the expected domains"));
         }
         domains.push(got.epoch);
@@ -139,13 +132,10 @@ pub fn cut_to_wire(cut: TimedCut) -> proto::Cut {
 /// Decodes a wire [`proto::Cut`] into a [`TimedCut`].
 pub fn cut_from_wire(wire: &proto::Cut) -> Result<TimedCut, Status> {
     let cut = wire.told().map_err(field_refused)?;
-    if cut.position == 0 && cut.time_micros.is_some() {
-        return Err(invalid_request_status("a genesis cut carries no timestamp"));
-    }
-    let system_time = match cut.position {
-        0 => Timestamp(0),
-        _ => Timestamp(present("cut.time_micros", cut.time_micros).map_err(field_refused)?),
-    };
+    let system_time = epoch_step::cut_time(cut.position, cut.time_micros).map(Timestamp).map_err(|problem| match problem {
+        epoch_step::TimeProblem::DatedGenesis => invalid_request_status("a genesis cut carries no timestamp"),
+        epoch_step::TimeProblem::UndatedCommit => field_refused(Refused { field: "cut.time_micros", lack: Lack::Missing }),
+    })?;
     Ok(TimedCut { basis: Cut::new(cut.database, cut.position), system_time })
 }
 
@@ -174,6 +164,7 @@ pub fn epoch_mismatch_from_wire(wire: &proto::refusal::EpochMismatch) -> Result<
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::domain::DomainBucket;
     use rtdb_value::epochs::{DomainAdvance, EpochRefusal, StructuralEpochs, StructuralMask};
 
     use super::*;
@@ -189,6 +180,8 @@ mod tests {
             erasure: Some(1),
             domains: vec![
                 domain_entry("grants", Some(9), Some(4)),
+                domain_entry("grants", Some(0), Some(0)),
+                domain_entry("grants", Some(63), None),
                 domain_entry("control", None, None),
             ],
         };
@@ -240,12 +233,33 @@ mod tests {
         let decoded_observed = observed_epochs_from_wire(&expected, &wire_observed).unwrap();
         assert_eq!(decoded_observed, observed);
 
+        let mut shorter = wire_observed.clone();
+        shorter.domains.pop();
+        assert!(observed_epochs_from_wire(&expected, &shorter).is_err());
+        let mut substituted = wire_observed.clone();
+        substituted.domains[2].bucket = Some(0);
+        assert!(observed_epochs_from_wire(&expected, &substituted).is_err());
+
         let mut wrong_order = wire_observed.clone();
         wrong_order.domains.swap(0, 1);
         assert_eq!(
             observed_epochs_from_wire(&expected, &wrong_order).unwrap_err().code(),
             tonic::Code::InvalidArgument
         );
+    }
+
+    #[test]
+    fn cut_time_distinguishes_genesis_from_a_commit_at_zero() {
+        let mut cut = proto::Cut {
+            database_id: Bytes::from_static(&[9; 16]), position: Some(0), time_micros: None,
+        };
+        assert_eq!(cut_from_wire(&cut).unwrap().system_time, Timestamp(0));
+        cut.time_micros = Some(0);
+        assert_eq!(cut_from_wire(&cut).unwrap_err().message(), "a genesis cut carries no timestamp");
+        cut.position = Some(1);
+        assert_eq!(cut_from_wire(&cut).unwrap().system_time, Timestamp(0));
+        cut.time_micros = None;
+        assert_eq!(cut_from_wire(&cut).unwrap_err().message(), "cut.time_micros is missing");
     }
 
     #[test]

@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/value/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/value/src/text_order.rs"]
@@ -19,6 +21,8 @@ mod compare_step;
 mod domain_epoch;
 #[path = "../../../rust/crates/value/src/epochs/expected.rs"]
 mod expected;
+#[path = "../../../rust/crates/adapter-api/src/typed/epochs/epoch_step.rs"]
+mod epoch_step;
 
 mod laws;
 

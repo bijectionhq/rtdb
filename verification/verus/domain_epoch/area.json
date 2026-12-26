@@ -1,6 +1,7 @@
 {
   "summary": "A dependency domain and its epochs: which names, columns and buckets a declaration has, the string that a bucket hashes, how one advance moves the epochs of a domain, and which entries of an expectation differ from what was observed. A row never shares its string with a value, an advance of the other shape moves every epoch, and an epoch that was not observed is no change. Which entry of a record advances what is proved in area epoch_step.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/typed/epochs.rs",
     "rust/crates/value/src/domain.rs",
     "rust/crates/value/src/epochs.rs"
   ],
@@ -8,6 +9,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::laws::canonical_bucket": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::written_coordinate": "verification/verus/domain_epoch/laws.rs",
     "proof::declared::DomainName::admitted": "rust/crates/value/src/domain/declared.rs",
     "proof::declared::DomainName::as_str": "rust/crates/value/src/domain/declared.rs",
     "proof::declared::DomainName::into_text": "rust/crates/value/src/domain/declared.rs",
@@ -51,6 +59,31 @@
     "proof::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs"
   },
   "controls": {
+    "epoch_bucket_zero": {
+      "defect": "A whole domain is written as bucket zero.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": "Some(b.number() as u32),\n        None => None,", "replace": "Some(b.number() as u32),\n        None => Some(0),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "function": "write_bucket", "category": "postcondition not satisfied"}]
+    },
+    "epoch_unknown_bucket": {
+      "defect": "An invalid bucket is accepted as a whole domain.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": "None => Err(BucketOutOfRange)", "replace": "None => Ok(None)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "function": "read_bucket", "category": "postcondition not satisfied"}]
+    },
+    "epoch_short_observation": {
+      "defect": "An observation omitting the last checked domain is accepted.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": "    observed == expected\n", "replace": "    observed <= expected\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "function": "same_count", "category": "postcondition not satisfied"}]
+    },
+    "epoch_swapped_buckets": {
+      "defect": "A domain's observations can exchange buckets.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": " && write_bucket(expected) == write_bucket(observed)", "replace": ""}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "function": "aligned", "category": "postcondition not satisfied"}]
+    },
+    "epoch_missing_time": {
+      "defect": "An undated commit acquires the genesis timestamp.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "find": "(_, None) => Err(TimeProblem::UndatedCommit)", "replace": "(_, None) => Ok(0)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs", "function": "cut_time", "category": "postcondition not satisfied"}]
+    },
     "a_malformed_name_is_admitted": {
       "defect": "A name is taken without a look at its bytes.",
       "mutate": [

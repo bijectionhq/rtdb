@@ -80,7 +80,8 @@ rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs	rust/crates/adapte
 rust/crates/adapter-api/src/typed/duty.rs	rust/crates/adapter-api	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
 rust/crates/adapter-api/src/typed/encode.rs	rust/crates/adapter-api	kernel+test	31	0	0	1	0	2	0	27	1	0	0	0	-
 rust/crates/adapter-api/src/typed/encode/encode_step.rs	rust/crates/adapter-api	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w19_c09_steps
-rust/crates/adapter-api/src/typed/epochs.rs	rust/crates/adapter-api	kernel+test	12	0	0	0	0	7	0	0	5	0	0	0	-
+rust/crates/adapter-api/src/typed/epochs.rs	rust/crates/adapter-api	kernel+test	13	0	0	0	0	3	0	4	6	0	0	0	-
+rust/crates/adapter-api/src/typed/epochs/epoch_step.rs	rust/crates/adapter-api	kernel	6	5	0	0	0	0	0	0	0	1	5	0	domain_epoch
 rust/crates/adapter-api/src/typed/fences.rs	rust/crates/adapter-api	kernel+test	27	0	0	0	0	0	0	24	3	0	0	0	-
 rust/crates/adapter-api/src/typed/fences/fences_step.rs	rust/crates/adapter-api	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w15_c07_steps
 rust/crates/adapter-api/src/typed/outcome.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	6	0	0	1	0	0	0	-

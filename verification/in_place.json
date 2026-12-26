@@ -185,6 +185,11 @@
         "rtdb_adapter_api::typed::encode::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::confirms_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::exact_width": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
         "rtdb_adapter_api::typed::fences::fences_step::none_repeated": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
@@ -1972,6 +1977,12 @@
           "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
           "find": "    database && birth\n",
           "replace": "    database\n"
+        },
+        "epoch_wrong_domain": {
+          "function": "rtdb_adapter_api::typed::epochs::epoch_step::aligned",
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "find": "*wanted == *seen && ",
+          "replace": ""
         },
         "counter_identity_no_key": {
           "function": "rtdb_adapter_api::typed::owner_counter::identity::read_identity",

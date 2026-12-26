@@ -3,10 +3,34 @@
 use crate::advance_step::DomainAdvance;
 use crate::declared::{DomainBucket, DomainShape, PartitionValue, row_string, value_string};
 use crate::domain_epoch::{DomainEpoch, epoch_at};
+use crate::epoch_step::{BucketOutOfRange, aligned, read_bucket, write_bucket};
 use crate::expected::{EpochExpectation, ObservedEpochs, entry_moved};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
+
+/// M59: an accepted coordinate already has its canonical wire form.
+fn canonical_bucket(wire: Option<u32>) -> (out: Result<Option<u32>, BucketOutOfRange>)
+    ensures
+        out is Err <==> (wire is Some && wire->0 >= 64),
+        out is Ok ==> out == Ok(wire),
+{
+    match read_bucket(wire) {
+        Ok(bucket) => Ok(write_bucket(bucket)),
+        Err(problem) => Err(problem),
+    }
+}
+
+/// M59: opening a written coordinate aligns with its own named domain and bucket.
+fn written_coordinate(name: &crate::declared::DomainName, bucket: Option<DomainBucket>) -> (out: bool)
+    ensures out,
+{
+    let wire = write_bucket(bucket);
+    match read_bucket(wire) {
+        Ok(read) => aligned(name, bucket, name, read),
+        Err(_) => false,
+    }
+}
 
 // LAW: a row and a value never hash the same string, so one of them stands for the other only by a collision.
 pub proof fn a_row_shares_no_string_with_a_value(key: Seq<u8>, column: Seq<u8>, value: PartitionValue)
