@@ -6,6 +6,19 @@ use crate::row_admission_step as rows;
 
 verus! {
 
+/// Every admitted component contributes one dependency, report slot and flag to the same wire index.
+fn all_fused_slots_cross<F, S>(footprints: &[F], served: &[S], truncated: &[bool], most: usize) {
+    if let Some(columns) = answer_step::fused_columns(footprints, served, truncated, most) {
+        let admissible = answer_step::components_sound(columns.footprints.len(), most);
+        assert(admissible);
+        assert(columns.served@.len() == columns.footprints@.len());
+        assert(columns.truncated@.len() == columns.footprints@.len());
+        assert forall|i: int| 0 <= i < footprints@.len() implies
+            #[trigger] columns.footprints@[i] == footprints@[i]
+                && columns.served@[i] == served@[i] && columns.truncated@[i] == truncated@[i] by {}
+    }
+}
+
 /// No row page can claim the summary slot. A section aggregate keeps that exact slot.
 fn section_evidence_routing(summary: Option<u64>, rows: Option<u64>, foreign: bool) {
     let own = answer_step::section_footprint(summary, Some(rows));

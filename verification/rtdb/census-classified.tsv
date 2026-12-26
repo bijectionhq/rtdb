@@ -490,6 +490,7 @@ rust/crates/adapter-api/src/typed/answer.rs	contributor_position_to_wire	shell	c
 rust/crates/adapter-api/src/typed/answer.rs	contributors_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	contributors_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	corpus_mode	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	encode_answer	shell	Projects answer variants, continuations and evidence through IPC and protobuf. answer_step checks row system-time and fused evidence columns before pairing.
 rust/crates/adapter-api/src/typed/answer.rs	first_expiry_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	first_expiry_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	footprint_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer

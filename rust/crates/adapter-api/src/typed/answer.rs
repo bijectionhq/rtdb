@@ -268,18 +268,23 @@ fn encode_answer<C, D>(
             ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
         Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
-        Answer::Fused { page, served, truncated, footprints } => Wire::Fused(proto::answer::Fused {
-            hits: Vec::new(),
-            arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows, memory)?,
-            resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(footprint(&page.footprint)),
-            components: footprints.iter().zip(served).zip(truncated).map(|((dependency, served), truncated)| proto::answer::fused::Component {
-                footprint: Some(component_footprint(dependency)),
-                served: served.as_ref().map(typed_wire::vector_served_to_wire),
-                truncated: Some(*truncated),
-                ..Default::default()
-            }).collect(),
-        }),
+        Answer::Fused { page, served, truncated, footprints } => {
+            let columns = step::fused_columns(footprints, served, truncated, rtdb_typed::query::MAX_FUSE_COMPONENTS)
+                .ok_or_else(|| invalid("a fused answer needs 2 to 32 components, each with a report slot and a truncation flag"))?;
+            Wire::Fused(proto::answer::Fused {
+                hits: Vec::new(),
+                arrow_ipc: super::wire_ipc::encode_fused_hits(&page.rows, memory)?,
+                resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+                footprint: Some(footprint(&page.footprint)),
+                components: columns.footprints.iter().zip(columns.served).zip(columns.truncated)
+                    .map(|((dependency, served), truncated)| proto::answer::fused::Component {
+                        footprint: Some(component_footprint(dependency)),
+                        served: served.as_ref().map(typed_wire::vector_served_to_wire),
+                        truncated: Some(*truncated),
+                        ..Default::default()
+                    }).collect(),
+            })
+        }
         Answer::Joined { left, right, right_def, resume } => {
             // Each side's page keeps its own dependency; no join page seals a selection witness.
             let side = |def: &TableDef, page: &RankedPage<AdapterRow, D>| Ok::<_, Status>(Rows {
@@ -310,7 +315,8 @@ fn encode_answer<C, D>(
             | Answer::Groups(_)
             | Answer::SectionAggregate { .. }
             | Answer::Total { .. } => section_footprint.map(&footprint),
-            _ => None,
+            Answer::Rows { .. } | Answer::SectionRows { .. } | Answer::Ranked(_) | Answer::Nearest { .. }
+            | Answer::Described(_) | Answer::Fused { .. } | Answer::Joined { .. } => None,
         },
     })
 }

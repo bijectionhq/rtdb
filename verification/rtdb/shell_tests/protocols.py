@@ -73,6 +73,18 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (mutant,))
 
+    def test_typed_answer_component_columns(self):
+        fusion = "Fused pages check every component column before encoding hits or pairing component evidence"
+        summary = "Only summary answers forward their section footprint in the summary field"
+        for law, original, mutant in (
+            (fusion, "step::fused_columns(footprints, served, truncated, rtdb_typed::query::MAX_FUSE_COMPONENTS)",
+             "step::fused_columns(footprints, served, truncated, usize::MAX)"),
+            (fusion, ".zip(columns.truncated)", ".zip(columns.truncated.iter().rev())"),
+            (fusion, "truncated: Some(*truncated)", "truncated: Some(false)"),
+            (summary, "Answer::Total { .. } => section_footprint.map(&footprint)", "Answer::Total { .. } => None"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

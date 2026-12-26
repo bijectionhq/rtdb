@@ -20,6 +20,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::answer_step::fused_columns": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::laws::all_fused_slots_cross": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_step::local_evidence": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::section_footprint": "rust/crates/adapter-api/src/typed/answer_step.rs",
     "proof::answer_step::system_column": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -124,6 +126,23 @@
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs"
   },
   "controls": {
+    "w14_c01_fused_width": {
+      "defect": "Zip a fused page after checking only its report count, silently dropping unmatched truncation flags.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "&& footprints.len() == served.len() && footprints.len() == truncated.len()",
+          "replace": "&& footprints.len() == served.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "function": "fused_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c01_foreign_evidence": {
       "defect": "Allow descriptions with a recorded answer or ranked pages with an ordered resume.",
       "mutate": [

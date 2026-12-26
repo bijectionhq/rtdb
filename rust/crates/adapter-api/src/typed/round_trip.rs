@@ -1074,6 +1074,21 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
         count_contributors: None,
         row_system_from: None, unwitnessed: false,
     };
+    let mut empty = fused_reply.clone();
+    let Answer::Fused { page, .. } = &mut empty.answer else { unreachable!() };
+    page.rows.clear();
+    let wire_empty = protobuf(answer_to_wire(&def, &empty).unwrap());
+    assert_eq!(answer(&def, &wire_empty).unwrap(), empty);
+    for (dependencies, reports, flags) in [
+        (3, 2, 2), (2, 3, 2), (2, 2, 3), (1, 2, 2), (2, 1, 2), (2, 2, 1), (1, 1, 1), (33, 33, 33),
+    ] {
+        let mut malformed = empty.clone();
+        let Answer::Fused { footprints, served, truncated, .. } = &mut malformed.answer else { unreachable!() };
+        footprints.resize(dependencies, footprints[0].clone());
+        served.resize(reports, None);
+        truncated.resize(flags, false);
+        assert!(answer_to_wire(&def, &malformed).is_err());
+    }
     let wire_fused = protobuf(answer_to_wire(&def, &fused_reply).unwrap());
     let Some(proto::answer::Answer::Fused(f)) = &wire_fused.answer else {
         panic!("expected Fused");

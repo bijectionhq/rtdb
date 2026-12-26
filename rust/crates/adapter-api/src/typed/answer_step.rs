@@ -213,3 +213,29 @@ pub(super) fn system_column<T>(rows: usize, times: Option<&[T]>) -> Result<Optio
         _ => Ok(times),
     }
 }
+
+/// Three aligned columns of component evidence, independent of how many hits the page returned.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Components<'a, F, S> {
+    pub footprints: &'a [F],
+    pub served: &'a [S],
+    pub truncated: &'a [bool],
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (2 <= footprints@.len() <= most
+        && footprints@.len() == served@.len() && footprints@.len() == truncated@.len()),
+    out matches Some(columns) ==> columns.footprints@ == footprints@
+        && columns.served@ == served@ && columns.truncated@ == truncated@,
+))]
+pub(super) fn fused_columns<'a, F, S>(
+    footprints: &'a [F], served: &'a [S], truncated: &'a [bool], most: usize,
+) -> Option<Components<'a, F, S>> {
+    if components_sound(footprints.len(), most)
+        && footprints.len() == served.len() && footprints.len() == truncated.len()
+    {
+        Some(Components { footprints, served, truncated })
+    } else {
+        None
+    }
+}
