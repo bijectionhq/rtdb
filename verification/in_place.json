@@ -32671,6 +32671,8 @@
         "rtdb_format::timeline_segments::segments_step::stored_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
         "rtdb_format::timeline_segments::segments_step::touches_after": "rust/crates/format/src/timeline_segments/segments_step.rs",
         "rtdb_format::timeline_segments::segments_step::touches_before": "rust/crates/format/src/timeline_segments/segments_step.rs",
+        "rtdb_format::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
+        "rtdb_format::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::timeseries::block_frame::a_header_has_one_stored_form": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::a_stored_header_reads_back": "rust/crates/format/src/timeseries/block_frame.rs",
         "rtdb_format::timeseries::block_frame::bounds_hold": "rust/crates/format/src/timeseries/block_frame.rs",
@@ -32979,6 +32981,18 @@
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs"
       },
       "controls": {
+        "merged_file_drops_the_earlier_start": {
+          "function": "rtdb_format::time_bounds::joined",
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "Some(if left <= right { left } else { right })",
+          "replace": "Some(if left <= right { right } else { left })"
+        },
+        "merged_file_uses_valid_end_for_system_time": {
+          "function": "rtdb_format::time_bounds::merged",
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "system_from: joined(left.system_from, right.system_from)",
+          "replace": "system_from: joined(left.system_from, right.valid_to)"
+        },
         "diagnostic_drops_wire": {
           "function": "rtdb_format::diagnostic::charges::retained",
           "file": "rust/crates/format/src/diagnostic/charges.rs",

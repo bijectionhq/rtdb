@@ -444,6 +444,15 @@ fn a_cold_summary_keeps_its_bounds(row: cold_summary_fields::SummaryRow) {
     assert(told.erase_settled_through == Some(sent.erase_settled_through) && told.max_through == Some(sent.max_through));
 }
 
+/// A maximum end supplied by only one part is preserved even if neither part supplies a minimum.
+fn a_partial_time_survives_the_wire(left: row_times::RowTimes, right: row_times::RowTimes)
+    requires left.valid_to.most is None, right.valid_to.most is Some,
+{
+    let wire = row_times::row_times_message(row_times::merged(left, right));
+    let told = row_times::row_times(&wire);
+    assert(told.valid_to.most == right.valid_to.most);
+}
+
 /// The stored times of a file that was written from two parts enclose each row of both.
 fn a_file_encloses_the_rows_of_its_parts(left: row_times::RowTimes, right: row_times::RowTimes, valid_from: i64, system_from: i64)
     requires left.valid_from.encloses(valid_from), right.system_from.encloses(system_from),

@@ -73,6 +73,8 @@
     "--verify-module",
     "row_times",
     "--verify-module",
+    "time_bounds",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
@@ -234,8 +236,9 @@
     "proof::cold_summary_fields::time": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
     "proof::cold_summary_fields::summary": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
     "proof::cold_summary_fields::summary_message": "rust/crates/fold-persisted/src/history/cold_summary_fields.rs",
-    "proof::row_times::joined": "rust/crates/format/src/row_times.rs",
-    "proof::row_times::merged": "rust/crates/format/src/row_times.rs",
+    "proof::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
+    "proof::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
+    "proof::laws::a_partial_time_survives_the_wire": "verification/verus/told/laws.rs",
     "proof::row_times::row_times": "rust/crates/format/src/row_times.rs",
     "proof::row_times::row_times_message": "rust/crates/format/src/row_times.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
@@ -3705,18 +3708,23 @@
         }
       ]
     },
+    "a_partial_upper_bound_disappears": {
+      "defect": "A lone upper endpoint disappears during the merge.",
+      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "(None, right) => right,\n    };\n    Extremes", "replace": "(None, _) => None,\n    };\n    Extremes"}],
+      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
     "two_parts_keep_the_later_start": {
       "defect": "The times of two parts together begin with the later of the two starts.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/row_times.rs",
+          "file": "rust/crates/format/src/time_bounds.rs",
           "find": "Some(if left <= right { left } else { right })",
           "replace": "Some(if left <= right { right } else { left })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/row_times.rs",
+          "file": "rust/crates/format/src/time_bounds.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -3777,7 +3785,7 @@
       "defect": "The times of two parts together do not say that they enclose the system times.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/row_times.rs",
+          "file": "rust/crates/format/src/time_bounds.rs",
           "find": "\n    out.system_from.joins(left.system_from, right.system_from),\n",
           "replace": "\n"
         }

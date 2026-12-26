@@ -66,6 +66,8 @@ mod publication_fields;
 mod cold_summary_fields;
 #[path = "../../../rust/crates/format/src/row_times.rs"]
 mod row_times;
+#[path = "../../../rust/crates/format/src/time_bounds.rs"]
+mod time_bounds;
 
 mod laws;
 

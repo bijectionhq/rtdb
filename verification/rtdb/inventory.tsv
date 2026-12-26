@@ -62,6 +62,7 @@ rust/crates/adapter-api/src/typed/publication.rs	submit_order	verus	keep	r-w1-co
 rust/crates/format/src/batch/columns.rs	format_col_engine_steps	verus	keep	r-w1-core	List and map rows use adjacent offsets and a gathered column charges its schema and every copied cell without wrapping	design	active
 rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
 rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds the parsed fields, any retained wire image and codec scratch with checked charges for every context key	design	active
+rust/crates/format/src/time_bounds.rs	told	verus	keep	r-w1-core	The merged bounds of a file retain every supplied valid and system time endpoint, including partial input ranges	design	active
 rust/crates/typed-memory/src/memory/family.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed-memory/src/memory/family_step.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active
 rust/crates/typed/src/erase/member_reply.rs	family_member	verus	keep	r-w1-core	Family intake, fixed member ceilings and ordered lifecycle transitions	design	active

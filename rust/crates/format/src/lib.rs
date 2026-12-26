@@ -21,6 +21,8 @@ pub mod bloom;
 pub mod catalog;
 pub mod catalog_time;
 pub mod row_times;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod time_bounds;
 pub mod census;
 pub mod columns;
 pub mod batch;
