@@ -11391,7 +11391,7 @@ verification/rtdb/shells/total-bound.json	-	shell	keep	r-shard-xact	a total's bo
 verification/rtdb/shells/trim-waits-home-settled.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/turn-budget-survives-park.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/typed-busy.json	-	shell	keep	r-w11-adapter	hosted Busy names its producer and only a dimensioned overload uses Overloaded [rtdb-adapter-api, rtdb-adapter-server, rtdb-wire, rtdb-pgwire]	design	active
-verification/rtdb/shells/typed-place-hint.json	-	shell	keep	r-w11-adapter	the hint derives the base row cell and its owner from one catalog (R87 R91) [rtdb-adapter-server, rtdb-tx, RTDB protobuf]	design	active
+verification/rtdb/shells/typed-place-hint.json	-	shell	keep	r-w11-adapter	the hint checks both key parts and table membership and derives the base row cell and its owner from one catalog (R87 R91) [rtdb-adapter-server, rtdb-tx, RTDB protobuf]	design	active
 verification/rtdb/shells/typed-place.json	-	shell	keep	r-shard-xact	a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by) [rtdb-tx, rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-adapter-api, rtdb-writer, rtdb-cell]	design	active
 verification/rtdb/shells/typed-register-namespace.json	-	shell	keep	r-w3-storage	Register updates bind the exact typed authority namespace [rtdb-store]	design	active
 verification/rtdb/shells/unit-binding-retirement.json	-	shell	keep	r-shard-xact	AD1 an undated binding is refused on every wire intent [rtdb-writer, rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-fold-persisted, rtdb-adapter-api, rtdb-typed-memory]	design	active

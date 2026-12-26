@@ -86,10 +86,10 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
     }
     let table = table.table_ref();
-    if !head.snapshot().contains_table(&table)
-        && head.meta.definition(&table, head.meta.head().basis).is_none()
-        && !rtdb_typed::bound::is_parent_table(&table)
-    {
+    if !step::table_known(
+        head.snapshot().contains_table(&table), rtdb_typed::bound::is_parent_table(&table),
+        || head.meta.definition(&table, head.meta.head().basis).is_some(),
+    ) {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")).with_table(&table));
     }
     Ok(declared_cell(head, &table, key))
@@ -142,6 +142,20 @@ mod tests {
     use rtdb_value::{ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];
+
+    #[test]
+    fn a_hint_needs_both_key_parts_and_a_table_known_at_the_head() {
+        assert!(!step::key_fits(None, 4));
+        assert!(!step::key_fits(Some((0, 4)), 4));
+        assert!(!step::key_fits(Some((4, 5)), 4));
+        assert!(step::key_fits(Some((4, 4)), 4));
+        assert!(!step::table_known(false, false, || false));
+        assert!(step::table_known(false, false, || true));
+        let mut consulted = false;
+        assert!(step::table_known(true, false, || { consulted = true; false }));
+        assert!(step::table_known(false, true, || { consulted = true; false }));
+        assert!(!consulted);
+    }
 
     #[test]
     fn a_table_not_placed_locates_every_name_at_home_and_a_placed_one_at_the_hash_of_the_name() {

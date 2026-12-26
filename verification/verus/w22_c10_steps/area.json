@@ -46,6 +46,7 @@
     "proof::coverage_step::with_entry": "rust/crates/index/src/coverage_step.rs",
     "proof::placer_step::part_fits": "rust/crates/tx/src/typed/placer_step.rs",
     "proof::placer_step::key_fits": "rust/crates/tx/src/typed/placer_step.rs",
+    "proof::placer_step::table_known": "rust/crates/tx/src/typed/placer_step.rs",
     "proof::laws::only_the_empty_cut_goes_without_a_time": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::epoch_observations_align": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_cover_reaches_every_level": "verification/verus/w22_c10_steps/laws.rs",
@@ -57,7 +58,8 @@
     "proof::laws::rows_are_fetched_only_where_entries_fail": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_partition_goes_before_the_rest": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::an_untimed_table_needs_no_slices": "verification/verus/w22_c10_steps/laws.rs",
-    "proof::laws::a_larger_bound_keeps_every_key": "verification/verus/w22_c10_steps/laws.rs"
+    "proof::laws::a_larger_bound_keeps_every_key": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::a_hint_for_an_absent_table_requires_a_definition": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
     "w22_c10_short_body_charge": {
@@ -397,6 +399,23 @@
         {
           "file": "rust/crates/index/src/coverage_step.rs",
           "function": "with_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c10_placer_unknown_table": {
+      "defect": "A valid storage key obtains a hint for an unknown table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "find": "if present || parent { true } else { defined() }",
+          "replace": "if present || parent { true } else { !defined() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/placer_step.rs",
+          "function": "table_known",
           "category": "postcondition not satisfied"
         }
       ]

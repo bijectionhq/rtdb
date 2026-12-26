@@ -29010,7 +29010,7 @@ rust/crates/tx/src/typed/placer.rs	cell_in	shell	gives a placed row its coordina
 rust/crates/tx/src/typed/placer.rs	declared_cell	shell	split_key decides; places the key at its declared place by cell_in
 rust/crates/tx/src/typed/placer.rs	declared_place	shell	typed_table decides; asks the lineage in the form that the table takes
 rust/crates/tx/src/typed/placer.rs	place	shell	calls the placer that the locator was given
-rust/crates/tx/src/typed/placer.rs	place_row	shell	key_fits decides on the key; refuses a table that neither the catalog nor the model knows
+rust/crates/tx/src/typed/placer.rs	place_row	shell	Projects split key lengths to key_fits and checks the captured snapshot, bound parent and definition with table_known under typed-place-hint
 rust/crates/tx/src/typed/placer.rs	row_iid	shell	RowIids::of decides; words the refusal
 rust/crates/tx/src/typed/router_maintenance.rs	add	shell	keeps the rows with the least digests; router_maintenance_step::sample_step decides
 rust/crates/tx/src/typed/router_maintenance.rs	add_place	shell	adds the rows of one place to a map

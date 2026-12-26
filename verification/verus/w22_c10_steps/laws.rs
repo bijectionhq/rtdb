@@ -8,6 +8,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_hint_for_an_absent_table_requires_a_definition(parent: bool, defined: bool) {
+    let read = || -> (out: bool) ensures out == defined { defined };
+    let known = placer::table_known(false, parent, read);
+    assert(known <==> (parent || defined));
+}
+
 /// A cut that is past the empty one is never taken for it, whatever it says of its time.
 fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>) {
     let decoded = epoch_step::cut_time(position, time);

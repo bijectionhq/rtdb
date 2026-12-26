@@ -5,6 +5,7 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
+        "the hint refuses malformed keys and checks table membership at the captured head": "fn place_row\\(head: &HeadState, table: &rtdb_typed::model::TableName, key: &\\[u8\\]\\) -> Result<Cell> \\{\\s*use rtdb_typed::model::MAX_KEY_BYTES;\\s*if !step::key_fits\\(rtdb_value::place::split_key\\(key\\)\\.map\\(\\|\\(place, id\\)\\| \\(place\\.len\\(\\), id\\.len\\(\\)\\)\\), MAX_KEY_BYTES\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, \"[^\"]*\"\\)\\);\\s*\\}\\s*let table = table\\.table_ref\\(\\);\\s*if !step::table_known\\(\\s*head\\.snapshot\\(\\)\\.contains_table\\(&table\\), rtdb_typed::bound::is_parent_table\\(&table\\),\\s*\\|\\| head\\.meta\\.definition\\(&table, head\\.meta\\.head\\(\\)\\.basis\\)\\.is_some\\(\\),\\s*\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_TABLE, format!\\(\"[^\"]*\"\\)\\)\\.with_table\\(&table\\)\\);\\s*\\}\\s*Ok\\(declared_cell\\(head, &table, key\\)\\)\\s*\\}",
         "the hint derives the base row cell from one catalog (R87 R91)": "pub fn place_row\\(head: &HeadState, table: &rtdb_typed::model::TableName, key: &\\[u8\\]\\) -> Result<Cell>[\\s\\S]*?Ok\\(declared_cell\\(head, &table, key\\)\\)"
       }
     },

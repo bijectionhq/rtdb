@@ -7,6 +7,18 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_place_hint_keeps_both_key_bounds_and_the_captured_catalog(self):
+        law = "the hint refuses malformed keys and checks table membership at the captured head"
+        for original, mutant in (
+            ("(place.len(), id.len())", "(place.len(), place.len())"),
+            (", MAX_KEY_BYTES) {", ", usize::MAX) {"),
+            ("head.snapshot().contains_table(&table)", "true"),
+            ("rtdb_typed::bound::is_parent_table(&table)", "true"),
+            ("head.meta.definition(&table, head.meta.head().basis).is_some()", "true"),
+            ("Ok(declared_cell(head, &table, key))", "Ok(Cell::Home)"),
+        ):
+            self.check_rejected_replacements("typed-place-hint", law, original, (mutant,))
+
     def test_record_open_checks_retained_evidence_and_the_exact_floor_map(self):
         opening = "opening checks the signed frame and the exact floor map even when it is empty"
         branch = "an applied erase cannot skip the selected branch when deriving floors"
