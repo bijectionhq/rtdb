@@ -10,9 +10,8 @@ use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{member_error, member_position, member_step::{Phase, cursor_fits, phase, phase_tag}, proto};
+use super::{member_error, member_position, member_step::{COORDINATE_BYTES, Phase, coordinate_span, phase, phase_tag}, proto};
 
-const COORDINATE_BYTES: usize = 24;
 pub(super) const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
 
 pub(super) struct Cursor {
@@ -46,7 +45,7 @@ impl Progress {
     pub(super) fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
         let (found, bytes) = bytes.split_first_chunk::<32>()?;
         let (tag, payload) = bytes.split_first()?;
-        match phase(found == context, *tag)? {
+        match phase(*found, *context, *tag)? {
             Phase::Discover => FamilyRoster::decode(payload, root).map(Self::Discover),
             Phase::Read => Cursor::decode(payload).map(Self::Read),
         }
@@ -73,8 +72,8 @@ impl Cursor {
         let count = header.count as usize;
         let intaken = header.intaken as usize;
         let current = header.current as usize;
-        let (entries, position) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
-        if !cursor_fits(count, MAX_MEMBERS, intaken, current, !position.is_empty()) { return None; }
+        let span = coordinate_span(count, MAX_MEMBERS, intaken, current, bytes.len())?;
+        let (entries, position) = bytes.split_at_checked(span)?;
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
             .map(|entry| {
@@ -139,10 +138,23 @@ mod tests {
 
     #[test]
     fn only_known_phases_round_trip_in_the_same_context() {
+        let context = [2; 32];
+        let mut other = context;
+        other[31] ^= 1;
         for tag in 0..=u8::MAX {
-            assert!(phase(false, tag).is_none());
-            assert_eq!(phase(true, tag).map(phase_tag), (tag <= 1).then_some(tag));
+            assert!(phase(other, context, tag).is_none());
+            assert_eq!(phase(context, context, tag).map(phase_tag), (tag <= 1).then_some(tag));
         }
+    }
+
+    #[test]
+    fn a_position_requires_complete_intake_and_a_member_left_to_scan() {
+        assert_eq!(coordinate_span(2, 2, 1, 0, 48), Some(48));
+        assert_eq!(coordinate_span(2, 2, 1, 0, 49), None);
+        assert_eq!(coordinate_span(2, 2, 2, 1, 49), Some(48));
+        assert_eq!(coordinate_span(2, 2, 2, 2, 49), None);
+        assert_eq!(coordinate_span(2, 2, 2, 0, 47), None);
+        assert_eq!(coordinate_span(usize::MAX, usize::MAX, 0, 0, usize::MAX), None);
     }
 
     #[test]

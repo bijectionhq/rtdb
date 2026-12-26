@@ -2534,6 +2534,7 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::completes": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -3334,6 +3335,18 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "    !sealed && predecessor == at && same_database",
           "replace": "    !sealed && predecessor == at"
+        },
+        "truncated_coordinates": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if span > bytes || !cursor_fits(",
+          "replace": "if !cursor_fits("
+        },
+        "ignored_member_position": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "intaken, current, span < bytes)",
+          "replace": "intaken, current, false)"
         },
         "foreign_cursor": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::phase",

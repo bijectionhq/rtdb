@@ -17,11 +17,16 @@ pub(super) enum Phase {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(Phase::Discover) <==> same_context && tag == 0,
-    out == Some(Phase::Read) <==> same_context && tag == 1,
-    out is None <==> !same_context || tag > 1,
+    out == Some(Phase::Discover) <==> stated == context && tag == 0,
+    out == Some(Phase::Read) <==> stated == context && tag == 1,
+    out is None <==> stated != context || tag > 1,
 ))]
-pub(super) fn phase(same_context: bool, tag: u8) -> Option<Phase> {
+pub(super) fn phase(stated: [u8; 32], context: [u8; 32], tag: u8) -> Option<Phase> {
+    let same_context = stated == context;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same_context { assert(stated =~= context); }
+    }
     if !same_context {
         return None;
     }
@@ -161,15 +166,37 @@ pub(super) fn work(ceiling: Option<u64>, rows: u32, resumes: bool, most: u32) ->
     }
 }
 
-/// Whether the counts of a cursor fit: the members are taken in before the first of them is scanned, and a position belongs
-/// to a member that is being scanned.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (intaken <= members <= most && current <= members && (current > 0 ==> intaken == members)
-        && (positioned ==> intaken == members && current < members)),
-))]
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn progress(members: usize, most: usize, intaken: usize, current: usize, positioned: bool) -> bool {
+    intaken <= members <= most && current <= members && (current > 0 ==> intaken == members)
+        && (positioned ==> intaken == members && current < members)
+}
+
+}
+
+/// All members are taken in before the first scan, and a position belongs to the member being scanned.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == progress(members, most, intaken, current, positioned)))]
 pub(super) fn cursor_fits(members: usize, most: usize, intaken: usize, current: usize, positioned: bool) -> bool {
     members <= most && intaken <= members && current <= members && (intaken == members || current == 0)
         && (!positioned || (intaken == members && current < members))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const COORDINATE_BYTES: usize = 24;
+
+/// The bytes remaining after the last complete coordinate are exactly the optional position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 24 * members <= bytes && progress(members, most, intaken, current, 24 * members < bytes),
+    out matches Some(span) ==> span == 24 * members && span <= bytes,
+))]
+pub(super) fn coordinate_span(members: usize, most: usize, intaken: usize, current: usize, bytes: usize) -> Option<usize> {
+    let span = members.checked_mul(COORDINATE_BYTES)?;
+    if span > bytes || !cursor_fits(members, most, intaken, current, span < bytes) {
+        return None;
+    }
+    Some(span)
 }
 
 /// Whether a position in a member is formed: it lies in one of the two tables, and a suffix comes with its place.

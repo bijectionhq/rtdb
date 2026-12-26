@@ -5,12 +5,34 @@ use crate::member_reply::{answers, routed, Reply};
 
 verus! {
 
-pub(crate) fn phases_round_trip(value: crate::member_step::Phase) {
+/// M59 covers both phase tags in every context and rejects every different context.
+pub(crate) fn phases_round_trip(value: crate::member_step::Phase, context: [u8; 32], asked: [u8; 32]) {
     let tag = crate::member_step::phase_tag(value);
-    let read = crate::member_step::phase(true, tag);
-    let foreign = crate::member_step::phase(false, tag);
+    let read = crate::member_step::phase(context, context, tag);
+    let routed = crate::member_step::phase(context, asked, tag);
     assert(read == Some(value));
-    assert(foreign is None);
+    assert(routed == if context == asked { Some(value) } else { None });
+}
+
+/// M59 in the other direction. No alternative tag decodes to the same phase.
+pub(crate) fn canonical_phase(stated: [u8; 32], context: [u8; 32], tag: u8) {
+    if let Some(value) = crate::member_step::phase(stated, context, tag) {
+        let written = crate::member_step::phase_tag(value);
+        assert(written == tag && stated == context);
+    }
+}
+
+/// Given the emitted coordinate count and position length, decoding splits at the original boundary.
+pub(crate) fn coordinate_boundary(members: usize, most: usize, intaken: usize, current: usize, tail: usize)
+    requires 24 * members + tail <= usize::MAX,
+{
+    if cursor_fits(members, most, intaken, current, tail != 0) {
+        let width = 24 * members;
+        let bytes = width + tail;
+        let span = crate::member_step::coordinate_span(members, most, intaken, current, bytes);
+        assert(span == Some(width));
+        assert(bytes - width == tail);
+    }
 }
 
 /// A request that nobody admitted reads a member only with a delegation.
