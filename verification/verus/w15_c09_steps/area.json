@@ -16,6 +16,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::snapshot_step::opening_admitted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::time_agrees": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::complete_cuts": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::admitted_keys": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::laws::terminal_time_is_binding": "verification/verus/w15_c09_steps/laws.rs",
+    "proof::laws::inherited_marker_precedes_local_markers": "verification/verus/w15_c09_steps/laws.rs",
     "proof::snapshot_step::format_read": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
     "proof::snapshot_step::opening_sound": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
     "proof::snapshot_step::restores_sound": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
@@ -79,6 +85,26 @@
     "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs"
   },
   "controls": {
+    "inherit_a_later_marker": {
+      "defect": "A child can inherit a restore that occurred after its birth.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "if marker > birth { return false; }", "replace": "if marker > head { return false; }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "opening_admitted", "category": "postcondition not satisfied"}]
+    },
+    "retained_untimed_cut_is_absent": {
+      "defect": "A retained untimed cut agrees with a recorded timestamp.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "(Some(None), Some(_)) | (Some(Some(_)), None) => false,", "replace": "(Some(None), Some(_)) => true, (Some(Some(_)), None) => false,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "time_agrees", "category": "postcondition not satisfied"}]
+    },
+    "head_with_trailing_bytes": {
+      "defect": "A snapshot can return its head while bytes remain unconsumed.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "if !clocks_agree || trailing != 0", "replace": "if !clocks_agree"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "complete_cuts", "category": "postcondition not satisfied"}]
+    },
+    "keep_a_missing_key_target": {
+      "defect": "A full image accepts a key target that names a missing cut.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "find": "KeyEvidence::Full { target_present: Some(false) } => None,", "replace": "KeyEvidence::Full { target_present: Some(false) } => Some(Keys::Keep),"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs", "function": "admitted_keys", "category": "postcondition not satisfied"}]
+    },
     "w15_c09_snapshot_step_format_read": {
       "defect": "Reads a snapshot of a later format.",
       "mutate": [

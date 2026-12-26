@@ -89812,6 +89812,10 @@
         "rtdb_typed_memory::memory::snapshot::snapshot_step::holds_somewhere": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::known_at": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::opening_sound": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+        "rtdb_typed_memory::memory::snapshot::snapshot_step::opening_admitted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+        "rtdb_typed_memory::memory::snapshot::snapshot_step::time_agrees": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+        "rtdb_typed_memory::memory::snapshot::snapshot_step::complete_cuts": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+        "rtdb_typed_memory::memory::snapshot::snapshot_step::admitted_keys": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::position_decided": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::posting_kept": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::receipt_redacted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
@@ -90659,6 +90663,30 @@
           "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
           "find": "version <= at\n}",
           "replace": "version < at\n}"
+        },
+        "snapshot_unlinked_restores": {
+          "function": "rtdb_typed_memory::memory::snapshot::snapshot_step::opening_admitted",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "    clocks_valid && linked\n",
+          "replace": "    clocks_valid\n"
+        },
+        "snapshot_ignore_retained_time": {
+          "function": "rtdb_typed_memory::memory::snapshot::snapshot_step::time_agrees",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "(Some(Some(actual)), Some(expected)) => actual == expected,",
+          "replace": "(Some(Some(actual)), Some(expected)) => true,"
+        },
+        "snapshot_accept_clock_conflict": {
+          "function": "rtdb_typed_memory::memory::snapshot::snapshot_step::complete_cuts",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "if !clocks_agree || trailing != 0",
+          "replace": "if trailing != 0"
+        },
+        "snapshot_uses_another_database_close": {
+          "function": "rtdb_typed_memory::memory::snapshot::snapshot_step::admitted_keys",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "if !c.same_database || c.position > head",
+          "replace": "if c.position > head"
         },
         "w15_c09_snapshot_step_opening_sound": {
           "function": "rtdb_typed_memory::memory::snapshot::snapshot_step::opening_sound",

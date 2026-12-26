@@ -51,6 +51,97 @@ pub(super) fn opening_sound(birth: u64, floor: u64, head: u64) -> bool {
     birth <= floor && floor <= head
 }
 
+/// The inherited marker belongs to the parent history. Its upper bound is the child's birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (retained(floor, birth, head) && restores_hold(spans@, birth, head)
+        && (inherited matches Some(marker) ==> marker <= birth) && clocks_valid && linked),
+))]
+pub(super) fn opening_admitted(
+    birth: u64, floor: u64, head: u64, spans: &[(u64, u64)], inherited: Option<u64>, clocks_valid: bool, linked: bool,
+) -> bool {
+    if !opening_sound(birth, floor, head) || !restores_sound(spans, birth, head) { return false; }
+    if let Some(marker) = inherited {
+        if marker > birth { return false; }
+    }
+    clocks_valid && linked
+}
+
+/// A collected cut carries no evidence. A retained cut with no timestamp is evidence of an untimed cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (kept matches Some(time) ==> time == recorded),
+))]
+pub(super) fn time_agrees(kept: Option<Option<i64>>, recorded: Option<i64>) -> bool {
+    match (kept, recorded) {
+        (None, _) | (Some(None), None) => true,
+        (Some(Some(actual)), Some(expected)) => actual == expected,
+        (Some(None), Some(_)) | (Some(Some(_)), None) => false,
+    }
+}
+
+/// Return the decoded head only after all retained restore times agree and the snapshot has been consumed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if clocks_agree && trailing == 0 { head } else { None }),
+))]
+pub(super) fn complete_cuts<T>(head: Option<T>, clocks_agree: bool, trailing: usize) -> Option<T> {
+    if !clocks_agree || trailing != 0 { None } else { head }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Closing {
+    pub same_database: bool,
+    pub position: u64,
+    pub recorded: i64,
+    pub kept: Option<Option<i64>>,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum KeyEvidence {
+    Materialized,
+    Full { target_present: Option<bool> },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Keys { Recall, Keep }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn closing_fits(head: u64, closing: Option<Closing>) -> bool {
+    closing matches Some(c) ==> c.same_database && c.position <= head && match c.kept {
+        None => true,
+        Some(None) => c.recorded == i64::MIN,
+        Some(Some(t)) => t == c.recorded,
+    }
+}
+}
+
+/// Full images must still contain any named key target. Materialized images reconstruct the targets from cuts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if !closing_fits(head, closing) { None } else {
+        match evidence {
+            KeyEvidence::Materialized => Some(Keys::Recall),
+            KeyEvidence::Full { target_present } => if target_present == Some(false) { None } else { Some(Keys::Keep) },
+        }
+    }),
+))]
+pub(super) fn admitted_keys(head: u64, closing: Option<Closing>, evidence: KeyEvidence) -> Option<Keys> {
+    if let Some(c) = closing {
+        if !c.same_database || c.position > head { return None; }
+        if let Some(kept) = c.kept {
+            let time = match kept { None => i64::MIN, Some(t) => t };
+            if time != c.recorded { return None; }
+        }
+    }
+    match evidence {
+        KeyEvidence::Materialized => Some(Keys::Recall),
+        KeyEvidence::Full { target_present: Some(false) } => None,
+        KeyEvidence::Full { target_present: Some(true) } | KeyEvidence::Full { target_present: None } => Some(Keys::Keep),
+    }
+}
+
 /// Whether each restore, a cut and its marker, lies within the history, and the markers ascend.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> restores_hold(restores@, birth, head),
@@ -228,5 +319,50 @@ pub(super) fn event_form(tag: u8, purged: bool) -> EventForm {
         1 => EventForm::Delete,
         2 if purged => EventForm::Erased,
         _ => EventForm::Refused,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inherited_and_local_markers_meet_only_at_the_birth_boundary() {
+        let accepts = |inherited, valid, linked| opening_admitted(3, 5, 9, &[(3, 6), (6, 9)], inherited, valid, linked);
+        assert!(accepts(Some(3), true, true));
+        assert!(!accepts(Some(4), true, true));
+        assert!(!accepts(None, false, true));
+        assert!(!accepts(None, true, false));
+        assert!(!opening_admitted(3, 5, 9, &[(2, 6)], Some(3), true, true));
+    }
+
+    #[test]
+    fn collected_and_untimed_cuts_supply_different_evidence() {
+        assert!(time_agrees(None, Some(7)));
+        assert!(time_agrees(Some(None), None));
+        assert!(!time_agrees(Some(None), Some(7)));
+        assert!(!time_agrees(Some(Some(7)), None));
+        assert!(!time_agrees(Some(Some(7)), Some(8)));
+        assert_eq!(complete_cuts(Some(7), true, 0), Some(7));
+        assert_eq!(complete_cuts(Some(7), false, 0), None);
+        assert_eq!(complete_cuts(Some(7), true, 1), None);
+        assert_eq!(complete_cuts(None::<i64>, true, 0), None);
+    }
+
+    #[test]
+    fn terminal_cuts_bind_the_database_head_and_any_retained_time_before_key_recall() {
+        let cut = Closing { same_database: true, position: 7, recorded: 11, kept: Some(Some(11)) };
+        let recall = |closing| admitted_keys(7, Some(closing), KeyEvidence::Materialized);
+        assert_eq!(recall(cut), Some(Keys::Recall));
+        assert_eq!(recall(Closing { kept: None, ..cut }), Some(Keys::Recall));
+        assert_eq!(recall(Closing { kept: Some(Some(12)), ..cut }), None);
+        assert_eq!(recall(Closing { kept: Some(None), ..cut }), None);
+        assert_eq!(recall(Closing { kept: Some(None), recorded: i64::MIN, ..cut }), Some(Keys::Recall));
+        assert_eq!(recall(Closing { position: 8, ..cut }), None);
+        assert_eq!(recall(Closing { same_database: false, ..cut }), None);
+        let full = |target_present| admitted_keys(7, Some(cut), KeyEvidence::Full { target_present });
+        assert_eq!(full(None), Some(Keys::Keep));
+        assert_eq!(full(Some(true)), Some(Keys::Keep));
+        assert_eq!(full(Some(false)), None);
     }
 }

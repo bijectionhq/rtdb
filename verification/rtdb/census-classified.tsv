@@ -30483,6 +30483,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	decode_body	shell	reads the open
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_book	shell	reads the reservation book turn by turn
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_carries	shell	reads the carry book and asks erases_reflected
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_changes	shell	reads the changes of an entry
+rust/crates/typed-memory/src/memory/snapshot.rs	decode_cuts	shell	Projects the retained times for time_agrees, takes the head from complete_cuts and restores keys before assembling the database.
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_defined	shell	validates a definition, asks table_unnamed and reads its table
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_entry_with_mode	shell	reads each part of an entry in its order and asks known_at of its globals
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_epochs	shell	reads the structural epochs and refuses a repeat
@@ -30490,6 +30491,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	decode_full_body	shell	reads the
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_globals	shell	reads the named globals and asks cut_retained of each version
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_history	shell	reads each cut, asks time_regresses and records it
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_instant_series	shell	reads each series and asks sample_stands of its samples
+rust/crates/typed-memory/src/memory/snapshot.rs	decode_opening	shell	Decodes restore links and passes their positions, checked_time and follows evidence to opening_admitted.
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_operation	shell	reads the operation that event_form names
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_receipt	shell	reads one receipt and asks position_decided and receipt_rooted
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_receipts	shell	reads each receipt and refuses a repeat
@@ -30524,6 +30526,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	other_format	shell	words the ref
 rust/crates/typed-memory/src/memory/snapshot.rs	raise_addresses	shell	puts the read floors, deadlines and expiries into the state
 rust/crates/typed-memory/src/memory/snapshot.rs	reclaimed	shell	removes the cuts below the floor and tells the ledger
 rust/crates/typed-memory/src/memory/snapshot.rs	require_format	shell	reads the magic and format, and asks format_read
+rust/crates/typed-memory/src/memory/snapshot.rs	restore_keys	shell	Reads terminal and target evidence under the family lock and applies only the key action returned by admitted_keys.
 rust/crates/typed-memory/src/memory/snapshot.rs	to_bytes	shell	encodes, digests and seals a frozen cut
 rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admit_empty_range_history	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step

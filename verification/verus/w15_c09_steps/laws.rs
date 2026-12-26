@@ -5,6 +5,30 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A retained terminal cut with a mismatched time rules out both forms of the snapshot.
+fn terminal_time_is_binding(head: u64, closing: snapshot_step::Closing, retained: i64, target: Option<bool>)
+    requires closing.kept == Some(Some(retained)),
+{
+    let agrees = snapshot_step::time_agrees(Some(Some(retained)), Some(closing.recorded));
+    let materialized = snapshot_step::admitted_keys(head, Some(closing), snapshot_step::KeyEvidence::Materialized);
+    let full = snapshot_step::admitted_keys(head, Some(closing), snapshot_step::KeyEvidence::Full { target_present: target });
+    assert(!agrees ==> materialized is None && full is None);
+    assert(full is Some <==> materialized is Some && target != Some(false));
+    if let Some(action) = full {
+        assert(action is Keep && closing.position <= head && closing.same_database);
+    }
+}
+
+/// A restore before the child was born can only be inherited, never a local restore.
+fn inherited_marker_precedes_local_markers(
+    spans: &[(u64, u64)], birth: u64, floor: u64, head: u64, inherited: u64, i: usize,
+) {
+    let valid = snapshot_step::opening_admitted(birth, floor, head, spans, Some(inherited), true, true);
+    if valid && i < spans.len() {
+        assert(inherited <= birth <= spans@[i as int].0 < spans@[i as int].1 <= head);
+    }
+}
+
 /// A marker names one restore, so a list that holds has no marker twice.
 proof fn a_marker_names_one_restore(restores: Seq<(u64, u64)>, birth: u64, head: u64, i: int, j: int)
     requires
