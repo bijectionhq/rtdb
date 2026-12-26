@@ -30,6 +30,9 @@ class ReadShellTests(ShellCase):
         classify = "only a typed key loss carries the key loss marker"
         delivery = "a delivered failure keeps its cause and observes a stop on the same snapshot"
         lookup = "the file lookup and the newest root answer concern the same loss"
+        head = "only a confirmed head of the lost file database judges its table and file"
+        guard = "the delivery guard checks the lost file or no lookup is claimed"
+        report = "only a replaced or unsettled file wraps the original diagnosis"
         for law, original, mutant in (
             (classify, "FaultKind::KeyLost) => Loss::Erased { key_lost: true }", "FaultKind::KeyLost) => Loss::Damaged"),
             (classify, "EraseRetired) => Loss::Erased { key_lost: false }", "EraseRetired) => Loss::Erased { key_lost: true }"),
@@ -37,6 +40,13 @@ class ReadShellTests(ShellCase):
             (delivery, "needs_transaction(self, stopped, loss(&error))", "needs_transaction(self, false, loss(&error))"),
             (lookup, "newest_answer(still_reads(lost).await)", "Newest::Reads"),
             (lookup, "told(loss == Loss::Missing, newest)", "told(false, newest)"),
+            (head, "let head = database.linearizable_head().await?.into_head();",
+             "let Ok(confirmed) = database.linearizable_head().await else { return Ok(true); }; let head = confirmed.into_head();"),
+            (head, "u128::from_be_bytes(lost.database)", "u128::from_be_bytes(head.cut().basis.database_id())"),
+            (head, "head.reads_file(&lost.table, &lost.file)", "head.reads_file(&lost.table, \"\")"),
+            (guard, "guard.still_reads(&lost).await", "Ok(true)"),
+            (guard, "told(loss(&error) == Loss::Missing, Newest::NotAsked)", "told(false, Newest::NotAsked)"),
+            (report, "Told::Loss => return error,", "Told::Loss => \"retry\","),
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 

@@ -1,5 +1,5 @@
 {
-  "summary": "A read that lost a file after part of its answer was delivered is told a final loss only where the newest root reads the same file, or where the error names no file to ask for. That the head is confirmed, and that the kind of an error says what was lost, is read.",
+  "summary": "A named file checked after delivery is a final loss only if a head of its own database still reads it. Without a guard or a named file, the original diagnosis stands. The session-state gate checks the confirmed head and the typed error projection.",
   "caller_sources": [
     "rust/crates/session/src/restart.rs"
   ],
@@ -7,12 +7,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::told_step::file_at_root": "rust/crates/session/src/restart/told_step.rs",
     "proof::told_step::newest_answer": "rust/crates/session/src/restart/told_step.rs",
     "proof::laws::a_named_file_follows_the_head": "verification/verus/loss_told/laws.rs",
     "proof::told_step::told": "rust/crates/session/src/restart/told_step.rs",
     "proof::laws::an_unanswered_question_is_never_a_final_loss": "verification/verus/loss_told/laws.rs"
   },
   "controls": {
+    "a_foreign_head_judges_the_file": {
+      "defect": "A confirmed head from a different database settles the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "if head != database { None } else { Some(file) }",
+          "replace": "Some(file)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "function": "file_at_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lookup_error_confirms_the_file": {
       "defect": "A failed lookup is treated as confirmation that the newest head still reads the file.",
       "mutate": [

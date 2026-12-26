@@ -315,6 +315,45 @@ theorem either_stale_evidence_invalidates_a_pinned_read (erased collected : Bool
       examinesFile (codedLoss erased collected) = erased := by
   cases erased <;> cases collected <;> exact ⟨rfl, rfl⟩
 
+def fileAtRoot (head database : Nat) (file : F) : Option F :=
+  if database = head then some file else none
+
+inductive FileEvidence where
+  | unasked
+  | retained
+  | replaced
+  | unknown
+
+def fileEvidence : Except E Bool → FileEvidence
+  | .error _ => .unknown
+  | .ok true => .retained
+  | .ok false => .replaced
+
+inductive FileReport where
+  | original
+  | retry
+  | unsettled
+
+def fileReport : Bool → FileEvidence → FileReport
+  | true, _ => .retry
+  | false, .replaced => .retry
+  | false, .unknown => .unsettled
+  | false, _ => .original
+
+theorem only_the_files_own_database_may_answer (head database : Nat) (file : F) :
+    fileAtRoot head database file = some file ↔ head = database := by
+  by_cases same : database = head
+  · simp [fileAtRoot, same]
+  · simp [fileAtRoot, same, Ne.symm same]
+
+theorem an_unanswered_file_probe_never_makes_the_loss_final (failure : E) (gone : Bool) :
+    fileReport gone (fileEvidence (.error failure)) ≠ .original := by
+  cases gone <;> simp [fileReport, fileEvidence]
+
+theorem a_missing_guard_preserves_the_original_diagnosis (gone : Bool) :
+    fileReport gone .unasked = fileReport gone .retained := by
+  cases gone <;> rfl
+
 def stagedStop : Bool → Bool → Bool → Bool
   | false, false, false => false
   | _, _, _ => true
@@ -690,6 +729,9 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms a_renewable_read_never_requires_a_new_transaction
 #print axioms a_lost_key_requires_a_new_transaction_only_after_a_stop
 #print axioms either_stale_evidence_invalidates_a_pinned_read
+#print axioms only_the_files_own_database_may_answer
+#print axioms an_unanswered_file_probe_never_makes_the_loss_final
+#print axioms a_missing_guard_preserves_the_original_diagnosis
 #print axioms a_write_capture_rejects_both_kinds_of_replacement
 #print axioms only_a_null_setting_clears_the_token
 #print axioms a_named_token_must_already_be_held

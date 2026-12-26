@@ -26842,10 +26842,13 @@ rust/crates/session/src/portable.rs	basis_for	shell	looks the database up in the
 rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its digest
 rust/crates/session/src/portable.rs	forget	shell	removes the database from the versions map
 rust/crates/session/src/portable.rs	invalid_state	shell	wraps the supplied message in INVALID_PORTABLE_STATE
+rust/crates/session/src/restart.rs	judged_loss	shell	Passes the actual guard to loss_judged_by or reports Told from an unasked lookup. The session-state gate checks the two paths.
 rust/crates/session/src/restart.rs	loss	shell	Projects the typed failure and passes the two code observations to coded_loss. The session-state gate checks the complete projection.
 rust/crates/session/src/restart.rs	loss_judged_by	shell	examines_file gates the lookup, newest_answer interprets it and told chooses the diagnostic. The session-state gate binds both calls to the same loss.
+rust/crates/session/src/restart.rs	report_loss	shell	Renders the selected Told diagnostic, retaining the original error or its cause as checked by the session-state gate.
 rust/crates/session/src/restart.rs	restarts_exhausted	shell	constructs RESTARTS_EXHAUSTED with retry wording
 rust/crates/session/src/restart.rs	retry	shell	applies next to the restart counters and the typed loss projection, then logs and returns the selected result
+rust/crates/session/src/restart.rs	still_reads	shell	Confirms the head and reads the file returned by file_at_root. The session-state gate checks both database identities, table and file.
 rust/crates/session/src/restart.rs	superseded	shell	constructs SERIALIZATION_FAILURE with rollback instructions
 rust/crates/session/src/restart.rs	told	shell	passes the error to told_after with no prior stop
 rust/crates/session/src/restart.rs	told_after	shell	passes the snapshot, stop and typed loss to needs_transaction and attaches the original cause on supersession

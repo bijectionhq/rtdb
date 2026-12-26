@@ -80789,6 +80789,7 @@
         "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::next": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::snapshot_for": "rust/crates/session/src/restart/step.rs",
+        "rtdb_session::restart::told_step::file_at_root": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::restart::told_step::newest_answer": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::restart::told_step::told": "rust/crates/session/src/restart/told_step.rs",
         "rtdb_session::serving::multi::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
@@ -81343,6 +81344,18 @@
           "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
           "find": "micros * 1_000 >= limit_ns",
           "replace": "micros * 1_000 > limit_ns"
+        },
+        "session_foreign_head_judges_loss": {
+          "function": "rtdb_session::restart::told_step::file_at_root",
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "if head != database { None } else { Some(file) }",
+          "replace": "Some(file)"
+        },
+        "session_unconfirmed_loss_is_final": {
+          "function": "rtdb_session::restart::told_step::told",
+          "file": "rust/crates/session/src/restart/told_step.rs",
+          "find": "Newest::Unknown => Told::Unsettled,",
+          "replace": "Newest::Unknown => Told::Loss,"
         },
         "session_head_failure_confirms_the_file": {
           "function": "rtdb_session::restart::told_step::newest_answer",

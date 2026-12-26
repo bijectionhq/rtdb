@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_foreign_head_can_answer",
+    "file": "rust/crates/session/src/restart/told_step.rs",
+    "find": "if head == database { Some(file) } else { None }",
+    "replace": "Some(file)",
+    "theorem": "link_file_at_root_spec"
+  },
+  {
+    "name": "a_failed_lookup_is_positive_evidence",
+    "file": "rust/crates/session/src/restart/told_step.rs",
+    "find": "Err(_lookup_failure) => Newest::Unknown,",
+    "replace": "Err(_lookup_failure) => Newest::Reads,",
+    "theorem": "link_newest_answer_spec"
+  },
+  {
+    "name": "a_missing_file_needs_more_evidence",
+    "file": "rust/crates/session/src/restart/told_step.rs",
+    "find": "if gone || newest is Replaced",
+    "replace": "if newest is Replaced",
+    "theorem": "link_told_spec"
+  }
+]

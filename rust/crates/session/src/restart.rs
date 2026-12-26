@@ -24,7 +24,7 @@ mod told_step;
 pub use step::Snapshot;
 pub(crate) use step::snapshot_for;
 use step::{Loss, Next, Restarted, next};
-use told_step::{Newest, Told, newest_answer, told};
+use told_step::{Newest, Told, file_at_root, newest_answer, told};
 
 const RESTARTS_EXHAUSTED: Code = Code::new(
     "rtdb.session/read-restarts-exhausted",
@@ -88,7 +88,11 @@ pub async fn loss_judged_by<F: Future<Output = Result<bool>>>(
         None => Newest::NotAsked,
         Some(lost) => newest_answer(still_reads(lost).await),
     };
-    let why = match told(loss == Loss::Missing, newest) {
+    report_loss(error, told(loss == Loss::Missing, newest))
+}
+
+fn report_loss(error: Anomaly, answer: Told) -> Anomaly {
+    let why = match answer {
         Told::Loss => return error,
         Told::Replaced => "A newer root replaced the one this read was built on; retry",
         Told::Unsettled => "The read lost a file, and this node cannot confirm whether a newer root replaced it; retry",
@@ -98,17 +102,21 @@ pub async fn loss_judged_by<F: Future<Output = Result<bool>>>(
 
 /// [`loss_judged_by`] of a statement that asks the newest root through its own delivery guard.
 pub async fn judged_loss(error: Anomaly, read: &StatementRead) -> Anomaly {
-    let DeliveryGuard::Judged(guard) = read.0.delivery_guard() else { return loss_judged_by(error, read, |_| async { Ok(true) }).await };
-    loss_judged_by(error, read, |lost| async move { guard.still_reads(&lost).await }).await
+    match read.0.delivery_guard() {
+        DeliveryGuard::Judged(guard) => loss_judged_by(error, read, |lost| async move { guard.still_reads(&lost).await }).await,
+        DeliveryGuard::Unguarded(_) => {
+            let answer = told(loss(&error) == Loss::Missing, Newest::NotAsked);
+            report_loss(error, answer)
+        }
+    }
 }
 
 /// Whether the newest root of `database` reads the file that a read lost. The head is confirmed, because a writer that lost the
 /// database to another node still serves the root that its successor replaced.
 pub async fn still_reads(database: &DatabaseHandle, lost: &LostFile) -> Result<bool> {
     let head = database.linearizable_head().await?.into_head();
-    if head.cut().basis.database_id() != lost.database {
-        return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "The lost file belongs to another database than this one"));
-    }
+    let lost = file_at_root(u128::from_be_bytes(head.cut().basis.database_id()), u128::from_be_bytes(lost.database), lost)
+        .ok_or_else(|| Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "The lost file belongs to another database than this one"))?;
     head.reads_file(&lost.table, &lost.file).await
 }
 
