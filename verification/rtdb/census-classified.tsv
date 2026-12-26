@@ -20010,7 +20010,7 @@ rust/crates/log/src/database_scope.rs	region	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	region_coverage	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	release	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	require_end_envelope	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	require_move_room	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	require_move_room	shell	passes the observed version and the initial cold Move to control::has_room and maps insufficient space to Exhausted
 rust/crates/log/src/database_scope.rs	require_not_moving	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	require_open_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	require_region	shell	thin structural dispatch over log state and verified helpers

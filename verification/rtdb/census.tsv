@@ -2949,7 +2949,7 @@ rust/crates/log/src/given_up.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	1	1	0	
 rust/crates/log/src/head_annex.rs	rust/crates/log	kernel+test	20	0	0	3	0	2	0	3	12	0	0	0	-
 rust/crates/log/src/head_annex/bounded.rs	rust/crates/log	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/log/src/head_annex/collection.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	segment_collection
-rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	9	7	0	0	0	0	0	0	1	1	6	0	segment_collection
+rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	9	7	0	0	0	0	0	0	1	1	7	0	segment_collection
 rust/crates/log/src/head_annex/optional.rs	rust/crates/log	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	byte_fields
 rust/crates/log/src/head_annex/standing.rs	rust/crates/log	kernel	5	0	0	0	0	2	0	0	0	3	0	0	-
 rust/crates/log/src/head_annex_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c17_steps

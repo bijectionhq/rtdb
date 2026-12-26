@@ -136,6 +136,7 @@
     "proof::control::complete": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::admitted": "rust/crates/log/src/head_annex/control.rs",
     "proof::control::has_room": "rust/crates/log/src/head_annex/control.rs",
+    "proof::completion_budget": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::ordered_annex_requires_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_roundtrip": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::control_octet": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -2741,6 +2742,40 @@
         }
       ]
     },
+    "move_adoption_treated_as_a_new_fence": {
+      "defect": "Adoption asks for a second fence and can strand the last admissible move.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let adoption = control::has_room(version + 1, control::ControlKind::Move, true, true);",
+          "replace": "let adoption = control::has_room(version + 1, control::ControlKind::Move, false, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "completion_budget",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "resume_repeats_its_seat": {
+      "defect": "A seated resume asks for another seat and loses the last admissible completion.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let seated = control::has_room(version + 1, control::ControlKind::Resume, false, false);",
+          "replace": "let seated = control::has_room(version + 1, control::ControlKind::Resume, false, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "completion_budget",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "control_move_room": {
       "defect": "Select a Move that keeps no version for the End after its finish.",
       "mutate": [
@@ -2753,7 +2788,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "function": "next_version",
+          "function": "has_room",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2770,7 +2805,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/head_annex/control.rs",
-          "function": "next_version",
+          "function": "has_room",
           "category": "postcondition not satisfied"
         }
       ]

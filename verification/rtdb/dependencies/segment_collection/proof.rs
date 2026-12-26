@@ -2064,6 +2064,27 @@ fn control_roundtrip(kind: control::ControlKind) -> (value: u8)
     value
 }
 
+/// The fence, adoption and finish of a Move each leave room for the rest
+/// of the sequence, including End. A Resume also needs a Park after the
+/// conclusion on its hot head. Exercise the actual admission at each cut.
+fn completion_budget(version: u64) {
+    let moving = control::has_room(version, control::ControlKind::Move, false, true);
+    let resuming = control::has_room(version, control::ControlKind::Resume, false, true);
+    assert(moving == (version + 4 <= u64::MAX));
+    assert(resuming == (version + 5 <= u64::MAX));
+    if moving {
+        let adoption = control::has_room(version + 1, control::ControlKind::Move, true, true);
+        let finish = control::has_room(version + 2, control::ControlKind::Standing, false, true);
+        assert(adoption && finish && version + 3 < u64::MAX);
+    }
+    if resuming {
+        let seated = control::has_room(version + 1, control::ControlKind::Resume, false, false);
+        let finish = control::has_room(version + 2, control::ControlKind::Standing, false, false);
+        let parked = control::has_room(version + 3, control::ControlKind::Standing, false, true);
+        assert(seated && finish && parked && version + 4 < u64::MAX);
+    }
+}
+
 /// After the public object opens and the register and database match,
 /// the sole control path compares its exposed fields before advancing.
 /// A pending resume on a parked head blocks a move. Its own conclusion

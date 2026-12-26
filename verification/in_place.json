@@ -56622,6 +56622,12 @@
           "find": "    COLLECTED | CANDIDATE\n}",
           "replace": "    COLLECTED\n}"
         },
+        "head_annex_control_spends_the_last_reserved_version": {
+          "function": "rtdb_log::head_annex::control::has_room",
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "    version < u64::MAX - kept",
+          "replace": "    version <= u64::MAX - kept"
+        },
         "head_annex_control_wire_returns_zero": {
           "function": "rtdb_log::head_annex::control::ControlKind::wire",
           "file": "rust/crates/log/src/head_annex/control.rs",
