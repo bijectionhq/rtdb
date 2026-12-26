@@ -15843,6 +15843,8 @@
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
+        "rtdb_erasure::passes::collection::withdrawal::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+        "rtdb_erasure::passes::collection::withdrawal::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::erasure::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
@@ -16271,6 +16273,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
           "find": "            Some(upper) => from <= upper,\n            None => true,\n        },\n        None => true,\n    }\n}",
           "replace": "            Some(upper) => from <= upper,\n            None => false,\n        },\n        None => true,\n    }\n}"
+        },
+        "point_withdrawal_withdrawable": {
+          "function": "rtdb_erasure::passes::collection::withdrawal::withdrawable",
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "!newest && !kept",
+          "replace": "!kept"
+        },
+        "point_withdrawal_may_need": {
+          "function": "rtdb_erasure::passes::collection::withdrawal::may_need",
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "!whole || overlap",
+          "replace": "overlap"
         },
         "take_long_before_the_deadline": {
           "function": "rtdb_erasure::passes::collection::withdrawal::step",

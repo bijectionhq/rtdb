@@ -249,7 +249,7 @@ class ReclamationShellTests(ShellCase):
              "        let missing = records.missing_lines(committed).await?;\n        let judged = records.debts(committed).await?;\n"),
             # A lost region keeps its copies until its storage is stated destroyed.
             ("nothing is concluded before the content is gone, and the record names what was missing then",
-             "let mut destroyed = gone && !missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. }));", "let mut destroyed = gone;"),
+             "let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));", "let mut destroyed = gone;"),
             ("content is gone once no object is stored and the last lease on a key of the log is past",
              "Ok(leased_until.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past)", "Ok(true)"),
             ("a patch with a reader counts as read, and so does one that cannot be judged",
@@ -688,13 +688,13 @@ class ReclamationShellTests(ShellCase):
             (order, "            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
             (order, "let released = released_by_custody(db);", "let released = true;"),
             (custody, "fn released_by_custody(_db: Uuid) -> bool { false }", "fn released_by_custody(_db: Uuid) -> bool { true }"),
-            (point, "*root != self.newest && ", ""),
-            (point, " && !self.kept.contains(root)", ""),
+            (point, "*root == self.newest", "false"),
+            (point, "self.kept.contains(root)", "false"),
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
             (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
             (bound, "replication, Some(oldest),", "replication, None,"),
-            (unread, "if root == roots.newest || roots.kept.contains(&root) { continue; }", ""),
-            (unread, "if !whole || ", "if "),
+            (unread, "if !withdrawable(root == roots.newest, roots.kept.contains(&root)) { continue; }", ""),
+            (unread, "if may_need(whole, ", "if may_need(true, "),
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 

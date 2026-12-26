@@ -6,6 +6,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn collection_requires_a_complete_disjoint_listing(whole: bool, overlap: bool, released: bool) {
+    let claim = production::may_need(whole, overlap);
+    let next = production::step(true, true, released, claim);
+    assert(next == Step::Collect <==> released && whole && !overlap);
+}
+
 fn no_object_goes_while_a_point_claims_it(late: bool, waits: bool, released: bool) {
     let next = production::step(late, waits, released, true);
     assert(next != Step::Collect);

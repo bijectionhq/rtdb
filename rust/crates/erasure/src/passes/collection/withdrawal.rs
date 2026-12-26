@@ -29,6 +29,18 @@ pub(super) enum Step {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= oldest)))]
 pub(super) fn falls_under(at: u64, oldest: u64) -> bool { at <= oldest }
 
+/// Only superseded roots outside the live set can lose their claims.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> newest || kept))]
+pub(super) fn withdrawable(newest: bool, kept: bool) -> bool {
+    !newest && !kept
+}
+
+/// An incomplete listing cannot establish disjointness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> whole && !overlap))]
+pub(super) fn may_need(whole: bool, overlap: bool) -> bool {
+    !whole || overlap
+}
+
 /// The next step where the incident of an erase is due or not (`late`), objects wait to go under it or not (`waits`), the
 /// custodian of the legal holds let them go or did not (`released`), and the recovery history may still claim a complete
 /// point that needs one of them or not (`claimed`).
@@ -44,6 +56,16 @@ pub(super) fn step(late: bool, waits: bool, released: bool, claimed: bool) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_disjoint_listing_releases_a_superseded_claim() {
+        assert!(!withdrawable(true, false));
+        assert!(!withdrawable(false, true));
+        assert!(withdrawable(false, false));
+        assert!(may_need(false, false));
+        assert!(may_need(true, true));
+        assert!(!may_need(true, false));
+    }
 
     #[test]
     fn an_object_goes_only_near_the_deadline_and_after_the_claim_that_needs_it() {

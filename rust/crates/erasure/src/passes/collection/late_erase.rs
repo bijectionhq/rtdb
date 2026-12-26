@@ -6,7 +6,7 @@
 //! finds no complete point any more, and goes on with the objects.
 
 use super::*;
-use super::withdrawal::{Step, falls_under, step};
+use super::withdrawal::{Step, falls_under, may_need, step, withdrawable};
 
 /// Whether the custodian of the legal holds recorded that a recovery point of `_db` may go before a newer one is complete, and
 /// with it the objects that it needs. No stored form carries that decision yet, so the answer is no and every such erase waits.
@@ -42,7 +42,7 @@ impl<'a> Roots<'a> {
         let RootInventory { objects, missing, damaged, .. } = self.inventory;
         let mut unkept: Vec<_> = objects.iter().map(|(key, _)| key).chain(missing).chain(damaged.iter().map(|(key, _)| key))
             .filter_map(|key| Some((durable_roots::root_key_identity(db, key)?, key)))
-            .filter(|(root, _)| *root != self.newest && !self.kept.contains(root))
+            .filter(|(root, _)| withdrawable(*root == self.newest, self.kept.contains(root)))
             .collect();
         unkept.sort_unstable();
         unkept
@@ -111,9 +111,9 @@ impl Reclamation<'_> {
     async fn point_needs(&self, db: Uuid, roots: &Roots<'_>, going: &BTreeSet<ObjectKey>) -> Result<bool> {
         let cache = crate::storage::page_cache(self.storage.options());
         for root in self.recovery_claims(db).await?.roots() {
-            if root == roots.newest || roots.kept.contains(&root) { continue; }
+            if !withdrawable(root == roots.newest, roots.kept.contains(&root)) { continue; }
             let (named, whole) = self.named_by(db, root, &cache).await?;
-            if !whole || going.iter().any(|key| named.contains_key(key)) { return Ok(true); }
+            if may_need(whole, going.iter().any(|key| named.contains_key(key))) { return Ok(true); }
         }
         Ok(false)
     }

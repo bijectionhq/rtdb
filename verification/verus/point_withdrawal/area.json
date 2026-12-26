@@ -8,6 +8,9 @@
     "rust/crates/erasure/src/passes/collection/family_points.rs"
   ],
   "required_functions": {
+    "proof::production::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::production::may_need": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+    "proof::collection_requires_a_complete_disjoint_listing": "verification/verus/point_withdrawal/proof.rs",
     "proof::production::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
     "proof::production::falls_under": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
     "proof::no_object_goes_while_a_point_claims_it": "verification/verus/point_withdrawal/proof.rs",
@@ -17,6 +20,40 @@
     "proof::a_kept_root_covers_what_goes": "verification/verus/point_withdrawal/proof.rs"
   },
   "controls": {
+    "withdrawable": {
+      "defect": "The newest point can be withdrawn.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "!newest && !kept",
+          "replace": "!kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "function": "withdrawable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_need": {
+      "defect": "An incomplete listing releases a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "!whole || overlap",
+          "replace": "overlap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "function": "may_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "take_long_before_the_deadline": {
       "mutate": [
         {
