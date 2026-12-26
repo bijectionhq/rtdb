@@ -14,6 +14,10 @@
 -- The supplied epoch must match RTDB's nonzero decision epoch. Only the keeper quorum authenticates the position and chain.
 -- A commit proof may carry at most 64 later seals across the path to the votes and the links within the votes.
 -- Decoding and verification reject a longer combined path even if each part fits on its own.
+-- Every individual image authenticates its writer discipline, including an unclaimed root.
+-- Detached copies and reopening preserve the discipline but need a fresh directory lease.
+-- A registered checkpoint requires installation recovery. Independent recovery refuses it.
+-- Attaching a WAL turn preserves the writer discipline of its working copy.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.
 -- A local retention window uses the stored lower bound and surviving cuts strictly after the floor.
 -- A cut qualifies when its stamp plus the window is at most that bound, with exact arithmetic even before the epoch.

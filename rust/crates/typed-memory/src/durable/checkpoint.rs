@@ -1,7 +1,7 @@
 //! A checkpoint owns the sequence it covers. A host may attach installation metadata
 //! and copy the retained history without blocking subsequent decisions.
 use std::{io, num::NonZeroU64, sync::Arc};
-use crate::memory::{MemoryDatabase, RetentionPolicy};
+use crate::memory::{MemoryDatabase, RetentionPolicy, family::WriterMode};
 use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
 use super::{
     Checkpoint, Directory, DurableSession, Recovery, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
@@ -34,19 +34,21 @@ impl<'a> Restored<'a> {
         let checkpoint = Checkpoint::read(format, bytes)?;
         let (stamp, metadata) = CheckpointSequence::restore(checkpoint.metadata)
             .map_err(|_| invalid("missing checkpoint sequence"))?;
-        let key = match opening {
+        let (key, registered) = match opening {
             Opening::Independent { id, key } => {
                 require!(
                     wal::local_checkpoint(checkpoint.database, id, checkpoint.host_key, metadata.len()),
                     "wrong local database"
                 );
-                key
+                (key, false)
             }
-            Opening::Installation => checkpoint.host_key,
+            Opening::Installation => (checkpoint.host_key, true),
         };
         let mut database = MemoryDatabase::from_full_snapshot_bytes(key, checkpoint.image).map_err(io::Error::other)?;
         require!(wal::same_database(database.cut().basis.database_id(), checkpoint.database), "wrong database image");
-        database.publication = crate::memory::family::Publication::independent();
+        require!((database.publication.writer_mode() == Some(WriterMode::Registered)) == registered,
+            "checkpoint belongs to a different writer discipline");
+        database.publication.attach_journal(Arc::new(()));
         Ok(Self { database, sequence: checkpoint_step::unstamped(stamp.sequence), metadata, host_key: checkpoint.host_key })
     }
 }
@@ -78,7 +80,9 @@ pub fn initialize(
         Err(error) => return Err(error),
     }
     require!(directory.open_wal()?.1 == 0, "cannot initialize over a nonempty WAL");
-    let image = MemoryDatabase::create(id, host_key).export_full_snapshot_bytes().map_err(io::Error::other)?;
+    let mut root = MemoryDatabase::create(id, host_key);
+    root.publication = crate::memory::family::Publication::from_image(Some(WriterMode::Registered));
+    let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
     save(directory, format, id, host_key, 0, host, &image)
 }
 
@@ -239,10 +243,34 @@ mod tests {
     use rtdb_value::coord::Version;
 
     #[test]
+    fn opening_checks_mode_even_if_the_outer_fields_match() -> io::Result<()> {
+        let id = [1; 16];
+        let key = checkpoint_step::standalone_key();
+        let db = MemoryDatabase::create(id, key);
+        let metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(0) });
+        let encode = || -> io::Result<Vec<u8>> {
+            let image = db.export_full_snapshot_bytes().map_err(io::Error::other)?;
+            let mut bytes = Vec::new();
+            Checkpoint { database: id, host_key: key, metadata: &metadata, image: &image }.write(b"MIRROR01", &mut bytes)?;
+            Ok(bytes)
+        };
+        let local = encode()?;
+        Restored::read(b"MIRROR01", &local, Opening::Independent { id, key })?;
+        assert!(Restored::read(b"MIRROR01", &local, Opening::Installation).is_err());
+        crate::memory::family::ManagedFamilies::default().register_root(&db, None).map_err(io::Error::other)?;
+        let managed = encode()?;
+        Restored::read(b"MIRROR01", &managed, Opening::Installation)?;
+        assert!(Restored::read(b"MIRROR01", &managed, Opening::Independent { id, key }).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn installation_restores_the_unpinned_prefix_and_exact_cursor_beyond_it() -> io::Result<()> {
         let id = [1; 16];
         let key = [9; 32];
         let mut db = MemoryDatabase::create(id, key);
+        let mut directory = crate::memory::family::ManagedFamilies::default();
+        directory.register_root(&db, None).map_err(io::Error::other)?;
         db.witness_time(Timestamp(0));
         db.release_feed_pin(1, b"reader", Timestamp(1)).map_err(io::Error::other)?;
         let cursor = ChangeCursor::Commit(Version(1));
@@ -261,6 +289,7 @@ mod tests {
         assert_eq!(restored.sequence, 4);
         assert_eq!(restored.metadata, b"host");
         let mut opened = restored.database;
+        assert!(opened.seal().is_err());
         assert_eq!(opened.storage_witness(), Some(Timestamp(3)));
         assert_eq!(opened.cut(), db.cut());
         assert_eq!(opened.retained_floor(), Version(0));

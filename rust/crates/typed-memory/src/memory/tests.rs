@@ -15186,6 +15186,46 @@ fn a_snapshot_of_another_format_is_refused_by_name_and_opens_nothing() {
 }
 
 #[test]
+fn individual_images_preserve_the_writer_mode_without_copying_a_lease() {
+    use super::family::{Families, ManagedFamilies};
+
+    let key = [9; 32];
+    let db = MemoryDatabase::create([1; 16], key);
+    let mut directory = ManagedFamilies::default();
+    directory.register_root(&db, None).unwrap();
+    let frozen = db.capture_snapshot();
+    let mut full = db.export_full_snapshot_bytes().unwrap();
+    drop(directory);
+    let mut materialized = frozen.to_bytes().unwrap();
+    for mut copy in [
+        db.fork_snapshot(),
+        MemoryDatabase::from_full_snapshot_bytes(key, &full).unwrap(),
+        MemoryDatabase::from_snapshot_bytes(key, &materialized).unwrap(),
+    ] {
+        assert!(copy.seal().is_err());
+        assert!(Families::default().register_root(&copy, None).is_err());
+        let mut owner = ManagedFamilies::default();
+        owner.register_root(&copy, None).unwrap();
+        assert!(ManagedFamilies::default().register_root(&copy, None).is_err());
+        drop(owner);
+        assert!(copy.seal().is_err());
+        ManagedFamilies::default().register_root(&copy, None).unwrap();
+    }
+    // First field after magic, format and database id.
+    full[26] ^= 1;
+    materialized[26] ^= 1;
+    assert!(MemoryDatabase::from_full_snapshot_bytes(key, &full).is_err());
+    assert!(MemoryDatabase::from_snapshot_bytes(key, &materialized).is_err());
+
+    let standalone = MemoryDatabase::create([2; 16], key);
+    Families::default().register_root(&standalone, None).unwrap();
+    let bytes = standalone.export_snapshot_bytes().unwrap();
+    let mut copy = MemoryDatabase::from_snapshot_bytes(key, &bytes).unwrap();
+    assert!(ManagedFamilies::default().register_root(&copy, None).is_err());
+    copy.seal().unwrap();
+}
+
+#[test]
 fn full_snapshot_rejects_materialized_frames_wrong_key_and_tampering() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "fox", b"unit/one")]);

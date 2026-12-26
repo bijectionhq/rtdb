@@ -82,7 +82,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
 | Independent database checkpoint | `RTDBWAL3` | `typed-memory` `LocalDatabase::open` |
-| Memory snapshot | `RTDBTMEM` 16, `RTDBTFUL` 16 | `typed-memory` `snapshot.rs` |
+| Memory snapshot | `RTDBTMEM` 17, `RTDBTFUL` 17 | `typed-memory` `snapshot.rs` |
 | Linked family image | `RTDBFAMS` 10 | `typed-memory` `Families::from_full_snapshot_bytes` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |

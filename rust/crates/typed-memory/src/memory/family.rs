@@ -84,12 +84,20 @@ impl Clone for Publication {
 }
 
 impl Publication {
-    pub(crate) fn independent() -> Self {
-        Self::independent_for(std::sync::Arc::new(()))
+    /// The mode survives a copy or opening. The live directory's lease
+    /// and publication generation are never serialized.
+    pub(crate) fn writer_mode(&self) -> Option<WriterMode> {
+        self.member.lock().expect("membership identity").as_ref().map(|member| member.writers)
     }
 
-    pub(crate) fn independent_for(turn: std::sync::Arc<()>) -> Self {
-        Self { binding: Mutex::new(Binding::Independent(turn)), ..Self::default() }
+    pub(crate) fn from_image(mode: Option<WriterMode>) -> Self {
+        let member = mode.map(|writers| Membership { writers, lease: Weak::new() });
+        Self { member: Mutex::new(member), ..Self::default() }
+    }
+
+    /// Attaching a WAL changes which turn may publish, never who may write.
+    pub(crate) fn attach_journal(&mut self, turn: Arc<()>) {
+        *self.binding.get_mut().expect("publication identity") = Binding::Independent(turn);
     }
 
     pub(crate) fn belongs_to(&self, turn: &std::sync::Arc<()>) -> bool {
@@ -107,9 +115,7 @@ impl Publication {
             Binding::Independent(_) | Binding::Free => Binding::Free,
             Binding::Directory(generation) => Binding::Directory(generation.clone()),
         };
-        let member = self.member.lock().expect("membership identity").as_ref()
-            .map(|current| Membership { writers: current.writers, lease: Weak::new() });
-        Self { binding: Mutex::new(binding), member: Mutex::new(member) }
+        Self { binding: Mutex::new(binding), ..Self::from_image(self.writer_mode()) }
     }
 
     pub(crate) fn membership(&self) -> Weak<()> {
@@ -118,9 +124,7 @@ impl Publication {
     }
 
     pub(super) fn require_standalone(&self) -> Result<(), Anomaly> {
-        if self.member.lock().expect("membership identity").as_ref()
-            .is_some_and(|current| current.writers == WriterMode::Registered)
-        {
+        if self.writer_mode() == Some(WriterMode::Registered) {
             return Err(invalid("The database requires its registered writer"));
         }
         Ok(())

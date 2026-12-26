@@ -572,4 +572,33 @@ theorem resume_invalidates_prior_split
   rw [registered_seal_requires_live_writer]
   simp
 
+/-- The state here is the authenticated discipline, excluding any live lease.
+An unclaimed independent root can join either directory. A WAL can only
+open a root of the corresponding kind and cannot confer a directory lease. -/
+inductive WriterHistory (source : Option WriterMode) : Option WriterMode → Prop where
+  | start : WriterHistory source source
+  | copy {mode} : WriterHistory source mode → WriterHistory source mode
+  | bind {mode} (chosen : WriterMode) : WriterHistory source mode →
+      (mode = none ∨ mode = some chosen) → WriterHistory source (some chosen)
+  | journal {mode} (installation : Bool) : WriterHistory source mode →
+      (installation = true ↔ mode = some .registered) → WriterHistory source mode
+
+theorem bound_history_preserves_mode (stored : WriterMode) {result : Option WriterMode}
+    (path : WriterHistory (some stored) result) : result = some stored := by
+  induction path with
+  | start => rfl
+  | copy _ ih => exact ih
+  | bind chosen _ allowed ih =>
+      rw [ih] at allowed
+      exact (allowed.resolve_left (by simp)).symm
+  | journal _ _ _ ih => exact ih
+
+theorem registered_recovery_requires_live_writer
+    {mode : WriterMode} (path : WriterHistory (some .registered) (some mode))
+    (opened : WriterMode) (member epoch : Nat) (loan : SealLoan) :
+    permitsSeal mode opened member epoch loan ↔
+      opened = .registered ∧ loan = .registered member epoch false := by
+  have same : mode = .registered := Option.some.inj (bound_history_preserves_mode _ path)
+  rw [same, registered_seal_requires_live_writer]
+
 end RTDB.Read.FamilyIntake

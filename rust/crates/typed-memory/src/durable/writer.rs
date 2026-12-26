@@ -387,7 +387,7 @@ fn stopped(error: Stop<io::Error>) -> io::Error {
 
 impl<F: Medium<Error = io::Error>> DurableSession<F> {
     pub(super) fn created(file: F, mut database: MemoryDatabase) -> Self {
-        database.publication = crate::memory::family::Publication::independent();
+        database.publication.attach_journal(Arc::new(()));
         Self {
             database, destination: (), rotation: None, turn: None, log: Log::opened(file, 0), group: None,
             pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new(),
@@ -677,7 +677,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         // The register callback gets a mutable working copy. A detached
         // replacement can have the same head, clock and ancestry but different pins.
         let turn = Arc::new(());
-        candidate.publication = crate::memory::family::Publication::independent_for(Arc::clone(&turn));
+        candidate.publication.attach_journal(Arc::clone(&turn));
         let reply = apply(&mut candidate);
         require!(candidate.publication.belongs_to(&turn), "register callback replaced its candidate");
         let change = candidate.journal_register(basis).map_err(io::Error::other)?;
@@ -819,6 +819,15 @@ mod tests {
             fn append(&mut self, _: &[u8]) -> io::Result<()> { Ok(()) }
             fn barrier(&mut self) -> io::Result<()> { Ok(()) }
         }
+        let managed = MemoryDatabase::create([2; 16], [9; 32]);
+        let mut owners = crate::memory::family::ManagedFamilies::default();
+        owners.register_root(&managed, None).map_err(io::Error::other)?;
+        let mut journal = DurableSession::created(Sink, managed);
+        let (seal, _) = journal.register(&[], |candidate| candidate.seal())?;
+        assert!(seal.is_err());
+        assert_eq!(journal.sequence(), 0);
+        owners.trim_member(journal.database()).map_err(io::Error::other)?;
+
         let mut session = DurableSession::created(Sink, MemoryDatabase::create([1; 16], [9; 32]));
         assert!(session.register(&[], |candidate| {
             *candidate = candidate.fork_snapshot();
