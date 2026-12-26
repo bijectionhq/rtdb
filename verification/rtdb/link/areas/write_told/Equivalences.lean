@@ -47,6 +47,10 @@ theorem link_may_have_applied (recorded uncertain : Bool) :
     may_have_applied recorded uncertain ↔ WriteTold.refusalOpen recorded uncertain = true := by
   cases recorded <;> cases uncertain <;> simp [may_have_applied, WriteTold.refusalOpen]
 
+theorem link_proof_suffices (required quorum : Bool) :
+    proof_suffices required quorum ↔ WriteTold.proofSuffices required quorum = true := by
+  cases required <;> cases quorum <;> simp [proof_suffices, WriteTold.proofSuffices]
+
 theorem link_is_unrecorded (recorded reason : Bool) :
     is_unrecorded recorded reason ↔ WriteTold.unsignedRefusal recorded reason = true := by
   cases recorded <;> cases reason <;> simp [is_unrecorded, WriteTold.unsignedRefusal]
@@ -63,6 +67,7 @@ theorem definite_unsigned_excludes_prior (recorded reason prior current : Bool)
   exact Bool.eq_false_iff.mpr definite
 
 #print axioms link_may_have_applied
+#print axioms link_proof_suffices
 #print axioms link_is_unrecorded
 #print axioms definite_unsigned_excludes_prior
 #print axioms link_order_settled_spec

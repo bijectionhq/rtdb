@@ -92,6 +92,14 @@ proof fn holders_use_different_fields()
 {
 }
 
+/// Once a signed decision reaches the final gate, a caller asking for votes always needs those votes.
+fn no_quorum_downgrade(replayed: bool, writer: bool, quorum: bool) {
+    let standard = crate::reply_step::proof_suffices(false, quorum);
+    let strict = crate::reply_step::proof_suffices(true, quorum);
+    assert((replayed || writer || quorum) && strict <==> quorum);
+    assert((replayed || writer || quorum) && standard <==> replayed || writer || quorum);
+}
+
 /// Even one half of an opening prevents treating a reply as an unsigned decision.
 fn an_unsigned_answer_claims_nothing(
     position: u64, sealed: Option<u64>, frame: Option<u64>, commit: bool, timed: bool,

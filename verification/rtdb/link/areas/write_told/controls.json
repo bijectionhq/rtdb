@@ -7,6 +7,13 @@
     "theorem": "link_may_have_applied"
   },
   {
+    "name": "a_strict_request_accepts_a_writer_without_votes",
+    "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "find": "ensures out == (!required || quorum)",
+    "replace": "ensures out == (required || quorum)",
+    "theorem": "link_proof_suffices"
+  },
+  {
     "name": "the_unsigned_path_accepts_a_recorded_reason",
     "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "find": "ensures out == (!recorded && reason)",

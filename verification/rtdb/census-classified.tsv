@@ -276,10 +276,12 @@ rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame an
 rust/crates/adapter-api/src/evidence/reply.rs	class_of	shell	maps the two named wire classes to their domain variants and the unspecified tag to absence
 rust/crates/adapter-api/src/evidence/reply.rs	committed	shell	maps CommitEvidence::is_committed to the opening or the typed downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	database_class	shell	unwraps the scope and stated class with class_of, opens the birth and translates is_in_scope and class_matches refusals
+rust/crates/adapter-api/src/evidence/reply.rs	decision	shell	passes the exact signed cut, writer, receipt commitment and proof callbacks to check and the original requirement and checked keeper evidence to proof_suffices
 rust/crates/adapter-api/src/evidence/reply.rs	erased	shell	checks both names with same_database and opens only the evidence pair selected by erased_form through exact_frame_at, admit_writer and attests
 rust/crates/adapter-api/src/evidence/reply.rs	erased_late	shell	unwraps the Applied and delegates the erasure count to names_any before handing the reply to applied
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide
+rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.

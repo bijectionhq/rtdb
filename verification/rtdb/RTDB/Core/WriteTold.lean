@@ -90,6 +90,16 @@ theorem order_answer_excludes_prior_use (known : OrderKnowledge) (used unknown :
 def refusalOpen (recorded uncertain : Bool) : Bool :=
   if recorded then false else uncertain
 
+/-- Only a checked decision reaches the caller's final proof requirement. -/
+def proofSuffices (required quorum : Bool) : Bool :=
+  if required then quorum else true
+
+/-- A replay exception or a writer attestation may pass the initial check.
+Neither can release a strict request without keeper votes. -/
+theorem strict_release (replayed writer quorum : Bool) :
+    ((replayed || writer || quorum) && proofSuffices true quorum) = quorum := by
+  cases quorum <;> simp [proofSuffices]
+
 /-- The unsigned verifier accepts only a stated reason without a recorded cut. -/
 def unsignedRefusal (recorded reason : Bool) : Bool :=
   if recorded then false else reason
@@ -106,6 +116,7 @@ theorem recorded_settlement (reason uncertain : Bool) :
     refusalOpen true uncertain = false ∧ unsignedRefusal true reason = false := by
   exact ⟨rfl, rfl⟩
 
+#print axioms strict_release
 #print axioms unsigned_settlement
 #print axioms recorded_settlement
 #print axioms order_answer_excludes_prior_use

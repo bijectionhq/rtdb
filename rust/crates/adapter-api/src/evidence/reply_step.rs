@@ -42,6 +42,13 @@ pub(super) fn unsigned_header(named: &[u8], database: &[u8; 16], evidence: bool)
     if evidence { UnsignedHeader::RecordedEvidence } else { UnsignedHeader::Bare }
 }
 
+/// This runs after checking the signed decision, including the replay rule.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!required || quorum)))]
+// lean-link: write_told = RTDB.Core.WriteTold.proofSuffices
+pub(super) fn proof_suffices(required: bool, quorum: bool) -> bool {
+    !required || quorum
+}
+
 /// Neither the signed birth alone nor the unsigned description alone establishes the requested class.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (signed && stated)))]
 pub(super) fn class_matches(signed: bool, stated: bool) -> bool {
@@ -142,6 +149,14 @@ pub(super) fn is_fence_answer(only_fences: bool, count: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checked_replay_gets_no_exception_to_a_quorum_requirement() {
+        assert!(proof_suffices(false, false));
+        assert!(proof_suffices(false, true));
+        assert!(proof_suffices(true, true));
+        assert!(!proof_suffices(true, false));
+    }
 
     #[test]
     fn an_unsigned_answer_checks_the_whole_database_before_its_evidence() {

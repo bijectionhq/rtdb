@@ -47,10 +47,8 @@ impl Commitment {
 
     /// Require independently verified keeper votes even when a certified writer attests to the commit.
     pub fn keeper_quorum(self) -> Result<AppliedOpening> {
-        match self.evidence {
-            CommitEvidence::KeeperQuorum => Ok(self.opened),
-            CommitEvidence::CertifiedWriter | CommitEvidence::SignedOnly => Err(Invalid::Downgrade.anomaly()),
-        }
+        step::proof_suffices(true, self.evidence == CommitEvidence::KeeperQuorum)
+            .then_some(self.opened).ok_or_else(|| Invalid::Downgrade.anomaly())
     }
 }
 
@@ -311,9 +309,8 @@ impl<'a> ReplyVerifier<'a> {
             },
             replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
         )?;
-        if request.requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum
-            && evidence != CommitEvidence::KeeperQuorum
-        {
+        let strict = request.requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum;
+        if !step::proof_suffices(strict, evidence == CommitEvidence::KeeperQuorum) {
             return Err(Invalid::Downgrade.anomaly());
         }
         Ok(Commitment { opened, evidence })
