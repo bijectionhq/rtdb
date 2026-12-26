@@ -53297,6 +53297,24 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "a_closed_box_ignores_the_north_pole": {
+          "function": "rtdb_geometry::predicates::places::box_has",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        || at_most(POLE, y)\n        || at_most(y, south)",
+          "replace": "        || at_most(y, south)"
+        },
+        "a_closed_box_loses_the_opposite_name_of_the_seam": {
+          "function": "rtdb_geometry::predicates::places::box_has",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        || at_most(HALF_TURN, x) && spanned(area[0], area[2], west)",
+          "replace": ""
+        },
+        "a_crossing_longitude_interval_requires_both_halves": {
+          "function": "rtdb_geometry::predicates::places::spanned",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "else { at_most(west, x) || at_most(x, east) }",
+          "replace": "else { at_most(west, x) && at_most(x, east) }"
+        },
         "a_common_vertex_is_a_crossing": {
           "function": "rtdb_geometry::arcs::signs::crossing",
           "file": "rust/crates/geometry/src/arcs/signs.rs",
@@ -56610,6 +56628,13 @@
     },
     "rust/crates/history": {
       "required": {
+        "rtdb_history::feed_coverage::decision::accepted": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::continues": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::observe": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::owes_read": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::recovery": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::share_size": "rust/crates/history/src/feed_coverage/decision.rs",
+        "rtdb_history::feed_coverage::decision::swept": "rust/crates/history/src/feed_coverage/decision.rs",
         "rtdb_history::continuation::continuation": "rust/crates/history/src/continuation.rs",
         "rtdb_history::continuation::same_opening": "rust/crates/history/src/continuation.rs",
         "rtdb_history::audit::bound_step::anchor_for_database": "rust/crates/history/src/audit/bound_step.rs",
@@ -57143,6 +57168,66 @@
         "rust/crates/history/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "feed_page_leaves_the_selection": {
+          "function": "rtdb_history::feed_coverage::decision::accepted",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    follows && selected\n}",
+          "replace": "    follows\n}"
+        },
+        "feed_page_skips_the_echo": {
+          "function": "rtdb_history::feed_coverage::decision::continues",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    echoed && held_valid && next_valid\n}",
+          "replace": "    held_valid && next_valid\n}"
+        },
+        "feed_refusal_names_a_departure": {
+          "function": "rtdb_history::feed_coverage::decision::observe",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "None => Observation::Retry,",
+          "replace": "None => Observation::Departed,"
+        },
+        "feed_swept_head_skips_its_baseline": {
+          "function": "rtdb_history::feed_coverage::decision::observe",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if opening || !swept { Observation::Read }",
+          "replace": "if !swept { Observation::Read }"
+        },
+        "feed_loses_a_delayed_departure": {
+          "function": "rtdb_history::feed_coverage::decision::observe",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if opening || swept || owed { Observation::Departed }",
+          "replace": "if opening || swept { Observation::Departed }"
+        },
+        "feed_forgets_an_unversioned_commit": {
+          "function": "rtdb_history::feed_coverage::decision::owes_read",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "matches!(hint, Commit::Unversioned)",
+          "replace": "matches!(hint, Commit::Versioned)"
+        },
+        "feed_resumes_after_a_gap": {
+          "function": "rtdb_history::feed_coverage::decision::recovery",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "Interruption::Refused | Interruption::Gap => Recovery::Resample,",
+          "replace": "Interruption::Refused | Interruption::Gap => Recovery::Resume,"
+        },
+        "feed_resumes_after_exhausting_retries": {
+          "function": "rtdb_history::feed_coverage::decision::recovery",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if exhausted { Recovery::Resample }",
+          "replace": "if exhausted { Recovery::Resume }"
+        },
+        "feed_probes_past_the_swept_set": {
+          "function": "rtdb_history::feed_coverage::decision::share_size",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "if wanted < count { wanted } else { count }",
+          "replace": "if wanted < count { wanted } else { wanted }"
+        },
+        "feed_sweeps_an_unread_route": {
+          "function": "rtdb_history::feed_coverage::decision::swept",
+          "file": "rust/crates/history/src/feed_coverage/decision.rs",
+          "find": "    !left && !owed\n}",
+          "replace": "    !left\n}"
+        },
         "a_retired_epoch_is_continued": {
           "function": "rtdb_history::continuation::continuation",
           "file": "rust/crates/history/src/continuation.rs",
