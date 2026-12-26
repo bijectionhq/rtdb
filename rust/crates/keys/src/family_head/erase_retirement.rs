@@ -2,7 +2,10 @@
 
 use rtdb_value::timestamp::Timestamp;
 
-use super::{erase_seal::EraseActivation, retired_floor::{Retirement, finite, judge_retirement}};
+use super::{
+    erase_seal::EraseActivation,
+    retired_floor::{Retirement, RetirementEvidence, judge_retirement, retirement_evidence},
+};
 
 #[derive(Clone, Copy)]
 pub enum SelectorAge {
@@ -53,8 +56,11 @@ impl RetirementTimes {
     pub fn check(self, _active: &EraseActivation) -> Result<RetirementTime, RetirementTimeRefusal> {
         use RetirementTimeRefusal::{InvalidTime, MissingWitness, StillAdmissible, UndeclaredBound};
 
-        let bound = self.declared_bound_micros.ok_or(UndeclaredBound)?;
-        let lower = self.witnessed_lower.filter(|time| finite(time.0)).ok_or(MissingWitness)?;
+        let (bound, lower) = match retirement_evidence(self.declared_bound_micros, self.witnessed_lower.map(|time| time.0)) {
+            RetirementEvidence::Undeclared => return Err(UndeclaredBound),
+            RetirementEvidence::Unwitnessed => return Err(MissingWitness),
+            RetirementEvidence::Ready(bound, lower) => (bound, lower),
+        };
         let mint = match self.selector_age {
             SelectorAge::ExactOnly => None,
             SelectorAge::DatedUnits { latest_mint } => Some(latest_mint.0),
@@ -64,9 +70,9 @@ impl RetirementTimes {
             WorkExpiry::Latest(expiry) => Some(expiry.0),
         };
         match judge_retirement(
-            self.closed_at.0, self.clock_allowance_micros, bound, mint, work, lower.0, self.previous_floor.map(|floor| floor.0),
+            self.closed_at.0, self.clock_allowance_micros, bound, mint, work, lower, self.previous_floor.map(|floor| floor.0),
         ) {
-            Retirement::Through(through) => Ok(RetirementTime { witnessed_lower: lower, retired_through: Timestamp(through) }),
+            Retirement::Through(through) => Ok(RetirementTime { witnessed_lower: Timestamp(lower), retired_through: Timestamp(through) }),
             Retirement::Invalid => Err(InvalidTime),
             Retirement::StillAdmissible => Err(StillAdmissible),
         }
@@ -98,6 +104,19 @@ mod tests {
         let at_work_expiry = RetirementTimes { work_expiry: WorkExpiry::Latest(Timestamp(18)), ..times() };
         assert_eq!(at_work_expiry.check(&active), Err(RetirementTimeRefusal::StillAdmissible));
         assert_eq!(times().check(&active).unwrap().retired_through(), Timestamp(18));
+    }
+
+    #[test]
+    fn retirement_checks_the_bound_before_the_witness_and_keeps_a_zero_bound() {
+        let active = activation_for_test();
+        let absent = RetirementTimes { declared_bound_micros: None, witnessed_lower: None, ..times() };
+        assert_eq!(absent.check(&active), Err(RetirementTimeRefusal::UndeclaredBound));
+        for witnessed_lower in [None, Some(Timestamp::MIN), Some(Timestamp(i64::MAX))] {
+            let unreadable = RetirementTimes { witnessed_lower, ..times() };
+            assert_eq!(unreadable.check(&active), Err(RetirementTimeRefusal::MissingWitness));
+        }
+        let zero = RetirementTimes { declared_bound_micros: Some(0), witnessed_lower: Some(Timestamp(13)), ..times() };
+        assert_eq!(zero.check(&active).unwrap().witnessed_lower(), Timestamp(13));
     }
 
     #[test]

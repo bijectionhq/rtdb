@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::retired_floor::retirement_evidence": "rust/crates/keys/src/family_head/retired_floor.rs",
     "proof::retired_floor::judge_target": "rust/crates/keys/src/family_head/retired_floor.rs",
     "proof::laws::a_lagging_witness_cannot_reopen_retired_work": "verification/verus/retired_floor/laws.rs",
     "proof::retired_floor::finite": "rust/crates/keys/src/family_head/retired_floor.rs",
@@ -20,6 +21,57 @@
     "proof::laws::an_admitted_binding_outlives_the_retired_work": "verification/verus/retired_floor/laws.rs"
   },
   "controls": {
+    "retirement_no_bound": {
+      "defect": "A missing work bound is blamed on the witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "let Some(limit) = bound else { return RetirementEvidence::Undeclared };",
+          "replace": "let Some(limit) = bound else { return RetirementEvidence::Unwitnessed };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "retirement_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_accepts_clock_end": {
+      "defect": "A sentinel clock reading is used to retire work.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if !finite(time) { return RetirementEvidence::Unwitnessed; }",
+          "replace": "if time == i64::MIN { return RetirementEvidence::Unwitnessed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "retirement_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_replaces_work_bound": {
+      "defect": "The declared horizon is shortened to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "    RetirementEvidence::Ready(limit, time)\n}",
+          "replace": "    RetirementEvidence::Ready(0, time)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "function": "retirement_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "seal_no_keeper_witness": {
       "defect": "Missing target time is reported as an ordinary closure.",
       "mutate": [

@@ -9,6 +9,18 @@ namespace RTDB.Link.retired_floor
 
 open RTDB.Erase.FamilyHead
 
+def evidenceOf : TimingEvidence → RetirementEvidence
+  | .undeclared => .Undeclared
+  | .unwitnessed => .Unwitnessed
+  | .ready limit lower => .Ready limit lower
+
+theorem link_retirement_evidence_spec (bound : Option Nat) (witness : Option Int) :
+    retirement_evidence_spec bound witness = evidenceOf (retirementEvidence bound witness) := by
+  cases bound <;> cases witness <;>
+    simp [retirement_evidence_spec, retirementEvidence, real, evidenceOf] <;> split <;> simp_all [evidenceOf]
+
+#print axioms link_retirement_evidence_spec
+
 def clockOf (lower : Nat) (floor : Option Nat) : BindingClock := ⟨lower, floor.getD 0⟩
 
 theorem link_past (lower expiry : Nat) (floor : Option Nat) :

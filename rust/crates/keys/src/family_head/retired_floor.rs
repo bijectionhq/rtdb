@@ -21,6 +21,15 @@ pub(super) enum Target {
     Admit,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: retired_floor
+pub(super) enum RetirementEvidence {
+    Undeclared,
+    Unwitnessed,
+    Ready(u64, i64),
+}
+
 /// What the time evidence of a closure allows.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -59,7 +68,19 @@ pub(super) open spec fn risen(floor: Option<int>, lower: int) -> int {
 }
 
 /// The two ends of the clock stand for no time.
+// lean-link: retired_floor
 pub(super) open spec fn real(at: i64) -> bool { i64::MIN < at && at < i64::MAX }
+
+// lean-link: retired_floor = RTDB.Erase.FamilyHead.retirementEvidence
+pub(super) open spec fn retirement_evidence_spec(bound: Option<u64>, witness: Option<i64>) -> RetirementEvidence {
+    match bound {
+        None => RetirementEvidence::Undeclared,
+        Some(limit) => match witness {
+            None => RetirementEvidence::Unwitnessed,
+            Some(time) => if real(time) { RetirementEvidence::Ready(limit, time) } else { RetirementEvidence::Unwitnessed },
+        },
+    }
+}
 
 /// The work that begins at `origin` ends at a real time.
 pub(super) open spec fn ends(origin: i64, bound: u64, allowance: u64) -> bool {
@@ -90,6 +111,14 @@ pub(super) open spec fn settled(
 /// Whether `at` is a time, and not an end of the clock.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == real(at)))]
 pub(super) fn finite(at: i64) -> bool { i64::MIN < at && at < i64::MAX }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retirement_evidence_spec(bound, witness)))]
+pub(super) fn retirement_evidence(bound: Option<u64>, witness: Option<i64>) -> RetirementEvidence {
+    let Some(limit) = bound else { return RetirementEvidence::Undeclared };
+    let Some(time) = witness else { return RetirementEvidence::Unwitnessed };
+    if !finite(time) { return RetirementEvidence::Unwitnessed; }
+    RetirementEvidence::Ready(limit, time)
+}
 
 /// Whether `expiry` has passed at the witnessed lower bound `lower` or at the recorded floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == past(lower as int, integral(floor), expiry as int)))]

@@ -58328,6 +58328,7 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::family_head::retired_floor::retirement_evidence": "rust/crates/keys/src/family_head/retired_floor.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_plain": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::name_fits": "rust/crates/keys/src/bucket/bucket_step.rs",
@@ -58674,6 +58675,24 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "retirement_no_bound": {
+          "function": "rtdb_keys::family_head::retired_floor::retirement_evidence",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "let Some(limit) = bound else { return RetirementEvidence::Undeclared };",
+          "replace": "let Some(limit) = bound else { return RetirementEvidence::Unwitnessed };"
+        },
+        "retirement_accepts_clock_end": {
+          "function": "rtdb_keys::family_head::retired_floor::retirement_evidence",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "if !finite(time) { return RetirementEvidence::Unwitnessed; }",
+          "replace": "if time == i64::MIN { return RetirementEvidence::Unwitnessed; }"
+        },
+        "retirement_replaces_work_bound": {
+          "function": "rtdb_keys::family_head::retired_floor::retirement_evidence",
+          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "find": "    RetirementEvidence::Ready(limit, time)\n}",
+          "replace": "    RetirementEvidence::Ready(0, time)\n}"
+        },
         "recovery_uses_insertion_point": {
           "function": "rtdb_keys::family_head::recovery::verified::verified_step::found",
           "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",

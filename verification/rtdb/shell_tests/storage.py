@@ -785,6 +785,12 @@ class StorageShellTests(ShellCase):
 
     def test_family_erase_seal_mutants(self):
         for law, original, mutant in (
+            ("every retirement horizon is strictly behind the keeper witness and the committed floor never regresses",
+             "self.declared_bound_micros, self.witnessed_lower.map(|time| time.0)", "Some(0), self.witnessed_lower.map(|time| time.0)"),
+            ("every retirement horizon is strictly behind the keeper witness and the committed floor never regresses",
+             "bound, mint, work, lower, self.previous_floor.map(|floor| floor.0)", "bound, mint, work, lower, None"),
+            ("every retirement horizon is strictly behind the keeper witness and the committed floor never regresses",
+             "retired_through: Timestamp(through)", "retired_through: Timestamp(lower)"),
             ("the joint gate blocks production seal construction",
              'Err(Anomaly::from_code(KEY_HOME, "Family erasure has not passed the activation gate"))',
              "Ok(Self(()))"),

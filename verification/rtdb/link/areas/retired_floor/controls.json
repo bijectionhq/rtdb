@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_sentinel_is_a_keeper_reading",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "if real(time) { RetirementEvidence::Ready(limit, time) }",
+    "replace": "if time < i64::MAX { RetirementEvidence::Ready(limit, time) }",
+    "theorem": "link_retirement_evidence_spec"
+  },
+  {
+    "name": "a_missing_witness_hides_a_missing_bound",
+    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "find": "None => RetirementEvidence::Undeclared,",
+    "replace": "None => RetirementEvidence::Unwitnessed,",
+    "theorem": "link_retirement_evidence_spec"
+  },
+  {
     "name": "a_binding_is_admitted_at_the_floor",
     "file": "rust/crates/keys/src/family_head/retired_floor.rs",
     "find": "Some(floor) => expiry <= floor, None => false }",

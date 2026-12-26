@@ -251,6 +251,25 @@ structure BindingClock where
 abbrev Expired (clock : BindingClock) (expiry : Nat) : Prop :=
   expiry ≤ clock.keeperLower ∨ expiry ≤ clock.retiredThrough
 
+inductive TimingEvidence where
+  | undeclared
+  | unwitnessed
+  | ready (bound : Nat) (lower : Int)
+
+def retirementEvidence (bound : Option Nat) (witness : Option Int) : TimingEvidence :=
+  match bound, witness with
+  | none, _ => .undeclared
+  | some _, none => .unwitnessed
+  | some limit, some time =>
+    if -9223372036854775808 < time ∧ time < 9223372036854775807 then .ready limit time else .unwitnessed
+
+theorem retirement_uses_the_declared_bound_and_a_finite_witness
+    (bound : Option Nat) (witness : Option Int) (limit : Nat) (lower : Int) :
+    retirementEvidence bound witness = .ready limit lower ↔
+      bound = some limit ∧ witness = some lower ∧ -9223372036854775808 < lower ∧ lower < 9223372036854775807 := by
+  cases bound <;> cases witness <;> simp [retirementEvidence]
+  split <;> simp_all <;> grind
+
 abbrev AdmitsTarget (clock : BindingClock) (expiry : Nat) (opened : Bool) : Prop :=
   opened = true ∧ ¬ Expired clock expiry
 
