@@ -8,9 +8,27 @@
   ],
   "required_functions": {
     "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
+    "proof::laws::absent_is_not_duplicate": "verification/verus/one_table/laws.rs",
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "a_duplicate_is_reported_for_a_new_table": {
+      "defect": "A successful insertion is reported as a duplicate.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "    change_one(tables, table, change)\n}",
+          "replace": "    let _ = change_one(tables, table, change);\n    Err(())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "absent_is_not_duplicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_change_reaches_another_table": {
       "defect": "the law says that a change of one table changes another one",
       "mutate": [

@@ -274,13 +274,16 @@ mod believed {
     }
 }
 
-/// Puts what `change` makes of the entry of `table` in its place. No other entry changes, and a refusal changes none.
+/// Puts what `change` makes of the entry of `table` in its place.
+/// No other entry changes. A refusal comes from the original entry and changes nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|held: Option<&V>| #[trigger] call_requires(change, (held,)),
     ensures
         out is Ok ==> exists|made: V| #[trigger] makes(change, old(tables).held(table), made)
             && only(*old(tables), *final(tables), table, made),
         out is Err ==> *final(tables) == *old(tables),
+        out matches Err(refused) ==> exists|given: Option<&V>| owned(given) == old(tables).held(table)
+            && #[trigger] call_ensures(change, (given,), Err::<V, E>(refused)),
 ))]
 pub fn change_one<K: Copy, V, E, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> Result<V, E>>(
     tables: &mut M, table: K, change: Change,
