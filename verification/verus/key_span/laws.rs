@@ -1,9 +1,29 @@
 //! Laws of the half-open key range, over the functions that every index and read layer asks.
 
-use crate::{lex, span::{ends_above, KeySpan}};
+use crate::{key_bounds, lex, span::{ends_above, KeySpan}};
 use vstd::prelude::*;
 
 verus! {
+
+/// A scan's sentinel for an open end must become a missing bound for a count.
+fn scan_and_count_select_the_same_keys(lo: &[u8], hi: &[u8], key: &[u8]) {
+    let span = KeySpan::new(lo, hi);
+    let seen = span.holds(key);
+    let upper = if hi.len() == 0 { None } else { Some(hi) };
+    let counted = key_bounds::lies_between(Some(key), Some(lo), upper);
+    assert(counted == seen);
+}
+
+/// A qualifying group has enough bytes, and those bytes come from the matching column.
+fn equal_keys_select_the_same_group(actual: Option<&[u8]>, expected: &[u8], width: u32) {
+    if key_bounds::equals(actual, expected) {
+        let group = key_bounds::group_part(actual, Some(width));
+        let wanted = key_bounds::group_part(Some(expected), Some(width));
+        assert((group is Some) == (width <= expected@.len()));
+        assert((group is Some) == (wanted is Some));
+        assert(group matches Some(part) ==> (wanted matches Some(other) && part@ == other@));
+    }
+}
 
 /// KEY-SPAN-1: a range that is not open holds no key, and an open one holds its start. So a range with equal bounds is empty,
 /// unless both are: that one is the whole line.

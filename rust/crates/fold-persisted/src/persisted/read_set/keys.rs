@@ -1,4 +1,5 @@
 use super::*;
+use crate::meta::key_bounds;
 
 /// One read a resolve may make, fetched before it runs.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -85,13 +86,14 @@ impl CountRange {
     #[allow(clippy::unreachable, reason = "`Reader::count` answers these ranges from signed sections. An answer here would count the wrong rows.")]
     pub(super) fn matches(&self, cells: &StructFields<Value>) -> bool {
         match self {
-            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(index_key)
-                .is_some_and(|key| crate::meta::key_bounds::lies_between(key, lower.as_deref(), upper.as_deref())),
+            Self::Keys { column, lower, upper, .. } => {
+                key_bounds::lies_between(cells.get(column).and_then(index_key), lower.as_deref(), upper.as_deref())
+            }
             Self::Present { columns, .. } => columns.iter().all(|column| {
-                cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined))
+                key_bounds::present(cells.get(column).map(|value| matches!(value, Value::Null | Value::Undefined)))
             }),
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
-                binary_cell(cells.get(column)) == Some(expected.as_slice())
+                key_bounds::equals(binary_cell(cells.get(column)), expected)
             }),
             Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
                 unreachable!("this count uses signed sections")
@@ -102,8 +104,7 @@ impl CountRange {
     pub(super) fn group<'c>(&self, cells: &'c StructFields<Value>) -> Result<Option<&'c [u8]>> {
         let Self::LargestGroup { column, prefix_bytes, .. } = self else { return Ok(None); };
         let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
-        let key = binary_cell(cells.get(column)).ok_or_else(invalid)?;
-        crate::meta::key_bounds::group_part(key, *prefix_bytes).map(Some).ok_or_else(invalid)
+        key_bounds::group_part(binary_cell(cells.get(column)), *prefix_bytes).map(Some).ok_or_else(invalid)
     }
 }
 

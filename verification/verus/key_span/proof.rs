@@ -13,6 +13,9 @@ pub mod lex_native;
 #[path = "../../../rust/crates/value/src/index_key/span.rs"]
 pub mod span;
 
+#[path = "../../../rust/crates/fold-persisted/src/meta/key_bounds.rs"]
+mod key_bounds;
+
 mod laws;
 
 fn main() {}

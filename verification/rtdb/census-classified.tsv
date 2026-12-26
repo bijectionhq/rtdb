@@ -9322,6 +9322,8 @@ rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the fo
 rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/fold-persisted/src/persisted/read_set/keys.rs	group	shell	Projects a binary cell for LargestGroup and reports CONSTRAINT_KEY when group_part rejects it.
+rust/crates/fold-persisted/src/persisted/read_set/keys.rs	matches	shell	Applies lies_between, present or equals to the projected columns of each row-count request.
 rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
 rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series

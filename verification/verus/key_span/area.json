@@ -1,6 +1,8 @@
 {
-  "summary": "Which keys a range [lo, hi) holds, for every index, read set and witness. An empty end is unbounded, equal bounds hold nothing, and a walk that stops at the first key past the end has met every key of the range.",
+  "summary": "Which keys a range [lo, hi) holds, for every index, read set and witness. A scan's empty end means no upper bound, while a count's explicit empty upper bound excludes every key. Equal finite bounds hold nothing. A walk that stops at the first key past the end has met every key of the range.",
   "caller_sources": [
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/keys.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
@@ -22,6 +24,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::key_bounds::equals": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+    "proof::key_bounds::group_part": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+    "proof::key_bounds::lies_between": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+    "proof::key_bounds::present": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+    "proof::laws::scan_and_count_select_the_same_keys": "verification/verus/key_span/laws.rs",
+    "proof::laws::equal_keys_select_the_same_group": "verification/verus/key_span/laws.rs",
     "proof::span::KeySpan::new": "rust/crates/value/src/index_key/span.rs",
     "proof::span::KeySpan::of": "rust/crates/value/src/index_key/span.rs",
     "proof::span::KeySpan::holds": "rust/crates/value/src/index_key/span.rs",
@@ -34,6 +42,31 @@
     "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs"
   },
   "controls": {
+    "a_scan_sentinel_becomes_a_closed_end": {
+      "defect": "An unbounded scan is compared against a count with an explicitly empty upper bound.",
+      "mutate": [{"file": "verification/verus/key_span/laws.rs", "find": "if hi.len() == 0 { None } else { Some(hi) }", "replace": "Some(hi)"}],
+      "expect": [{"file": "verification/verus/key_span/laws.rs", "function": "scan_and_count_select_the_same_keys", "category": "assertion failed"}]
+    },
+    "a_short_key_has_a_group": {
+      "defect": "A qualifying key shorter than the requested prefix creates a group.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "find": "if key.len() < width as usize { None } else {", "replace": "if key.len() < width as usize { Some(key) } else {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "function": "group_part", "category": "postcondition not satisfied"}]
+    },
+    "an_upper_endpoint_counts": {
+      "defect": "A key equal to the exclusive upper endpoint contributes to the count.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "find": "Some(high) => matches!(lex_native::compare(key, high), Ordering::Less),", "replace": "Some(high) => !matches!(lex_native::compare(key, high), Ordering::Greater),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "function": "lies_between", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_column_matches_empty_bytes": {
+      "defect": "An absent binary column qualifies when the equality filter asks for empty bytes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "find": "        None => false,", "replace": "        None => expected.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "function": "equals", "category": "postcondition not satisfied"}]
+    },
+    "an_explicit_null_enters_a_compound_index": {
+      "defect": "A compound index counts a field merely because a column was supplied.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "find": "matches!(nullish, Some(false))", "replace": "nullish.is_some()"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/key_bounds.rs", "function": "present", "category": "postcondition not satisfied"}]
+    },
     "an_intersection_starts_at_the_earlier_start": {
       "defect": "Two ranges meet from the lower of their starts, so keys of one range alone are read.",
       "mutate": [

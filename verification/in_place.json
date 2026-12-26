@@ -34664,8 +34664,10 @@
         "rtdb_fold_persisted::meta::fold_meta_step::register_limit_exceeded": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::same_erase_history_check": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::sighting_decision": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+        "rtdb_fold_persisted::meta::key_bounds::equals": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::meta::key_bounds::group_part": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::meta::key_bounds::lies_between": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+        "rtdb_fold_persisted::meta::key_bounds::present": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::partition::partition_step::cached": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::flush_cut": "rust/crates/fold-persisted/src/partition_step.rs",
         "rtdb_fold_persisted::partition::partition_step::fresh_enough": "rust/crates/fold-persisted/src/partition_step.rs",
@@ -35719,6 +35721,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
           "find": "\n    held\n}",
           "replace": "\n    { let _ = held; started > 0 }\n}"
+        },
+        "a_missing_column_matches_empty_bytes": {
+          "function": "rtdb_fold_persisted::meta::key_bounds::equals",
+          "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+          "find": "        None => false,",
+          "replace": "        None => expected.len() == 0,"
+        },
+        "an_explicit_null_enters_a_compound_index": {
+          "function": "rtdb_fold_persisted::meta::key_bounds::present",
+          "file": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
+          "find": "matches!(nullish, Some(false))",
+          "replace": "nullish.is_some()"
         },
         "a_key_below_the_range_counts": {
           "function": "rtdb_fold_persisted::meta::key_bounds::lies_between",

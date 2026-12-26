@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_catalog::ForkCap;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use super::fold_meta_step;
+use super::{fold_meta_step, key_bounds};
 use crate::side_index_stage::SideIndexStage;
 use crate::history::{
     Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
@@ -100,10 +100,11 @@ impl CountRange {
     /// Whether a visible row's cells count towards this range of `index`.
     pub fn counts(&self, index: &IndexDefinition, cells: &StructFields<Value>) -> bool {
         if self.unbounded() {
-            return index.columns().all(|column| cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined)));
+            return index.columns().all(|column| {
+                key_bounds::present(cells.get(column).map(|value| matches!(value, Value::Null | Value::Undefined)))
+            });
         }
-        cells.get(&index.column).and_then(index_key)
-            .is_some_and(|key| super::key_bounds::lies_between(key, self.lower.as_deref(), self.upper.as_deref()))
+        key_bounds::lies_between(cells.get(&index.column).and_then(index_key), self.lower.as_deref(), self.upper.as_deref())
     }
 }
 
@@ -132,7 +133,7 @@ impl GroupedCount {
         let needed = lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name())
             || self.equals.keys().chain([&self.column]).any(|column| lacks.contains(column));
         let outside = needed && self.equals.iter().any(|(column, expected)|
-            !lacks.contains(column) && binary_cell(cells.get(column)) != Some(expected.as_slice()));
+            !lacks.contains(column) && !key_bounds::equals(binary_cell(cells.get(column)), expected));
         match fold_meta_step::sighting_decision(needed, outside) {
             fold_meta_step::SightingMode::ReadGroup => Ok(self.group(cells)?.map_or(Sighting::Outside, Sighting::In)),
             fold_meta_step::SightingMode::Outside => Ok(Sighting::Outside),
@@ -142,12 +143,11 @@ impl GroupedCount {
 
     /// The group a visible row counts towards, or `None` when the row does not qualify.
     pub fn group<'a>(&self, cells: &'a StructFields<Value>) -> Result<Option<&'a [u8]>> {
-        if !self.equals.iter().all(|(column, expected)| binary_cell(cells.get(column)) == Some(expected.as_slice())) {
+        if !self.equals.iter().all(|(column, expected)| key_bounds::equals(binary_cell(cells.get(column)), expected)) {
             return Ok(None);
         }
         let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
-        let key = binary_cell(cells.get(&self.column)).ok_or_else(invalid)?;
-        super::key_bounds::group_part(key, self.prefix_bytes).map(Some).ok_or_else(invalid)
+        key_bounds::group_part(binary_cell(cells.get(&self.column)), self.prefix_bytes).map(Some).ok_or_else(invalid)
     }
 }
 
